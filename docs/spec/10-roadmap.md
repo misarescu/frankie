@@ -174,6 +174,7 @@ Frankie's UI is reachable only through port-forward, because anyone who reaches 
 - **Public access:** only the web deployment is published, at a hostname on the user's Cloudflare domain, through a Cloudflare Tunnel (`cloudflared` deployed from `misarescu/frankie-cd`, its token from Scaleway Secret Manager) or an Ingress; the control plane stays inside the cluster.
 - Settings gains Users; the sidebar's footer shows who is signed in.
 - **Done when:** Frankie's UI on Kapsule is reachable at its public hostname, only after signing in, with a password and with at least one single sign-on provider; every API path answers 401 without a session or token; a viewer cannot decide a gate; a decided gate records the person who decided it.
+- **Done (2026-11-28):** sign-in, roles, per-person API tokens and public access support landed in frankie#182 (D144-D147). Frankie is live on Kapsule at `https://frankie.xmischu.org` through `cloudflared` (frankie-cd#39, #40, #41), with HTTP redirecting to HTTPS (frankie-cd#42). Checked live: the public URL serves the sign-in page, unauthenticated `/api` requests answer 401, and browser sign-in works with the bootstrap admin from the `frankie-bootstrap-admin` secret. Not yet verified live: an SSO provider, a viewer blocked from deciding a gate, and a decided gate recording the signed-in person.
 
 ## M11 - Git connections
 

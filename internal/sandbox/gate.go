@@ -85,14 +85,17 @@ type GatePodSpec struct {
 	NoProxy            []string
 	CloneURL           string // git proxy URL of the repo
 	Token              string // read-only git proxy token (D33)
-	Branch             string // agent branch holding the commit
+	// Branch holds the commit: an agent branch for a command gate; for a
+	// verification pod, any branch, since its token is read-only (D158: a
+	// change request opened outside a run is on its own branch).
+	Branch string
 	// Released: the commit is a release on the repo's base branch, so Branch
 	// is that branch rather than an agent branch (release verification, D116).
 	// The token stays read-only.
 	Released bool
 	// Verification: the pod verifies a deployment, so it is labeled
 	// RoleVerify and may reach the stages (D118): a release's (Released) or a
-	// change request's preview, whose commit is on its agent branch (D126).
+	// change request's preview (D126, D158).
 	Verification bool
 	CommitSHA    string // the commit under test
 	Commands     []string
@@ -119,9 +122,9 @@ func (s GatePodSpec) validate() error {
 		errs = append(errs, errors.New("token is required"))
 	}
 	switch {
-	case s.Released && !branchRE.MatchString(s.Branch) || strings.Contains(s.Branch, ".."):
+	case (s.Released || s.Verification) && (!branchRE.MatchString(s.Branch) || strings.Contains(s.Branch, "..")):
 		errs = append(errs, fmt.Errorf("branch %q is not a branch name", s.Branch))
-	case !s.Released && !strings.HasPrefix(s.Branch, "agent/"):
+	case !s.Released && !s.Verification && !strings.HasPrefix(s.Branch, "agent/"):
 		errs = append(errs, fmt.Errorf("branch %q is not an agent branch", s.Branch))
 	}
 	if !shaRE.MatchString(s.CommitSHA) {

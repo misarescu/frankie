@@ -256,8 +256,20 @@ func TestGatePodVerifiesAPreview(t *testing.T) {
 			t.Errorf("clone branch = %q, want the agent branch %q", envValue(c.Env, "GATE_BRANCH"), s.Branch)
 		}
 	}
-	s.Branch = "main"
+	// D158: a change request opened outside a run is verified on its own
+	// branch, which is no agent branch; the token stays read-only.
+	s.Branch = "docs/m12-implemented"
+	if _, err := GatePod(s); err != nil {
+		t.Errorf("a preview of a change request opened by hand: %v", err)
+	}
+	s.Branch = "a..b"
 	if _, err := GatePod(s); err == nil {
-		t.Error("a preview's verification pod checks out a non-agent branch")
+		t.Error("a verification pod checks out a malformed branch name")
+	}
+	// A command gate still judges only what an agent pushed (invariant 2).
+	s.Verification = false
+	s.Branch = "docs/m12-implemented"
+	if _, err := GatePod(s); err == nil {
+		t.Error("a command gate pod checks out a non-agent branch")
 	}
 }

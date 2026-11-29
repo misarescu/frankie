@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,9 @@ type ProviderChecksRequest struct {
 	// Logs bound what is read of failed checks' logs (D120); zero limits are
 	// the defaults.
 	Logs domain.CILogLimits `json:",omitzero"`
+	// Ignore names checks the wait leaves out: a preview check ignores its
+	// own frankie/preview status, which stays pending while it waits (D158).
+	Ignore []string `json:",omitempty"`
 }
 
 // AwaitProviderChecks waits until the repo's CI on HeadSHA has finished and
@@ -69,6 +73,10 @@ func (a *Activities) AwaitProviderChecks(ctx context.Context, req ProviderChecks
 		st, err := a.GitHub.CommitStatus(ctx, req.Issue.Repo, req.HeadSHA)
 		if err != nil {
 			return GateOutcome{}, err
+		}
+		if len(req.Ignore) > 0 {
+			st.Checks = slices.DeleteFunc(st.Checks, func(c domain.Check) bool { return slices.Contains(req.Ignore, c.Name) })
+			st.State = domain.CombineChecks(st.Checks)
 		}
 		waited := time.Since(start)
 		waiting := st.State == domain.CheckPending || (st.State == domain.CheckNone && waited < grace)

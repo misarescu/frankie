@@ -664,7 +664,7 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 func (s *Server) validateRepoCapabilities(ctx context.Context, conn store.GitConnectionRecord, fullName, baseBranch string) ([]string, error) {
 	var mergeMethod domain.MergeMethod
 	var workflowTypes []string
-	var releaseAgent bool
+	var releaseAgent, previewChecks bool
 
 	if s.Router != nil {
 		if prov, err := s.Router.ProviderForRecord(conn); err == nil {
@@ -674,6 +674,7 @@ func (s *Server) validateRepoCapabilities(ctx context.Context, conn store.GitCon
 				if pc, err := config.ParseProject(raw, math.MaxInt); err == nil {
 					mergeMethod = pc.Merge.Method
 					releaseAgent = pc.Release.Agent
+					previewChecks = len(pc.Stages) > 0 && pc.PreviewChecksMode() != config.PreviewChecksOff
 					for issueType := range pc.Workflows {
 						workflowTypes = append(workflowTypes, issueType)
 					}
@@ -681,5 +682,9 @@ func (s *Server) validateRepoCapabilities(ctx context.Context, conn store.GitCon
 			}
 		}
 	}
-	return domain.CheckProviderProjectUsage(conn.Provider, mergeMethod, workflowTypes, releaseAgent)
+	warnings, err := domain.CheckProviderProjectUsage(conn.Provider, mergeMethod, workflowTypes, releaseAgent)
+	if previewChecks && !domain.CapabilitiesFor(conn.Provider).PreviewChecks {
+		warnings = append(warnings, fmt.Sprintf("%s cannot list open change requests or set commit statuses, so previewChecks has no effect (set it to off to say so)", conn.Provider))
+	}
+	return warnings, err
 }

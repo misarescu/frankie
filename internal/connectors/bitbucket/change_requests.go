@@ -172,6 +172,17 @@ func (c *Client) CloseChangeRequest(ctx context.Context, repo string, number int
 	return c.do(ctx, http.MethodPost, fmt.Sprintf("/repositories/%s/pullrequests/%d/decline", repo, number), nil, nil)
 }
 
+// ListOpenChangeRequests is not supported: Bitbucket is deferred (M12), so
+// preview checks of change requests no run opened do not apply to it (D158).
+func (c *Client) ListOpenChangeRequests(context.Context, string) ([]domain.OpenChangeRequest, error) {
+	return nil, fmt.Errorf("bitbucket: list open pull requests: %w", domain.ErrProviderUnsupported)
+}
+
+// SetCommitStatus is not supported; see ListOpenChangeRequests.
+func (c *Client) SetCommitStatus(context.Context, string, string, string, domain.CheckState, string, string) error {
+	return fmt.Errorf("bitbucket: set a commit status: %w", domain.ErrProviderUnsupported)
+}
+
 // CommitStatus reads Bitbucket commit build statuses for sha.
 func (c *Client) CommitStatus(ctx context.Context, repo, sha string) (domain.CommitStatus, error) {
 	var resp struct {

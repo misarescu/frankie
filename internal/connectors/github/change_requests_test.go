@@ -270,3 +270,67 @@ func TestCommitStatusCheckIDs(t *testing.T) {
 		}
 	}
 }
+
+// M12 (D158): the open pull requests of a repository, with the head and
+// whether the source branch lives in a fork or a deleted one.
+func TestListOpenChangeRequests(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/o/r/pulls" || r.URL.Query().Get("state") != "open" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+		_, _ = io.WriteString(w, `[
+		  {"number":9,"html_url":"https://github.com/o/r/pull/9","title":"own","draft":true,"head":{"ref":"feat","sha":"h9","repo":{"full_name":"O/R"}},"base":{"ref":"main"}},
+		  {"number":8,"html_url":"https://github.com/o/r/pull/8","title":"fork","head":{"ref":"fix","sha":"h8","repo":{"full_name":"x/r"}},"base":{"ref":"main"}},
+		  {"number":7,"html_url":"https://github.com/o/r/pull/7","title":"gone","head":{"ref":"old","sha":"h7","repo":null},"base":{"ref":"dev"}}]`)
+	}))
+	defer srv.Close()
+	got, err := NewClient("pat", srv.URL).ListOpenChangeRequests(t.Context(), "o/r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []domain.OpenChangeRequest{
+		{Number: 9, URL: "https://github.com/o/r/pull/9", Title: "own", Branch: "feat", BaseBranch: "main", HeadSHA: "h9", Draft: true},
+		{Number: 8, URL: "https://github.com/o/r/pull/8", Title: "fork", Branch: "fix", BaseBranch: "main", HeadSHA: "h8", Fork: true},
+		{Number: 7, URL: "https://github.com/o/r/pull/7", Title: "gone", Branch: "old", BaseBranch: "dev", HeadSHA: "h7", Fork: true},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+// M12 (D158): a commit status is set with GitHub's states, a description
+// GitHub keeps, and a link; a state it has none for is refused.
+func TestSetCommitStatus(t *testing.T) {
+	var got map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/repos/o/r/statuses/abc" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+		got = nil
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+	c := NewClient("pat", srv.URL)
+	long := strings.Repeat("x", 300)
+	for state, want := range map[domain.CheckState]string{domain.CheckPending: "pending", domain.CheckSuccess: "success", domain.CheckFailure: "failure"} {
+		if err := c.SetCommitStatus(t.Context(), "o/r", "abc", domain.PreviewStatusContext, state, long, "https://frankie/runs/1"); err != nil {
+			t.Fatalf("%s: %v", state, err)
+		}
+		if got["state"] != want || got["context"] != "frankie/preview" || got["target_url"] != "https://frankie/runs/1" || len([]rune(got["description"])) != 140 {
+			t.Errorf("%s: sent %v", state, got)
+		}
+	}
+	if err := c.SetCommitStatus(t.Context(), "o/r", "abc", "ctx", domain.CheckNone, "d", ""); err == nil {
+		t.Error("a status without a state was sent")
+	}
+	if err := c.SetCommitStatus(t.Context(), "o/r", "abc", "ctx", domain.CheckPending, "d", ""); err != nil || got["target_url"] != "" {
+		t.Errorf("without a link: %v, sent %v", err, got)
+	}
+}

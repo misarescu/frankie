@@ -69,3 +69,15 @@ func TestChangeRequestsAndCommitStatus(t *testing.T) {
 		t.Fatalf("MergeChangeRequest = %q, %v", msha, err)
 	}
 }
+
+// M12 (D158): Bitbucket is deferred, so listing open change requests and
+// setting a commit status say so instead of doing something else.
+func TestPreviewChecksUnsupported(t *testing.T) {
+	c := NewClient("", "tok", "https://bitbucket.org", "http://unused")
+	if _, err := c.ListOpenChangeRequests(t.Context(), "ws/app"); !errors.Is(err, domain.ErrProviderUnsupported) {
+		t.Errorf("ListOpenChangeRequests = %v, want ErrProviderUnsupported", err)
+	}
+	if err := c.SetCommitStatus(t.Context(), "ws/app", "abc", "ctx", domain.CheckPending, "d", ""); !errors.Is(err, domain.ErrProviderUnsupported) {
+		t.Errorf("SetCommitStatus = %v, want ErrProviderUnsupported", err)
+	}
+}

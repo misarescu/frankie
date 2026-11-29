@@ -20,6 +20,12 @@ export type RunSummary = {
   ReleaseID?: string;
   ReleaseSHA?: string;
   ReleaseVersion?: string;
+  // A preview check run (D158) has no issue either; it names the change request it checks.
+  PreviewCheckID?: string;
+  PreviewCheckRepo?: string;
+  PreviewCheckNumber?: number;
+  PreviewCheckTitle?: string;
+  PreviewCheckURL?: string;
   CreatedAt: string;
   StartedAt?: string | null;
   FinishedAt?: string | null;

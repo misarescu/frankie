@@ -56,6 +56,12 @@ type Project struct {
 	// (D92). Issue labels override it: LabelNeedsMergeApproval and
 	// LabelNoMergeApproval.
 	MergeApproval string `json:"mergeApproval,omitempty"`
+	// PreviewChecks says what Frankie does with an open change request no run
+	// opened (D151, D158) when the project has a preview stage: "auto" (the
+	// default, also when empty) checks its head in a preview and sets the
+	// commit status frankie/preview; "human" waits for a person's go-ahead in
+	// the approvals inbox before it checks; "off" checks nothing.
+	PreviewChecks string `json:"previewChecks,omitempty"`
 	// Stages are where a merged commit is released, in order, and an
 	// optional preview stage for change requests before they merge (D113).
 	// ParseProject checks them alone; ValidateStages against their drivers.
@@ -115,6 +121,22 @@ func (p Project) MergeMethod() domain.MergeMethod {
 		return domain.MergeSquash
 	}
 	return p.Merge.Method
+}
+
+// Preview check settings (D151, D158).
+const (
+	PreviewChecksAuto  = "auto"
+	PreviewChecksHuman = "human"
+	PreviewChecksOff   = "off"
+)
+
+// PreviewChecksMode is how the project checks change requests no run opened:
+// auto unless it chose another.
+func (p Project) PreviewChecksMode() string {
+	if p.PreviewChecks == "" {
+		return PreviewChecksAuto
+	}
+	return p.PreviewChecks
 }
 
 // Spec approval settings and the issue labels that override them (D64).
@@ -303,6 +325,16 @@ func ParseProject(raw []byte, maxServices int) (Project, error) {
 	}
 	if p.MergeApproval != "" && p.MergeApproval != SpecApprovalRequired && p.MergeApproval != SpecApprovalOff {
 		errs = append(errs, fmt.Errorf("mergeApproval: %q must be %q or %q", p.MergeApproval, SpecApprovalRequired, SpecApprovalOff))
+	}
+	// YAML reads an unquoted off as false.
+	switch p.PreviewChecks {
+	case "true":
+		p.PreviewChecks = PreviewChecksAuto
+	case "false":
+		p.PreviewChecks = PreviewChecksOff
+	}
+	if m := p.PreviewChecks; m != "" && m != PreviewChecksAuto && m != PreviewChecksHuman && m != PreviewChecksOff {
+		errs = append(errs, fmt.Errorf("previewChecks: %q must be %q, %q or %q", m, PreviewChecksAuto, PreviewChecksHuman, PreviewChecksOff))
 	}
 	for t, name := range p.Workflows {
 		if !domain.IssueType(t).Valid() {

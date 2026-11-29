@@ -112,12 +112,16 @@ type RemoteRepository struct {
 // ProviderCapabilities describes what a git provider supports so save-time
 // validation and the UI can flag missing features (M11).
 type ProviderCapabilities struct {
-	SubIssues         bool          `json:"sub_issues"`
-	IssueDependencies bool          `json:"issue_dependencies"`
-	Releases          bool          `json:"releases"`
-	ProviderChecks    bool          `json:"provider_checks"`
-	MergeMethods      []MergeMethod `json:"merge_methods"`
-	Notes             []string      `json:"notes,omitempty"`
+	SubIssues         bool `json:"sub_issues"`
+	IssueDependencies bool `json:"issue_dependencies"`
+	Releases          bool `json:"releases"`
+	ProviderChecks    bool `json:"provider_checks"`
+	// PreviewChecks: the provider lists open change requests and takes commit
+	// statuses, which the preview checks of change requests no run opened
+	// need (D158).
+	PreviewChecks bool          `json:"preview_checks"`
+	MergeMethods  []MergeMethod `json:"merge_methods"`
+	Notes         []string      `json:"notes,omitempty"`
 }
 
 // CapabilitiesFor returns the capabilities of provider p.
@@ -129,6 +133,7 @@ func CapabilitiesFor(p GitProviderKind) ProviderCapabilities {
 			IssueDependencies: true,
 			Releases:          true,
 			ProviderChecks:    true,
+			PreviewChecks:     true,
 			MergeMethods:      []MergeMethod{MergeSquash, MergeRebase, MergeCommit},
 		}
 	case GitProviderGitLab:
@@ -137,6 +142,7 @@ func CapabilitiesFor(p GitProviderKind) ProviderCapabilities {
 			IssueDependencies: true,
 			Releases:          true,
 			ProviderChecks:    true,
+			PreviewChecks:     true,
 			MergeMethods:      []MergeMethod{MergeSquash, MergeRebase, MergeCommit},
 			Notes:             []string{"GitLab epics live on groups rather than repository sub-issues; issue blockers sync via issue links."},
 		}

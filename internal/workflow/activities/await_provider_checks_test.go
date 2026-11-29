@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -143,6 +144,66 @@ func TestAwaitProviderChecksFeedback(t *testing.T) {
 	var d domain.ProviderChecksDetails
 	if len(results) != 1 || json.Unmarshal(results[0].Details, &d) != nil || len(d.Checks) != 2 || d.Checks[0].Log != log || d.Checks[1].Log != "" {
 		t.Errorf("recorded checks = %+v", d.Checks)
+	}
+}
+
+// M12 (D158): a preview check sets the frankie/preview status pending on the
+// head it waits for, so it leaves that status out of the wait; without that it
+// would wait for itself. Another status stays in the wait.
+func TestAwaitProviderChecksIgnore(t *testing.T) {
+	status := func(statuses string) *github.Client {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/check-runs"):
+				_, _ = io.WriteString(w, `{"total_count":0,"check_runs":[]}`)
+			case strings.HasSuffix(r.URL.Path, "/status"):
+				_, _ = io.WriteString(w, `{"statuses":`+statuses+`}`)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		return github.NewClient("pat", srv.URL)
+	}
+	own := `[{"context":"frankie/preview","state":"pending"}]`
+	for _, tt := range []struct {
+		name     string
+		statuses string
+		ignore   []string
+		passed   bool
+		inconcl  bool
+		summary  string
+	}{
+		{"its own pending status is not CI", own, []string{domain.PreviewStatusContext}, true, false, "the repo has no CI checks on this commit"},
+		{"without ignoring it waits for itself", own, nil, false, true, "the repo's CI did not finish within 60ms"},
+		{"another pending status is waited for", `[{"context":"ci/legacy","state":"pending"}]`, []string{domain.PreviewStatusContext}, false, true, "the repo's CI did not finish within 60ms"},
+		{"a failed status is still failed", `[{"context":"frankie/preview","state":"pending"},{"context":"ci/legacy","state":"failure"}]`, []string{domain.PreviewStatusContext}, false, false, "the repo's CI failed: ci/legacy"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newQueueActivityFixture(t)
+			f.a.GitHub = status(tt.statuses)
+			id := f.step(t, "ci", domain.StepGate)
+			v, err := activityEnv(f.a).ExecuteActivity(f.a.AwaitProviderChecks, ProviderChecksRequest{Issue: f.in, StepRunID: id, HeadSHA: queuedHead,
+				Timeout: 60 * time.Millisecond, Grace: 30 * time.Millisecond, Poll: 5 * time.Millisecond, Ignore: tt.ignore})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out GateOutcome
+			_ = v.Get(&out)
+			if out.Passed != tt.passed || out.Inconclusive != tt.inconcl || out.Summary != tt.summary {
+				t.Errorf("outcome = %+v", out)
+			}
+			results, _ := f.a.Store.ListGateResultsForRun(t.Context(), uuid.MustParse(f.run.RunID))
+			var d domain.ProviderChecksDetails
+			if len(results) != 1 || json.Unmarshal(results[0].Details, &d) != nil {
+				t.Fatalf("results = %+v", results)
+			}
+			for _, c := range d.Checks {
+				if slices.Contains(tt.ignore, c.Name) {
+					t.Errorf("the recorded checks hold the ignored %s", c.Name)
+				}
+			}
+		})
 	}
 }
 

@@ -117,3 +117,48 @@ func TestRouterDispatchesAcrossProvidersAndFallbackRepo(t *testing.T) {
 		t.Fatalf("Upstream auth = (%q, %q, %v)", u, p, ok)
 	}
 }
+
+// M12 (D158): the preview checks' two calls reach the repository's own
+// connection: GitLab's for a GitLab project.
+func TestRouterDispatchesPreviewCheckCalls(t *testing.T) {
+	ctx := t.Context()
+	st := storetest.New(t)
+	box, err := secrets.NewBox([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var posted string
+	glSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.EscapedPath() == "/projects/grp%2Fsvc/merge_requests":
+			_, _ = w.Write([]byte(`[{"iid":4,"web_url":"https://gitlab.example.com/grp/svc/-/merge_requests/4","title":"t","sha":"h4","source_branch":"f","target_branch":"main","source_project_id":1,"target_project_id":1}]`))
+		case r.Method == http.MethodPost && r.URL.EscapedPath() == "/projects/grp%2Fsvc/statuses/h4":
+			posted = r.URL.Path
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer glSrv.Close()
+	enc, _ := box.Encrypt([]byte("gl-tok"))
+	conn, err := st.CreateGitConnection(ctx, store.NewGitConnection{Name: "GL", Provider: domain.GitProviderGitLab, AuthType: domain.AuthTypeToken,
+		BaseURL: "https://gitlab.example.com", APIURL: glSrv.URL, EncryptedCredential: enc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateRepositoryWithProject(ctx, store.NewRepository{ConnectionID: conn.ID, FullName: "grp/svc", BaseBranch: "main", ProjectKeyPrefix: "svc"}); err != nil {
+		t.Fatal(err)
+	}
+	r := New(st, box, nil)
+	crs, err := r.ListOpenChangeRequests(ctx, "grp/svc")
+	if err != nil || len(crs) != 1 || crs[0].Number != 4 || crs[0].HeadSHA != "h4" || crs[0].Fork {
+		t.Fatalf("ListOpenChangeRequests = %+v, %v", crs, err)
+	}
+	if err := r.SetCommitStatus(ctx, "grp/svc", "h4", domain.PreviewStatusContext, domain.CheckSuccess, "ok", ""); err != nil || posted == "" {
+		t.Fatalf("SetCommitStatus: %v (posted %q)", err, posted)
+	}
+	if _, err := r.ListOpenChangeRequests(ctx, "not/registered"); err == nil {
+		t.Error("an unregistered repository was listed")
+	}
+}

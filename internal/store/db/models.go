@@ -164,6 +164,24 @@ type IssueSpecEdit struct {
 	CreatedAt time.Time
 }
 
+type PreviewCheck struct {
+	ID                 uuid.UUID
+	Repo               string
+	Number             int32
+	ChangeRequestUrl   string
+	Title              string
+	Branch             string
+	BaseBranch         string
+	HeadSha            string
+	Status             string
+	Summary            string
+	PreviewUrl         string
+	TemporalWorkflowID string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	FinishedAt         *time.Time
+}
+
 type Project struct {
 	ID              uuid.UUID
 	Name            string
@@ -263,6 +281,7 @@ type Run struct {
 	UpdatedAt          time.Time
 	TemporalRunID      *string
 	ReleaseID          *uuid.UUID
+	PreviewCheckID     *uuid.UUID
 }
 
 type Session struct {

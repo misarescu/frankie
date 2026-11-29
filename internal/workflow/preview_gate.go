@@ -69,7 +69,7 @@ func (it *interpreter) previewGate(ctx workflow.Context, pc int, s config.Step) 
 	}
 	req := activities.PreviewRequest{Issue: it.in.Issue, RunID: it.run.RunID, StepRunID: stepRunID, Branch: it.session.Branch,
 		HeadSHA: head, ChangeRequestURL: it.changeRequest, Stage: *stage}
-	d := it.checkPreview(ctx, &req)
+	d := checkPreview(ctx, &req)
 	var outcome activities.GateOutcome
 	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), it.a.FinishPreview,
 		activities.PreviewResult{StepRunID: stepRunID, Details: d}).Get(ctx, &outcome)
@@ -91,13 +91,16 @@ func (it *interpreter) previewJudge(ctx workflow.Context, pc int, s config.Step,
 }
 
 // checkPreview deploys the head as a preview, waits until it runs it,
-// verifies it and removes it, and says what it found. Any step that cannot
+// verifies it and removes it, and says what it found. The preview gate of an
+// issue's run and the preview check of a change request no run opened (D158)
+// both run it, so they cannot drift apart. Any step that cannot
 // complete makes the check inconclusive; the preview is removed whenever it
 // was published, even when the run is canceled meanwhile.
-func (it *interpreter) checkPreview(ctx workflow.Context, req *activities.PreviewRequest) domain.PreviewDetails {
+func checkPreview(ctx workflow.Context, req *activities.PreviewRequest) domain.PreviewDetails {
+	var a *activities.Activities
 	d := domain.PreviewDetails{Stage: req.Stage.Name, SHA: req.HeadSHA}
 	var pub activities.PreviewPublished
-	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, previewOptions), it.a.PublishPreview, *req).Get(ctx, &pub); err != nil {
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, previewOptions), a.PublishPreview, *req).Get(ctx, &pub); err != nil {
 		d.Summary, d.Inconclusive = "deploying the preview failed: "+err.Error(), true
 		return d
 	}
@@ -109,7 +112,7 @@ func (it *interpreter) checkPreview(ctx workflow.Context, req *activities.Previe
 	}
 
 	var st activities.StageStatus
-	switch err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, awaitOptions), it.a.AwaitPreview, *req).Get(ctx, &st); {
+	switch err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, awaitOptions), a.AwaitPreview, *req).Get(ctx, &st); {
 	case err != nil:
 		d.Summary, d.Inconclusive = "waiting for the preview failed: "+err.Error(), true
 	case !st.Ready:
@@ -117,7 +120,7 @@ func (it *interpreter) checkPreview(ctx workflow.Context, req *activities.Previe
 	default:
 		d.Ran = true
 		var v activities.Verification
-		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, verifyOptions), it.a.VerifyPreview, *req).Get(ctx, &v); err != nil {
+		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, verifyOptions), a.VerifyPreview, *req).Get(ctx, &v); err != nil {
 			d.Summary, d.Inconclusive = "verifying the preview failed: "+err.Error(), true
 			break
 		}
@@ -127,7 +130,7 @@ func (it *interpreter) checkPreview(ctx workflow.Context, req *activities.Previe
 
 	remove, cancel := workflow.NewDisconnectedContext(ctx)
 	defer cancel()
-	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(remove, removeOptions), it.a.RemovePreview, *req).Get(remove, nil); err != nil {
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(remove, removeOptions), a.RemovePreview, *req).Get(remove, nil); err != nil {
 		d.RemoveError = err.Error()
 	} else {
 		d.Removed = true

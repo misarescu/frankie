@@ -55,7 +55,10 @@ type Run struct {
 	IssueID uuid.UUID
 	// ReleaseID is the release whose agent the run runs (D129); uuid.Nil for
 	// an issue's run.
-	ReleaseID          uuid.UUID
+	ReleaseID uuid.UUID
+	// PreviewCheckID is the preview check the run is the subject of (D158);
+	// uuid.Nil for an issue's or a release's run.
+	PreviewCheckID     uuid.UUID
 	WorkflowSnapshot   json.RawMessage // definition snapshotted at start (invariant 4)
 	WorkflowVersion    string
 	TemporalWorkflowID string // stable per issue, reused by reruns

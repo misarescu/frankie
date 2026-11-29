@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/misarescu/frankie/internal/domain"
 )
@@ -87,6 +88,79 @@ func (c *Client) CloseChangeRequest(ctx context.Context, repo string, number int
 		}
 	}
 	return c.do(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/pulls/%d", repo, number), map[string]string{"state": "closed"}, nil)
+}
+
+// maxListPages bounds the open pull requests read for one repository (100 per
+// page); a repository with more open ones is checked for the newest.
+const maxListPages = 10
+
+// ListOpenChangeRequests lists the open pull requests of repo, newest first,
+// with what the preview checks need: the head, and whether the source branch
+// is in another repository (D158).
+func (c *Client) ListOpenChangeRequests(ctx context.Context, repo string) ([]domain.OpenChangeRequest, error) {
+	var out []domain.OpenChangeRequest
+	for page := 1; page <= maxListPages; page++ {
+		var prs []struct {
+			Number  int    `json:"number"`
+			HTMLURL string `json:"html_url"`
+			Title   string `json:"title"`
+			Draft   bool   `json:"draft"`
+			Head    struct {
+				Ref  string `json:"ref"`
+				SHA  string `json:"sha"`
+				Repo *struct {
+					FullName string `json:"full_name"`
+				} `json:"repo"`
+			} `json:"head"`
+			Base struct {
+				Ref string `json:"ref"`
+			} `json:"base"`
+		}
+		q := url.Values{"state": {"open"}, "sort": {"created"}, "direction": {"desc"}, "per_page": {"100"}, "page": {fmt.Sprint(page)}}
+		if err := c.do(ctx, http.MethodGet, "/repos/"+repo+"/pulls?"+q.Encode(), nil, &prs); err != nil {
+			return nil, err
+		}
+		for _, p := range prs {
+			// A deleted fork has no repo; it is not this repository's branch either.
+			fork := p.Head.Repo == nil || !strings.EqualFold(p.Head.Repo.FullName, repo)
+			out = append(out, domain.OpenChangeRequest{Number: p.Number, URL: p.HTMLURL, Title: p.Title, Branch: p.Head.Ref,
+				BaseBranch: p.Base.Ref, HeadSHA: p.Head.SHA, Fork: fork, Draft: p.Draft})
+		}
+		if len(prs) < 100 {
+			break
+		}
+	}
+	return out, nil
+}
+
+// maxStatusDescription is the longest description GitHub keeps for a commit
+// status.
+const maxStatusDescription = 140
+
+// SetCommitStatus sets the commit status context of sha in repo (D158): a
+// commit status rather than a check run, since a personal access token cannot
+// create check runs and branch protection can require a status. Setting the
+// same status again changes nothing.
+func (c *Client) SetCommitStatus(ctx context.Context, repo, sha, statusContext string, state domain.CheckState, description, targetURL string) error {
+	var gh string
+	switch state {
+	case domain.CheckPending:
+		gh = "pending"
+	case domain.CheckSuccess:
+		gh = "success"
+	case domain.CheckFailure:
+		gh = "failure"
+	default:
+		return fmt.Errorf("github: commit status of %s: state %q is not pending, success or failure", sha, state)
+	}
+	if r := []rune(description); len(r) > maxStatusDescription {
+		description = string(r[:maxStatusDescription-1]) + "…"
+	}
+	body := map[string]string{"state": gh, "context": statusContext, "description": description}
+	if targetURL != "" {
+		body["target_url"] = targetURL
+	}
+	return c.do(ctx, http.MethodPost, "/repos/"+repo+"/statuses/"+url.PathEscape(sha), body, nil)
 }
 
 // maxCheckPages bounds the check or workflow runs read for one commit (100 per page).

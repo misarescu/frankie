@@ -160,6 +160,63 @@ func (c *Client) CloseChangeRequest(ctx context.Context, repo string, number int
 	return c.do(ctx, http.MethodPut, fmt.Sprintf("%s/merge_requests/%d", projectPath(repo), number), map[string]string{"state_event": "close"}, nil)
 }
 
+// maxListPages bounds the open merge requests read for one project (100 per
+// page); a project with more open ones is checked for the newest.
+const maxListPages = 10
+
+// ListOpenChangeRequests lists the open merge requests of repo, newest first,
+// with what the preview checks need: the head, and whether the source branch
+// is in another project (D158).
+func (c *Client) ListOpenChangeRequests(ctx context.Context, repo string) ([]domain.OpenChangeRequest, error) {
+	var out []domain.OpenChangeRequest
+	for page := 1; page <= maxListPages; page++ {
+		var mrs []struct {
+			IID             int    `json:"iid"`
+			WebURL          string `json:"web_url"`
+			Title           string `json:"title"`
+			Draft           bool   `json:"draft"`
+			SHA             string `json:"sha"`
+			SourceBranch    string `json:"source_branch"`
+			TargetBranch    string `json:"target_branch"`
+			SourceProjectID int64  `json:"source_project_id"`
+			TargetProjectID int64  `json:"target_project_id"`
+		}
+		q := url.Values{"state": {"opened"}, "order_by": {"created_at"}, "sort": {"desc"}, "per_page": {"100"}, "page": {fmt.Sprint(page)}}
+		if err := c.do(ctx, http.MethodGet, projectPath(repo)+"/merge_requests?"+q.Encode(), nil, &mrs); err != nil {
+			return nil, err
+		}
+		for _, m := range mrs {
+			out = append(out, domain.OpenChangeRequest{Number: m.IID, URL: m.WebURL, Title: m.Title, Branch: m.SourceBranch,
+				BaseBranch: m.TargetBranch, HeadSHA: m.SHA, Fork: m.SourceProjectID != m.TargetProjectID, Draft: m.Draft})
+		}
+		if len(mrs) < 100 {
+			break
+		}
+	}
+	return out, nil
+}
+
+// SetCommitStatus sets the commit status name of sha in repo (D158). Setting
+// the same state again changes nothing.
+func (c *Client) SetCommitStatus(ctx context.Context, repo, sha, name string, state domain.CheckState, description, targetURL string) error {
+	var gl string
+	switch state {
+	case domain.CheckPending:
+		gl = "running"
+	case domain.CheckSuccess:
+		gl = "success"
+	case domain.CheckFailure:
+		gl = "failed"
+	default:
+		return fmt.Errorf("gitlab: commit status of %s: state %q is not pending, success or failure", sha, state)
+	}
+	body := map[string]string{"state": gl, "name": name, "description": description}
+	if targetURL != "" {
+		body["target_url"] = targetURL
+	}
+	return c.do(ctx, http.MethodPost, projectPath(repo)+"/statuses/"+url.PathEscape(sha), body, nil)
+}
+
 // CommitStatus reports the combined pipeline job and commit status for sha.
 func (c *Client) CommitStatus(ctx context.Context, repo, sha string) (domain.CommitStatus, error) {
 	var checks []domain.Check

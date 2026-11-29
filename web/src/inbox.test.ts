@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Approval } from "./approvals";
-import { emptyInbox, gateTitle, inboxCounts, inboxItems, isProtected, ofKind, releaseGateSHA, releaseOf } from "./inbox";
+import { emptyInbox, gateTitle, inboxCounts, inboxItems, isProtected, ofKind, previewGateNumber, releaseGateSHA, releaseOf } from "./inbox";
 import type { Question } from "./questions";
 import type { Spec } from "./specs";
 
@@ -55,6 +55,18 @@ test("a gate's title says what it asks", () => {
   expect(gateTitle(gate({ reason: "Merge approval required", step: "merge-approval" }))).toBe("The merge-approval gate of vfy-6");
   expect(gateTitle(gate({ issue_key: "release-fedcba9", step: "production" }))).toBe("Deploy fedcba9 to production");
   expect(gateTitle(gate({ issue_key: "release-fedcba9", step: "production" }), "v0.2.0")).toBe("Deploy v0.2.0 to production");
+});
+
+// M12 (D151, D158): a preview check's gate names its change request, not an issue or a release.
+test("a preview check's gate is told apart from an issue's and a release's", () => {
+  const check = gate({ issue_key: "preview-7", issue_title: "o/r#7 Add shelves", step: "approve" });
+  expect(previewGateNumber(check)).toBe(7);
+  expect(releaseGateSHA(check)).toBeUndefined();
+  expect(previewGateNumber(gate({}))).toBeUndefined();
+  expect(previewGateNumber(gate({ issue_key: "release-fedcba9" }))).toBeUndefined();
+  expect(previewGateNumber(gate({ issue_key: "preview-x" }))).toBeUndefined();
+  expect(gateTitle(check)).toBe("Check o/r#7 Add shelves in a preview");
+  expect(releaseOf(check, [], [{ id: "rel-1", sha: "fedcba9876", repo: "o/r" }])).toBeUndefined();
 });
 
 test("an empty inbox says what would appear, per kind", () => {

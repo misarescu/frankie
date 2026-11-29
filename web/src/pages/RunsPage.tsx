@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { AlertTriangleIcon, HistoryIcon, PackageIcon } from "lucide-react";
+import { AlertTriangleIcon, GitPullRequestIcon, HistoryIcon, PackageIcon } from "lucide-react";
 import { releasesQuery, runsQuery } from "@/api/queries";
 import { AppLink } from "@/components/app/AppLink";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
@@ -18,7 +18,7 @@ import type { RunSummary } from "@/events";
 import { ago, formatWhen, shortID } from "@/format";
 import { paths, type RunsFilter } from "@/paths";
 import { releaseName } from "@/releases";
-import { filterRuns, projectRuns } from "@/runs";
+import { filterRuns, previewCheckName, projectRuns } from "@/runs";
 import { usd } from "@/steps";
 import { cn } from "@/lib/utils";
 
@@ -62,7 +62,7 @@ export function RunsPage() {
   if (!runs.data) return <div className="space-y-5">{header}<ErrorState error={runs.error} what="the runs" onRetry={() => void runs.refetch()} /></div>;
 
   const releaseIDs = new Set(releases.data?.map((r) => r.id));
-  const mine = projectRuns(runs.data, project.key_prefix, releaseIDs);
+  const mine = projectRuns(runs.data, project.key_prefix, releaseIDs, project.name);
   const shown = filterRuns(mine, status);
   const filterName = filters.find((f) => f.value === status)?.label.toLowerCase();
 
@@ -129,6 +129,17 @@ function RunsTable({ runs }: { runs: RunSummary[] }) {
                         release <span className="mono text-[12.5px]">{releaseName({ sha: r.ReleaseSHA ?? "", version: r.ReleaseVersion })}</span>
                       </AppLink>
                       <span className="whitespace-nowrap text-muted-fg"> · the release agent</span>
+                    </span>
+                  </span>
+                ) : r.PreviewCheckID ? (
+                  <span className="flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]">
+                    <GitPullRequestIcon className="mt-0.5 size-3.5 shrink-0 text-muted-fg" />
+                    <span className="min-w-0">
+                      {r.PreviewCheckURL
+                        ? <a href={r.PreviewCheckURL} target="_blank" rel="noreferrer" className="text-primary hover:underline">{previewCheckName(r)}</a>
+                        : <span className="mono text-[12.5px]">{previewCheckName(r)}</span>}
+                      {r.PreviewCheckTitle && <span> {r.PreviewCheckTitle}</span>}
+                      <span className="whitespace-nowrap text-muted-fg"> · preview check</span>
                     </span>
                   </span>
                 ) : (

@@ -34,6 +34,13 @@ type Provider interface {
 	MergeChangeRequest(ctx context.Context, repo string, number int, req domain.MergeRequest) (string, error)
 	CloseChangeRequest(ctx context.Context, repo string, number int, comment string) error
 	CommitStatus(ctx context.Context, repo, sha string) (domain.CommitStatus, error)
+	// ListOpenChangeRequests lists the open change requests of repo, newest
+	// first, and SetCommitStatus sets the status context of sha (pending,
+	// success or failure) with a description and a link: the preview checks
+	// of change requests no run opened use both (D158). A provider that has
+	// neither returns domain.ErrProviderUnsupported.
+	ListOpenChangeRequests(ctx context.Context, repo string) ([]domain.OpenChangeRequest, error)
+	SetCommitStatus(ctx context.Context, repo, sha, statusContext string, state domain.CheckState, description, targetURL string) error
 	CheckLog(ctx context.Context, repo string, check domain.Check, limits domain.CILogLimits) (string, error)
 	ResolveRef(ctx context.Context, repo, ref string) (string, error)
 	BranchHead(ctx context.Context, repo, branch string) (sha string, found bool, err error)

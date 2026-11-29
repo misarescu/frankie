@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	enumspb "go.temporal.io/api/enums/v1"
+	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	tlog "go.temporal.io/sdk/log"
@@ -26,6 +27,7 @@ import (
 	"github.com/misarescu/frankie/internal/images"
 	"github.com/misarescu/frankie/internal/intake"
 	"github.com/misarescu/frankie/internal/mergequeue"
+	"github.com/misarescu/frankie/internal/previewcheck"
 	"github.com/misarescu/frankie/internal/scheduler"
 	"github.com/misarescu/frankie/internal/snapshot"
 	"github.com/misarescu/frankie/internal/store"
@@ -83,6 +85,38 @@ func (t temporalStarter) StartIssueRun(ctx context.Context, in activities.IssueR
 		WorkflowIDConflictPolicy: enumspb.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING,
 		WorkflowIDReusePolicy:    enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE,
 	}, wf, arg)
+	return err
+}
+
+// previewCheckStarter runs the PreviewCheck workflow of one head of a change
+// request no run opened (D158). The ID names the head, so a newer head is
+// another workflow and an old one is canceled, not reused.
+type previewCheckStarter struct{ c client.Client }
+
+func (s previewCheckStarter) StartPreviewCheck(ctx context.Context, in activities.PreviewCheckInput) error {
+	_, err := s.c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
+		ID:                       activities.PreviewCheckWorkflowID(in.Repo, in.Number, in.HeadSHA),
+		TaskQueue:                workflow.TaskQueue,
+		WorkflowIDConflictPolicy: enumspb.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING,
+		WorkflowIDReusePolicy:    enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
+	}, workflow.PreviewCheck, in)
+	var started *serviceerror.WorkflowExecutionAlreadyStarted
+	if errors.As(err, &started) {
+		return nil // this head was checked before
+	}
+	return err
+}
+
+func (s previewCheckStarter) CancelPreviewCheck(ctx context.Context, workflowID string) error {
+	err := s.c.CancelWorkflow(ctx, workflowID, "")
+	var notFound *serviceerror.NotFound
+	var already *serviceerror.CancellationAlreadyRequested
+	switch {
+	case errors.As(err, &notFound):
+		return previewcheck.ErrNotRunning
+	case errors.As(err, &already):
+		return nil
+	}
 	return err
 }
 
@@ -209,6 +243,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	w.RegisterWorkflow(workflow.Refine)
 	w.RegisterWorkflow(workflow.MergeQueue)
 	w.RegisterWorkflow(workflow.Release)
+	w.RegisterWorkflow(workflow.PreviewCheck)
 	var egressSigner *egress.Signer
 	if cfg.EgressProjectAllow {
 		if egressSigner, err = egress.NewSigner(cfg.EgressKey); err != nil {
@@ -216,7 +251,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 		}
 	}
 	acts := &activities.Activities{Store: st, Kube: cfg.Kube, Gateway: gw, Signer: signer, GitHub: prov, Toolchain: toolchain, Agent: cfg.Agent, Gate: cfg.Gate, Services: cfg.Services,
-		Egress: egressSigner, Queue: c, TaskQueue: workflow.TaskQueue, IntakeLabel: cfg.IntakeLabel, Hints: hintBus, Log: log.With("component", "activities")}
+		Egress: egressSigner, Queue: c, TaskQueue: workflow.TaskQueue, IntakeLabel: cfg.IntakeLabel, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
 	// Stages that verify with e2e-suite run the project's suite in a gate pod (D116).
 	acts.Verifier = activities.SuiteVerifier{A: acts}
 	// Release drivers run in-process (D109): flux commits to a stage's GitOps
@@ -235,6 +270,21 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	mw := &mergequeue.Watcher{Store: st, Source: prov, Interval: max(cfg.PollInterval, 10*time.Second), Hints: hintBus,
 		Log: log.With("component", "mergequeue")}
 	go mw.Run(ctx)
+	// Open change requests no run opened are checked in a preview (D151, D158).
+	pc := &previewcheck.Poller{Store: st, Source: prov, Files: prov, Drivers: acts.Drivers, Starter: previewCheckStarter{c: c},
+		Interval: max(cfg.PollInterval, 30*time.Second), Log: log.With("component", "previewcheck"),
+		ListRepos: func(ctx context.Context) ([]previewcheck.Repo, error) {
+			active, err := st.ListActiveProjectRepos(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]previewcheck.Repo, 0, len(active))
+			for _, a := range active {
+				out = append(out, previewcheck.Repo{Name: a.FullName, BaseBranch: a.BaseBranch, Provider: a.Provider})
+			}
+			return out, nil
+		}}
+	go pc.Run(ctx)
 	closer := &intake.Closer{Store: st, Source: prov, Interval: max(cfg.PollInterval, 10*time.Second),
 		Log: log.With("component", "closer")}
 	go closer.Run(ctx)

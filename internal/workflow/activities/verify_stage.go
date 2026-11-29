@@ -31,6 +31,11 @@ type VerifyRequest struct {
 	Branch   string `json:",omitempty"`
 	RunID    string `json:",omitempty"`
 	IssueKey string `json:",omitempty"`
+	// For a release with feature flags (D162): Flags are their keys and
+	// FlagState is domain.FlagsOff or domain.FlagsOn, what the stage serves
+	// them as while the suite runs. Both are empty for a release without.
+	Flags     []string `json:",omitempty"`
+	FlagState string   `json:",omitempty"`
 }
 
 // Verification is a verifier's result. Failures name the failed tests and the
@@ -57,25 +62,31 @@ type TestFailure struct {
 func (a *Activities) VerifyStage(ctx context.Context, req StageRequest) (Verification, error) {
 	if req.Stage.Verify == "" {
 		v := Verification{Passed: true, Summary: "not verified"}
-		a.recordVerification(ctx, req.DeploymentID, v)
+		a.recordVerification(ctx, req.DeploymentID, v, "")
 		return v, nil
 	}
 	if a.Verifier == nil {
 		return Verification{}, temporal.NewNonRetryableApplicationError("no verifier for "+req.Stage.Verify, "config", nil)
 	}
-	v, err := a.Verifier.Verify(ctx, VerifyRequest{ReleaseID: req.ReleaseID, DeploymentID: req.DeploymentID, Repo: req.Repo,
-		BaseBranch: req.BaseBranch, SHA: req.SHA, Stage: req.Stage.Name, Kind: req.Stage.Verify, URL: req.Stage.URL})
+	vr := VerifyRequest{ReleaseID: req.ReleaseID, DeploymentID: req.DeploymentID, Repo: req.Repo,
+		BaseBranch: req.BaseBranch, SHA: req.SHA, Stage: req.Stage.Name, Kind: req.Stage.Verify, URL: req.Stage.URL}
+	if req.FlagState != "" && req.Stage.Flags != nil {
+		vr.Flags, vr.FlagState = req.Stage.Flags.Keys, req.FlagState
+	}
+	v, err := a.Verifier.Verify(ctx, vr)
 	if err != nil {
 		return Verification{}, fmt.Errorf("verify %s: %w", req.Stage.Name, err)
 	}
-	a.recordVerification(ctx, req.DeploymentID, v)
+	a.recordVerification(ctx, req.DeploymentID, v, vr.FlagState)
 	return v, nil
 }
 
 // recordVerification keeps the verification on its deployment for the
 // releases page (D130). A failure to keep it is logged: the release goes on
-// with the verification it has, rather than running the check again.
-func (a *Activities) recordVerification(ctx context.Context, deploymentID string, v Verification) {
+// with the verification it has, rather than running the check again. A
+// verification in a flag state (D162) is kept with the others of the
+// deployment.
+func (a *Activities) recordVerification(ctx context.Context, deploymentID string, v Verification, flagState string) {
 	id, err := uuid.Parse(deploymentID)
 	if err != nil || a.Store == nil {
 		return
@@ -84,7 +95,13 @@ func (a *Activities) recordVerification(ctx context.Context, deploymentID string
 	if len(v.Failures) > 0 {
 		rec.Failures = PreviewFailures(v.Failures)
 	}
-	if _, err := a.Store.SetDeploymentVerification(ctx, id, rec); err != nil {
+	if flagState != "" {
+		rec.FlagState = flagState
+		_, err = a.Store.AddDeploymentFlagVerification(ctx, id, rec)
+	} else {
+		_, err = a.Store.SetDeploymentVerification(ctx, id, rec)
+	}
+	if err != nil {
 		a.Log.Warn("record a deployment's verification", "deployment", id, "error", err)
 	}
 }

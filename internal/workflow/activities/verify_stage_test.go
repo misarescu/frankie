@@ -27,7 +27,7 @@ func TestVerifyStage(t *testing.T) {
 		t.Errorf("recorded verification = %+v, want the failed one", rec)
 	}
 	want := VerifyRequest{ReleaseID: req.ReleaseID, DeploymentID: req.DeploymentID, Repo: relRepo, SHA: relSHA, Stage: "staging", Kind: "e2e-suite", URL: "https://goodreads-stg.example.ts.net"}
-	if len(f.asked) != 1 || f.asked[0] != want {
+	if len(f.asked) != 1 || !reflect.DeepEqual(f.asked[0], want) {
 		t.Errorf("verifier asked %+v, want %+v", f.asked, want)
 	}
 

@@ -174,15 +174,7 @@ func deployStage(ctx workflow.Context, req activities.StageRequest) (status doma
 		}
 	}
 	if reason == "" {
-		var v activities.Verification
-		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, verifyOptions), a.VerifyStage, req).Get(ctx, &v); err != nil {
-			reason = "verification could not run: " + err.Error()
-		} else if !v.Passed && v.Inconclusive {
-			// Not a judgement of the release: the stage failed, no bug (D116).
-			reason = "verification could not judge the release: " + v.Summary
-		} else if !v.Passed {
-			reason, failed = "verification failed: "+v.Summary, &v
-		}
+		reason, failed = verifyStage(ctx, &req)
 	}
 	if reason == "" {
 		if err := workflow.ExecuteActivity(short, a.EndDeployment, activities.EndDeploymentRequest{DeploymentID: req.DeploymentID, Succeeded: true}).Get(ctx, nil); err != nil {
@@ -195,6 +187,9 @@ func deployStage(ctx workflow.Context, req activities.StageRequest) (status doma
 	_ = workflow.ExecuteActivity(short, a.EndDeployment, activities.EndDeploymentRequest{DeploymentID: req.DeploymentID, Reason: reason}).Get(ctx, nil)
 	if !req.Stage.Rollback {
 		return domain.ReleaseFailed, reason, failed
+	}
+	if why := rollbackStageFlags(ctx, req); why != "" {
+		reason += "; " + why
 	}
 	if err := workflow.ExecuteActivity(short, a.RollbackStage, req).Get(ctx, nil); err != nil {
 		return domain.ReleaseFailed, reason + "; rolling back failed: " + err.Error(), failed

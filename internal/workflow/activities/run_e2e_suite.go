@@ -101,8 +101,14 @@ func (v SuiteVerifier) Verify(ctx context.Context, req VerifyRequest) (Verificat
 	env["E2E_RESULTS"] = path.Join(sandbox.GateRepoDir, cfg.E2E.ResultsPath())
 	env["E2E_STAGE"] = req.Stage
 	env["E2E_COMMIT"] = req.SHA
-
 	name := "e2e-" + req.Stage + "-" + strings.ReplaceAll(depID.String(), "-", "")[20:]
+	if len(req.Flags) > 0 && req.FlagState != "" {
+		// The release's flags are in this state at the stage (D162); a
+		// verification in each state runs one after the other, in its own pod.
+		env["E2E_FLAG_STATE"] = req.FlagState
+		env["E2E_FLAGS"] = strings.Join(req.Flags, ",")
+		name += "-" + req.FlagState
+	}
 	pod, err := sandbox.GatePod(sandbox.GatePodSpec{
 		Name: name, Namespace: a.Agent.Namespace, Image: image,
 		RuntimeClassName: a.Agent.RuntimeClass, ServiceAccountName: a.Agent.ServiceAccount,

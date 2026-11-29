@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -58,6 +60,88 @@ func (s *Store) GetFlag(ctx context.Context, projectID uuid.UUID, key domain.Fla
 		return domain.Flag{}, mapErr("get flag", err)
 	}
 	return flagFromRow(row), nil
+}
+
+// GetFlagByID returns a flag by its ID.
+func (s *Store) GetFlagByID(ctx context.Context, id uuid.UUID) (domain.Flag, error) {
+	row, err := s.q.GetFlagByID(ctx, id)
+	if err != nil {
+		return domain.Flag{}, mapErr("get flag", err)
+	}
+	return flagFromRow(row), nil
+}
+
+// SetFlagState records where a rollout step moved the flag (D161): its state
+// and, in the percentage state, its percentage. It clears what held the
+// rollout, and stamps AtFullSince once when the flag reaches full, which
+// starts its cleanup clock (D154); a flag below full has none. Setting the
+// state it has changes nothing, so a retry is harmless.
+func (s *Store) SetFlagState(ctx context.Context, id uuid.UUID, state domain.RolloutState, percentage int) (domain.Flag, error) {
+	switch {
+	case !state.Valid():
+		return domain.Flag{}, fmt.Errorf("store: set flag state: %q is not a rollout state", state)
+	case (state == domain.RolloutPercentage) != (percentage > 0) || percentage < 0 || percentage > 99:
+		return domain.Flag{}, fmt.Errorf("store: set flag state: %d%% does not go with %s", percentage, state)
+	}
+	row, err := s.q.SetFlagState(ctx, db.SetFlagStateParams{ID: id, State: string(state), Percentage: int32(percentage)})
+	if err != nil {
+		return domain.Flag{}, mapErr("set flag state", err)
+	}
+	return flagFromRow(row), nil
+}
+
+// HoldFlag records why a flag's rollout waits (D161); its state stays.
+func (s *Store) HoldFlag(ctx context.Context, id uuid.UUID, reason string) (domain.Flag, error) {
+	if strings.TrimSpace(reason) == "" {
+		return domain.Flag{}, errors.New("store: hold flag: no reason")
+	}
+	row, err := s.q.HoldFlag(ctx, db.HoldFlagParams{ID: id, HeldReason: reason})
+	if err != nil {
+		return domain.Flag{}, mapErr("hold flag", err)
+	}
+	return flagFromRow(row), nil
+}
+
+// ListFlagRuns returns the flag's rollout runs, newest first.
+func (s *Store) ListFlagRuns(ctx context.Context, id uuid.UUID) ([]domain.Run, error) {
+	rows, err := s.q.ListFlagRuns(ctx, &id)
+	if err != nil {
+		return nil, mapErr("list flag runs", err)
+	}
+	out := make([]domain.Run, 0, len(rows))
+	for _, r := range rows {
+		run, err := runFromRow(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, run)
+	}
+	return out, nil
+}
+
+// FlagGate is the human gate a flag's rollout waits at.
+type FlagGate struct {
+	FlagKey   domain.FlagKey
+	StepRunID uuid.UUID
+	RunID     uuid.UUID
+	// Step is the rollout step the gate asks about, e.g. percentage-25.
+	Step      string
+	Reason    string
+	ExpiresAt time.Time
+}
+
+// ListPendingFlagGates lists the gates of a project's flags that wait for a
+// decision (D161), by flag key.
+func (s *Store) ListPendingFlagGates(ctx context.Context, projectID uuid.UUID) ([]FlagGate, error) {
+	rows, err := s.q.ListPendingFlagGates(ctx, projectID)
+	if err != nil {
+		return nil, mapErr("list pending flag gates", err)
+	}
+	out := make([]FlagGate, len(rows))
+	for i, r := range rows {
+		out[i] = FlagGate{FlagKey: domain.FlagKey(r.FlagKey), StepRunID: r.StepRunID, RunID: r.RunID, Step: r.StepID, Reason: r.Reason, ExpiresAt: r.ExpiresAt}
+	}
+	return out, nil
 }
 
 // ListProjectFlags lists a project's flags, newest first, with the issue that

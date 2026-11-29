@@ -27,9 +27,12 @@ type NewApproval struct {
 // API needs to signal the run's workflow.
 type PendingApproval struct {
 	domain.Approval
-	StepID             string
-	IssueKey           string
-	IssueTitle         string
+	StepID     string
+	IssueKey   string
+	IssueTitle string
+	// FlagProject is the key prefix of the project whose flag a rollout gate
+	// (D161) is about; empty for any other gate.
+	FlagProject        string
 	TemporalWorkflowID string
 	TemporalRunID      string
 }
@@ -123,7 +126,7 @@ func (s *Store) ListPendingApprovals(ctx context.Context) ([]PendingApproval, er
 		out = append(out, PendingApproval{Approval: approvalFromRow(db.Approval{ID: r.ID, StepRunID: r.StepRunID, RunID: r.RunID,
 			Reason: r.Reason, CommitSha: r.CommitSha, ChangeRequestUrl: r.ChangeRequestUrl, Status: r.Status, DecidedBy: r.DecidedBy,
 			Comment: r.Comment, ExpiresAt: r.ExpiresAt, DecidedAt: r.DecidedAt, CreatedAt: r.CreatedAt, CanRequestChanges: r.CanRequestChanges}),
-			StepID: r.StepID, IssueKey: r.IssueKey, IssueTitle: r.IssueTitle, TemporalWorkflowID: r.TemporalWorkflowID,
+			StepID: r.StepID, IssueKey: r.IssueKey, IssueTitle: r.IssueTitle, FlagProject: r.FlagProject, TemporalWorkflowID: r.TemporalWorkflowID,
 			TemporalRunID: deref(r.TemporalRunID)})
 	}
 	return out, nil
@@ -139,7 +142,7 @@ func (s *Store) GetPendingApproval(ctx context.Context, stepRunID uuid.UUID) (Pe
 	return PendingApproval{Approval: approvalFromRow(db.Approval{ID: r.ID, StepRunID: r.StepRunID, RunID: r.RunID,
 		Reason: r.Reason, CommitSha: r.CommitSha, ChangeRequestUrl: r.ChangeRequestUrl, Status: r.Status, DecidedBy: r.DecidedBy,
 		Comment: r.Comment, ExpiresAt: r.ExpiresAt, DecidedAt: r.DecidedAt, CreatedAt: r.CreatedAt, CanRequestChanges: r.CanRequestChanges}),
-		StepID: r.StepID, IssueKey: r.IssueKey, IssueTitle: r.IssueTitle, TemporalWorkflowID: r.TemporalWorkflowID,
+		StepID: r.StepID, IssueKey: r.IssueKey, IssueTitle: r.IssueTitle, FlagProject: r.FlagProject, TemporalWorkflowID: r.TemporalWorkflowID,
 		TemporalRunID: deref(r.TemporalRunID)}, nil
 }
 

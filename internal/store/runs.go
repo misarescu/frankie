@@ -14,11 +14,13 @@ import (
 )
 
 // NewRun is the input for CreateRun. A Run belongs to an issue, to a release
-// whose agent it runs (D129), or to a preview check (D158): exactly one is set.
+// whose agent it runs (D129), to a preview check (D158) or to a flag whose
+// rollout it is (D161): exactly one is set.
 type NewRun struct {
 	IssueID            uuid.UUID
 	ReleaseID          uuid.UUID
 	PreviewCheckID     uuid.UUID
+	FlagID             uuid.UUID
 	WorkflowSnapshot   json.RawMessage
 	WorkflowVersion    string
 	TemporalWorkflowID string
@@ -34,7 +36,7 @@ func (s *Store) CreateRun(ctx context.Context, in NewRun) (domain.Run, error) {
 // subjects counts what in says the run belongs to.
 func subjects(in NewRun) int {
 	n := 0
-	for _, id := range []uuid.UUID{in.IssueID, in.ReleaseID, in.PreviewCheckID} {
+	for _, id := range []uuid.UUID{in.IssueID, in.ReleaseID, in.PreviewCheckID, in.FlagID} {
 		if id != uuid.Nil {
 			n++
 		}
@@ -45,7 +47,7 @@ func subjects(in NewRun) int {
 func createRun(ctx context.Context, q *db.Queries, in NewRun) (domain.Run, error) {
 	switch {
 	case subjects(in) != 1:
-		return domain.Run{}, errors.New("store: create run: a run belongs to exactly one issue, release or preview check")
+		return domain.Run{}, errors.New("store: create run: a run belongs to exactly one issue, release, preview check or flag")
 	case !json.Valid(in.WorkflowSnapshot):
 		return domain.Run{}, errors.New("store: create run: workflow snapshot is not valid JSON")
 	case in.WorkflowVersion == "":
@@ -58,6 +60,7 @@ func createRun(ctx context.Context, q *db.Queries, in NewRun) (domain.Run, error
 		IssueID:            optionalID(in.IssueID),
 		ReleaseID:          optionalID(in.ReleaseID),
 		PreviewCheckID:     optionalID(in.PreviewCheckID),
+		FlagID:             optionalID(in.FlagID),
 		WorkflowSnapshot:   in.WorkflowSnapshot,
 		WorkflowVersion:    in.WorkflowVersion,
 		TemporalWorkflowID: in.TemporalWorkflowID,
@@ -352,6 +355,7 @@ func runFromRow(r db.Run) (domain.Run, error) {
 		IssueID:            derefID(r.IssueID),
 		ReleaseID:          derefID(r.ReleaseID),
 		PreviewCheckID:     derefID(r.PreviewCheckID),
+		FlagID:             derefID(r.FlagID),
 		WorkflowSnapshot:   r.WorkflowSnapshot,
 		WorkflowVersion:    r.WorkflowVersion,
 		TemporalWorkflowID: r.TemporalWorkflowID,

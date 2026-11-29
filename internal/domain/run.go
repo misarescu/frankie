@@ -58,7 +58,10 @@ type Run struct {
 	ReleaseID uuid.UUID
 	// PreviewCheckID is the preview check the run is the subject of (D158);
 	// uuid.Nil for an issue's or a release's run.
-	PreviewCheckID     uuid.UUID
+	PreviewCheckID uuid.UUID
+	// FlagID is the flag whose rollout the run is (D161); uuid.Nil for any
+	// other run.
+	FlagID             uuid.UUID
 	WorkflowSnapshot   json.RawMessage // definition snapshotted at start (invariant 4)
 	WorkflowVersion    string
 	TemporalWorkflowID string // stable per issue, reused by reruns

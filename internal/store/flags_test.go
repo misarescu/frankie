@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -139,5 +140,136 @@ func TestRunSubjectCheckWithFlags(t *testing.T) {
 	// The previous binary inserts runs without flag_id.
 	if _, err := s.pool.Exec(ctx, `INSERT INTO runs (id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id) VALUES ($1, $2, '{}', '1', 'wf2')`, domain.NewID(), is.ID); err != nil {
 		t.Errorf("a run of an issue alone was refused: %v", err)
+	}
+}
+
+// flagFixture is a project with a merged issue and its flag.
+func flagFixture(t *testing.T, s *Store) (domain.Project, domain.Flag) {
+	t.Helper()
+	p := mustProject(t, s)
+	is := mustIssue(t, s, p.ID, domain.IssueMerged)
+	f, err := s.UpsertFlag(t.Context(), NewFlag{ProjectID: p.ID, Key: "new-ui", IssueID: is.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, f
+}
+
+// D161: a rollout step moves the flag; reaching full starts its cleanup clock
+// once and a step clears what held the rollout.
+func TestSetFlagState(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	_, f := flagFixture(t, s)
+
+	if _, err := s.HoldFlag(ctx, f.ID, "rejected by mihai at test-pool"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.SetFlagState(ctx, f.ID, domain.RolloutPercentage, 25)
+	if err != nil || got.State != domain.RolloutPercentage || got.Percentage != 25 || got.HeldReason != "" || got.AtFullSince != nil {
+		t.Fatalf("to 25%% = %+v, %v; want the state, no hold, no full time", got, err)
+	}
+	full, err := s.SetFlagState(ctx, f.ID, domain.RolloutFull, 0)
+	if err != nil || full.State != domain.RolloutFull || full.Percentage != 0 || full.AtFullSince == nil {
+		t.Fatalf("to full = %+v, %v", full, err)
+	}
+	again, err := s.SetFlagState(ctx, f.ID, domain.RolloutFull, 0)
+	if err != nil || !again.AtFullSince.Equal(*full.AtFullSince) {
+		t.Fatalf("to full again = %+v, %v; the cleanup clock must not restart", again, err)
+	}
+	back, err := s.SetFlagState(ctx, f.ID, domain.RolloutInternal, 0)
+	if err != nil || back.AtFullSince != nil {
+		t.Fatalf("back to internal = %+v, %v; a flag below full has no full time", back, err)
+	}
+
+	for name, c := range map[string]struct {
+		state domain.RolloutState
+		pct   int
+	}{
+		"an unknown state":                       {"half", 0},
+		"percentage without a percentage":        {domain.RolloutPercentage, 0},
+		"a percentage in another state":          {domain.RolloutInternal, 25},
+		"a percentage of 100":                    {domain.RolloutPercentage, 100},
+		"a negative percentage in another state": {domain.RolloutOff, -1},
+	} {
+		if _, err := s.SetFlagState(ctx, f.ID, c.state, c.pct); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if _, err := s.SetFlagState(ctx, domain.NewID(), domain.RolloutInternal, 0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown flag = %v, want ErrNotFound", err)
+	}
+}
+
+// D161: a held flag keeps its state and says why.
+func TestHoldFlag(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	_, f := flagFixture(t, s)
+	if _, err := s.SetFlagState(ctx, f.ID, domain.RolloutTestPool, 0); err != nil {
+		t.Fatal(err)
+	}
+	held, err := s.HoldFlag(ctx, f.ID, "no human decision within 72h0m0s")
+	if err != nil || held.State != domain.RolloutTestPool || held.HeldReason != "no human decision within 72h0m0s" {
+		t.Fatalf("HoldFlag = %+v, %v", held, err)
+	}
+	if _, err := s.HoldFlag(ctx, f.ID, " "); err == nil {
+		t.Error("a hold without a reason was accepted")
+	}
+	got, err := s.GetFlagByID(ctx, f.ID)
+	if err != nil || got.HeldReason != held.HeldReason {
+		t.Errorf("GetFlagByID = %+v, %v", got, err)
+	}
+	if _, err := s.GetFlagByID(ctx, domain.NewID()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetFlagByID of an unknown flag = %v, want ErrNotFound", err)
+	}
+}
+
+// D161: a flag's rollout is a run of the flag; its gate shows in the project's
+// list of waiting flag gates and in the approvals inbox, by flag.
+func TestFlagRunsAndGates(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	p, f := flagFixture(t, s)
+
+	run, err := s.CreateRun(ctx, NewRun{FlagID: f.ID, WorkflowSnapshot: json.RawMessage(`{}`), WorkflowVersion: "flag-rollout",
+		TemporalWorkflowID: "flag/" + p.KeyPrefix + "/new-ui", TemporalRunID: "t1"})
+	if err != nil || run.FlagID != f.ID || run.IssueID != uuid.Nil {
+		t.Fatalf("CreateRun of a flag = %+v, %v", run, err)
+	}
+	if _, err := s.CreateRun(ctx, NewRun{FlagID: f.ID, IssueID: f.IssueID, WorkflowSnapshot: json.RawMessage(`{}`), WorkflowVersion: "x", TemporalWorkflowID: "w"}); err == nil {
+		t.Error("a run of an issue and a flag was accepted")
+	}
+	runs, err := s.ListFlagRuns(ctx, f.ID)
+	if err != nil || len(runs) != 1 || runs[0].ID != run.ID {
+		t.Fatalf("ListFlagRuns = %+v, %v", runs, err)
+	}
+
+	step, err := s.CreateStepRun(ctx, NewStepRun{RunID: run.ID, StepID: "percentage-25", Attempt: 1, Kind: domain.StepGate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.OpenApproval(ctx, NewApproval{StepRunID: step.ID, Reason: "Roll new-ui out to 25%", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	gates, err := s.ListPendingFlagGates(ctx, p.ID)
+	if err != nil || len(gates) != 1 || gates[0].FlagKey != "new-ui" || gates[0].StepRunID != step.ID || gates[0].RunID != run.ID || gates[0].Step != "percentage-25" {
+		t.Fatalf("ListPendingFlagGates = %+v, %v", gates, err)
+	}
+	if other, err := s.ListPendingFlagGates(ctx, mustProject(t, s).ID); err != nil || len(other) != 0 {
+		t.Errorf("another project's gates = %+v, %v", other, err)
+	}
+
+	pending, err := s.ListPendingApprovals(ctx)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("inbox = %+v, %v", pending, err)
+	}
+	if got := pending[0]; got.IssueKey != "flag-new-ui" || got.IssueTitle != "Flag new-ui of "+p.Name || got.FlagProject != p.KeyPrefix ||
+		got.TemporalWorkflowID != run.TemporalWorkflowID || got.TemporalRunID != "t1" {
+		t.Errorf("inbox item = %+v", got)
+	}
+	one, err := s.GetPendingApproval(ctx, step.ID)
+	if err != nil || one.IssueKey != "flag-new-ui" || one.FlagProject != p.KeyPrefix {
+		t.Errorf("GetPendingApproval = %+v, %v", one, err)
 	}
 }

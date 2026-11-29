@@ -9,6 +9,10 @@ RETURNING *;
 -- name: ListChangeRequestsForIssue :many
 SELECT * FROM change_requests WHERE issue_id = @issue_id ORDER BY created_at;
 
+-- Whether a run of an issue opened the change request, in any state (D158).
+-- name: ChangeRequestRecorded :one
+SELECT EXISTS (SELECT 1 FROM change_requests WHERE repo = @repo AND number = @number)::bool AS recorded;
+
 -- name: GetChangeRequest :one
 SELECT * FROM change_requests WHERE id = @id;
 

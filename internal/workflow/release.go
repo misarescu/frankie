@@ -215,7 +215,17 @@ func approveStage(ctx workflow.Context, req activities.ReleaseGateRequest) strin
 	if err := workflow.ExecuteActivity(short, a.OpenReleaseGate, req).Get(ctx, &stepRunID); err != nil {
 		return "opening the human gate failed: " + err.Error()
 	}
+	return awaitApproval(ctx, stepRunID, timeout, "the release was canceled")
+}
 
+// awaitApproval waits for a person to decide the human gate of stepRunID, as
+// a release's stage gate (D139) and a preview check's (D158) do outside an
+// Interpret run. It returns "" once approved, else why not: rejected, no
+// decision in time, or canceled, which the gate then records with canceled as
+// its comment.
+func awaitApproval(ctx workflow.Context, stepRunID string, timeout time.Duration, canceled string) string {
+	var a *activities.Activities
+	short := workflow.WithActivityOptions(ctx, shortOptions)
 	decisions := workflow.GetSignalChannel(ctx, HumanDecisionSignal)
 	timerCtx, cancelTimer := workflow.WithCancel(ctx)
 	timer := workflow.NewTimer(timerCtx, timeout)
@@ -241,7 +251,7 @@ func approveStage(ctx workflow.Context, req activities.ReleaseGateRequest) strin
 	case ctx.Err() != nil:
 		ctx, _ = workflow.NewDisconnectedContext(ctx)
 		short = workflow.WithActivityOptions(ctx, shortOptions)
-		closing = activities.HumanGateClose{StepRunID: stepRunID, Status: domain.ApprovalRejected, By: "frankie", Comment: "the release was canceled"}
+		closing = activities.HumanGateClose{StepRunID: stepRunID, Status: domain.ApprovalRejected, By: "frankie", Comment: canceled}
 		why = "canceled while waiting for a human decision"
 	case decision != nil && decision.Approved:
 		closing, why = activities.HumanGateClose{StepRunID: stepRunID, Status: domain.ApprovalApproved, By: decision.By, Comment: decision.Comment}, ""

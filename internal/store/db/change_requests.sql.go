@@ -11,6 +11,23 @@ import (
 	"github.com/google/uuid"
 )
 
+const changeRequestRecorded = `-- name: ChangeRequestRecorded :one
+SELECT EXISTS (SELECT 1 FROM change_requests WHERE repo = $1 AND number = $2)::bool AS recorded
+`
+
+type ChangeRequestRecordedParams struct {
+	Repo   string
+	Number int32
+}
+
+// Whether a run of an issue opened the change request, in any state (D158).
+func (q *Queries) ChangeRequestRecorded(ctx context.Context, arg ChangeRequestRecordedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, changeRequestRecorded, arg.Repo, arg.Number)
+	var recorded bool
+	err := row.Scan(&recorded)
+	return recorded, err
+}
+
 const finishChangeRequest = `-- name: FinishChangeRequest :one
 UPDATE change_requests
 SET status     = $1::text,

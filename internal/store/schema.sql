@@ -83,13 +83,15 @@ CREATE INDEX issue_dependencies_depends_on_id_idx ON issue_dependencies (depends
 
 CREATE INDEX issues_project_status_idx ON issues (project_id, status);
 
--- A Run belongs to an issue, or to a release whose agent it runs (D129);
--- exactly one of issue_id and release_id is set (release_id's foreign key is
--- added after releases).
+-- A Run belongs to an issue, to a release whose agent it runs (D129), or to a
+-- preview check of a change request no run opened (D158); exactly one of
+-- issue_id, release_id and preview_check_id is set (the foreign keys of the
+-- last two are added after their tables).
 CREATE TABLE runs (
   id                   uuid        PRIMARY KEY,
   issue_id             uuid        REFERENCES issues (id),
   release_id           uuid,
+  preview_check_id     uuid,
   workflow_snapshot    jsonb       NOT NULL,
   workflow_version     text        NOT NULL,
   -- Stable per issue (e.g. issue-gc-1) and reused by reruns; the Temporal run ID
@@ -103,7 +105,7 @@ CREATE TABLE runs (
   finished_at          timestamptz,
   created_at           timestamptz NOT NULL DEFAULT now(),
   updated_at           timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT runs_issue_or_release_check CHECK ((issue_id IS NULL) <> (release_id IS NULL))
+  CONSTRAINT runs_one_subject_check CHECK (num_nonnulls(issue_id, release_id, preview_check_id) = 1)
 );
 
 -- At most one active Run per Issue; a retry creates a new Run after the old one ends.
@@ -305,6 +307,36 @@ CREATE TABLE deployments (
 ALTER TABLE runs ADD CONSTRAINT runs_release_id_fkey FOREIGN KEY (release_id) REFERENCES releases (id);
 
 CREATE INDEX runs_release_id_idx ON runs (release_id);
+
+-- The check of one head of an open change request no run opened, in a preview
+-- of it (D151, D158). A newer head is a new row; the older one is canceled.
+-- The preview's own state stays in the workflow (invariant 8).
+CREATE TABLE preview_checks (
+  id                   uuid        PRIMARY KEY,
+  repo                 text        NOT NULL,
+  number               integer     NOT NULL,
+  change_request_url   text        NOT NULL,
+  title                text        NOT NULL DEFAULT '',
+  branch               text        NOT NULL,
+  base_branch          text        NOT NULL,
+  head_sha             text        NOT NULL,
+  status               text        NOT NULL DEFAULT 'running' CHECK (status IN (
+                         'running', 'waiting', 'passed', 'failed', 'inconclusive', 'rejected', 'canceled')),
+  -- Why it ended as it did, and where the preview served the change request.
+  summary              text        NOT NULL DEFAULT '',
+  preview_url          text        NOT NULL DEFAULT '',
+  temporal_workflow_id text        NOT NULL,
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  updated_at           timestamptz NOT NULL DEFAULT now(),
+  finished_at          timestamptz,
+  CONSTRAINT preview_checks_head_key UNIQUE (repo, number, head_sha)
+);
+
+CREATE INDEX preview_checks_repo_number_idx ON preview_checks (repo, number);
+
+ALTER TABLE runs ADD CONSTRAINT runs_preview_check_id_fkey FOREIGN KEY (preview_check_id) REFERENCES preview_checks (id);
+
+CREATE INDEX runs_preview_check_id_idx ON runs (preview_check_id);
 
 -- People who sign in to Frankie (D144, M10).
 CREATE TABLE users (

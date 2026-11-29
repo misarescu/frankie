@@ -1,6 +1,6 @@
 -- name: CreateRun :one
-INSERT INTO runs (id, issue_id, release_id, workflow_snapshot, workflow_version, temporal_workflow_id, temporal_run_id)
-VALUES (@id, sqlc.narg('issue_id'), sqlc.narg('release_id'), @workflow_snapshot, @workflow_version, @temporal_workflow_id, sqlc.narg('temporal_run_id'))
+INSERT INTO runs (id, issue_id, release_id, preview_check_id, workflow_snapshot, workflow_version, temporal_workflow_id, temporal_run_id)
+VALUES (@id, sqlc.narg('issue_id'), sqlc.narg('release_id'), sqlc.narg('preview_check_id'), @workflow_snapshot, @workflow_version, @temporal_workflow_id, sqlc.narg('temporal_run_id'))
 RETURNING *;
 
 -- A release's agent runs (D129), newest first.
@@ -79,15 +79,19 @@ SELECT coalesce(sum(s.cost_usd), 0)::float8 AS spent
 FROM step_runs s JOIN runs r ON r.id = s.run_id
 WHERE r.issue_id = @issue_id::uuid;
 
--- Issue runs and release runs (D129); a release run has no issue.
+-- Issue runs, release runs (D129) and preview check runs (D158); only an
+-- issue run has an issue.
 -- name: ListRecentRuns :many
 SELECT r.id, r.status, r.created_at, r.started_at, r.finished_at,
        coalesce(i.key, '')::text AS issue_key, coalesce(i.title, '')::text AS issue_title,
        r.release_id, coalesce(rel.sha, '')::text AS release_sha, coalesce(rel.version, '')::text AS release_version,
+       r.preview_check_id, coalesce(pc.repo, '')::text AS preview_check_repo, coalesce(pc.number, 0)::int AS preview_check_number,
+       coalesce(pc.title, '')::text AS preview_check_title, coalesce(pc.change_request_url, '')::text AS preview_check_url,
        (SELECT coalesce(sum(s.cost_usd), 0)::float8 FROM step_runs s WHERE s.run_id = r.id) AS cost_usd
 FROM runs r
 LEFT JOIN issues i ON i.id = r.issue_id
 LEFT JOIN releases rel ON rel.id = r.release_id
+LEFT JOIN preview_checks pc ON pc.id = r.preview_check_id
 ORDER BY r.created_at DESC
 LIMIT @max_runs;
 
@@ -97,10 +101,13 @@ LIMIT @max_runs;
 SELECT r.id, r.status, r.created_at, r.started_at, r.finished_at,
        coalesce(i.key, '')::text AS issue_key, coalesce(i.title, '')::text AS issue_title,
        r.release_id, coalesce(rel.sha, '')::text AS release_sha, coalesce(rel.version, '')::text AS release_version,
+       r.preview_check_id, coalesce(pc.repo, '')::text AS preview_check_repo, coalesce(pc.number, 0)::int AS preview_check_number,
+       coalesce(pc.title, '')::text AS preview_check_title, coalesce(pc.change_request_url, '')::text AS preview_check_url,
        (SELECT coalesce(sum(s.cost_usd), 0)::float8 FROM step_runs s WHERE s.run_id = r.id) AS cost_usd
 FROM runs r
 LEFT JOIN issues i ON i.id = r.issue_id
 LEFT JOIN releases rel ON rel.id = r.release_id
+LEFT JOIN preview_checks pc ON pc.id = r.preview_check_id
 WHERE r.id = @id;
 
 -- Records how many times a gate has looped back (docs/spec/03: loop counts are recorded per issue).

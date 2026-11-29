@@ -43,6 +43,14 @@ export function releaseGateSHA(a: Pick<Approval, "issue_key">): string | undefin
   return /^release-([0-9a-f]{7})$/.exec(a.issue_key)?.[1];
 }
 
+// previewGateNumber is the change request number a preview check's gate
+// names (D158: the API calls it preview-<number>), or undefined for a gate
+// on an issue or a release.
+export function previewGateNumber(a: Pick<Approval, "issue_key">): number | undefined {
+  const n = /^preview-(\d+)$/.exec(a.issue_key)?.[1];
+  return n ? Number(n) : undefined;
+}
+
 // releaseOf finds the release a gate belongs to: the release its run belongs
 // to when the run is in the recent runs, else the release whose commit and
 // repository the gate names.
@@ -62,7 +70,8 @@ export function releaseOf(
 export const isProtected = (a: Pick<Approval, "reason">): boolean => /^protected paths/i.test(a.reason);
 
 // gateTitle says what a gate asks, in a line.
-export function gateTitle(a: Pick<Approval, "issue_key" | "step" | "reason">, releaseName?: string): string {
+export function gateTitle(a: Pick<Approval, "issue_key" | "issue_title" | "step" | "reason">, releaseName?: string): string {
+  if (previewGateNumber(a) !== undefined) return `Check ${a.issue_title} in a preview`;
   const sha = releaseGateSHA(a);
   if (sha) return `Deploy ${releaseName ?? sha} to ${a.step}`;
   if (isProtected(a)) return `Protected paths changed in ${a.issue_key}`;
@@ -71,7 +80,7 @@ export function gateTitle(a: Pick<Approval, "issue_key" | "step" | "reason">, re
 
 const emptyText: Record<ApprovalKind | "all", { title: string; body: string }> = {
   all: { title: "Nothing waits for you", body: "Human gates, agents' questions and refined specs show up here, and as a count in the sidebar." },
-  gate: { title: "No gates wait for a decision", body: "A run stops at a human gate (protected changes, a merge approval, a bug-fix decision or a release stage) and waits here." },
+  gate: { title: "No gates wait for a decision", body: "A run stops at a human gate (protected changes, a merge approval, a bug-fix decision, a release stage or a preview check) and waits here." },
   question: { title: "No agent waits for an answer", body: "An agent that asks with the ask-human tool pauses until someone answers here." },
   spec: { title: "No refined spec waits for approval", body: "With spec approval required, the refiner's spec of an issue waits here before the issue runs." },
 };

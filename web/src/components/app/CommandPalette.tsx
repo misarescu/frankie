@@ -11,6 +11,7 @@ import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, Comma
 import { Kbd } from "@/components/ui/kbd";
 import { paths } from "@/paths";
 import { releaseName } from "@/releases";
+import { previewCheckName } from "@/runs";
 
 const RECENT_RUNS = 8;
 
@@ -63,11 +64,12 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
           {runs.length > 0 && (
             <CommandGroup heading="Recent runs">
               {runs.map((r) => {
-                const what = r.IssueKey ? `${r.IssueKey} ${r.IssueTitle}` : `release ${r.ReleaseVersion || releaseName({ sha: r.ReleaseSHA ?? "" }) || r.ReleaseID || ""}`;
+                const what = r.PreviewCheckID ? `preview check of ${previewCheckName(r)} ${r.PreviewCheckTitle ?? ""}`.trim()
+                  : r.IssueKey ? `${r.IssueKey} ${r.IssueTitle}` : `release ${r.ReleaseVersion || releaseName({ sha: r.ReleaseSHA ?? "" }) || r.ReleaseID || ""}`;
                 return (
                   <CommandItem key={r.ID} value={`run ${r.ID} ${what}`} onSelect={() => go(paths.run(r.ID))}>
                     <ActivityIcon className="size-4 text-muted-fg" />
-                    <span className="min-w-0 flex-1 truncate">Run of {what}</span>
+                    <span className="min-w-0 flex-1 truncate">{r.PreviewCheckID ? "Run: " : "Run of "}{what}</span>
                     <StatusBadge status={r.Status} />
                   </CommandItem>
                 );

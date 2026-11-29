@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { RunSummary } from "./events";
-import { filterRuns, isActiveRun, projectRuns } from "./runs";
+import { filterRuns, isActiveRun, previewCheckName, projectRuns } from "./runs";
 
 const run = (id: string, over: Partial<RunSummary> = {}): RunSummary => ({
   ID: id, Status: "succeeded", IssueKey: "", IssueTitle: "", CreatedAt: "2026-11-28T10:00:00Z", CostUSD: 0, ...over,
@@ -17,6 +17,19 @@ const runs = [
 test("projectRuns keeps the project's issue runs and its releases' runs, newest first", () => {
   expect(projectRuns(runs, "gc", new Set(["rel-1"])).map((r) => r.ID)).toEqual(["c", "e", "a"]);
   expect(projectRuns(runs, "gc", new Set()).map((r) => r.ID)).toEqual(["e", "a"]);
+});
+
+// M12 (D158): a preview check's run has neither an issue nor a release; it belongs to the project of its repository.
+test("projectRuns keeps a preview check's run with its repository's project, and does not trip on a run with no subject", () => {
+  const withChecks = [
+    ...runs,
+    run("f", { PreviewCheckID: "pc-1", PreviewCheckRepo: "acme/gc", PreviewCheckNumber: 7, CreatedAt: "2026-11-28T14:00:00Z" }),
+    run("g", { PreviewCheckID: "pc-2", PreviewCheckRepo: "acme/other", PreviewCheckNumber: 3, CreatedAt: "2026-11-28T15:00:00Z" }),
+    run("h", { CreatedAt: "2026-11-28T16:00:00Z" }),
+  ];
+  expect(projectRuns(withChecks, "gc", new Set(["rel-1"]), "acme/gc").map((r) => r.ID)).toEqual(["f", "c", "e", "a"]);
+  expect(projectRuns(withChecks, "gc", new Set(), "").map((r) => r.ID)).toEqual(["e", "a"]);
+  expect(previewCheckName({ PreviewCheckRepo: "acme/gc", PreviewCheckNumber: 7 })).toBe("acme/gc#7");
 });
 
 test("filterRuns keeps all, the active ones or the failed ones", () => {

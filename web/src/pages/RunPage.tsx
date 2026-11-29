@@ -16,13 +16,14 @@ import { Transcript } from "@/components/app/run-transcript";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { StatusBadge } from "@/components/app/StatusBadge";
 import { Card } from "@/components/ui/card";
-import { projectTitle, type Crumb } from "@/crumbs";
+import { projectCrumb, projectTitle, type Crumb } from "@/crumbs";
 import type { RunSummary } from "@/events";
 import { formatWhen, shortID, shortSHA } from "@/format";
 import { duration } from "@/live";
 import { cn } from "@/lib/utils";
 import { paths } from "@/paths";
 import { releaseName } from "@/releases";
+import { previewCheckName } from "@/runs";
 import { runningAgentStep, shownStatus, stepName, timeline, totals, usd, type Step } from "@/steps";
 import { connection, hasRun, releaseRunCrumbs, runCrumbs, selectedStepID, stepEvents, type Connection } from "@/transcript";
 
@@ -72,6 +73,14 @@ function ReleaseRunCrumbs({ releaseID, name, tail }: { releaseID: string; name: 
   return null;
 }
 
+// PreviewCheckCrumbs: a preview check's run belongs to the project of its
+// change request's repository (D158).
+function PreviewCheckCrumbs({ repo, tail }: { repo: string; tail: Crumb[] }) {
+  const project = (useQuery(projectsQuery()).data ?? []).find((p) => p.name === repo);
+  useCrumbs([...(project ? [projectCrumb(project)] : []), ...tail]);
+  return null;
+}
+
 function PlainCrumbs({ tail }: { tail: Crumb[] }) {
   useCrumbs(tail);
   return null;
@@ -114,11 +123,16 @@ function RunView({ id, run }: { id: string; run: RunSummary | undefined }) {
   const started = run?.StartedAt ?? run?.CreatedAt;
   const what = run?.ReleaseID
     ? <>the release agent for <AppLink href={paths.release(run.ReleaseID)} className="text-primary hover:underline">release {releaseName({ version: run.ReleaseVersion, sha: run.ReleaseSHA ?? "" })}</AppLink></>
-    : run?.IssueKey ? <>{workflow ?? "run"} for <IssueLink issueKey={run.IssueKey} title={run.IssueTitle} /></> : null;
+    : run?.PreviewCheckID
+      ? <>the preview check of {run.PreviewCheckURL
+        ? <a href={run.PreviewCheckURL} target="_blank" rel="noreferrer" className="text-primary hover:underline">{previewCheckName(run)}</a>
+        : <span className="mono">{previewCheckName(run)}</span>}{run.PreviewCheckTitle && <> {run.PreviewCheckTitle}</>}</>
+      : run?.IssueKey ? <>{workflow ?? "run"} for <IssueLink issueKey={run.IssueKey} title={run.IssueTitle} /></> : null;
 
   return (
     <div className="space-y-5">
       {run?.ReleaseID ? <ReleaseRunCrumbs releaseID={run.ReleaseID} name={releaseName({ version: run.ReleaseVersion, sha: run.ReleaseSHA ?? "" })} tail={tail} />
+        : run?.PreviewCheckID ? <PreviewCheckCrumbs repo={run.PreviewCheckRepo ?? ""} tail={tail} />
         : run?.IssueKey ? <IssueRunCrumbs issueKey={run.IssueKey} title={run.IssueTitle} tail={tail} /> : <PlainCrumbs tail={tail} />}
       <PageHeader
         title={<>Run <span className="mono">{shortID(id)}</span>{status && <StatusBadge status={status} className="ml-1 tracking-normal" />}</>}

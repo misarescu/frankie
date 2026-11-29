@@ -13,11 +13,12 @@ import (
 	"github.com/misarescu/frankie/internal/store/db"
 )
 
-// NewRun is the input for CreateRun. A Run belongs to an issue or, when it
-// runs a release's agent, to the release (D129): exactly one is set.
+// NewRun is the input for CreateRun. A Run belongs to an issue, to a release
+// whose agent it runs (D129), or to a preview check (D158): exactly one is set.
 type NewRun struct {
 	IssueID            uuid.UUID
 	ReleaseID          uuid.UUID
+	PreviewCheckID     uuid.UUID
 	WorkflowSnapshot   json.RawMessage
 	WorkflowVersion    string
 	TemporalWorkflowID string
@@ -30,10 +31,21 @@ func (s *Store) CreateRun(ctx context.Context, in NewRun) (domain.Run, error) {
 	return createRun(ctx, s.q, in)
 }
 
+// subjects counts what in says the run belongs to.
+func subjects(in NewRun) int {
+	n := 0
+	for _, id := range []uuid.UUID{in.IssueID, in.ReleaseID, in.PreviewCheckID} {
+		if id != uuid.Nil {
+			n++
+		}
+	}
+	return n
+}
+
 func createRun(ctx context.Context, q *db.Queries, in NewRun) (domain.Run, error) {
 	switch {
-	case (in.IssueID == uuid.Nil) == (in.ReleaseID == uuid.Nil):
-		return domain.Run{}, errors.New("store: create run: a run belongs to exactly one issue or release")
+	case subjects(in) != 1:
+		return domain.Run{}, errors.New("store: create run: a run belongs to exactly one issue, release or preview check")
 	case !json.Valid(in.WorkflowSnapshot):
 		return domain.Run{}, errors.New("store: create run: workflow snapshot is not valid JSON")
 	case in.WorkflowVersion == "":
@@ -45,6 +57,7 @@ func createRun(ctx context.Context, q *db.Queries, in NewRun) (domain.Run, error
 		ID:                 domain.NewID(),
 		IssueID:            optionalID(in.IssueID),
 		ReleaseID:          optionalID(in.ReleaseID),
+		PreviewCheckID:     optionalID(in.PreviewCheckID),
 		WorkflowSnapshot:   in.WorkflowSnapshot,
 		WorkflowVersion:    in.WorkflowVersion,
 		TemporalWorkflowID: in.TemporalWorkflowID,
@@ -288,7 +301,7 @@ func (s *Store) ListReleaseRuns(ctx context.Context, releaseID uuid.UUID) ([]dom
 // ReleaseRun returns the newest run of in.ReleaseID, creating it from in when
 // the release has none. Concurrent calls for one release get the same run.
 func (s *Store) ReleaseRun(ctx context.Context, in NewRun) (domain.Run, error) {
-	if in.ReleaseID == uuid.Nil || in.IssueID != uuid.Nil {
+	if in.ReleaseID == uuid.Nil || subjects(in) != 1 {
 		return domain.Run{}, errors.New("store: release run: needs a release and no issue")
 	}
 	var run domain.Run
@@ -338,6 +351,7 @@ func runFromRow(r db.Run) (domain.Run, error) {
 		ID:                 r.ID,
 		IssueID:            derefID(r.IssueID),
 		ReleaseID:          derefID(r.ReleaseID),
+		PreviewCheckID:     derefID(r.PreviewCheckID),
 		WorkflowSnapshot:   r.WorkflowSnapshot,
 		WorkflowVersion:    r.WorkflowVersion,
 		TemporalWorkflowID: r.TemporalWorkflowID,
@@ -380,9 +394,16 @@ type RunSummary struct {
 	ReleaseID      *uuid.UUID `json:",omitempty"`
 	ReleaseSHA     string     `json:",omitempty"`
 	ReleaseVersion string     `json:",omitempty"`
-	CreatedAt      time.Time
-	StartedAt      *time.Time
-	FinishedAt     *time.Time
+	// PreviewCheckID is set for the run of a preview check (D158), which has
+	// no issue; the rest names its change request.
+	PreviewCheckID     *uuid.UUID `json:",omitempty"`
+	PreviewCheckRepo   string     `json:",omitempty"`
+	PreviewCheckNumber int        `json:",omitempty"`
+	PreviewCheckTitle  string     `json:",omitempty"`
+	PreviewCheckURL    string     `json:",omitempty"`
+	CreatedAt          time.Time
+	StartedAt          *time.Time
+	FinishedAt         *time.Time
 	// CostUSD is what the run's sessions spent on models (D53).
 	CostUSD float64
 }
@@ -411,5 +432,7 @@ func (s *Store) GetRunSummary(ctx context.Context, id uuid.UUID) (RunSummary, er
 
 func runSummary(r db.ListRecentRunsRow) RunSummary {
 	return RunSummary{ID: r.ID, Status: domain.ExecStatus(r.Status), IssueKey: r.IssueKey, IssueTitle: r.IssueTitle,
-		ReleaseID: r.ReleaseID, ReleaseSHA: r.ReleaseSha, ReleaseVersion: r.ReleaseVersion, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, CostUSD: r.CostUsd}
+		ReleaseID: r.ReleaseID, ReleaseSHA: r.ReleaseSha, ReleaseVersion: r.ReleaseVersion,
+		PreviewCheckID: r.PreviewCheckID, PreviewCheckRepo: r.PreviewCheckRepo, PreviewCheckNumber: int(r.PreviewCheckNumber),
+		PreviewCheckTitle: r.PreviewCheckTitle, PreviewCheckURL: r.PreviewCheckUrl, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, CostUSD: r.CostUsd}
 }

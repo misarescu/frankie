@@ -274,6 +274,22 @@ func (r *Router) CommitStatus(ctx context.Context, repo, sha string) (domain.Com
 	return p.CommitStatus(ctx, repo, sha)
 }
 
+func (r *Router) ListOpenChangeRequests(ctx context.Context, repo string) ([]domain.OpenChangeRequest, error) {
+	p, err := r.ProviderForRepo(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	return p.ListOpenChangeRequests(ctx, repo)
+}
+
+func (r *Router) SetCommitStatus(ctx context.Context, repo, sha, statusContext string, state domain.CheckState, description, targetURL string) error {
+	p, err := r.ProviderForRepo(ctx, repo)
+	if err != nil {
+		return err
+	}
+	return p.SetCommitStatus(ctx, repo, sha, statusContext, state, description, targetURL)
+}
+
 func (r *Router) CheckLog(ctx context.Context, repo string, check domain.Check, limits domain.CILogLimits) (string, error) {
 	p, err := r.ProviderForRepo(ctx, repo)
 	if err != nil {

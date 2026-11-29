@@ -63,15 +63,17 @@ export function pageEntity(path: string): PageEntity | undefined {
 }
 
 // entityProject is the key prefix of the project a page's entity belongs
-// to: a run's is its issue's, or its release's; a release's is the project
+// to: a run's is its issue's, its release's or its preview check's
+// repository's (D158); a release's is the project
 // it names. Undefined while what it takes has not loaded, or for a project
 // Frankie does not have.
 export function entityProject(e: PageEntity | undefined, projects: Pick<Project, "name" | "key_prefix">[],
-  loaded: { run?: Pick<RunSummary, "IssueKey" | "ReleaseID">; release?: { project: string } } = {}): string | undefined {
+  loaded: { run?: Pick<RunSummary, "IssueKey" | "ReleaseID" | "PreviewCheckRepo">; release?: { project: string } } = {}): string | undefined {
   const byPrefix = (p: string) => projects.find((x) => x.key_prefix === p)?.key_prefix;
   const byName = (n: string | undefined) => projects.find((x) => x.name === n)?.key_prefix;
   if (!e) return undefined;
   if (e.kind === "project" || e.kind === "issue") return byPrefix(e.prefix);
   if (e.kind === "run" && loaded.run?.IssueKey) return byPrefix(keyPrefix(loaded.run.IssueKey));
+  if (e.kind === "run" && loaded.run?.PreviewCheckRepo) return byName(loaded.run.PreviewCheckRepo);
   return byName(loaded.release?.project);
 }

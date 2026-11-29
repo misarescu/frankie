@@ -44,7 +44,7 @@ func TestConnectionsAndRepositoriesAPI(t *testing.T) {
 		case "/repositories/acme/rebase-app/src/main/.factory/config.yaml":
 			_, _ = w.Write([]byte("merge:\n  method: rebase\n"))
 		case "/repositories/acme/squash-app/src/main/.factory/config.yaml":
-			_, _ = w.Write([]byte("merge:\n  method: squash\nrelease:\n  agent: true\n"))
+			_, _ = w.Write([]byte("merge:\n  method: squash\nrelease:\n  agent: true\nstages:\n  - {name: preview, driver: flux-preview, url: \"http://p/pr-{changeRequest}\"}\n"))
 		default:
 			http.NotFound(w, r)
 		}
@@ -176,6 +176,10 @@ func TestConnectionsAndRepositoriesAPI(t *testing.T) {
 	}
 	if len(createdRepo.Warnings) == 0 {
 		t.Fatalf("expected provider capability warnings, got none: %s", body)
+	}
+	// M12 (D158): a project that asks for preview checks on a provider without commit statuses is told.
+	if !strings.Contains(strings.Join(createdRepo.Warnings, "\n"), "previewChecks has no effect") {
+		t.Errorf("warnings = %q; want one saying previewChecks has no effect on bitbucket", createdRepo.Warnings)
 	}
 
 	// GET /api/projects now includes the new project with provider metadata.

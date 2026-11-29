@@ -6,10 +6,11 @@ import { keyPrefix } from "./issues";
 import type { RunsFilter } from "./paths";
 
 // projectRuns keeps the runs of a project: those of its issues (by key
-// prefix) and the release agent's runs of its releases, newest first.
-export function projectRuns(runs: RunSummary[], keyPrefixOf: string, releaseIDs: ReadonlySet<string>): RunSummary[] {
+// prefix), the release agent's runs of its releases and the preview checks
+// of its repository's change requests (D158), newest first.
+export function projectRuns(runs: RunSummary[], keyPrefixOf: string, releaseIDs: ReadonlySet<string>, repo = ""): RunSummary[] {
   return runs
-    .filter((r) => (r.ReleaseID ? releaseIDs.has(r.ReleaseID) : keyPrefix(r.IssueKey) === keyPrefixOf))
+    .filter((r) => (r.ReleaseID ? releaseIDs.has(r.ReleaseID) : r.PreviewCheckID ? !!repo && r.PreviewCheckRepo === repo : keyPrefix(r.IssueKey) === keyPrefixOf))
     .sort((a, b) => Date.parse(b.CreatedAt) - Date.parse(a.CreatedAt));
 }
 
@@ -17,5 +18,10 @@ export function projectRuns(runs: RunSummary[], keyPrefixOf: string, releaseIDs:
 // or canceled.
 export const isActiveRun = (status: string): boolean => status === "pending" || status === "running";
 
-export const filterRuns = (runs: RunSummary[], f: RunsFilter | undefined): RunSummary[] =>
+// previewCheckName names the change request a preview check run checks:
+// owner/name#7.
+export const previewCheckName = (r: Pick<RunSummary, "PreviewCheckRepo" | "PreviewCheckNumber">): string =>
+  `${r.PreviewCheckRepo ?? ""}#${r.PreviewCheckNumber ?? 0}`;
+
+export const filterRuns =(runs: RunSummary[], f: RunsFilter | undefined): RunSummary[] =>
   f === "active" ? runs.filter((r) => isActiveRun(r.Status)) : f === "failed" ? runs.filter((r) => r.Status === "failed") : runs;

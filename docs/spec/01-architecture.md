@@ -93,6 +93,7 @@ internal/
   intake/           issue intake: polls the IssueSource, starts runs (D27)
   snapshot/         resolves a run's workflow definition and roles from the base branch (D41)
   mergequeue/
+  previewcheck/     polls for open change requests no run opened and starts their preview checks (D158)
   controlplane/     process wiring: store, git proxy, API (cmd/controlplane is just config)
   connectors/
     github/

@@ -354,6 +354,9 @@ type Activities struct {
 	// IntakeLabel is the label intake syncs issues by; the bug issue a failed
 	// release opens carries it (D115).
 	IntakeLabel string
+	// PublicURL is the web UI's origin; the preview check's commit status
+	// links to its run there (D158). Empty links to the preview instead.
+	PublicURL string
 }
 
 // ReleaseConfig times a release's stages.

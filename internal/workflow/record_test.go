@@ -751,3 +751,118 @@ func TestRecordReleaseHistories(t *testing.T) {
 		w.Stop()
 	}
 }
+
+// previewCheckStub answers for the preview check's Activities in a recording
+// (D158).
+type previewCheckStub struct {
+	failSuite bool
+	// gates receives the step run ID of the human gate opened.
+	gates chan string
+}
+
+func (s *previewCheckStub) StartPreviewCheck(context.Context, activities.PreviewCheckInput) (activities.PreviewCheckStarted, error) {
+	return activities.PreviewCheckStarted{CheckID: "0198f2a4-aaaa-7000-8000-000000000001", RunID: "0198f2a4-bbbb-7000-8000-000000000001"}, nil
+}
+
+func (s *previewCheckStub) SetPreviewStatus(context.Context, activities.PreviewStatusRequest) error {
+	return nil
+}
+
+func (s *previewCheckStub) StartStep(_ context.Context, in activities.StepStart) (string, error) {
+	return "0198f2a4-cccc-7000-8000-00000000000" + map[string]string{"ci": "1", "preview": "2"}[in.StepID], nil
+}
+
+func (s *previewCheckStub) FinishStep(context.Context, activities.StepEnd) error { return nil }
+
+func (s *previewCheckStub) AwaitProviderChecks(_ context.Context, req activities.ProviderChecksRequest) (activities.GateOutcome, error) {
+	return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true, Summary: "the repo's CI passed (2 checks)"}, nil
+}
+
+func (s *previewCheckStub) PublishPreview(context.Context, activities.PreviewRequest) (activities.PreviewPublished, error) {
+	return activities.PreviewPublished{ChangeRequest: 7, State: []byte(`{"commit":"c1"}`)}, nil
+}
+
+func (s *previewCheckStub) AwaitPreview(context.Context, activities.PreviewRequest) (activities.StageStatus, error) {
+	return activities.StageStatus{Ready: true}, nil
+}
+
+func (s *previewCheckStub) VerifyPreview(context.Context, activities.PreviewRequest) (activities.Verification, error) {
+	if s.failSuite {
+		return activities.Verification{Summary: "1 of 219 tests failed", Failures: []activities.TestFailure{{Test: "gc-1 search", Message: "expected 200, got 500"}}}, nil
+	}
+	return activities.Verification{Passed: true, Summary: "219 tests passed"}, nil
+}
+
+func (s *previewCheckStub) RemovePreview(context.Context, activities.PreviewRequest) error {
+	return nil
+}
+
+func (s *previewCheckStub) FinishPreview(_ context.Context, res activities.PreviewResult) (activities.GateOutcome, error) {
+	return activities.PreviewOutcome(res.StepRunID, res.Details), nil
+}
+
+func (s *previewCheckStub) RecordPreviewCheck(context.Context, activities.PreviewCheckUpdate) error {
+	return nil
+}
+
+func (s *previewCheckStub) OpenPreviewGate(context.Context, activities.PreviewGateRequest) (string, error) {
+	const id = "0198f2a4-dddd-7000-8000-000000000001"
+	s.gates <- id
+	return id, nil
+}
+
+func (s *previewCheckStub) CloseHumanGate(context.Context, activities.HumanGateClose) error {
+	return nil
+}
+
+// TestRecordPreviewCheckHistories records PreviewCheck (D158): a check that
+// passes, one whose suite fails in the preview, and one that waits for a
+// person (previewChecks: human) before it runs.
+//
+//	FRANKIE_RECORD_TEMPORAL=localhost:7266 mise exec -- go test -tags record ./internal/workflow -run TestRecordPreviewCheckHistories
+func TestRecordPreviewCheckHistories(t *testing.T) {
+	addr := os.Getenv("FRANKIE_RECORD_TEMPORAL")
+	if addr == "" {
+		t.Skip("FRANKIE_RECORD_TEMPORAL is not set")
+	}
+	c, err := client.Dial(client.Options{HostPort: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	for _, rec := range []struct {
+		file string
+		mode string
+		stub *previewCheckStub
+	}{
+		{"preview_check_passed.json", config.PreviewChecksAuto, &previewCheckStub{}},
+		{"preview_check_failed.json", config.PreviewChecksAuto, &previewCheckStub{failSuite: true}},
+		{"preview_check_human_approved.json", config.PreviewChecksHuman, &previewCheckStub{gates: make(chan string, 1)}},
+	} {
+		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != rec.file {
+			continue
+		}
+		queue := fmt.Sprintf("record-pc-%d", time.Now().UnixNano())
+		w := worker.New(c, queue, worker.Options{})
+		w.RegisterWorkflow(PreviewCheck)
+		w.RegisterActivity(rec.stub)
+		if err := w.Start(); err != nil {
+			t.Fatal(err)
+		}
+		run, err := c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{ID: "record-" + queue, TaskQueue: queue}, PreviewCheck, previewCheckInput(rec.mode))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rec.stub.gates != nil {
+			d := HumanDecision{StepRunID: <-rec.stub.gates, Approved: true, By: "mihai"}
+			if err := c.SignalWorkflow(t.Context(), run.GetID(), run.GetRunID(), HumanDecisionSignal, d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := run.Get(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		writeHistory(t, c, run, rec.file)
+		w.Stop()
+	}
+}

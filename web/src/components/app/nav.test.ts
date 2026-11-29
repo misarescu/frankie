@@ -50,6 +50,8 @@ test("M9: the shell shows a run's or a release's project once it loads", () => {
   expect(entityProject(run, projects, { run: { IssueKey: "gc-83" } })).toBe("gc");
   expect(entityProject(run, projects, { run: { IssueKey: "", ReleaseID: "rel" } })).toBeUndefined();
   expect(entityProject(run, projects, { run: { IssueKey: "", ReleaseID: "rel" }, release: { project: "misarescu/Goodreads-Clone" } })).toBe("gc");
+  expect(entityProject(run, projects, { run: { IssueKey: "", PreviewCheckRepo: "misarescu/Frankie" } })).toBe("frk");
+  expect(entityProject(run, projects, { run: { IssueKey: "", PreviewCheckRepo: "elsewhere/app" } })).toBeUndefined();
   expect(entityProject(pageEntity("/releases/rel"), projects, { release: { project: "misarescu/Frankie" } })).toBe("frk");
   expect(entityProject(pageEntity("/approvals"), projects)).toBeUndefined();
 });

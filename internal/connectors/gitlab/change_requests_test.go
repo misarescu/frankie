@@ -104,3 +104,55 @@ func TestMergedSHA(t *testing.T) {
 		}
 	}
 }
+
+// M12 (D158): the open merge requests of a project, those from another
+// project marked as forks.
+func TestListOpenChangeRequests(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.EscapedPath() != "/projects/acme%2Fapp/merge_requests" || r.URL.Query().Get("state") != "opened" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+		_, _ = w.Write([]byte(`[
+		  {"iid":5,"web_url":"https://gitlab.com/acme/app/-/merge_requests/5","title":"own","draft":true,"sha":"h5","source_branch":"feat","target_branch":"main","source_project_id":1,"target_project_id":1},
+		  {"iid":4,"web_url":"https://gitlab.com/acme/app/-/merge_requests/4","title":"fork","sha":"h4","source_branch":"fix","target_branch":"main","source_project_id":2,"target_project_id":1}]`))
+	}))
+	defer srv.Close()
+	got, err := NewClient("tok", "https://gitlab.com", srv.URL).ListOpenChangeRequests(t.Context(), "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []domain.OpenChangeRequest{
+		{Number: 5, URL: "https://gitlab.com/acme/app/-/merge_requests/5", Title: "own", Branch: "feat", BaseBranch: "main", HeadSHA: "h5", Draft: true},
+		{Number: 4, URL: "https://gitlab.com/acme/app/-/merge_requests/4", Title: "fork", Branch: "fix", BaseBranch: "main", HeadSHA: "h4", Fork: true},
+	}
+	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// M12 (D158): a commit status is set with GitLab's states.
+func TestSetCommitStatus(t *testing.T) {
+	var got map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.EscapedPath() != "/projects/acme%2Fapp/statuses/abc" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+		got = nil
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	c := NewClient("tok", "https://gitlab.com", srv.URL)
+	for state, want := range map[domain.CheckState]string{domain.CheckPending: "running", domain.CheckSuccess: "success", domain.CheckFailure: "failed"} {
+		if err := c.SetCommitStatus(t.Context(), "acme/app", "abc", domain.PreviewStatusContext, state, "checking", "https://frankie/runs/1"); err != nil {
+			t.Fatalf("%s: %v", state, err)
+		}
+		if got["state"] != want || got["name"] != "frankie/preview" || got["target_url"] != "https://frankie/runs/1" || got["description"] != "checking" {
+			t.Errorf("%s: sent %v", state, got)
+		}
+	}
+	if err := c.SetCommitStatus(t.Context(), "acme/app", "abc", "ctx", domain.CheckNone, "d", ""); err == nil {
+		t.Error("a status without a state was sent")
+	}
+}

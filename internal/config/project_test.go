@@ -255,6 +255,23 @@ func TestParseProjectMergeApproval(t *testing.T) {
 	}
 }
 
+// M12 (D151, D158): a project says how change requests no run opened are
+// checked; auto is the default and an unquoted off is the YAML boolean.
+func TestParseProjectPreviewChecks(t *testing.T) {
+	for raw, want := range map[string]string{
+		"": PreviewChecksAuto, "previewChecks: auto\n": PreviewChecksAuto, "previewChecks: human\n": PreviewChecksHuman,
+		"previewChecks: off\n": PreviewChecksOff, "previewChecks: \"off\"\n": PreviewChecksOff, "previewChecks: true\n": PreviewChecksAuto,
+	} {
+		p, err := ParseProject([]byte(raw), 2)
+		if err != nil || p.PreviewChecksMode() != want {
+			t.Errorf("%q: %q, %v; want %q", raw, p.PreviewChecksMode(), err, want)
+		}
+	}
+	if _, err := ParseProject([]byte("previewChecks: sometimes\n"), 2); err == nil || !strings.Contains(err.Error(), "previewChecks") {
+		t.Errorf("bad value: %v", err)
+	}
+}
+
 // M7 (D129): a project turns the release agent on; it needs stages.
 func TestParseProjectRelease(t *testing.T) {
 	const stages = `

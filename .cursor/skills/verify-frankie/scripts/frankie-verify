@@ -85,6 +85,7 @@ cmd_launch() {
 	mkdir -p "$RUN_DIR" "$EVIDENCE_DIR"
 	API_PORT="$(free_port)"; GIT_PORT="$(free_port)"; WEB_PORT="$(free_port)"; CDP_PORT="$(free_port)"
 	GITKEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
+	CREDKEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
 	STATEKEY="$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
 	ADMIN_USER="verifier"
 	ADMIN_NAME="verifier"
@@ -118,7 +119,7 @@ cmd_launch() {
 	fi
 
 	{
-		for v in RUN_ID PG_NAME PG_PORT PG_ADMIN_URL PG_DB_NAME DB_URL API_PORT GIT_PORT WEB_PORT CDP_PORT TOKEN GITKEY STATEKEY ADMIN_USER ADMIN_NAME ADMIN_EMAIL ADMIN_PASS COMMIT; do
+		for v in RUN_ID PG_NAME PG_PORT PG_ADMIN_URL PG_DB_NAME DB_URL API_PORT GIT_PORT WEB_PORT CDP_PORT TOKEN GITKEY CREDKEY STATEKEY ADMIN_USER ADMIN_NAME ADMIN_EMAIL ADMIN_PASS COMMIT; do
 			printf '%s=%q\n' "$v" "${!v}"
 		done
 	} >"$RUN_DIR/state.env"
@@ -177,6 +178,7 @@ EOF
 start_cp() {
 	FRANKIE_DATABASE_URL="$DB_URL" \
 		FRANKIE_GITPROXY_KEY="$GITKEY" \
+		FRANKIE_CREDENTIALS_KEY="$CREDKEY" \
 		FRANKIE_AUTH_STATE_KEY="$STATEKEY" \
 		FRANKIE_BOOTSTRAP_ADMIN_USERNAME="$ADMIN_USER" \
 		FRANKIE_BOOTSTRAP_ADMIN_PASSWORD="$ADMIN_PASS" \

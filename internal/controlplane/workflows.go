@@ -16,7 +16,7 @@ import (
 	"go.temporal.io/sdk/worker"
 
 	"github.com/misarescu/frankie/internal/config"
-	"github.com/misarescu/frankie/internal/connectors/github"
+	"github.com/misarescu/frankie/internal/connectors"
 	"github.com/misarescu/frankie/internal/drivers"
 	"github.com/misarescu/frankie/internal/drivers/flux"
 	"github.com/misarescu/frankie/internal/egress"
@@ -32,7 +32,8 @@ import (
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
 
-// ensureProjects creates a project per configured repo (idempotent).
+// ensureProjects creates a project per configured repo (idempotent; used only
+// when running without a credentials key in legacy tests).
 func ensureProjects(ctx context.Context, st *store.Store, repos []RepoConfig) ([]intake.Project, error) {
 	out := make([]intake.Project, 0, len(repos))
 	for _, r := range repos {
@@ -68,8 +69,8 @@ type temporalStarter struct {
 const schedulerInterval = 5 * time.Second
 
 func (t temporalStarter) StartIssueRun(ctx context.Context, in activities.IssueRunInput) error {
-	if n, ok := github.IssueNumber(in.SourceURL); ok && in.SourceNumber == 0 {
-		in.SourceNumber = n // the change request then closes the GitHub issue
+	if n, ok := connectors.IssueNumber(in.SourceURL); ok && in.SourceNumber == 0 {
+		in.SourceNumber = n // the change request then closes the source issue
 	}
 	wf, arg, err := chooseWorkflow(ctx, t.files, t.models, t.egressAllowed, t.drivers, in)
 	if err != nil {
@@ -148,7 +149,7 @@ func withEgress(snap snapshot.Snapshot, in activities.IssueRunInput, allowed boo
 
 // startWorkflows connects to Temporal, runs the worker and the intake loop. It
 // returns the client, which the API uses to signal human gate decisions.
-func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gitproxy.Signer, projects []intake.Project, log *slog.Logger) (client.Client, func(), error) {
+func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gitproxy.Signer, prov connectors.Provider, log *slog.Logger) (client.Client, func(), error) {
 	if cfg.Kube == nil {
 		return nil, nil, errors.New("controlplane: workflows need Kubernetes access to launch agent pods")
 	}
@@ -175,7 +176,6 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 		}
 	}
 
-	gh := github.NewClient(cfg.GitHubToken, "")
 	var toolchain *images.Ensurer
 	if cfg.Toolchain.Enabled() {
 		registry := images.HTTPRegistry{BaseURL: cfg.Toolchain.RegistryURL, Client: &http.Client{Timeout: 15 * time.Second}}
@@ -214,14 +214,14 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 			return nil, nil, fmt.Errorf("controlplane: egress key: %w", err)
 		}
 	}
-	acts := &activities.Activities{Store: st, Kube: cfg.Kube, Gateway: gw, Signer: signer, GitHub: gh, Toolchain: toolchain, Agent: cfg.Agent, Gate: cfg.Gate, Services: cfg.Services,
+	acts := &activities.Activities{Store: st, Kube: cfg.Kube, Gateway: gw, Signer: signer, GitHub: prov, Toolchain: toolchain, Agent: cfg.Agent, Gate: cfg.Gate, Services: cfg.Services,
 		Egress: egressSigner, Queue: c, TaskQueue: workflow.TaskQueue, IntakeLabel: cfg.IntakeLabel, Log: log.With("component", "activities")}
 	// Stages that verify with e2e-suite run the project's suite in a gate pod (D116).
 	acts.Verifier = activities.SuiteVerifier{A: acts}
 	// Release drivers run in-process (D109): flux commits to a stage's GitOps
 	// repository with the provider credential (D117), and flux-preview to a
 	// preview stage's ResourceSet inputs (D124, D125).
-	if acts.Drivers, err = drivers.NewRegistry(flux.New(gh, nil), flux.NewPreview(gh, nil)); err != nil {
+	if acts.Drivers, err = drivers.NewRegistry(flux.New(prov, nil), flux.NewPreview(prov, nil)); err != nil {
 		return nil, nil, fmt.Errorf("controlplane: release drivers: %w", err)
 	}
 	w.RegisterActivity(acts)
@@ -231,25 +231,63 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	}
 	log.Info("temporal worker started", "address", cfg.TemporalAddress, "taskQueue", workflow.TaskQueue)
 
-	if cfg.GitHubToken != "" {
-		mw := &mergequeue.Watcher{Store: st, Source: gh, Interval: max(cfg.PollInterval, 10*time.Second),
-			Log: log.With("component", "mergequeue")}
-		go mw.Run(ctx)
-		closer := &intake.Closer{Store: st, Source: gh, Interval: max(cfg.PollInterval, 10*time.Second),
-			Log: log.With("component", "closer")}
-		go closer.Run(ctx)
-	}
-	if cfg.GitHubToken != "" && cfg.IntakeLabel != "" {
-		in := &intake.Intake{Store: st, Source: gh, Config: gh, Projects: projects,
-			Label: cfg.IntakeLabel, Interval: max(cfg.PollInterval, 10*time.Second), Log: log.With("component", "intake")}
+	mw := &mergequeue.Watcher{Store: st, Source: prov, Interval: max(cfg.PollInterval, 10*time.Second),
+		Log: log.With("component", "mergequeue")}
+	go mw.Run(ctx)
+	closer := &intake.Closer{Store: st, Source: prov, Interval: max(cfg.PollInterval, 10*time.Second),
+		Log: log.With("component", "closer")}
+	go closer.Run(ctx)
+
+	if cfg.IntakeLabel != "" {
+		in := &intake.Intake{
+			Store:    st,
+			Source:   prov,
+			Config:   prov,
+			Label:    cfg.IntakeLabel,
+			Interval: max(cfg.PollInterval, 10*time.Second),
+			Log:      log.With("component", "intake"),
+			ListProjects: func(ctx context.Context) ([]intake.Project, error) {
+				active, err := st.ListActiveProjectRepos(ctx)
+				if err != nil {
+					return nil, err
+				}
+				out := make([]intake.Project, 0, len(active))
+				for _, a := range active {
+					out = append(out, intake.Project{
+						ID:         a.ProjectID,
+						Repo:       a.FullName,
+						BaseBranch: a.BaseBranch,
+						Provider:   a.Provider,
+					})
+				}
+				return out, nil
+			},
+		}
 		go in.Run(ctx)
 		log.Info("intake polling", "label", cfg.IntakeLabel, "interval", in.Interval)
 	}
-	sch := &scheduler.Scheduler{Store: st, Starter: temporalStarter{c: c, files: gh, models: cfg.Models, egressAllowed: egressSigner != nil, drivers: acts.Drivers},
-		Projects: make(map[uuid.UUID]scheduler.Project, len(projects)), Limit: cfg.MaxConcurrentIssues,
-		Interval: schedulerInterval, Log: log.With("component", "scheduler")}
-	for _, p := range projects {
-		sch.Projects[p.ID] = scheduler.Project{Repo: p.Repo, BaseBranch: p.BaseBranch}
+	sch := &scheduler.Scheduler{
+		Store: st,
+		Starter: temporalStarter{
+			c:             c,
+			files:         prov,
+			models:        cfg.Models,
+			egressAllowed: egressSigner != nil,
+			drivers:       acts.Drivers,
+		},
+		LookupProject: func(ctx context.Context, id uuid.UUID) (scheduler.Project, bool, error) {
+			a, err := st.GetPrimaryRepoForProject(ctx, id)
+			if errors.Is(err, store.ErrNotFound) {
+				return scheduler.Project{}, false, nil
+			}
+			if err != nil {
+				return scheduler.Project{}, false, err
+			}
+			return scheduler.Project{Repo: a.FullName, BaseBranch: a.BaseBranch}, true, nil
+		},
+		Limit:    cfg.MaxConcurrentIssues,
+		Interval: schedulerInterval,
+		Log:      log.With("component", "scheduler"),
 	}
 	go sch.Run(ctx)
 	log.Info("scheduler running", "maxConcurrentIssues", sch.Limit)

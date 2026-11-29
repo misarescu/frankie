@@ -375,3 +375,58 @@ CREATE TABLE user_invites (
   accepted_by uuid        REFERENCES users (id) ON DELETE SET NULL,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- Git provider connections (M11, open question 23): credentials are AES-256-GCM
+-- encrypted with the deployment key and never stored in plaintext.
+CREATE TABLE git_connections (
+  id                   uuid        PRIMARY KEY,
+  name                 text        NOT NULL UNIQUE,
+  provider             text        NOT NULL CHECK (provider IN ('github', 'gitlab', 'bitbucket')),
+  auth_type            text        NOT NULL CHECK (auth_type IN ('token', 'github_app')),
+  base_url             text        NOT NULL,
+  api_url              text        NOT NULL DEFAULT '',
+  app_id               bigint,
+  installation_id      bigint,
+  username             text        NOT NULL DEFAULT '',
+  encrypted_credential bytea       NOT NULL,
+  credential_hint      text        NOT NULL DEFAULT '',
+  created_by           text        NOT NULL DEFAULT '',
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  updated_at           timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT git_connections_auth_check CHECK (
+    (auth_type = 'github_app' AND provider = 'github' AND app_id IS NOT NULL AND app_id > 0 AND installation_id IS NOT NULL AND installation_id > 0)
+    OR (auth_type = 'token' AND app_id IS NULL AND installation_id IS NULL)
+  )
+);
+
+-- Repositories registered under a git connection (M11), replacing Helm controlPlane.repos.
+CREATE TABLE repositories (
+  id            uuid        PRIMARY KEY,
+  connection_id uuid        NOT NULL REFERENCES git_connections (id) ON DELETE RESTRICT,
+  full_name     text        NOT NULL UNIQUE,
+  clone_url     text        NOT NULL,
+  base_branch   text        NOT NULL DEFAULT 'main',
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX repositories_connection_id_idx ON repositories (connection_id);
+
+-- Projects linked to their repositories (M11); schema supports many-to-many
+-- with one primary repository per project.
+CREATE TABLE project_repositories (
+  project_id    uuid        NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  repository_id uuid        NOT NULL REFERENCES repositories (id) ON DELETE RESTRICT,
+  is_primary    boolean     NOT NULL DEFAULT true,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, repository_id)
+);
+
+CREATE UNIQUE INDEX project_repositories_one_primary_idx ON project_repositories (project_id) WHERE is_primary;
+CREATE INDEX project_repositories_repository_id_idx ON project_repositories (repository_id);
+
+-- One-time startup seeds (e.g. migrating Helm controlPlane.repos once in M11).
+CREATE TABLE bootstrap_markers (
+  key        text        PRIMARY KEY,
+  applied_at timestamptz NOT NULL DEFAULT now()
+);

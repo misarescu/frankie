@@ -25,6 +25,7 @@ type Project struct {
 	ID         uuid.UUID
 	Repo       string
 	BaseBranch string
+	Provider   domain.GitProviderKind
 }
 
 // ConfigReader reads a file of a repo at a branch: intake reads the project's
@@ -40,9 +41,12 @@ type Intake struct {
 	// Config, when set, syncs each project's settings from its repo (D64).
 	Config   ConfigReader
 	Projects []Project
-	Label    string
-	Interval time.Duration
-	Log      *slog.Logger
+	// ListProjects, when set, supplies the active projects on each poll so
+	// repositories added or removed in the UI take effect without a restart.
+	ListProjects func(ctx context.Context) ([]Project, error)
+	Label        string
+	Interval     time.Duration
+	Log          *slog.Logger
 }
 
 // Run polls until ctx ends.
@@ -62,8 +66,16 @@ func (in *Intake) Run(ctx context.Context) {
 // Poll syncs every project's tree once. It is idempotent: an issue is created
 // once per source ref.
 func (in *Intake) Poll(ctx context.Context) error {
+	projects := in.Projects
+	if in.ListProjects != nil {
+		var err error
+		projects, err = in.ListProjects(ctx)
+		if err != nil {
+			return fmt.Errorf("list intake projects: %w", err)
+		}
+	}
 	var errs []error
-	for _, p := range in.Projects {
+	for _, p := range projects {
 		if err := in.syncProject(ctx, p); err != nil {
 			errs = append(errs, err)
 		}
@@ -101,12 +113,16 @@ func (in *Intake) syncProject(ctx context.Context, p Project) error {
 	if err != nil {
 		return err
 	}
+	providerPrefix := string(p.Provider)
+	if providerPrefix == "" {
+		providerPrefix = string(domain.GitProviderGitHub)
+	}
 	src := make([]store.SourceIssue, 0, len(t.order))
 	for _, ref := range t.order {
 		n := t.nodes[ref]
 		typ := t.issueType(n)
 		src = append(src, store.SourceIssue{Ref: ref, Type: typ, Title: n.issue.Title, Spec: n.issue.Body,
-			Labels: n.issue.Labels, CreatedBy: "github:" + n.issue.Author, ParentRef: n.parent,
+			Labels: n.issue.Labels, CreatedBy: providerPrefix + ":" + n.issue.Author, ParentRef: n.parent,
 			BlockedBy: n.blockedBy, Status: domain.IssueDraft, FileHints: domain.ExtractFileHints(n.issue.Body)})
 	}
 	res, err := in.Store.SyncIssues(ctx, p.ID, src)

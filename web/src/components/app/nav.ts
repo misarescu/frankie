@@ -1,9 +1,9 @@
-import { ActivityIcon, InboxIcon, KeyRoundIcon, RocketIcon, SquareKanbanIcon, UsersIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, GitBranchIcon, InboxIcon, KeyRoundIcon, RocketIcon, SquareKanbanIcon, UsersIcon, type LucideIcon } from "lucide-react";
 import type { RunSummary } from "@/events";
 import { keyPrefix, type Project } from "@/issues";
 import { paths } from "@/paths";
 
-export type NavID = "board" | "runs" | "approvals" | "releases" | "account" | "users";
+export type NavID = "board" | "runs" | "approvals" | "releases" | "account" | "users" | "connections";
 
 // The sidebar's main pages, with the icons the palette shows them with too.
 export const navItems: { id: NavID; label: string; icon: LucideIcon; href: (project: string | undefined) => string }[] = [
@@ -13,8 +13,9 @@ export const navItems: { id: NavID; label: string; icon: LucideIcon; href: (proj
   { id: "releases", label: "Releases", icon: RocketIcon, href: (p) => (p ? paths.releases(p) : "/") },
 ];
 
-export const settingsNavItems: { id: "account" | "users"; label: string; icon: LucideIcon; href: string; adminOnly?: boolean }[] = [
+export const settingsNavItems: { id: "account" | "users" | "connections"; label: string; icon: LucideIcon; href: string; adminOnly?: boolean }[] = [
   { id: "account", label: "Account", icon: KeyRoundIcon, href: paths.account() },
+  { id: "connections", label: "Git connections", icon: GitBranchIcon, href: paths.connections(), adminOnly: true },
   { id: "users", label: "Users", icon: UsersIcon, href: paths.users(), adminOnly: true },
 ];
 
@@ -35,6 +36,7 @@ export function activeNav(path: string): NavID | undefined {
   if (/^\/projects\/[^/]+\/releases/.test(path) || path.startsWith("/releases/")) return "releases";
   if (path.startsWith("/approvals")) return "approvals";
   if (path.startsWith("/settings/account")) return "account";
+  if (path.startsWith("/settings/connections")) return "connections";
   if (path.startsWith("/settings/users")) return "users";
   return undefined;
 }

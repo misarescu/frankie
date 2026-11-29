@@ -16,11 +16,13 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 )
 
-// Client is a minimal GitHub REST client for the M1 connector needs.
+// Client is a GitHub REST client implementing connectors.Provider.
 type Client struct {
-	baseURL string
-	token   string
-	http    *http.Client
+	baseURL    string
+	webBaseURL string
+	token      string
+	appSource  *appTokenSource
+	http       *http.Client
 	// retryWaits are the waits before retrying a request that never reached
 	// GitHub; nil means no retries.
 	retryWaits []time.Duration
@@ -35,18 +37,157 @@ var unsentRetryWaits = []time.Duration{time.Second, 2 * time.Second, 4 * time.Se
 
 // NewClient returns a client for api.github.com (or baseURL, for tests).
 func NewClient(token, baseURL string) *Client {
-	if baseURL == "" {
-		baseURL = "https://api.github.com"
-	}
-	return &Client{baseURL: strings.TrimSuffix(baseURL, "/"), token: token, http: &http.Client{Timeout: 30 * time.Second}, retryWaits: unsentRetryWaits}
+	return NewClientWithWebURL(token, "", baseURL)
 }
 
-// PullRequest is an opened pull request.
-type PullRequest struct {
-	Number int
-	URL    string
-	Head   string
+// NewClientWithWebURL returns a token-authenticated GitHub client for
+// github.com or GitHub Enterprise Server (webBaseURL, optional apiBaseURL).
+func NewClientWithWebURL(token, webBaseURL, apiBaseURL string) *Client {
+	web, api := resolveGitHubURLs(webBaseURL, apiBaseURL)
+	return &Client{
+		baseURL:    api,
+		webBaseURL: web,
+		token:      token,
+		http:       &http.Client{Timeout: 30 * time.Second},
+		retryWaits: unsentRetryWaits,
+	}
 }
+
+// NewAppClient returns a GitHub App installation client.
+func NewAppClient(appID, installationID int64, privateKeyPEM []byte, webBaseURL, apiBaseURL string) (*Client, error) {
+	web, api := resolveGitHubURLs(webBaseURL, apiBaseURL)
+	hc := &http.Client{Timeout: 30 * time.Second}
+	src, err := newAppTokenSource(appID, installationID, privateKeyPEM, api, hc)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{
+		baseURL:    api,
+		webBaseURL: web,
+		appSource:  src,
+		http:       hc,
+		retryWaits: unsentRetryWaits,
+	}, nil
+}
+
+func resolveGitHubURLs(webBaseURL, apiBaseURL string) (web, api string) {
+	web = strings.TrimRight(strings.TrimSpace(webBaseURL), "/")
+	if web == "" {
+		web = "https://github.com"
+	}
+	api = strings.TrimRight(strings.TrimSpace(apiBaseURL), "/")
+	if api == "" {
+		if strings.EqualFold(web, "https://github.com") {
+			api = "https://api.github.com"
+		} else {
+			// GitHub Enterprise Server exposes its REST API at <host>/api/v3.
+			api = web + "/api/v3"
+		}
+	}
+	return web, api
+}
+
+// ProviderKind returns domain.GitProviderGitHub.
+func (c *Client) ProviderKind() domain.GitProviderKind { return domain.GitProviderGitHub }
+
+// CommitURL returns the web URL for a commit on GitHub.
+func (c *Client) CommitURL(repo, sha string) string {
+	return c.webBaseURL + "/" + strings.TrimPrefix(repo, "/") + "/commit/" + sha
+}
+
+func (c *Client) accessToken(ctx context.Context) (string, error) {
+	if c.appSource != nil {
+		return c.appSource.Token(ctx)
+	}
+	return c.token, nil
+}
+
+// Authorizer returns an HTTP request authorizer for git-over-HTTPS traffic.
+func (c *Client) Authorizer(ctx context.Context) (func(*http.Request), error) {
+	tok, err := c.accessToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if tok == "" {
+		return nil, nil
+	}
+	return TokenAuthorizer(tok), nil
+}
+
+// TestConnection verifies credentials against GitHub and returns a summary.
+func (c *Client) TestConnection(ctx context.Context) (string, error) {
+	if c.appSource != nil {
+		var resp struct {
+			TotalCount int `json:"total_count"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/installation/repositories?per_page=1", nil, &resp); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("GitHub App installation %d (%d accessible repositories)", c.appSource.installationID, resp.TotalCount), nil
+	}
+	var user struct {
+		Login string `json:"login"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/user", nil, &user); err != nil {
+		return "", err
+	}
+	if user.Login == "" {
+		return "Authenticated to GitHub", nil
+	}
+	return "Authenticated as " + user.Login, nil
+}
+
+// ListRepositories returns repositories accessible to this GitHub connection.
+func (c *Client) ListRepositories(ctx context.Context) ([]domain.RemoteRepository, error) {
+	type rawRepo struct {
+		FullName      string `json:"full_name"`
+		CloneURL      string `json:"clone_url"`
+		DefaultBranch string `json:"default_branch"`
+		Private       bool   `json:"private"`
+		Description   string `json:"description"`
+	}
+	var out []domain.RemoteRepository
+	const maxPages = 5
+	for page := 1; page <= maxPages; page++ {
+		var batch []rawRepo
+		if c.appSource != nil {
+			var resp struct {
+				Repositories []rawRepo `json:"repositories"`
+			}
+			if err := c.do(ctx, http.MethodGet, fmt.Sprintf("/installation/repositories?per_page=100&page=%d", page), nil, &resp); err != nil {
+				return nil, err
+			}
+			batch = resp.Repositories
+		} else {
+			if err := c.do(ctx, http.MethodGet, fmt.Sprintf("/user/repos?per_page=100&sort=updated&page=%d", page), nil, &batch); err != nil {
+				return nil, err
+			}
+		}
+		for _, r := range batch {
+			if r.FullName == "" {
+				continue
+			}
+			branch := r.DefaultBranch
+			if branch == "" {
+				branch = "main"
+			}
+			out = append(out, domain.RemoteRepository{
+				FullName:      r.FullName,
+				CloneURL:      r.CloneURL,
+				DefaultBranch: branch,
+				Private:       r.Private,
+				Description:   r.Description,
+			})
+		}
+		if len(batch) < 100 {
+			break
+		}
+	}
+	return out, nil
+}
+
+// PullRequest is an opened pull request (alias of domain.OpenedChangeRequest).
+type PullRequest = domain.OpenedChangeRequest
 
 // OpenPullRequest opens head -> base, or returns the open PR that already exists
 // for head (so retried Activities do not fail).
@@ -91,7 +232,8 @@ type StatusError struct {
 	Body string
 }
 
-func (e *StatusError) Error() string { return fmt.Sprintf("github: status %d: %s", e.Code, e.Body) }
+func (e *StatusError) Error() string   { return fmt.Sprintf("github: status %d: %s", e.Code, e.Body) }
+func (e *StatusError) StatusCode() int { return e.Code }
 
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
 	data, err := c.send(ctx, method, path, "application/vnd.github+json", body)
@@ -134,13 +276,17 @@ func (c *Client) send(ctx context.Context, method, path, accept string, body any
 // request with a redirect to storage; the redirect is followed without the
 // token, which is for GitHub only.
 func (c *Client) stream(ctx context.Context, path string, read func(io.Reader) error) error {
+	tok, err := c.accessToken(ctx)
+	if err != nil {
+		return err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
 		return fmt.Errorf("github: %w", err)
 	}
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	noFollow := *c.http
 	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -176,6 +322,10 @@ func unsent(err error) bool {
 }
 
 func (c *Client) sendOnce(ctx context.Context, method, path, accept string, raw []byte) ([]byte, error) {
+	tok, err := c.accessToken(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var rdr io.Reader
 	if raw != nil {
 		rdr = bytes.NewReader(raw)
@@ -186,8 +336,8 @@ func (c *Client) sendOnce(ctx context.Context, method, path, accept string, raw 
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	if raw != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -274,13 +424,8 @@ func (c *Client) BranchHead(ctx context.Context, repo, branch string) (sha strin
 	return ref.Object.SHA, true, nil
 }
 
-// ChangedFile is one file of a comparison between two commits.
-type ChangedFile struct {
-	Filename         string `json:"filename"`
-	PreviousFilename string `json:"previous_filename"`
-	Status           string `json:"status"` // added, removed, modified, renamed, copied, changed, unchanged
-	Patch            string `json:"patch"`  // empty for binary or very large files
-}
+// ChangedFile is one file of a comparison between two commits (alias of domain.ChangedFile).
+type ChangedFile = domain.ChangedFile
 
 const (
 	compareFilesPerPage = 100

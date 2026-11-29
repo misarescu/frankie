@@ -8,6 +8,7 @@
 //   node browser.mjs goto </path | #/route | url>
 //   node browser.mjs click  <locator> [--accept-dialog]
 //   node browser.mjs fill   <locator> --value <text>
+//   node browser.mjs select <locator> --value <text>
 //   node browser.mjs check  <locator>                      tick a checkbox
 //   node browser.mjs expect <locator> [--absent] [--value <text>] [--enabled|--disabled] [--checked]
 //   node browser.mjs text   [<locator>]                    print visible text (body by default)
@@ -162,8 +163,16 @@ async function main() {
       case "fill": {
         if (flags.value === undefined) fail("fill needs --value");
         await locator(page, flags).fill(flags.value);
-        log(`fill ${describe(flags)} value=${JSON.stringify(flags.name === "API token" || flags.label === "API token" ? "<token>" : flags.value)}`);
+        const secretField = /token|password|secret|private key/i.test(String(flags.name ?? flags.label ?? ""));
+        log(`fill ${describe(flags)} value=${JSON.stringify(secretField ? "<secret>" : flags.value)}`);
         console.log("filled");
+        break;
+      }
+      case "select": {
+        if (flags.value === undefined) fail("select needs --value");
+        await locator(page, flags).selectOption(flags.value);
+        log(`select ${describe(flags)} value=${JSON.stringify(flags.value)}`);
+        console.log("selected");
         break;
       }
       case "check": {

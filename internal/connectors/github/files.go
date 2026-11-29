@@ -14,7 +14,7 @@ import (
 
 // ErrFileChanged means a write named a blob version the file no longer has:
 // someone changed it since it was read.
-var ErrFileChanged = errors.New("github: file changed since it was read")
+var ErrFileChanged = domain.ErrFileChanged
 
 func contentsPath(repo, path string) string {
 	return "/repos/" + repo + "/contents/" + (&url.URL{Path: path}).EscapedPath()

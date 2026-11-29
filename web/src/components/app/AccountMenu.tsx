@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronsUpDownIcon, KeyRoundIcon, LogOutIcon, UserIcon, UsersIcon } from "lucide-react";
+import { ChevronsUpDownIcon, GitBranchIcon, KeyRoundIcon, LogOutIcon, UserIcon, UsersIcon } from "lucide-react";
 import { useLogout } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
 import { displayUserName, isAdmin, roleLabel } from "@/auth";
@@ -53,9 +53,14 @@ export function AccountMenu({ onNavigate }: { onNavigate?: () => void }) {
           <KeyRoundIcon className="size-4" />Account & API tokens
         </DropdownMenuItem>
         {isAdmin(user.role) && (
-          <DropdownMenuItem onSelect={() => go(paths.users())}>
-            <UsersIcon className="size-4" />Users & invites
-          </DropdownMenuItem>
+          <>
+            <DropdownMenuItem onSelect={() => go(paths.connections())}>
+              <GitBranchIcon className="size-4" />Git connections
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => go(paths.users())}>
+              <UsersIcon className="size-4" />Users & invites
+            </DropdownMenuItem>
+          </>
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={logout.isPending} onSelect={signOut}>

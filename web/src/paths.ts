@@ -27,4 +27,5 @@ export const paths = {
   invite: (token: string) => `/invite/${enc(token)}`,
   account: () => `/settings/account`,
   users: () => `/settings/users`,
+  connections: () => `/settings/connections`,
 };

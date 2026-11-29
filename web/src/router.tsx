@@ -10,6 +10,7 @@ import { Shell } from "@/components/app/Shell";
 import { AccountPage } from "@/pages/AccountPage";
 import { ApprovalsPage } from "@/pages/ApprovalsPage";
 import { BoardPage } from "@/pages/BoardPage";
+import { ConnectionsPage } from "@/pages/ConnectionsPage";
 import { HomePage } from "@/pages/HomePage";
 import { InvitePage } from "@/pages/InvitePage";
 import { IssuePage } from "@/pages/IssuePage";
@@ -88,6 +89,7 @@ const releaseRoute = createRoute({ getParentRoute: () => rootRoute, path: "/rele
 const approvalsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/approvals", validateSearch: approvalsSearch, component: ApprovalsPage });
 
 const accountRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/account", validateSearch: accountSearch, component: AccountPage });
+const connectionsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/connections", component: ConnectionsPage });
 const usersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/users", component: UsersPage });
 
 const routeTree = rootRoute.addChildren([
@@ -100,6 +102,7 @@ const routeTree = rootRoute.addChildren([
   releaseRoute,
   approvalsRoute,
   accountRoute,
+  connectionsRoute,
   usersRoute,
 ]);
 

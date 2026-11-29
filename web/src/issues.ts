@@ -1,9 +1,17 @@
 // Issues as the control plane API returns them (internal/api/issues.go, D59),
 // starting them (D62), and the board's tree and dependency graph.
 
+import type { GitProviderKind } from "./connections";
 import type { LiveRunRef } from "./live";
 
-export type Project = { id: string; name: string; key_prefix: string };
+export type Project = {
+  id: string;
+  name: string;
+  key_prefix: string;
+  provider?: GitProviderKind;
+  repository?: string;
+  base_branch?: string;
+};
 
 export type IssueSummary = {
   key: string;

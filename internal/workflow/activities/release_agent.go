@@ -13,7 +13,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/misarescu/frankie/internal/config"
-	"github.com/misarescu/frankie/internal/connectors/github"
+	"github.com/misarescu/frankie/internal/connectors"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/snapshot"
 	"github.com/misarescu/frankie/internal/store"
@@ -416,12 +416,12 @@ func (a *Activities) PublishVersion(ctx context.Context, releaseID string) (Publ
 		}
 	}
 	url, err := a.GitHub.CreateRelease(ctx, rel.Repo, domain.NewProviderRelease{Tag: version, SHA: rel.SHA, Name: version, Body: rel.Notes})
-	var se *github.StatusError
+	var se connectors.HTTPStatusError
 	publishErr := ""
 	switch {
 	case errors.Is(err, domain.ErrTagTaken):
 		publishErr = err.Error()
-	case errors.As(err, &se) && se.Code/100 == 4:
+	case errors.As(err, &se) && se.StatusCode()/100 == 4:
 		publishErr = err.Error()
 	case err != nil:
 		return PublishedVersion{}, err

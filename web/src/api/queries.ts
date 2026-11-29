@@ -5,6 +5,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { Approval } from "@/approvals";
 import { notifyUnauthorized, type APIToken, type AuthProviders, type Invite, type InvitePreview, type User } from "@/auth";
+import type { GitConnection, RemoteRepository, Repository } from "@/connections";
 import type { RunEvent, RunSummary } from "@/events";
 import { detailWithTotal, summaryWithTotal, type IssueDetail, type IssueSummary, type Project } from "@/issues";
 import type { Question } from "@/questions";
@@ -20,6 +21,9 @@ export const keys = {
   tokens: ["tokens"] as const,
   users: ["users"] as const,
   invites: ["invites"] as const,
+  connections: ["connections"] as const,
+  connectionRepos: (id: string) => ["connections", id, "repositories"] as const,
+  repositories: ["repositories"] as const,
   projects: ["projects"] as const,
   issues: (project: string) => ["issues", project] as const,
   issue: (key: string) => ["issue", key] as const,
@@ -104,6 +108,22 @@ export const usersQuery = () => queryOptions({
 export const invitesQuery = () => queryOptions({
   queryKey: keys.invites,
   queryFn: () => getJSON<Invite[]>("/api/invites"),
+});
+
+export const connectionsQuery = () => queryOptions({
+  queryKey: keys.connections,
+  queryFn: () => getJSON<GitConnection[]>("/api/connections"),
+});
+
+export const connectionRemoteReposQuery = (id: string) => queryOptions({
+  queryKey: keys.connectionRepos(id),
+  queryFn: () => getJSON<RemoteRepository[]>(`/api/connections/${enc(id)}/repositories`),
+  retry: false,
+});
+
+export const repositoriesQuery = () => queryOptions({
+  queryKey: keys.repositories,
+  queryFn: () => getJSON<Repository[]>("/api/repositories"),
 });
 
 export const projectsQuery = () => queryOptions({

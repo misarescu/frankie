@@ -14,7 +14,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/misarescu/frankie/internal/config"
-	"github.com/misarescu/frankie/internal/connectors/github"
+	"github.com/misarescu/frankie/internal/connectors"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/drivers"
 	"github.com/misarescu/frankie/internal/egress"
@@ -318,7 +318,8 @@ type Activities struct {
 	Kube    kubernetes.Interface
 	Gateway *gateway.Client
 	Signer  *gitproxy.Signer
-	GitHub  *github.Client
+	// GitHub is the git host provider (GitHub, GitLab, or Bitbucket via connectors/router).
+	GitHub connectors.Provider
 	// Egress signs the egress tokens that give a run's pods its project's
 	// hosts (D80); nil leaves pods on the platform's list.
 	Egress *egress.Signer

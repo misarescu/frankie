@@ -38,7 +38,7 @@ Single deployable with these internal modules:
 - **scheduler**: decides which ready issues start, honoring the DAG, concurrency limits, budgets and the "likely file overlap" warning.
 - **workflow**: the Temporal workflow interpreter and Activities (see `03-workflows-and-gates.md`).
 - **mergequeue**: one long-running Temporal workflow per repo (see `06-delivery.md`).
-- **connectors**: `GitProvider`, `IssueSource` implementations (GitHub first).
+- **connectors**: `GitProvider`, `IssueSource` implementations (`github/`, `gitlab/`, `bitbucket/`) and the Postgres-backed `router/` that dispatches by repository (D149).
 - **drivers**: the `ReleaseDriver` implementations the release workflow's Activities call. M7's `flux` and `flux-preview` run in-process; a host that loads out-of-process plugins over the same gRPC contract (hashicorp/go-plugin) comes with the first driver built outside this repository (D109).
 - **events**: normalized event stream ingestion, persistence and fan-out.
 - **images**: toolchain image hashing/building/registry lookup.
@@ -96,6 +96,10 @@ internal/
   controlplane/     process wiring: store, git proxy, API (cmd/controlplane is just config)
   connectors/
     github/
+    gitlab/
+    bitbucket/
+    router/
+  secrets/          AES-256-GCM credential encryption for git connections (D148)
   drivers/          driver host + built-in drivers (flux, flux-preview, flagd)
   gateway/          LiteLLM admin client (virtual keys, budgets)
   events/

@@ -5,7 +5,7 @@ The platform keeps its **own issue store** even when Jira or GitHub Issues is th
 ## Entities
 
 ```
-Project 1--* Repo
+GitConnection 1--* Repository *--* Project (project_repositories; one primary repo per project in UI, D148)
 Project 1--* Issue            (self-referential: parent_id for epic > story > task)
 Issue   *--* Issue            (depends_on: DAG)
 Issue   1--* Run              (a retry/rerun creates a new Run)

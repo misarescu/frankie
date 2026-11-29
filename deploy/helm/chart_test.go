@@ -321,3 +321,29 @@ func TestAuthAndPublicAccessChart(t *testing.T) {
 		}
 	}
 }
+
+// M11: FRANKIE_CREDENTIALS_KEY defaults to frankie-controlplane/credentials-key
+// and supports an external Secret override (e.g. Scaleway Secret Manager).
+func TestCredentialsKeyChart(t *testing.T) {
+	cpSpec := func(objs []object) string {
+		for _, o := range objs {
+			if o.Kind == "Deployment" && strings.HasSuffix(o.Name, "-controlplane") {
+				b, _ := yaml.Marshal(o.Doc["spec"])
+				return string(b)
+			}
+		}
+		return ""
+	}
+
+	prodSpec := cpSpec(production(t))
+	if !strings.Contains(prodSpec, "name: FRANKIE_CREDENTIALS_KEY") || !strings.Contains(prodSpec, "key: credentials-key") {
+		t.Errorf("production deployment missing default FRANKIE_CREDENTIALS_KEY:\n%s", prodSpec)
+	}
+
+	ext := render(t, "frankie", "frankie", "-f", "frankie/values-concrete.yaml",
+		"--set", "controlPlane.credentialsKeySecret=frankie-scw-cred-key")
+	extSpec := cpSpec(ext)
+	if !strings.Contains(extSpec, "name: frankie-scw-cred-key") || !strings.Contains(extSpec, "key: key") {
+		t.Errorf("external credentialsKeySecret not mounted:\n%s", extSpec)
+	}
+}

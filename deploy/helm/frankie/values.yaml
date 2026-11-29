@@ -180,7 +180,15 @@ controlPlane:
   # Contents, Issues and Pull requests read/write, and Actions and Commit
   # statuses read for the merge queue (D85, D86). Optional until created; without
   # it the git proxy can only read public repos.
+  # Secret with key "token" for legacy Helm-seeded GitHub repos (D26, M11).
+  # Optional; once repositories are managed in Settings > Git connections this
+  # secret is no longer needed.
   githubSecret: frankie-github
+  # Optional Secret with key "key" (>= 32 bytes) encrypting git connection
+  # credentials at rest in Postgres (M11; e.g. synced from Scaleway Secret
+  # Manager on Kapsule). When empty, uses the chart-generated key in
+  # frankie-controlplane.
+  credentialsKeySecret: ""
   # Sign-in, sessions, allowlist and SSO (M10, D144-D147).
   auth:
     # Public base URL of the web UI, e.g. https://frankie.example.com. Empty

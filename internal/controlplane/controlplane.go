@@ -16,8 +16,12 @@ import (
 
 	"github.com/misarescu/frankie/internal/api"
 	"github.com/misarescu/frankie/internal/buildinfo"
+	"github.com/misarescu/frankie/internal/connectors"
 	"github.com/misarescu/frankie/internal/connectors/github"
+	"github.com/misarescu/frankie/internal/connectors/router"
+	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/gitproxy"
+	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
@@ -28,6 +32,9 @@ type Config struct {
 	DatabaseURL string
 	// GitProxyKey signs git proxy tokens (D21); at least 32 bytes.
 	GitProxyKey []byte
+	// CredentialsKey encrypts git connection credentials at rest in Postgres
+	// (M11); at least 32 bytes when set.
+	CredentialsKey []byte
 	// EgressKey signs egress tokens (D80), which the egress proxy verifies
 	// with the same key; at least 32 bytes when EgressProjectAllow is set.
 	EgressKey []byte
@@ -38,10 +45,11 @@ type Config struct {
 	// is true (M7.1 preview judge, D146). Ignored in production.
 	APIToken string
 	// Auth configures M10 sign-in, sessions, allowlist and SSO (D144-D147).
-	Auth  AuthConfig
+	Auth AuthConfig
+	// Repos holds legacy Helm-configured repositories seeded once into Postgres
+	// on upgrade (M11).
 	Repos []RepoConfig
-	// GitHubToken authenticates git traffic and the GitHub API (D26). Empty
-	// works for public repos, read-only, and disables intake.
+	// GitHubToken authenticates legacy Helm-seeded GitHub repositories (D26, M11).
 	GitHubToken string
 	// DBWait bounds how long startup waits for Postgres (and Temporal); default 2 minutes.
 	DBWait time.Duration
@@ -67,7 +75,7 @@ type Config struct {
 
 // Listeners are where the control plane serves.
 type Listeners struct {
-	API      net.Listener // health, readiness, later the API and UI
+	API      net.Listener // health, readiness, API and UI
 	GitProxy net.Listener // reachable from agent pods (NetworkPolicy)
 }
 
@@ -77,6 +85,12 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	if err != nil {
 		return err
 	}
+	var credBox *secrets.Box
+	if len(cfg.CredentialsKey) > 0 {
+		if credBox, err = secrets.NewBox(cfg.CredentialsKey); err != nil {
+			return fmt.Errorf("controlplane: credentials key: %w", err)
+		}
+	}
 	if err := validateAuthConfig(cfg); err != nil {
 		return err
 	}
@@ -84,19 +98,29 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	if err != nil {
 		return err
 	}
-	var authorize func(*http.Request)
+
+	var fallbackGH connectors.Provider
+	var staticResolver gitproxy.Resolver
 	if cfg.GitHubToken != "" {
-		authorize = github.TokenAuthorizer(cfg.GitHubToken)
-	} else {
-		log.Warn("no GitHub token configured: the git proxy can only read public repos")
+		fallbackGH = github.NewClient(cfg.GitHubToken, "")
 	}
-	upstreams := map[string]string{}
-	for _, r := range cfg.Repos {
-		upstreams[r.Name] = r.Upstream
+	if len(cfg.Repos) > 0 && credBox == nil {
+		var authorize func(*http.Request)
+		if cfg.GitHubToken != "" {
+			authorize = github.TokenAuthorizer(cfg.GitHubToken)
+		}
+		upstreams := map[string]string{}
+		for _, r := range cfg.Repos {
+			upstreams[r.Name] = r.Upstream
+		}
+		if staticResolver, err = gitproxy.StaticResolver(upstreams, authorize); err != nil {
+			return err
+		}
 	}
-	resolver, err := gitproxy.StaticResolver(upstreams, authorize)
-	if err != nil {
-		return err
+	if len(cfg.Repos) > 0 && credBox != nil {
+		if _, err := buildHelmRepoSeeds(cfg.Repos); err != nil {
+			return err
+		}
 	}
 
 	st, err := openStore(ctx, cfg, log)
@@ -110,15 +134,26 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	if err := runBootstrapAdmin(ctx, st, cfg.Auth.BootstrapAdmin, log); err != nil {
 		return err
 	}
-	go pruneSessionsLoop(ctx, st, log)
-	log.Info("database ready", "repos", len(cfg.Repos))
-	projects, err := ensureProjects(ctx, st, cfg.Repos)
-	if err != nil {
+	if err := seedRepos(ctx, st, credBox, cfg, log); err != nil {
 		return err
 	}
+	go pruneSessionsLoop(ctx, st, log)
+
+	connRouter := router.New(st, credBox, fallbackGH)
+	var resolver gitproxy.Resolver = connRouter
+	if staticResolver != nil {
+		resolver = gitproxy.ResolverFunc(func(ctx context.Context, repo string) (gitproxy.Upstream, error) {
+			if up, err := connRouter.Upstream(ctx, repo); err == nil {
+				return up, nil
+			}
+			return staticResolver.Upstream(ctx, repo)
+		})
+	}
+
+	log.Info("database ready", "seedRepos", len(cfg.Repos))
 	var signaler api.Signaler // stays nil without Temporal: decisions are refused
 	if cfg.TemporalAddress != "" {
-		c, stop, err := startWorkflows(ctx, cfg, st, signer, projects, log)
+		c, stop, err := startWorkflows(ctx, cfg, st, signer, connRouter, log)
 		if err != nil {
 			return err
 		}
@@ -129,8 +164,11 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	hub := api.NewHub(cfg.DatabaseURL, log.With("component", "events"))
 	go hub.Run(ctx)
 	mux := http.NewServeMux()
-	apiSrv := &api.Server{Store: st, Hub: hub, Log: log, Signaler: signaler, Auth: authCfg,
-		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues}
+	apiSrv := &api.Server{
+		Store: st, Hub: hub, Log: log, Signaler: signaler, Auth: authCfg,
+		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
+		Router: connRouter, Secrets: credBox,
+	}
 	apiSrv.Register(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
@@ -168,6 +206,61 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		_ = srv.Shutdown(shutdownCtx)
 	}
 	return nil
+}
+
+// seedRepos migrates legacy Helm-configured GitHub repositories into Postgres
+// once (M11). When no credentials key is configured (legacy unit tests), it
+// falls back to ensureProjects.
+func seedRepos(ctx context.Context, st *store.Store, credBox *secrets.Box, cfg Config, log *slog.Logger) error {
+	if len(cfg.Repos) == 0 {
+		return nil
+	}
+	if credBox == nil {
+		_, err := ensureProjects(ctx, st, cfg.Repos)
+		return err
+	}
+	enc, err := credBox.Encrypt([]byte(cfg.GitHubToken))
+	if err != nil {
+		return fmt.Errorf("controlplane: encrypt seed github token: %w", err)
+	}
+	hint := secrets.Hint(string(domain.AuthTypeToken), cfg.GitHubToken, nil, nil)
+	seeds, err := buildHelmRepoSeeds(cfg.Repos)
+	if err != nil {
+		return err
+	}
+	seeded, err := st.SeedHelmReposOnce(ctx, store.NewGitConnection{
+		Name:                "GitHub (migrated from Helm)",
+		Provider:            domain.GitProviderGitHub,
+		AuthType:            domain.AuthTypeToken,
+		BaseURL:             domain.GitProviderGitHub.DefaultBaseURL(),
+		EncryptedCredential: enc,
+		CredentialHint:      hint,
+		CreatedBy:           "system:helm-seed",
+	}, seeds)
+	if err != nil {
+		return fmt.Errorf("controlplane: seed helm repositories: %w", err)
+	}
+	if seeded {
+		log.Info("seeded repositories from Helm into Postgres", "count", len(seeds))
+	}
+	return nil
+}
+
+func buildHelmRepoSeeds(repos []RepoConfig) ([]store.HelmRepoSeed, error) {
+	seeds := make([]store.HelmRepoSeed, 0, len(repos))
+	for _, r := range repos {
+		cloneURL, err := domain.NormalizeConnectionURL(r.Upstream)
+		if err != nil {
+			return nil, fmt.Errorf("controlplane: repo %q: invalid upstream: %w", r.Name, err)
+		}
+		seeds = append(seeds, store.HelmRepoSeed{
+			FullName:   r.Name,
+			KeyPrefix:  r.KeyPrefix,
+			BaseBranch: r.BaseBranch,
+			CloneURL:   cloneURL,
+		})
+	}
+	return seeds, nil
 }
 
 // openStore retries until Postgres accepts connections: in a cluster the

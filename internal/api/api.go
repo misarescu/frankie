@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/misarescu/frankie/internal/auth"
+	"github.com/misarescu/frankie/internal/connectors/router"
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
 )
 
@@ -61,6 +63,10 @@ type Server struct {
 	// MaxConcurrentIssues is the scheduler's limit, for the plans the start
 	// endpoint returns (D62).
 	MaxConcurrentIssues int
+	// Router resolves git connections and repositories (M11).
+	Router *router.Router
+	// Secrets encrypts and decrypts git connection credentials at rest (M11).
+	Secrets *secrets.Box
 	// hashPasswordFn overrides auth.HashPassword in unit tests.
 	hashPasswordFn func(string) (string, error)
 }
@@ -111,6 +117,18 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/invites", s.requireAuth(domain.RoleAdmin, s.listInvites))
 	mux.HandleFunc("POST /api/invites", s.requireAuth(domain.RoleAdmin, s.createInvite))
 	mux.HandleFunc("DELETE /api/invites/{id}", s.requireAuth(domain.RoleAdmin, s.deleteInvite))
+
+	// Administrator git connections & repositories (admin only, M11).
+	mux.HandleFunc("GET /api/connections", s.requireAuth(domain.RoleAdmin, s.listConnections))
+	mux.HandleFunc("POST /api/connections", s.requireAuth(domain.RoleAdmin, s.createConnection))
+	mux.HandleFunc("PATCH /api/connections/{id}", s.requireAuth(domain.RoleAdmin, s.updateConnection))
+	mux.HandleFunc("DELETE /api/connections/{id}", s.requireAuth(domain.RoleAdmin, s.deleteConnection))
+	mux.HandleFunc("POST /api/connections/{id}/test", s.requireAuth(domain.RoleAdmin, s.testConnection))
+	mux.HandleFunc("GET /api/connections/{id}/repositories", s.requireAuth(domain.RoleAdmin, s.listConnectionRepositories))
+	mux.HandleFunc("GET /api/repositories", s.requireAuth(domain.RoleAdmin, s.listRepositories))
+	mux.HandleFunc("POST /api/repositories", s.requireAuth(domain.RoleAdmin, s.createRepository))
+	mux.HandleFunc("PATCH /api/repositories/{id}", s.requireAuth(domain.RoleAdmin, s.updateRepository))
+	mux.HandleFunc("DELETE /api/repositories/{id}", s.requireAuth(domain.RoleAdmin, s.deleteRepository))
 
 	// Core reads (viewer+; selected preview-judge reads open only in PreviewMode, D146).
 	mux.HandleFunc("GET /api/runs", s.requireAuth(domain.RoleViewer, s.listRuns))

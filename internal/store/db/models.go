@@ -39,6 +39,11 @@ type Approval struct {
 	CanRequestChanges bool
 }
 
+type BootstrapMarker struct {
+	Key       string
+	AppliedAt time.Time
+}
+
 type ChangeRequest struct {
 	ID          uuid.UUID
 	IssueID     uuid.UUID
@@ -92,6 +97,23 @@ type GateResult struct {
 	CreatedAt time.Time
 }
 
+type GitConnection struct {
+	ID                  uuid.UUID
+	Name                string
+	Provider            string
+	AuthType            string
+	BaseUrl             string
+	ApiUrl              string
+	AppID               *int64
+	InstallationID      *int64
+	Username            string
+	EncryptedCredential []byte
+	CredentialHint      string
+	CreatedBy           string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
 type Issue struct {
 	ID                 uuid.UUID
 	ProjectID          uuid.UUID
@@ -141,6 +163,13 @@ type Project struct {
 	SpecApproval    bool
 }
 
+type ProjectRepository struct {
+	ProjectID    uuid.UUID
+	RepositoryID uuid.UUID
+	IsPrimary    bool
+	CreatedAt    time.Time
+}
+
 type Question struct {
 	ID         uuid.UUID
 	StepRunID  uuid.UUID
@@ -179,6 +208,16 @@ type ReleaseIssue struct {
 	IssueID   uuid.UUID
 	Position  int32
 	CreatedAt time.Time
+}
+
+type Repository struct {
+	ID           uuid.UUID
+	ConnectionID uuid.UUID
+	FullName     string
+	CloneUrl     string
+	BaseBranch   string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 type Run struct {

@@ -63,7 +63,7 @@ func (c *client) Status(ctx context.Context, r Request) (Status, error) {
 func (c *client) Promote(ctx context.Context, r Request, step RolloutStep) (State, error) {
 	stage, subj, dep := requestToProto(r)
 	out, err := c.c.Promote(ctx, &driverv1.PromoteRequest{Stage: stage, Subject: subj, Deployment: dep,
-		Step: &driverv1.RolloutStep{Name: step.Name, Percentage: int32(step.Percentage)}})
+		Step: &driverv1.RolloutStep{Name: step.Name, Percentage: int32(step.Percentage), Flag: step.Flag}})
 	if err != nil {
 		return nil, fromStatus(err, ErrInvalidRequest)
 	}
@@ -91,7 +91,7 @@ func requestToProto(r Request) (*driverv1.Stage, *driverv1.Subject, *driverv1.De
 		releaseID = r.Subject.ReleaseID.String()
 	}
 	return &driverv1.Stage{Name: r.Stage.Name, ConfigJson: r.Stage.Config},
-		&driverv1.Subject{Repo: r.Subject.Repo, Sha: r.Subject.SHA, ReleaseId: releaseID, ChangeRequest: int64(r.Subject.ChangeRequest)},
+		&driverv1.Subject{Repo: r.Subject.Repo, Sha: r.Subject.SHA, ReleaseId: releaseID, ChangeRequest: int64(r.Subject.ChangeRequest), Flags: r.Subject.Flags},
 		&driverv1.Deployment{Id: r.Deployment.ID.String(), StateJson: r.Deployment.State}
 }
 

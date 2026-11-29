@@ -3,6 +3,7 @@ package activities
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/google/uuid"
@@ -26,7 +27,7 @@ func TestPublishStage(t *testing.T) {
 	}
 	got := calls[0].Request
 	if got.Stage.Name != "staging" || string(got.Stage.Config) != `{"path":"apps/goodreads/staging"}` ||
-		got.Subject != (drivers.Subject{Repo: relRepo, SHA: relSHA, ReleaseID: uuid.MustParse(req.ReleaseID)}) ||
+		!reflect.DeepEqual(got.Subject, drivers.Subject{Repo: relRepo, SHA: relSHA, ReleaseID: uuid.MustParse(req.ReleaseID)}) ||
 		got.Deployment.ID.String() != req.DeploymentID || string(got.Deployment.State) != "{}" {
 		t.Errorf("driver saw %+v", got)
 	}

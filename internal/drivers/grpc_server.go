@@ -67,7 +67,7 @@ func (s *server) Promote(ctx context.Context, in *driverv1.PromoteRequest) (*dri
 	if err != nil {
 		return nil, err
 	}
-	step := RolloutStep{Name: in.GetStep().GetName(), Percentage: int(in.GetStep().GetPercentage())}
+	step := RolloutStep{Name: in.GetStep().GetName(), Percentage: int(in.GetStep().GetPercentage()), Flag: in.GetStep().GetFlag()}
 	st, err := s.d.Promote(ctx, r, step)
 	if err != nil {
 		return nil, toStatus(err)
@@ -107,7 +107,7 @@ func requestFromProto(stage *driverv1.Stage, subj *driverv1.Subject, dep *driver
 	return Request{
 		Stage: Stage{Name: stage.GetName(), Config: stage.GetConfigJson()},
 		Subject: Subject{Repo: subj.GetRepo(), SHA: subj.GetSha(), ReleaseID: releaseID,
-			ChangeRequest: int(subj.GetChangeRequest())},
+			ChangeRequest: int(subj.GetChangeRequest()), Flags: subj.GetFlags()},
 		Deployment: Deployment{ID: depID, State: dep.GetStateJson()},
 	}, nil
 }

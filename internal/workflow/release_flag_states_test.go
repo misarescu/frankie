@@ -268,3 +268,38 @@ func TestReleaseFlagRollbackFails(t *testing.T) {
 		t.Errorf("calls %v, finished %+v; want the stage rolled back with the flag failure said", g.calls, g.finished)
 	}
 }
+
+// M13, D161 + D162: a release with flags passes staging (verified with the
+// flags off, then on), then production, then the progressive stage, which
+// publishes the flags and starts a rollout of them; the release does not wait.
+func TestReleaseFlagStatesThenProgressiveRollout(t *testing.T) {
+	keys := []string{"new-ui"}
+	var states []string
+	g := newFlagStatesFixture(t, keys, nil)
+	g.verifyHook(&states)
+	flagPlan := g.plan
+	g.plan = func(sha string) activities.ReleasePlan {
+		p := flagPlan(sha)
+		p.Stages = append(p.Stages, rolloutStage)
+		return p
+	}
+	g.run(t, shaA)
+	want := []string{"prepare " + shaA,
+		"start staging", "publish staging", "await staging",
+		"flags-publish staging", "flags-await staging", "verify staging",
+		"flags-promote staging", "flags-await staging", "verify staging",
+		"start production", "publish production", "await production", "verify production",
+		"start rollout", "publish rollout", "await rollout", "rollouts rollout", "verify rollout"}
+	if !slices.Equal(g.calls, want) {
+		t.Errorf("calls = %v, want %v", g.calls, want)
+	}
+	if !slices.Equal(states, []string{"off", "on", "", ""}) {
+		t.Errorf("verification flag states = %q, want off, on, then none for production and rollout", states)
+	}
+	if len(g.rollouts) != 1 || !slices.Equal(g.rollouts[0].Flags, keys) || g.rollouts[0].Stage.Name != "rollout" {
+		t.Errorf("rollouts = %+v, want one rollout of new-ui at the rollout stage", g.rollouts)
+	}
+	if len(g.finished) != 1 || g.finished[0].Status != domain.ReleaseSucceeded || len(g.reported) != 0 {
+		t.Errorf("finished %+v, reported %+v; want a succeeded release", g.finished, g.reported)
+	}
+}

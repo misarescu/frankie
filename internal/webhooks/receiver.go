@@ -122,6 +122,11 @@ func (r *Receiver) deliver(w http.ResponseWriter, req *http.Request) {
 	}
 	if !recorded {
 		r.Log.Info("webhook: replay, dropped", "connection", id, "delivery", delivery.ID)
+	} else {
+		for _, h := range delivery.Hints {
+			r.Log.Info("webhook: recorded", "connection", id, "provider", sec.Provider, "delivery", delivery.ID,
+				"repo", h.Repo, "kind", h.Kind, "number", h.Number, "sha", h.SHA)
+		}
 	}
 	// A replay is answered 200 too, so the provider stops retrying it.
 	w.WriteHeader(http.StatusOK)

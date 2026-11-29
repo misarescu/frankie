@@ -364,24 +364,28 @@ export function ConnectionsPage() {
                         <TableCell className="mono text-xs">{c.repository_count}</TableCell>
                         <TableCell>
                           <Badge tone={hooks.tone}>{hooks.label}</Badge>
+                          {(canRegister || c.webhook_supported) && (
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {canRegister && (
+                                <Button size="sm" variant="outline" onClick={() => runRegister(c)} disabled={registerHooks.isPending}
+                                  title="Create or update the webhook of each repository, with this connection's credential">
+                                  Register
+                                </Button>
+                              )}
+                              {c.webhook_supported && (
+                                <Button size="sm" variant="outline" onClick={() => runRotate(c)} disabled={rotateSecret.isPending}
+                                  title="Generate a new webhook secret and register it">
+                                  {c.webhook_secret_set ? "Rotate secret" : "Generate secret"}
+                                </Button>
+                              )}
+                            </div>
+                          )}
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1.5">
                             <Button size="sm" variant="outline" onClick={() => runTest(c)} disabled={testConn.isPending}>
                               Test
                             </Button>
-                            {canRegister && (
-                              <Button size="sm" variant="outline" onClick={() => runRegister(c)} disabled={registerHooks.isPending}
-                                title="Create or update the webhook of each repository, with this connection's credential">
-                                Register webhooks
-                              </Button>
-                            )}
-                            {c.webhook_supported && (
-                              <Button size="sm" variant="outline" onClick={() => runRotate(c)} disabled={rotateSecret.isPending}
-                                title="Generate a new webhook secret and register it">
-                                {c.webhook_secret_set ? "Rotate secret" : "Generate secret"}
-                              </Button>
-                            )}
                             <Button size="sm" variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => openEditConn(c)}>
                               <PencilIcon className="size-3.5" />
                             </Button>

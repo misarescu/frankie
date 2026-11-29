@@ -7,6 +7,7 @@
 package intake
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -52,7 +53,11 @@ type Intake struct {
 	Interval     time.Duration
 	// Hints, when set, wakes Run for the repositories whose issues changed (D155).
 	Hints *hints.Bus
-	Log   *slog.Logger
+	// HintRecheck is how long after a hint Run syncs the hinted projects once
+	// more (zero: 10 seconds): a provider's issue list can lag its webhook, so
+	// the sync on the hint itself may not see the change yet.
+	HintRecheck time.Duration
+	Log         *slog.Logger
 }
 
 // Run polls until ctx ends. Between polls, a hint that an issue of a project's
@@ -65,13 +70,26 @@ func (in *Intake) Run(ctx context.Context) {
 			in.Log.Warn("intake poll", "error", err)
 		}
 		deadline := time.Now().Add(in.Interval)
+		var recheck []string
+		var recheckAt time.Time
 		for {
-			got, err := sub.Wait(ctx, time.Until(deadline), nil)
+			wait := time.Until(deadline)
+			if recheck != nil {
+				wait = min(wait, time.Until(recheckAt))
+			}
+			got, err := sub.Wait(ctx, wait, nil)
 			if err != nil {
 				return
 			}
 			if got == nil {
-				break
+				if recheck == nil || time.Now().After(deadline) {
+					break
+				}
+				if err := in.pollRepos(ctx, recheck); err != nil {
+					in.Log.Warn("intake poll after a hint", "error", err)
+				}
+				recheck = nil
+				continue
 			}
 			repos := make([]string, len(got))
 			for i, h := range got {
@@ -80,6 +98,7 @@ func (in *Intake) Run(ctx context.Context) {
 			if err := in.pollRepos(ctx, repos); err != nil {
 				in.Log.Warn("intake poll after a hint", "error", err)
 			}
+			recheck, recheckAt = append(recheck, repos...), time.Now().Add(cmp.Or(in.HintRecheck, 10*time.Second))
 		}
 	}
 }

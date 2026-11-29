@@ -96,6 +96,21 @@ UPDATE deployments SET verification = @verification, updated_at = now()
 WHERE id = @id
 RETURNING *;
 
+-- Records how the verification of one flag state ended (D162): it is the
+-- deployment's latest verification and takes its place in the list of the flag
+-- states', replacing an earlier record of the same state.
+-- name: AddDeploymentFlagVerification :one
+UPDATE deployments SET
+  verification = @verification::jsonb,
+  flag_verifications = coalesce((
+    SELECT jsonb_agg(e ORDER BY n)
+    FROM jsonb_array_elements(coalesce(flag_verifications, '[]'::jsonb)) WITH ORDINALITY AS t(e, n)
+    WHERE e ->> 'flag_state' IS DISTINCT FROM (@verification::jsonb ->> 'flag_state')
+  ), '[]'::jsonb) || jsonb_build_array(@verification::jsonb),
+  updated_at = now()
+WHERE id = @id
+RETURNING *;
+
 -- Records the bug issue a failed verification opened, once: the first one stays.
 -- name: SetReleaseBugIssue :one
 UPDATE releases SET bug_issue_ref = coalesce(bug_issue_ref, @bug_issue_ref::text), updated_at = now()

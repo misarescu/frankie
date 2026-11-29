@@ -326,6 +326,9 @@ CREATE TABLE deployments (
   reason       text        NOT NULL DEFAULT '',
   -- How the stage's verification ended, once it ran (D130).
   verification jsonb,
+  -- With feature flags (D162): how the verification of each flag state ended,
+  -- in the order they ran (verification holds the latest).
+  flag_verifications jsonb,
   started_at   timestamptz,
   finished_at  timestamptz,
   created_at   timestamptz NOT NULL DEFAULT now(),

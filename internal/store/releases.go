@@ -327,6 +327,25 @@ func (s *Store) SetDeploymentVerification(ctx context.Context, id uuid.UUID, v d
 	return deploymentFromRow(row), nil
 }
 
+// AddDeploymentFlagVerification records how the verification of one flag state
+// ended (v.FlagState, D162): it becomes the deployment's verification and takes
+// its place among its flag verifications, replacing an earlier record of the
+// same state.
+func (s *Store) AddDeploymentFlagVerification(ctx context.Context, id uuid.UUID, v domain.Verification) (domain.Deployment, error) {
+	if v.FlagState == "" {
+		return domain.Deployment{}, fmt.Errorf("store: deployment %s: a flag verification needs its flag state", id)
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return domain.Deployment{}, fmt.Errorf("store: deployment %s: verification: %w", id, err)
+	}
+	row, err := s.q.AddDeploymentFlagVerification(ctx, db.AddDeploymentFlagVerificationParams{ID: id, Verification: raw})
+	if err != nil {
+		return domain.Deployment{}, mapErr("add deployment flag verification", err)
+	}
+	return deploymentFromRow(row), nil
+}
+
 func deploymentFromRow(r db.Deployment) domain.Deployment {
 	d := domain.Deployment{
 		ID: r.ID, ReleaseID: r.ReleaseID, Stage: r.Stage, Driver: r.Driver, DriverState: json.RawMessage(r.DriverState),
@@ -337,6 +356,10 @@ func deploymentFromRow(r db.Deployment) domain.Deployment {
 	var v domain.Verification
 	if len(r.Verification) > 0 && json.Unmarshal(r.Verification, &v) == nil {
 		d.Verification = &v
+	}
+	// Only AddDeploymentFlagVerification writes them, from domain.Verifications.
+	if len(r.FlagVerifications) > 0 {
+		_ = json.Unmarshal(r.FlagVerifications, &d.FlagVerifications)
 	}
 	return d
 }

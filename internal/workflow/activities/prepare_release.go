@@ -47,6 +47,19 @@ type ReleaseStage struct {
 	// Steps are the rollout's steps, snapshotted with the stage; only on a
 	// progressive stage.
 	Steps []config.RolloutStep `json:",omitempty"`
+	// Flags is the progressive driver that publishes the release's flags to
+	// the flag file the stage's app reads, for e2e verification in both flag
+	// states (D162); nil when the stage has none.
+	Flags *ReleaseStageFlags `json:",omitempty"`
+}
+
+// ReleaseStageFlags is a stage's `flags` as the release snapshotted it. Keys
+// are the release's feature flags (ReleasePlan.Flags), set when the release
+// has any: the stage then verifies it with them off and then on.
+type ReleaseStageFlags struct {
+	Driver string
+	Config json.RawMessage
+	Keys   []string `json:",omitempty"`
 }
 
 // ReleasePlan is a prepared release: its ID and the stages it moves through,
@@ -127,6 +140,11 @@ func (a *Activities) PrepareRelease(ctx context.Context, req PrepareReleaseReque
 			return ReleasePlan{}, err
 		}
 	}
+	for i := range stages {
+		if stages[i].Flags != nil {
+			stages[i].Flags.Keys = plan.Flags
+		}
+	}
 	plan.Stages, plan.Status, plan.Agent = stages, domain.ReleaseInProgress, agent
 	return plan, nil
 }
@@ -165,8 +183,12 @@ func (a *Activities) checkReleaseStages(ctx context.Context, p config.Project) (
 		if s.Rollback != nil {
 			rollback = *s.Rollback
 		}
-		stages = append(stages, ReleaseStage{Name: s.Name, Driver: s.Driver, Config: s.Config, URL: s.URL, Verify: s.Verify, Rollback: rollback,
-			ReadyTimeout: s.ReadyWithin(), Gate: s.Gate, Progressive: d.Capabilities().Progressive, Steps: s.Steps})
+		rs := ReleaseStage{Name: s.Name, Driver: s.Driver, Config: s.Config, URL: s.URL, Verify: s.Verify, Rollback: rollback,
+			ReadyTimeout: s.ReadyWithin(), Gate: s.Gate, Progressive: d.Capabilities().Progressive, Steps: s.Steps}
+		if s.Flags != nil {
+			rs.Flags = &ReleaseStageFlags{Driver: s.Flags.Driver, Config: s.Flags.Config}
+		}
+		stages = append(stages, rs)
 	}
 	if len(unsupported) > 0 {
 		return nil, config.ProjectConfigPath + ": " + strings.Join(unsupported, "; ")

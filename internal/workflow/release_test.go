@@ -417,7 +417,8 @@ func TestReleaseReplaysRecordedHistories(t *testing.T) {
 	r := worker.NewWorkflowReplayer()
 	r.RegisterWorkflow(Release)
 	for _, f := range []string{"release_succeeded.json", "release_verify_failed_rolled_back.json", "release_batched.json", "release_bug_issue.json",
-		"release_agent_versioned.json", "release_agent_analysis.json", "release_gate_approved.json", "release_flag_rollout.json"} {
+		"release_agent_versioned.json", "release_agent_analysis.json", "release_gate_approved.json", "release_flag_rollout.json",
+		"release_flag_states.json", "release_flag_states_failed.json"} {
 		if err := r.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/"+f); err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}

@@ -11,7 +11,7 @@ Each stage after the build loop is the same interpreter workflow with a differen
 - **FR-TA-1** Runs **in parallel with the coder** and writes tests from the spec and acceptance criteria, **not** from the coder's diff. If it reads the diff, tests mirror the code, bugs included, and stop checking the spec.
 - **FR-TA-2** Its tests merge with the issue, so the suite grows with each issue. Staging runs the full suite as the regression check.
 - **FR-TA-3** Every test is **tagged with its issue ID**. A staging failure points back to the issue and spec that introduced the behavior; the auto-created bug ticket links both.
-- **FR-TA-4** When feature flags are enabled for the project, it writes tests for **both flag states**. Staging runs regression with flags off and new behavior with flags on.
+- **FR-TA-4** When feature flags are enabled for the project, it writes tests for **both flag states**. Staging runs regression with flags off and new behavior with flags on. A stage with `verify: e2e-suite` and `flags` set runs the suite twice for a release that ships flags: `E2E_FLAG_STATE=off`, then the flags are turned on and `E2E_FLAG_STATE=on` (D162).
 - E2E tests run in the per-PR preview environment before merge (D14). The build loop's deterministic gate additionally verifies the tests compile and lint.
 - Implementation (D122): the `e2e-test-writer` role, in the built-in `build-e2e` workflow a project selects with `workflow: build-e2e`. It runs at the same time as the coder on its own branch from the base commit, so it never sees the coder's work; its branch is merged into the issue's once both succeed. A `preserve` gate keeps its tests' lines through the coder's later changes, and a command gate runs `mise run e2e:local`, the project's task that starts the app from the commit in the gate pod and runs the suite against it, before review.
 
@@ -25,7 +25,7 @@ e2e:
   results: e2e-results.xml     # JUnit XML, relative to the repo (default)
 ```
 
-The control plane runs `command` in a sandboxed gate pod (Kata, read-only git token) at the released commit, checked out from the base branch, in that commit's toolchain image, with `E2E_BASE_URL` (the stage's `url`), `E2E_RESULTS`, `E2E_STAGE` and `E2E_COMMIT`. The stage's host joins the project's egress hosts for the pod. The command's exit code, which the kubelet records, decides the verdict (invariant 2). The JUnit results, which Bruno and Playwright both write and the pod prints to its log, name the failing tests. A test is tagged with the issues whose keys appear in its name or its suite's (FR-TA-3), e.g. a Bruno request `gc-65 search by tag` or a Playwright title with `@gc-65`. A run that wrote no results, could not check out the commit, or whose failing tests all errored (e.g. could not reach the stage) is inconclusive: the stage fails and is rolled back, but no bug issue is opened.
+The control plane runs `command` in a sandboxed gate pod (Kata, read-only git token) at the released commit, checked out from the base branch, in that commit's toolchain image, with `E2E_BASE_URL` (the stage's `url`), `E2E_RESULTS`, `E2E_STAGE` and `E2E_COMMIT`. For a release that ships feature flags through a stage with `flags` (D162), the suite runs twice and each run also has `E2E_FLAG_STATE` (`off` or `on`) and `E2E_FLAGS` (the flag keys, comma separated); without `E2E_FLAG_STATE` a suite runs with the flags off, as a local run or a preview does. The stage's host joins the project's egress hosts for the pod. The command's exit code, which the kubelet records, decides the verdict (invariant 2). The JUnit results, which Bruno and Playwright both write and the pod prints to its log, name the failing tests. A test is tagged with the issues whose keys appear in its name or its suite's (FR-TA-3), e.g. a Bruno request `gc-65 search by tag` or a Playwright title with `@gc-65`. A run that wrote no results, could not check out the commit, or whose failing tests all errored (e.g. could not reach the stage) is inconclusive: the stage fails and is rolled back, but no bug issue is opened.
 
 ### Preview environments
 
@@ -90,6 +90,7 @@ Each merge the merge queue makes asks the repo's `Release` workflow (one per rep
 
 1. **Prepare.** Read `stages:` from `.factory/config.yaml` at the commit and snapshot them. No release stages: nothing is released. Stages that do not parse, that their drivers reject, or that need what the deployment cannot do yet (a `human` gate before M8, `verify` without a verifier) record the release as `failed` with the reason. Otherwise record the release with its issues (D110; the merge queue moves an issue to `merged` as it merges, before it asks for the release, D121) and start it.
 2. **For each release stage, in order:** record the deployment, `Publish`, ask `Status` until the stage runs the commit (every 10 seconds, at most 15 minutes), then `verify`. The deployment records how the verification ended, with the failed tests (D130).
+   **With flags (D162):** for a stage that has `verify: e2e-suite` and `flags`, and a release whose issues ship behind flags, `verify` is two verifications. The stage's flag driver first publishes the release's flags to the stage's flag file, off, and the workflow waits until flagd serves them; the suite runs with `E2E_FLAG_STATE=off`; the flags are promoted to `full` and waited for; the suite runs with `E2E_FLAG_STATE=on`. The deployment records both, each with its flag state, and the flags stay on at the stage.
 3. **A stage that fails** (publishing, not running the commit in time, or verification) ends its deployment `failed` with the reason and stops the release. It is rolled back when the stage allows (`rollback`, or the driver can when unset); the release ends `rolled_back`, or `failed` when it was not rolled back or rolling back failed.
    **A failed verification** is a bug in what the release contains, so it also opens a bug issue on the provider (D115). The issue carries the intake label and `bug`, so it lands on the board as a draft bug that runs `bug-fix` once someone starts it. It names the release, its commit, the stage and whether it was rolled back, and the failing tests. It lists the suspects: the release's issues the failing tests are tagged with, or every issue in it when none is. Other failures (publishing, the stage never running the commit) are the stage's and open none.
    **A progressive stage (D161)** deploys nothing: it publishes the release's flags, `off`, waits until the stage serves them, starts a rollout per flag (below) and passes. The release does not wait for the rollouts.
@@ -143,6 +144,18 @@ The agent's sessions are the steps of a *release run*, a Run that belongs to the
 
 A flag chooses who sees what is already deployed, so the driver deploys nothing: it edits `flags.<key>` in the flag file and leaves every other flag and key alone, committing through the provider with the blob it read (a concurrent change is refused, not overwritten). Each flag's definition has the variants `on` and `off` and, per state, `off` (default off), `internal` (on for the `internal` rule), `test_pool` (on for `internal` or `test-pool`), a percentage `p` (on for those, and for `p`% of everyone else, bucketed by the flag's key and the user's targeting key) and `full` (default on). It carries `metadata.frankieRevision = <deployment id>/<state>[-<percentage>]`. `Publish` adds the flags a release introduces (`Subject.Flags`) as `off`; `Promote` sets `RolloutStep.Flag` to the step; `Rollback` puts back what the deployment replaced, only while the flags still carry its revision. `Status` asks the flagd's OFREP endpoint (`POST <evaluateURL>/evaluate/flags/<key>`) and is ready once each flag the deployment changed is served at its revision. Capabilities: progressive, rollback and health. A step with `percentage` has 1 to 99; steps run in the order above, `full` last and required; the save-time check also asks the driver (`drivers.StepChecker`) whether its config supports them, e.g. that an `internal` step has `rules.internal`.
 
+A stage that is not the rollout can have the driver publish a release's flags to the flag file its own app reads, so the e2e suite runs against both flag states (D162):
+
+```yaml
+- name: staging
+  driver: flux
+  url: https://goodreads-stg.example.ts.net
+  verify: e2e-suite
+  flags:
+    driver: flagd
+    config: { repo: misarescu/Goodreads-CD, path: apps/goodreads/staging/flags.json, evaluateURL: http://flagd.staging.svc:8016/ofrep/v1 }
+```
+
 ### Where stages run (D108)
 
 For Goodreads-Clone, the M7 proving project:
@@ -192,6 +205,7 @@ Stack:
 Effect on the factory when enabled for a project:
 
 - **Spec template** has a flag field (name for features, none for bug fixes): a `Flag: <key>` line in the issue, or the refiner's `flag`. The coder role wraps code in it; the reviewer checks it. A story or task without one is not started, unless it is labelled `no-flag` (D159).
+- **Both flag states in e2e** (D162): the e2e test writer writes tests for both states; a stage with `flags` verifies a release that ships flags with them off, then on (FR-TA-4).
 - **Rollout stage** with the `flagd` driver: internal users > test pool > percentage > 100%, each step a gate (usually human). A project that has the stage must have `flags.enabled: true` (D161).
 - **Flag rollout (D161).** A release's progressive stage publishes its flags `off` and starts a `FlagRollout` workflow per flag (`flag/<project key prefix>/<flag key>`), which is a Run of the flag. It takes the flag through the stage's steps, in order:
   - a step whose `gate` is not `none` opens a **human gate** in the approvals inbox, "Roll flag X out to <who>", with the issue and release the flag is for, who sees it now and who will after; it waits at most 72 hours;

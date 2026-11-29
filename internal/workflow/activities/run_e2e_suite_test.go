@@ -206,3 +206,50 @@ func containerEnv(env []corev1.EnvVar, name string) string {
 	}
 	return ""
 }
+
+// M13, D162: a release with feature flags runs the suite once per flag state,
+// each in its own pod that says which state the stage is in; a release without
+// flags adds nothing to the suite's environment.
+func TestSuiteVerifierFlagState(t *testing.T) {
+	f, req := newSuiteFixture(t, code(0), code(0), code(0))
+	suiteEnv := func(i int) []corev1.EnvVar {
+		for _, c := range f.created[i].Spec.InitContainers {
+			if c.Name == sandbox.GateCommandContainer(0) {
+				return c.Env
+			}
+		}
+		t.Fatal("no suite container")
+		return nil
+	}
+	req.Flags = []string{"new-ui", "search-v2"}
+	for _, state := range []string{"off", "on"} {
+		req.FlagState = state
+		if v, err := (SuiteVerifier{A: f.a}).Verify(t.Context(), req); err != nil || !v.Passed {
+			t.Fatalf("Verify %s = %+v, %v", state, v, err)
+		}
+	}
+	for i, state := range []string{"off", "on"} {
+		if got := containerEnv(suiteEnv(i), "E2E_FLAG_STATE"); got != state {
+			t.Errorf("pod %d: E2E_FLAG_STATE = %q, want %q", i, got, state)
+		}
+		if got := containerEnv(suiteEnv(i), "E2E_FLAGS"); got != "new-ui,search-v2" {
+			t.Errorf("pod %d: E2E_FLAGS = %q", i, got)
+		}
+		if want := "-" + state; !strings.HasSuffix(f.created[i].Name, want) {
+			t.Errorf("pod %d is named %s, want a name ending in %s", i, f.created[i].Name, want)
+		}
+	}
+	if f.created[0].Name == f.created[1].Name {
+		t.Error("both flag states ran in the same pod")
+	}
+
+	req.Flags, req.FlagState = nil, ""
+	if v, err := (SuiteVerifier{A: f.a}).Verify(t.Context(), req); err != nil || !v.Passed {
+		t.Fatalf("Verify without flags = %+v, %v", v, err)
+	}
+	for _, k := range []string{"E2E_FLAG_STATE", "E2E_FLAGS"} {
+		if containerEnv(suiteEnv(2), k) != "" {
+			t.Errorf("%s is set for a release without flags", k)
+		}
+	}
+}

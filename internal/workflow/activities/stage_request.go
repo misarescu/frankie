@@ -2,6 +2,7 @@ package activities
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -26,6 +27,12 @@ type StageRequest struct {
 	// workflow sets them for a progressive stage only, whose driver publishes
 	// them off; the other drivers deploy the release and have no use for them.
 	Flags []string `json:",omitempty"`
+	// FlagState is the state of the release's flags a verification runs in,
+	// domain.FlagsOff or domain.FlagsOn; empty without flags (D162).
+	FlagState string `json:",omitempty"`
+	// FlagDriverState is the state the stage's flag driver returned for the
+	// deployment, which later calls to it get back (D162).
+	FlagDriverState json.RawMessage `json:",omitempty"`
 }
 
 // stageCall is a StageRequest resolved: its driver, its deployment and the

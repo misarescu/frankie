@@ -61,18 +61,19 @@ type ChangeRequest struct {
 }
 
 type Deployment struct {
-	ID           uuid.UUID
-	ReleaseID    uuid.UUID
-	Stage        string
-	Driver       string
-	DriverState  []byte
-	Status       string
-	Reason       string
-	StartedAt    *time.Time
-	FinishedAt   *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	Verification []byte
+	ID                uuid.UUID
+	ReleaseID         uuid.UUID
+	Stage             string
+	Driver            string
+	DriverState       []byte
+	Status            string
+	Reason            string
+	StartedAt         *time.Time
+	FinishedAt        *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	Verification      []byte
+	FlagVerifications []byte
 }
 
 type Event struct {

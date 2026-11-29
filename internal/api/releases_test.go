@@ -52,6 +52,14 @@ func releasedIssue(t *testing.T, st *store.Store) (domain.Issue, domain.Release)
 			t.Fatal(err)
 		}
 	}
+	for _, v := range []domain.Verification{
+		{Passed: true, Summary: "280 tests passed", FlagState: domain.FlagsOff},
+		{Passed: true, Summary: "285 tests passed", FlagState: domain.FlagsOn},
+	} {
+		if _, err := st.AddDeploymentFlagVerification(ctx, dep.ID, v); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := st.SetDeploymentVerification(ctx, dep.ID, domain.Verification{Passed: true, Summary: "280 tests passed"}); err != nil {
 		t.Fatal(err)
 	}
@@ -133,6 +141,10 @@ func TestGetRelease(t *testing.T) {
 	d := got.Deployments[0]
 	if d.Stage != "staging" || d.Status != "succeeded" || d.Verification == nil || !d.Verification.Passed || d.Verification.Summary != "280 tests passed" {
 		t.Errorf("deployment = %+v, verification %+v", d, d.Verification)
+	}
+	// M13, D162: both flag states' verifications are listed, in the order they ran.
+	if fv := d.FlagVerifications; len(fv) != 2 || fv[0].FlagState != "off" || fv[0].Summary != "280 tests passed" || fv[1].FlagState != "on" || fv[1].Summary != "285 tests passed" {
+		t.Errorf("flag verifications = %+v, want off then on", fv)
 	}
 	if len(got.Runs) != 1 || len(got.Runs[0].Steps) != 1 || got.Runs[0].Steps[0] != "notes" || got.Runs[0].CostUSD != 0.05 || got.CostUSD != 0.05 {
 		t.Errorf("runs = %+v, cost %v", got.Runs, got.CostUSD)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -59,6 +60,7 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	r := releaseRequest()
+	r.Subject.Flags = []string{"new-ui", "dark-mode"} // D160
 	st, err := c.Publish(ctx, r)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +72,7 @@ func TestClientRoundTrip(t *testing.T) {
 	if s, err := c.Status(ctx, r); err != nil || s.Phase != drivers.PhaseProgressing || s.Message != "version is def456" {
 		t.Errorf("Status = %+v, %v", s, err)
 	}
-	if _, err := c.Promote(ctx, r, drivers.RolloutStep{Name: "half", Percentage: 50}); err != nil {
+	if _, err := c.Promote(ctx, r, drivers.RolloutStep{Name: "half", Percentage: 50, Flag: "new-ui"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Rollback(ctx, r); err != nil {
@@ -83,11 +85,11 @@ func TestClientRoundTrip(t *testing.T) {
 		t.Fatalf("ops = %v", ops)
 	}
 	seen := calls[2].Request
-	if seen.Stage.Name != r.Stage.Name || string(seen.Stage.Config) != string(r.Stage.Config) || seen.Subject != r.Subject ||
+	if seen.Stage.Name != r.Stage.Name || string(seen.Stage.Config) != string(r.Stage.Config) || !reflect.DeepEqual(seen.Subject, r.Subject) ||
 		seen.Deployment.ID != r.Deployment.ID || string(seen.Deployment.State) != string(r.Deployment.State) {
 		t.Errorf("driver saw %+v, want %+v", seen, r)
 	}
-	if step := calls[4].Step; step.Name != "half" || step.Percentage != 50 {
+	if step := calls[4].Step; step.Name != "half" || step.Percentage != 50 || step.Flag != "new-ui" {
 		t.Errorf("step = %+v", step)
 	}
 
@@ -96,7 +98,7 @@ func TestClientRoundTrip(t *testing.T) {
 	if _, err := remote(t, previewFake).Publish(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	if seen := previewFake.Calls()[0].Request.Subject; seen != p.Subject {
+	if seen := previewFake.Calls()[0].Request.Subject; !reflect.DeepEqual(seen, p.Subject) {
 		t.Errorf("preview subject = %+v, want %+v", seen, p.Subject)
 	}
 }

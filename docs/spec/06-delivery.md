@@ -65,7 +65,10 @@ stages:
     verify: e2e-suite
     rollback: true                         # requires a driver that can roll back
   - { name: prod,    driver: flux, config: { ... }, gate: human }
-  - { name: rollout, driver: flagd }       # only if feature flags are enabled (later)
+  - name: rollout                          # only if feature flags are enabled (D160)
+    driver: flagd
+    config: { repo: misarescu/Goodreads-CD, path: apps/goodreads/production/flags.json, evaluateURL: "http://flagd.stages.svc:8016/ofrep/v1", rules: { internal: { ... } } }
+    steps: [{ name: internal }, { name: test-pool }, { name: percentage, percentage: 25 }, { name: full }]
 ```
 
 ```yaml
@@ -75,7 +78,7 @@ stages:
   - { name: stable, driver: github-releases, config: { channel: stable }, gate: human }
 ```
 
-A stage (D113) has a `name`, a `driver`, the driver's own `config` (a JSON object), the `url` it serves the project at, `verify` (`e2e-suite`, which needs the `url`, or nothing), `gate` (`human` or nothing: a person approves in the approvals inbox before the release deploys to the stage, and a rejection or no decision within 72 hours stops the release there, D139), `rollback` (`true` requires it, `false` never, unset when the driver can) and `readyTimeout` (how long the stage may take to run a deployment, from 1 to 25 minutes; the platform's default when unset: 15 minutes for a release, 10 for a preview, D134). The stage whose driver deploys previews, at most one, comes first and has no gate; a release moves through the others in order.
+A stage (D113) has a `name`, a `driver`, the driver's own `config` (a JSON object), the `url` it serves the project at, `verify` (`e2e-suite`, which needs the `url`, or nothing), `gate` (`human` or nothing: a person approves in the approvals inbox before the release deploys to the stage, and a rejection or no decision within 72 hours stops the release there, D139), `rollback` (`true` requires it, `false` never, unset when the driver can) and `readyTimeout` (how long the stage may take to run a deployment, from 1 to 25 minutes; the platform's default when unset: 15 minutes for a release, 10 for a preview, D134). The stage whose driver deploys previews, at most one, comes first and has no gate; a release moves through the others in order. A stage whose driver is progressive (D160), at most one, comes last, has no `verify` and has `steps`: its rollout. A stage may also carry `flags: {driver, config}`, a progressive driver and its config for the flag file the stage's own app reads.
 
 - **FR-RL-1** On merge, a **release agent** prepares the release: semver bump, changelog, release notes, interpretation of verification results. The control plane executes `Publish`, `Promote` and `Rollback` as Temporal Activities behind gates. Agents prepare; they do not deploy.
 - **FR-RL-2** **Failure handling**: if a stage's verification fails, the release is marked failed, the stage is rolled back when its driver supports rollback (Flux: revert the env-repo commit), and a **bug issue** linked to the release and its suspect issues is created automatically.
@@ -117,6 +120,28 @@ The agent's sessions are the steps of a *release run*, a Run that belongs to the
 
 `Publish` commits the release's tag (`newTag` of `image`) to `path` on `branch` with the provider credential, editing only that line, and names the deployment in the commit message; a stage that already pins the tag is left alone. `Status` is ready once `versionURL` reports the release's commit (its full SHA or a prefix of at least 7). `Rollback` commits the previous tag back, only while the stage still pins the release's tag. Capabilities: rollback and health.
 
+### The flagd driver (D160)
+
+```yaml
+- name: rollout
+  driver: flagd
+  config:
+    repo: misarescu/Goodreads-CD                          # the GitOps repository Flux syncs
+    path: apps/goodreads/production/flags.json            # the flagd definition file
+    evaluateURL: http://flagd.stages.svc:8016/ofrep/v1    # OFREP of the flagd that serves it
+    rules:                                                # JSONLogic conditions, who each audience is
+      internal: { in: [{ var: email }, ["a@example.com"]] }
+      test-pool: { "==": [{ var: pool }, beta] }
+    # branch: main (default)
+  steps:
+    - { name: internal }                  # gate: human (default) or none
+    - { name: test-pool }
+    - { name: percentage, percentage: 25 }
+    - { name: full }
+```
+
+A flag chooses who sees what is already deployed, so the driver deploys nothing: it edits `flags.<key>` in the flag file and leaves every other flag and key alone, committing through the provider with the blob it read (a concurrent change is refused, not overwritten). Each flag's definition has the variants `on` and `off` and, per state, `off` (default off), `internal` (on for the `internal` rule), `test_pool` (on for `internal` or `test-pool`), a percentage `p` (on for those, and for `p`% of everyone else, bucketed by the flag's key and the user's targeting key) and `full` (default on). It carries `metadata.frankieRevision = <deployment id>/<state>[-<percentage>]`. `Publish` adds the flags a release introduces (`Subject.Flags`) as `off`; `Promote` sets `RolloutStep.Flag` to the step; `Rollback` puts back what the deployment replaced, only while the flags still carry its revision. `Status` asks the flagd's OFREP endpoint (`POST <evaluateURL>/evaluate/flags/<key>`) and is ready once each flag the deployment changed is served at its revision. Capabilities: progressive, rollback and health. A step with `percentage` has 1 to 99; steps run in the order above, `full` last and required; the save-time check also asks the driver (`drivers.StepChecker`) whether its config supports them, e.g. that an `internal` step has `rules.internal`.
+
 ### Where stages run (D108)
 
 For Goodreads-Clone, the M7 proving project:
@@ -139,11 +164,12 @@ type Driver interface {
     ValidateConfig(ctx context.Context, config json.RawMessage) error // at save time
     Publish(ctx context.Context, r Request) (State, error)  // returns once the change is made
     Status(ctx context.Context, r Request) (Status, error)  // progressing, ready or failed
-    Promote(ctx context.Context, r Request, step RolloutStep) (State, error) // only if Progressive
+    Promote(ctx context.Context, r Request, step RolloutStep) (State, error) // only if Progressive; step has Name, Percentage, Flag
     Rollback(ctx context.Context, r Request) (State, error)                 // only if Rollback
 }
 // Request: the Stage (name, driver config), the Subject (repo, commit, and a
-// release or, for a preview, a change request) and the Deployment (ID, State).
+// release, with the Flags it introduces, or, for a preview, a change request)
+// and the Deployment (ID, State).
 // State is the driver's own JSON object, stored on the Deployment and handed back.
 ```
 

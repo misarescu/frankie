@@ -220,6 +220,9 @@ type Subject struct {
 	// change_request is the change request's number for a preview; 0 for a
 	// release.
 	ChangeRequest int64 `protobuf:"varint,4,opt,name=change_request,json=changeRequest,proto3" json:"change_request,omitempty"`
+	// flags are the feature flags a release introduces (D160), by key. Only a
+	// flag driver reads them; empty for a preview.
+	Flags         []string `protobuf:"bytes,5,rep,name=flags,proto3" json:"flags,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -280,6 +283,13 @@ func (x *Subject) GetChangeRequest() int64 {
 		return x.ChangeRequest
 	}
 	return 0
+}
+
+func (x *Subject) GetFlags() []string {
+	if x != nil {
+		return x.Flags
+	}
+	return nil
 }
 
 // Deployment is a subject at a stage as the control plane recorded it.
@@ -344,7 +354,10 @@ type RolloutStep struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// percentage of traffic or users, 0 to 100, when the step has one.
-	Percentage    int32 `protobuf:"varint,2,opt,name=percentage,proto3" json:"percentage,omitempty"`
+	Percentage int32 `protobuf:"varint,2,opt,name=percentage,proto3" json:"percentage,omitempty"`
+	// flag is the feature flag the step moves, by key, for a flag driver
+	// (D160); empty for a driver that rolls out the deployment itself.
+	Flag          string `protobuf:"bytes,3,opt,name=flag,proto3" json:"flag,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -391,6 +404,13 @@ func (x *RolloutStep) GetPercentage() int32 {
 		return x.Percentage
 	}
 	return 0
+}
+
+func (x *RolloutStep) GetFlag() string {
+	if x != nil {
+		return x.Flag
+	}
+	return ""
 }
 
 type DescribeRequest struct {
@@ -1012,23 +1032,25 @@ const file_frankie_driver_v1_driver_proto_rawDesc = "" +
 	"\x05Stage\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
 	"\vconfig_json\x18\x02 \x01(\fR\n" +
-	"configJson\"u\n" +
+	"configJson\"\x8b\x01\n" +
 	"\aSubject\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x10\n" +
 	"\x03sha\x18\x02 \x01(\tR\x03sha\x12\x1d\n" +
 	"\n" +
 	"release_id\x18\x03 \x01(\tR\treleaseId\x12%\n" +
-	"\x0echange_request\x18\x04 \x01(\x03R\rchangeRequest\";\n" +
+	"\x0echange_request\x18\x04 \x01(\x03R\rchangeRequest\x12\x14\n" +
+	"\x05flags\x18\x05 \x03(\tR\x05flags\";\n" +
 	"\n" +
 	"Deployment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
-	"state_json\x18\x02 \x01(\fR\tstateJson\"A\n" +
+	"state_json\x18\x02 \x01(\fR\tstateJson\"U\n" +
 	"\vRolloutStep\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
 	"\n" +
 	"percentage\x18\x02 \x01(\x05R\n" +
-	"percentage\"\x11\n" +
+	"percentage\x12\x12\n" +
+	"\x04flag\x18\x03 \x01(\tR\x04flag\"\x11\n" +
 	"\x0fDescribeRequest\"k\n" +
 	"\x10DescribeResponse\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12C\n" +

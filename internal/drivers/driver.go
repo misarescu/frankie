@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -86,7 +87,13 @@ type Subject struct {
 	ReleaseID uuid.UUID
 	// ChangeRequest is the change request's number for a preview; 0 for a release.
 	ChangeRequest int
+	// Flags are the feature flags the release introduces, by key (D160); a
+	// flag driver publishes them, others ignore them. Never set on a preview.
+	Flags []string
 }
+
+// FlagKeyRE is what a feature flag's key looks like (D159, D160).
+var FlagKeyRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 // Preview reports whether the subject is a change request's head.
 func (s Subject) Preview() bool { return s.ChangeRequest > 0 }
@@ -100,6 +107,16 @@ func (s Subject) Validate() error {
 		return fmt.Errorf("subject: change request %d is not a number", s.ChangeRequest)
 	case (s.ReleaseID == uuid.Nil) == (s.ChangeRequest == 0):
 		return errors.New("subject is a release or a change request, exactly one")
+	case s.Preview() && len(s.Flags) > 0:
+		return errors.New("subject: a preview introduces no flags")
+	}
+	for i, k := range s.Flags {
+		if !FlagKeyRE.MatchString(k) {
+			return fmt.Errorf("subject: flag %q is not a flag key", k)
+		}
+		if slices.Contains(s.Flags[:i], k) {
+			return fmt.Errorf("subject: flag %q is listed twice", k)
+		}
 	}
 	return nil
 }
@@ -138,6 +155,9 @@ func (r Request) Validate() error {
 type RolloutStep struct {
 	Name       string
 	Percentage int // 0 to 100
+	// Flag is the feature flag the step moves, by key, for a flag driver
+	// (D160); empty for a driver that rolls out the deployment itself.
+	Flag string
 }
 
 // Phase is how far a stage is with a deployment.
@@ -188,6 +208,26 @@ type Driver interface {
 	// Rollback puts the stage back to what it ran before the deployment;
 	// ErrUnsupported without Capabilities.Rollback.
 	Rollback(ctx context.Context, r Request) (State, error)
+}
+
+// StepChecker is what a progressive driver implements to check, when the
+// project's configuration is saved, that its stage config can do the stage's
+// rollout steps (D160), e.g. that a step naming a user group has its rule. A
+// driver served out of process is not asked.
+type StepChecker interface {
+	ValidateSteps(config json.RawMessage, steps []RolloutStep) error
+}
+
+// ValidateSteps asks d, if it can say, whether config supports steps; a
+// rejection wraps ErrInvalidConfig.
+func ValidateSteps(d Driver, config json.RawMessage, steps []RolloutStep) error {
+	if c, ok := d.(*checked); ok {
+		d = c.d
+	}
+	if sc, ok := d.(StepChecker); ok {
+		return sc.ValidateSteps(config, steps)
+	}
+	return nil
 }
 
 // ValidateObject checks raw is a JSON object.

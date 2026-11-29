@@ -3,6 +3,7 @@ package drivers_test
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -63,6 +64,12 @@ func TestRequestValidate(t *testing.T) {
 		{"no commit", func(r *drivers.Request) { r.Subject.SHA = "" }, false},
 		{"neither release nor change request", func(r *drivers.Request) { r.Subject.ReleaseID = uuid.Nil }, false},
 		{"both", func(r *drivers.Request) { r.Subject.ChangeRequest = 3 }, false},
+		{"flags", func(r *drivers.Request) { r.Subject.Flags = []string{"new-ui", "a1"} }, true},
+		{"flag key with capitals", func(r *drivers.Request) { r.Subject.Flags = []string{"New-UI"} }, false},
+		{"flag key starting with a digit", func(r *drivers.Request) { r.Subject.Flags = []string{"1ui"} }, false},
+		{"flag key too long", func(r *drivers.Request) { r.Subject.Flags = []string{"a" + strings.Repeat("b", 63)} }, false},
+		{"flag listed twice", func(r *drivers.Request) { r.Subject.Flags = []string{"new-ui", "new-ui"} }, false},
+		{"flags on a preview", func(r *drivers.Request) { *r = previewRequest(); r.Subject.Flags = []string{"new-ui"} }, false},
 		{"negative change request", func(r *drivers.Request) { r.Subject.ReleaseID, r.Subject.ChangeRequest = uuid.Nil, -1 }, false},
 	}
 	for _, tt := range tests {

@@ -36,6 +36,11 @@ test("M13 D154: saving a project setting refreshes the settings and the flags", 
   expect(k).toContainEqual(["flags"]);
 });
 
+test("M13 D161: resuming a flag's rollout refreshes the flags, the inbox and the runs", () => {
+  const k = staleAfter("resume-flag");
+  for (const prefix of [["flags"], ["approvals"], ["runs"]]) expect(k).toContainEqual(prefix);
+});
+
 test("steer and abort refresh the run", () => {
   expect(staleAfter("steer")).toContainEqual(["run"]);
   expect(staleAfter("abort")).toContainEqual(["run"]);

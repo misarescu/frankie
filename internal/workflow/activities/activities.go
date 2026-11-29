@@ -347,6 +347,8 @@ type Activities struct {
 	// workflows (D114), on TaskQueue.
 	Queue     QueueStarter
 	TaskQueue string
+	// Rollouts starts a flag's rollout workflow (D161); nil starts none.
+	Rollouts RolloutStarter
 	// Drivers are the release drivers stages name (D112); nil has none, so a
 	// project's stages are invalid until its drivers exist.
 	Drivers *drivers.Registry

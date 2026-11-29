@@ -34,6 +34,9 @@ type approvalJSON struct {
 	CreatedAt        time.Time `json:"created_at"`
 	// CanRequestChanges: the gate also takes "request-changes" (D92).
 	CanRequestChanges bool `json:"can_request_changes,omitempty"`
+	// FlagProject is the key prefix of the project whose flag a rollout gate is
+	// about (D161); only on those.
+	FlagProject string `json:"flag_project,omitempty"`
 }
 
 // listApprovals is the approvals inbox: human gates waiting for a decision.
@@ -46,7 +49,7 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 	out := make([]approvalJSON, 0, len(pending))
 	for _, p := range pending {
 		out = append(out, approvalJSON{StepRunID: p.StepRunID, RunID: p.RunID, Step: p.StepID, IssueKey: p.IssueKey,
-			IssueTitle: p.IssueTitle, Reason: p.Reason, CommitSHA: p.CommitSHA, ChangeRequestURL: p.ChangeRequestURL,
+			IssueTitle: p.IssueTitle, FlagProject: p.FlagProject, Reason: p.Reason, CommitSHA: p.CommitSHA, ChangeRequestURL: p.ChangeRequestURL,
 			ExpiresAt: p.ExpiresAt, CreatedAt: p.CreatedAt, CanRequestChanges: p.CanRequestChanges})
 	}
 	w.Header().Set("Content-Type", "application/json")

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,18 +40,28 @@ type ReleaseStage struct {
 	// Gate is config.GateHuman when a person approves before the stage
 	// deploys (D139).
 	Gate string `json:",omitempty"`
+	// Progressive: the stage's driver rolls feature flags out (D161). The
+	// stage then deploys nothing: it publishes the release's flags, off, and a
+	// rollout per flag moves them through Steps.
+	Progressive bool `json:",omitempty"`
+	// Steps are the rollout's steps, snapshotted with the stage; only on a
+	// progressive stage.
+	Steps []config.RolloutStep `json:",omitempty"`
 }
 
 // ReleasePlan is a prepared release: its ID and the stages it moves through,
 // in order. Skip says why nothing is released; Failed why the release was
 // recorded as failed before any stage (its stages are invalid).
 type ReleasePlan struct {
-	ReleaseID string               `json:",omitempty"`
-	Stages    []ReleaseStage       `json:",omitempty"`
-	Skip      string               `json:",omitempty"`
-	Failed    string               `json:",omitempty"`
-	Issues    []string             `json:",omitempty"` // keys of the issues it contains
-	Status    domain.ReleaseStatus `json:",omitempty"`
+	ReleaseID string         `json:",omitempty"`
+	Stages    []ReleaseStage `json:",omitempty"`
+	Skip      string         `json:",omitempty"`
+	Failed    string         `json:",omitempty"`
+	Issues    []string       `json:",omitempty"` // keys of the issues it contains
+	// Flags are the feature flags its issues ship behind, sorted, each once
+	// (D159); a stage's flagd driver gets them as drivers.Subject.Flags.
+	Flags  []string             `json:",omitempty"`
+	Status domain.ReleaseStatus `json:",omitempty"`
 	// Agent runs the release agent (release.agent at the commit, D129).
 	Agent bool `json:",omitempty"`
 }
@@ -93,7 +104,7 @@ func (a *Activities) PrepareRelease(ctx context.Context, req PrepareReleaseReque
 		return ReleasePlan{}, err
 	}
 	plan := ReleasePlan{ReleaseID: rel.ID.String(), Status: rel.Status}
-	if plan.Issues, err = a.issueKeys(ctx, rel); err != nil {
+	if plan.Issues, plan.Flags, err = a.issueKeys(ctx, rel); err != nil {
 		return ReleasePlan{}, err
 	}
 	switch rel.Status {
@@ -138,7 +149,7 @@ func (a *Activities) releaseStages(ctx context.Context, raw []byte) (stages []Re
 // what this deployment can do.
 func (a *Activities) checkReleaseStages(ctx context.Context, p config.Project) (stages []ReleaseStage, invalid string) {
 	reg := a.driverRegistry()
-	if err := config.ValidateStages(ctx, p.Stages, reg); err != nil {
+	if err := config.ValidateProjectStages(ctx, p, reg); err != nil {
 		return nil, err.Error()
 	}
 	var unsupported []string
@@ -155,7 +166,7 @@ func (a *Activities) checkReleaseStages(ctx context.Context, p config.Project) (
 			rollback = *s.Rollback
 		}
 		stages = append(stages, ReleaseStage{Name: s.Name, Driver: s.Driver, Config: s.Config, URL: s.URL, Verify: s.Verify, Rollback: rollback,
-			ReadyTimeout: s.ReadyWithin(), Gate: s.Gate})
+			ReadyTimeout: s.ReadyWithin(), Gate: s.Gate, Progressive: d.Capabilities().Progressive, Steps: s.Steps})
 	}
 	if len(unsupported) > 0 {
 		return nil, config.ProjectConfigPath + ": " + strings.Join(unsupported, "; ")
@@ -164,14 +175,18 @@ func (a *Activities) checkReleaseStages(ctx context.Context, p config.Project) (
 }
 
 // issueKeys names the issues a release contains.
-func (a *Activities) issueKeys(ctx context.Context, rel domain.Release) ([]string, error) {
-	keys := make([]string, 0, len(rel.IssueIDs))
+func (a *Activities) issueKeys(ctx context.Context, rel domain.Release) (keys, flags []string, err error) {
+	keys = make([]string, 0, len(rel.IssueIDs))
 	for _, id := range rel.IssueIDs {
 		is, err := a.Store.GetIssue(ctx, id)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		keys = append(keys, is.Key)
+		if is.FlagName != "" && !slices.Contains(flags, is.FlagName) {
+			flags = append(flags, is.FlagName)
+		}
 	}
-	return keys, nil
+	slices.Sort(flags)
+	return keys, flags, nil
 }

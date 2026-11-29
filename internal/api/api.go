@@ -22,6 +22,7 @@ import (
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/webhookreg"
 	"github.com/misarescu/frankie/internal/workflow"
+	"github.com/misarescu/frankie/internal/workflow/activities"
 )
 
 // AuthConfig configures M10 authentication and session cookies (D144-D147).
@@ -81,6 +82,9 @@ type Server struct {
 	// Webhooks keeps connections' webhook secrets and registers their
 	// repositories' webhooks (M12, D155); nil without a credentials key.
 	Webhooks *webhookreg.Registrar
+	// Rollouts starts a flag's rollout when a member resumes it (D161); nil
+	// without Temporal.
+	Rollouts activities.RolloutStarter
 	// hashPasswordFn overrides auth.HashPassword in unit tests.
 	hashPasswordFn func(string) (string, error)
 }
@@ -171,6 +175,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/steps/{id}/steer", s.requireAuth(domain.RoleMember, s.steerStep))
 	mux.HandleFunc("POST /api/steps/{id}/abort", s.requireAuth(domain.RoleMember, s.abortStep))
 	mux.HandleFunc("PUT /api/projects/{project}/settings", s.requireAuth(domain.RoleMember, s.putProjectSettings))
+	mux.HandleFunc("POST /api/projects/{project}/flags/{key}/rollout", s.requireAuth(domain.RoleMember, s.resumeFlagRollout))
 	mux.HandleFunc("POST /api/issues/start", s.requireAuth(domain.RoleMember, s.startIssues))
 	mux.HandleFunc("POST /api/issues/{key}/retry", s.requireAuth(domain.RoleMember, s.retryIssue))
 	mux.HandleFunc("POST /api/issues/{key}/complete", s.requireAuth(domain.RoleMember, s.completeIssue))

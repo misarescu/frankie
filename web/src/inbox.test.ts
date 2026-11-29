@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Approval } from "./approvals";
-import { emptyInbox, gateTitle, inboxCounts, inboxItems, isProtected, ofKind, previewGateNumber, releaseGateSHA, releaseOf } from "./inbox";
+import { emptyInbox, flagGateKey, gateTitle, inboxCounts, inboxItems, isProtected, ofKind, previewGateNumber, releaseGateSHA, releaseOf } from "./inbox";
 import type { Question } from "./questions";
 import type { Spec } from "./specs";
 
@@ -67,6 +67,23 @@ test("a preview check's gate is told apart from an issue's and a release's", () 
   expect(previewGateNumber(gate({ issue_key: "preview-x" }))).toBeUndefined();
   expect(gateTitle(check)).toBe("Check o/r#7 Add shelves in a preview");
   expect(releaseOf(check, [], [{ id: "rel-1", sha: "fedcba9876", repo: "o/r" }])).toBeUndefined();
+});
+
+// M13 (D161): a flag rollout step's gate names its flag, not an issue, a release or a change request.
+test("a flag rollout step's gate is told apart from the others", () => {
+  const g = gate({ issue_key: "flag-new-ui", issue_title: "Flag new-ui of o/r", step: "percentage-25", flag_project: "gc" });
+  expect(flagGateKey(g)).toBe("new-ui");
+  expect(flagGateKey(gate({}))).toBeUndefined();
+  expect(flagGateKey(gate({ issue_key: "flag-12" }))).toBeUndefined();
+  expect(flagGateKey(gate({ issue_key: "release-fedcba9" }))).toBeUndefined();
+  expect(flagGateKey(gate({ issue_key: "preview-7" }))).toBeUndefined();
+  expect(releaseGateSHA(g)).toBeUndefined();
+  expect(previewGateNumber(g)).toBeUndefined();
+  expect(gateTitle(g)).toBe("Roll new-ui out to 25% of users");
+  expect(gateTitle(gate({ issue_key: "flag-new-ui", step: "internal" }))).toBe("Roll new-ui out to internal users");
+  expect(gateTitle(gate({ issue_key: "flag-new-ui", step: "test-pool" }))).toBe("Roll new-ui out to the test pool");
+  expect(gateTitle(gate({ issue_key: "flag-new-ui", step: "full" }))).toBe("Roll new-ui out to everyone");
+  expect(emptyInbox("gate").body).toContain("flag rollout step");
 });
 
 test("an empty inbox says what would appear, per kind", () => {

@@ -59,8 +59,8 @@ func (q *Queries) AddStepRunUsage(ctx context.Context, arg AddStepRunUsageParams
 }
 
 const createRun = `-- name: CreateRun :one
-INSERT INTO runs (id, issue_id, release_id, preview_check_id, workflow_snapshot, workflow_version, temporal_workflow_id, temporal_run_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO runs (id, issue_id, release_id, preview_check_id, flag_id, workflow_snapshot, workflow_version, temporal_workflow_id, temporal_run_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id
 `
 
@@ -69,6 +69,7 @@ type CreateRunParams struct {
 	IssueID            *uuid.UUID
 	ReleaseID          *uuid.UUID
 	PreviewCheckID     *uuid.UUID
+	FlagID             *uuid.UUID
 	WorkflowSnapshot   []byte
 	WorkflowVersion    string
 	TemporalWorkflowID string
@@ -81,6 +82,7 @@ func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (Run, erro
 		arg.IssueID,
 		arg.ReleaseID,
 		arg.PreviewCheckID,
+		arg.FlagID,
 		arg.WorkflowSnapshot,
 		arg.WorkflowVersion,
 		arg.TemporalWorkflowID,

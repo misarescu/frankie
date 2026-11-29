@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -39,6 +40,177 @@ func (q *Queries) GetFlag(ctx context.Context, arg GetFlagParams) (Flag, error) 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getFlagByID = `-- name: GetFlagByID :one
+SELECT id, project_id, key, issue_id, release_id, state, percentage, at_full_since, held_reason, cleanup_issue_id, stage, created_at, updated_at FROM flags WHERE id = $1
+`
+
+func (q *Queries) GetFlagByID(ctx context.Context, id uuid.UUID) (Flag, error) {
+	row := q.db.QueryRow(ctx, getFlagByID, id)
+	var i Flag
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Key,
+		&i.IssueID,
+		&i.ReleaseID,
+		&i.State,
+		&i.Percentage,
+		&i.AtFullSince,
+		&i.HeldReason,
+		&i.CleanupIssueID,
+		&i.Stage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const holdFlag = `-- name: HoldFlag :one
+UPDATE flags SET held_reason = $1, updated_at = now() WHERE id = $2 RETURNING id, project_id, key, issue_id, release_id, state, percentage, at_full_since, held_reason, cleanup_issue_id, stage, created_at, updated_at
+`
+
+type HoldFlagParams struct {
+	HeldReason string
+	ID         uuid.UUID
+}
+
+// Why a rollout waits: a rejected or timed-out step, a promotion that failed.
+func (q *Queries) HoldFlag(ctx context.Context, arg HoldFlagParams) (Flag, error) {
+	row := q.db.QueryRow(ctx, holdFlag, arg.HeldReason, arg.ID)
+	var i Flag
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Key,
+		&i.IssueID,
+		&i.ReleaseID,
+		&i.State,
+		&i.Percentage,
+		&i.AtFullSince,
+		&i.HeldReason,
+		&i.CleanupIssueID,
+		&i.Stage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const listFlagRuns = `-- name: ListFlagRuns :many
+SELECT id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id FROM runs WHERE flag_id = $1 ORDER BY created_at DESC, id DESC
+`
+
+// A flag's rollout runs, newest first.
+func (q *Queries) ListFlagRuns(ctx context.Context, flagID *uuid.UUID) ([]Run, error) {
+	rows, err := q.db.Query(ctx, listFlagRuns, flagID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Run
+	for rows.Next() {
+		var i Run
+		if err := rows.Scan(
+			&i.ID,
+			&i.IssueID,
+			&i.WorkflowSnapshot,
+			&i.WorkflowVersion,
+			&i.TemporalWorkflowID,
+			&i.Status,
+			&i.LoopCounts,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.TemporalRunID,
+			&i.ReleaseID,
+			&i.PreviewCheckID,
+			&i.FlagID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFlagsWithActiveRun = `-- name: ListFlagsWithActiveRun :many
+SELECT DISTINCT r.flag_id::uuid AS flag_id
+FROM runs r JOIN flags f ON f.id = r.flag_id
+WHERE f.project_id = $1 AND r.status IN ('pending', 'running')
+`
+
+// The flags of a project whose rollout runs (a run of the flag not ended).
+func (q *Queries) ListFlagsWithActiveRun(ctx context.Context, projectID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listFlagsWithActiveRun, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var flag_id uuid.UUID
+		if err := rows.Scan(&flag_id); err != nil {
+			return nil, err
+		}
+		items = append(items, flag_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingFlagGates = `-- name: ListPendingFlagGates :many
+SELECT f.key AS flag_key, a.step_run_id, a.run_id, s.step_id, a.reason, a.expires_at
+FROM approvals a
+JOIN step_runs s ON s.id = a.step_run_id
+JOIN runs r ON r.id = a.run_id
+JOIN flags f ON f.id = r.flag_id
+WHERE a.status = 'pending' AND f.project_id = $1
+ORDER BY a.created_at
+`
+
+type ListPendingFlagGatesRow struct {
+	FlagKey   string
+	StepRunID uuid.UUID
+	RunID     uuid.UUID
+	StepID    string
+	Reason    string
+	ExpiresAt time.Time
+}
+
+// The human gates of a project's flags that wait for a decision.
+func (q *Queries) ListPendingFlagGates(ctx context.Context, projectID uuid.UUID) ([]ListPendingFlagGatesRow, error) {
+	rows, err := q.db.Query(ctx, listPendingFlagGates, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingFlagGatesRow
+	for rows.Next() {
+		var i ListPendingFlagGatesRow
+		if err := rows.Scan(
+			&i.FlagKey,
+			&i.StepRunID,
+			&i.RunID,
+			&i.StepID,
+			&i.Reason,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listProjectFlags = `-- name: ListProjectFlags :many
@@ -89,6 +261,44 @@ func (q *Queries) ListProjectFlags(ctx context.Context, projectID uuid.UUID) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const setFlagState = `-- name: SetFlagState :one
+UPDATE flags
+SET state = $1::text, percentage = $2::int, held_reason = '',
+    at_full_since = CASE WHEN $1::text = 'full' THEN COALESCE(at_full_since, now()) END,
+    updated_at = now()
+WHERE id = $3
+RETURNING id, project_id, key, issue_id, release_id, state, percentage, at_full_since, held_reason, cleanup_issue_id, stage, created_at, updated_at
+`
+
+type SetFlagStateParams struct {
+	State      string
+	Percentage int32
+	ID         uuid.UUID
+}
+
+// Where a rollout step moved the flag (D161). Reaching full starts the cleanup
+// clock once; any step clears what held the rollout.
+func (q *Queries) SetFlagState(ctx context.Context, arg SetFlagStateParams) (Flag, error) {
+	row := q.db.QueryRow(ctx, setFlagState, arg.State, arg.Percentage, arg.ID)
+	var i Flag
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Key,
+		&i.IssueID,
+		&i.ReleaseID,
+		&i.State,
+		&i.Percentage,
+		&i.AtFullSince,
+		&i.HeldReason,
+		&i.CleanupIssueID,
+		&i.Stage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const upsertFlag = `-- name: UpsertFlag :one

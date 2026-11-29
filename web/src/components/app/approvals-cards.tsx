@@ -1,4 +1,4 @@
-import { ChevronDownIcon, EyeIcon, ExternalLinkIcon, FileTextIcon, GavelIcon, GitPullRequestIcon, MessageCircleQuestionIcon, RocketIcon, ShieldAlertIcon } from "lucide-react";
+import { ChevronDownIcon, EyeIcon, ExternalLinkIcon, FileTextIcon, FlagIcon, GavelIcon, GitPullRequestIcon, MessageCircleQuestionIcon, RocketIcon, ShieldAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { AppLink } from "@/components/app/AppLink";
 import { GateDecision, QuestionAnswer, SpecDecision } from "@/components/app/decisions";
@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { expiresIn, type Approval } from "@/approvals";
 import { ago, shortSHA } from "@/format";
-import { gateTitle, isProtected, previewGateNumber, releaseGateSHA } from "@/inbox";
+import { flagGateKey, gateTitle, isProtected, previewGateNumber, releaseGateSHA } from "@/inbox";
 import { cn } from "@/lib/utils";
 import { paths } from "@/paths";
 import type { Question } from "@/questions";
@@ -53,22 +53,24 @@ const Reason = ({ children }: { children: ReactNode }) => (
 // GateCard is a human gate: on an issue (protected changes, a merge approval
 // with request changes, a bug-fix decision) or before a release stage (D139),
 // which links to its release instead of an issue, or before a preview check
-// of a change request no run opened (D158), which names that change request;
-// findingRelease while the
+// of a change request no run opened (D158), which names that change request,
+// or before a feature flag's rollout step (D161), which links to the project's
+// Flags page; findingRelease while the
 // runs and releases that name it are still loading.
 export function GateCard({ approval: a, release, findingRelease = false }: {
   approval: Approval; release?: { id?: string; name?: string }; findingRelease?: boolean;
 }) {
   const sha = releaseGateSHA(a);
   const check = previewGateNumber(a) !== undefined;
-  const prot = !sha && !check && isProtected(a);
+  const flag = flagGateKey(a);
+  const prot = !sha && !check && !flag && isProtected(a);
   const expiry = expiresIn(a.expires_at);
   return (
     <InboxCard
       label={a.issue_key}
-      icon={sha ? <RocketIcon /> : check ? <EyeIcon /> : prot ? <ShieldAlertIcon /> : <GavelIcon />}
+      icon={sha ? <RocketIcon /> : check ? <EyeIcon /> : flag ? <FlagIcon /> : prot ? <ShieldAlertIcon /> : <GavelIcon />}
       tone={prot ? "bad" : "warn"}
-      kind={sha ? "Release gate" : check ? "Preview check" : prot ? "Protected paths" : "Human gate"}
+      kind={sha ? "Release gate" : check ? "Preview check" : flag ? "Flag rollout step" : prot ? "Protected paths" : "Human gate"}
       meta={[<span title={a.created_at}>waiting {ago(a.created_at)}</span>, <span className={cn(expiry === "expired" && "text-bad")} title={a.expires_at}>{expiry === "expired" ? "expired" : `expires in ${expiry}`}</span>]}
       title={gateTitle(a, release?.name)}
       links={
@@ -81,7 +83,11 @@ export function GateCard({ approval: a, release, findingRelease = false }: {
                 : <span>{a.issue_title}</span>
             : check
               ? <span className="[overflow-wrap:anywhere]">{a.issue_title}</span>
-              : <IssueLink issueKey={a.issue_key} title={a.issue_title} />}
+              : flag
+                ? (a.flag_project
+                  ? <AppLink href={paths.flags(a.flag_project)} className="text-primary hover:underline">{a.issue_title}</AppLink>
+                  : <span className="[overflow-wrap:anywhere]">{a.issue_title}</span>)
+                : <IssueLink issueKey={a.issue_key} title={a.issue_title} />}
           <AppLink href={paths.run(a.run_id, a.step_run_id)} className={link}>Run · {a.step}</AppLink>
           {a.change_request_url && (
             <a href={a.change_request_url} target="_blank" rel="noreferrer" className={link}>

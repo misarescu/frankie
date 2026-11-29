@@ -70,7 +70,7 @@ An agent StepRun records its sessions' model usage (D53): `cost_usd` (the LLM ga
 
 Every status change (Issue, Run, StepRun) is a compare-and-set on the expected current status and writes a `state_change` Event in the same transaction (FR-WF-7). Repeating a transition that already happened is a no-op success, so retried Activities stay idempotent.
 
-- `Run`: `id, issue_id, workflow_snapshot (jsonb), workflow_version, temporal_workflow_id, status, loop_counts, cost, tokens, started_at, finished_at`.
+- `Run`: `id, issue_id, workflow_snapshot (jsonb), workflow_version, temporal_workflow_id, status, loop_counts, cost, tokens, started_at, finished_at`. A Run belongs to exactly one issue, release (D129), preview check (D158) or flag (D161).
 - `StepRun`: `id, run_id, step_id, attempt, kind (agent|gate|action|parallel), status, pod_name?, commit_sha?, started_at, finished_at`.
 - `AgentSession`: `id, step_run_id, harness, model, role_version, event_log_ref, tokens_in/out, cost`.
 - `GateResult`: `id, step_run_id, gate_type, policy (blocking|advisory), verdict (pass|fail|escalated), details jsonb`.

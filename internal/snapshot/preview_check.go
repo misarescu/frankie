@@ -47,7 +47,7 @@ func ResolvePreviewCheck(ctx context.Context, r FileReader, repo, baseBranch str
 	if ds == nil {
 		return PreviewCheck{}, false, errors.New("snapshot: no release drivers were given to find the preview stage")
 	}
-	if err := config.ValidateStages(ctx, project.Stages, ds); err != nil {
+	if err := config.ValidateProjectStages(ctx, project, ds); err != nil {
 		return PreviewCheck{}, false, fmt.Errorf("snapshot: %w: %w", ErrInvalid, err)
 	}
 	stage, ok := config.PreviewStage(project.Stages, ds)

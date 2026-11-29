@@ -6,7 +6,7 @@ import { useMutation, useQueryClient, type QueryClient, type QueryKey } from "@t
 import { decide, type Decision } from "@/approvals";
 import { apiFetch, type APIToken, type Invite, type Role, type User } from "@/auth";
 import type { ConnectionAuthType, ConnectionTestResult, GitConnection, GitProviderKind, Repository, WebhookResponse } from "@/connections";
-import { putProjectSettings } from "@/flags";
+import { putProjectSettings, resumeFlagRollout } from "@/flags";
 import { cancelIssue, completeIssue, retryIssue, startIssues } from "@/issues";
 import { answer } from "@/questions";
 import { decideSpec, type SpecDecision } from "@/specs";
@@ -14,7 +14,7 @@ import { editSpec } from "@/spec-edit";
 import { abort, steer } from "@/steps";
 import { keys } from "./queries";
 
-export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings";
+export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -37,6 +37,8 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
       return [["run"], ["issue"], keys.runs];
     case "project-settings":
       return [["project-settings"], ["flags"]];
+    case "resume-flag":
+      return [["flags"], keys.approvals, keys.runs];
   }
 }
 
@@ -305,6 +307,18 @@ export function useSetFlagCleanupDays() {
   return useMutation({
     mutationFn: (v: { project: string; days: number }) => putProjectSettings(apiFetch, v.project, v.days),
     onSuccess: () => refresh(qc, staleAfter("project-settings")),
+  });
+}
+
+// useResumeFlagRollout starts a flag's rollout again at the step after where
+// the flag stands (D161); the project is its key prefix. The rollout's workflow
+// opens its first gate a moment after the API answers, so the lists refresh
+// once more.
+export function useResumeFlagRollout() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; key: string }) => resumeFlagRollout(apiFetch, v.project, v.key),
+    onSuccess: () => refresh(qc, staleAfter("resume-flag"), true),
   });
 }
 

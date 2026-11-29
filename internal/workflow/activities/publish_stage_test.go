@@ -37,6 +37,27 @@ func TestPublishStage(t *testing.T) {
 	}
 }
 
+// M13, D161: the flags a release introduces reach the driver as the subject's
+// flags, whichever stage the workflow set them on.
+func TestPublishStageCarriesTheReleasesFlags(t *testing.T) {
+	f := newReleaseFixture(t, rolloutStagesYAML)
+	req := f.stageRequest(t, 1)
+	req.Flags = []string{"new-ui"}
+	if _, err := activityEnv(f.a).ExecuteActivity(f.a.PublishStage, req); err != nil {
+		t.Fatal(err)
+	}
+	calls := deployCalls(f.flagd)
+	if len(calls) != 1 || calls[0].Op != driverstest.OpPublish || !reflect.DeepEqual(calls[0].Request.Subject.Flags, []string{"new-ui"}) {
+		t.Fatalf("calls = %+v, want a publish of the release's flag", calls)
+	}
+	if _, err := activityEnv(f.a).ExecuteActivity(f.a.AwaitStage, req); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.flagd.Ops(); got[len(got)-1] != driverstest.OpStatus {
+		t.Errorf("ops = %v, want the wait to ask for the status", got)
+	}
+}
+
 func TestPublishStageErrors(t *testing.T) {
 	f := newReleaseFixture(t, stagesOK)
 	req := f.stageRequest(t, 0)

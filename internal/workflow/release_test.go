@@ -27,11 +27,16 @@ type releaseFixture struct {
 	ended    []activities.EndDeploymentRequest
 	reported []activities.ReleaseFailureReport
 
-	plan     func(sha string) activities.ReleasePlan
-	publish  func(req activities.StageRequest) error
-	await    func(req activities.StageRequest) activities.StageStatus
-	verify   func(req activities.StageRequest) activities.Verification
-	rollback func(req activities.StageRequest) error
+	plan    func(sha string) activities.ReleasePlan
+	publish func(req activities.StageRequest) error
+	await   func(req activities.StageRequest) activities.StageStatus
+	// rollouts records StartFlagRollouts (D161); startRollouts decides how it ends.
+	rollouts      []activities.StartFlagRolloutsRequest
+	startRollouts func(req activities.StartFlagRolloutsRequest) error
+	// published records the requests PublishStage got.
+	published []activities.StageRequest
+	verify    func(req activities.StageRequest) activities.Verification
+	rollback  func(req activities.StageRequest) error
 	// awaitDelay makes waiting for a stage take this long (test clock).
 	awaitDelay time.Duration
 
@@ -84,6 +89,7 @@ func newReleaseFixture(t *testing.T, opts ...func(*releaseFixture)) *releaseFixt
 	})
 	f.env.OnActivity(a.PublishStage, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.StageRequest) error {
 		f.calls = append(f.calls, "publish "+req.Stage.Name)
+		f.published = append(f.published, req)
 		if req.DeploymentID != "dep-"+req.Stage.Name {
 			return temporal.NewNonRetryableApplicationError("no deployment id", "test", nil)
 		}
@@ -98,6 +104,14 @@ func newReleaseFixture(t *testing.T, opts ...func(*releaseFixture)) *releaseFixt
 			return f.await(req), nil
 		}
 		return activities.StageStatus{Ready: true}, nil
+	})
+	f.env.OnActivity(a.StartFlagRollouts, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.StartFlagRolloutsRequest) ([]string, error) {
+		f.calls = append(f.calls, "rollouts "+req.Stage.Name)
+		f.rollouts = append(f.rollouts, req)
+		if f.startRollouts != nil {
+			return nil, f.startRollouts(req)
+		}
+		return req.Flags, nil
 	})
 	f.env.OnActivity(a.VerifyStage, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.StageRequest) (activities.Verification, error) {
 		f.calls = append(f.calls, "verify "+req.Stage.Name)
@@ -403,10 +417,91 @@ func TestReleaseReplaysRecordedHistories(t *testing.T) {
 	r := worker.NewWorkflowReplayer()
 	r.RegisterWorkflow(Release)
 	for _, f := range []string{"release_succeeded.json", "release_verify_failed_rolled_back.json", "release_batched.json", "release_bug_issue.json",
-		"release_agent_versioned.json", "release_agent_analysis.json", "release_gate_approved.json"} {
+		"release_agent_versioned.json", "release_agent_analysis.json", "release_gate_approved.json", "release_flag_rollout.json"} {
 		if err := r.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/"+f); err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}
+	}
+}
+
+var rolloutStage = activities.ReleaseStage{Name: "rollout", Driver: "flagd", Rollback: true, Progressive: true,
+	Steps: []config.RolloutStep{{Name: "internal"}, {Name: "full"}}}
+
+// rolloutPlan releases through staging and a progressive stage, with the flags.
+func rolloutPlan(flags ...string) func(*releaseFixture) {
+	return func(f *releaseFixture) {
+		f.plan = func(sha string) activities.ReleasePlan {
+			return activities.ReleasePlan{ReleaseID: "rel-" + sha, Stages: []activities.ReleaseStage{stagingStage, rolloutStage}, Flags: flags,
+				Status: domain.ReleaseInProgress}
+		}
+	}
+}
+
+// M13, D161: a progressive stage publishes the release's flags, waits for the
+// stage to serve them, starts a rollout per flag and passes: the release does
+// not wait for the rollouts. Only that stage carries the flags.
+func TestReleaseProgressiveStageStartsRollouts(t *testing.T) {
+	f := newReleaseFixture(t, rolloutPlan("new-ui", "dark-mode"))
+	f.run(t, shaA)
+	want := []string{"prepare " + shaA, "start staging", "publish staging", "await staging", "verify staging",
+		"start rollout", "publish rollout", "await rollout", "rollouts rollout", "verify rollout"}
+	if !slices.Equal(f.calls, want) {
+		t.Errorf("calls = %v, want %v", f.calls, want)
+	}
+	if len(f.published) != 2 || len(f.published[0].Flags) != 0 || !slices.Equal(f.published[1].Flags, []string{"new-ui", "dark-mode"}) {
+		t.Errorf("published = %+v, want the flags on the progressive stage's request only", f.published)
+	}
+	if len(f.rollouts) != 1 || f.rollouts[0].ReleaseID != "rel-"+shaA || f.rollouts[0].Repo != "misarescu/Goodreads-Clone" ||
+		!slices.Equal(f.rollouts[0].Flags, []string{"new-ui", "dark-mode"}) || len(f.rollouts[0].Stage.Steps) != 2 {
+		t.Errorf("rollouts = %+v", f.rollouts)
+	}
+	if len(f.finished) != 1 || f.finished[0].Status != domain.ReleaseSucceeded {
+		t.Errorf("finished = %+v, want a succeeded release", f.finished)
+	}
+}
+
+// A release without flags passes the progressive stage with nothing to roll out.
+func TestReleaseProgressiveStageWithoutFlags(t *testing.T) {
+	f := newReleaseFixture(t, rolloutPlan())
+	f.run(t, shaA)
+	if slices.Contains(f.calls, "rollouts rollout") || len(f.published) != 2 || len(f.published[1].Flags) != 0 {
+		t.Errorf("calls = %v, published = %+v; want no rollouts and no flags", f.calls, f.published)
+	}
+	if len(f.finished) != 1 || f.finished[0].Status != domain.ReleaseSucceeded {
+		t.Errorf("finished = %+v", f.finished)
+	}
+}
+
+// A stage that does not serve the flags stops the release, rolled back, and no
+// rollout starts; so does a rollout that cannot be started.
+func TestReleaseProgressiveStageFailures(t *testing.T) {
+	f := newReleaseFixture(t, rolloutPlan("new-ui"), func(f *releaseFixture) {
+		f.await = func(req activities.StageRequest) activities.StageStatus {
+			if req.Stage.Name == "rollout" {
+				return activities.StageStatus{Reason: "rollout did not run aaaa within 15m0s: flag new-ui is served at \"\""}
+			}
+			return activities.StageStatus{Ready: true}
+		}
+	})
+	f.run(t, shaA)
+	if len(f.rollouts) != 0 || f.calls[len(f.calls)-1] != "rollback rollout" {
+		t.Errorf("calls = %v, rollouts = %+v; want a rollback and no rollout", f.calls, f.rollouts)
+	}
+	if len(f.finished) != 1 || f.finished[0].Status != domain.ReleaseRolledBack || !strings.Contains(f.finished[0].Reason, "rollout: rollout did not run") {
+		t.Errorf("finished = %+v", f.finished)
+	}
+
+	f = newReleaseFixture(t, rolloutPlan("new-ui"), func(f *releaseFixture) {
+		f.startRollouts = func(activities.StartFlagRolloutsRequest) error {
+			return temporal.NewNonRetryableApplicationError("temporal is down", "test", nil)
+		}
+	})
+	f.run(t, shaA)
+	if f.calls[len(f.calls)-1] != "rollback rollout" || slices.Contains(f.calls, "verify rollout") {
+		t.Errorf("calls = %v", f.calls)
+	}
+	if len(f.finished) != 1 || f.finished[0].Status != domain.ReleaseRolledBack || !strings.Contains(f.finished[0].Reason, "starting the flags' rollouts failed") {
+		t.Errorf("finished = %+v", f.finished)
 	}
 }
 

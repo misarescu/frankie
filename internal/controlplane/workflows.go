@@ -121,6 +121,25 @@ func (s previewCheckStarter) CancelPreviewCheck(ctx context.Context, workflowID 
 	return err
 }
 
+// flagRolloutStarter starts the FlagRollout workflow of a flag (D161). The ID
+// names the flag, so a flag has one rollout at a time; a finished one is
+// started again to resume the rollout.
+type flagRolloutStarter struct{ c client.Client }
+
+func (s flagRolloutStarter) StartFlagRollout(ctx context.Context, in activities.FlagRolloutInput) error {
+	_, err := s.c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
+		ID:                       activities.FlagRolloutWorkflowID(in.Project, in.Key),
+		TaskQueue:                workflow.TaskQueue,
+		WorkflowIDConflictPolicy: enumspb.WORKFLOW_ID_CONFLICT_POLICY_FAIL,
+		WorkflowIDReusePolicy:    enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE,
+	}, workflow.FlagRollout, in)
+	var started *serviceerror.WorkflowExecutionAlreadyStarted
+	if errors.As(err, &started) {
+		return activities.ErrRolloutRunning
+	}
+	return err
+}
+
 // StartRefinement starts the issue's refinement (D66) with its snapshot. An
 // invalid configuration still starts Refine, which records the reason on the
 // issue; a failure to read the repo returns an error, and the scheduler tries again.
@@ -245,6 +264,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	w.RegisterWorkflow(workflow.MergeQueue)
 	w.RegisterWorkflow(workflow.Release)
 	w.RegisterWorkflow(workflow.PreviewCheck)
+	w.RegisterWorkflow(workflow.FlagRollout)
 	var egressSigner *egress.Signer
 	if cfg.EgressProjectAllow {
 		if egressSigner, err = egress.NewSigner(cfg.EgressKey); err != nil {
@@ -252,7 +272,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 		}
 	}
 	acts := &activities.Activities{Store: st, Kube: cfg.Kube, Gateway: gw, Signer: signer, GitHub: prov, Toolchain: toolchain, Agent: cfg.Agent, Gate: cfg.Gate, Services: cfg.Services,
-		Egress: egressSigner, Queue: c, TaskQueue: workflow.TaskQueue, IntakeLabel: cfg.IntakeLabel, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
+		Egress: egressSigner, Queue: c, Rollouts: flagRolloutStarter{c: c}, TaskQueue: workflow.TaskQueue, IntakeLabel: cfg.IntakeLabel, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
 	// Stages that verify with e2e-suite run the project's suite in a gate pod (D116).
 	acts.Verifier = activities.SuiteVerifier{A: acts}
 	// Release drivers run in-process (D109): flux commits to a stage's GitOps

@@ -51,6 +51,27 @@ export function previewGateNumber(a: Pick<Approval, "issue_key">): number | unde
   return n ? Number(n) : undefined;
 }
 
+// flagGateKey is the key of the flag a rollout step's gate asks about (D161:
+// the API calls it flag-<key>; an issue's key ends in a number and a flag's
+// starts with a letter), or undefined for a gate on an issue, a release or a
+// change request.
+export function flagGateKey(a: Pick<Approval, "issue_key">): string | undefined {
+  return /^flag-([a-z][a-z0-9-]*)$/.exec(a.issue_key)?.[1];
+}
+
+// flagStepWords says where a rollout step puts a flag, from its step ID in the
+// run (internal, test-pool, percentage-25, full).
+export function flagStepWords(step: string): string {
+  const pct = /^percentage-(\d+)$/.exec(step)?.[1];
+  if (pct) return `${pct}% of users`;
+  switch (step) {
+    case "internal": return "internal users";
+    case "test-pool": return "the test pool";
+    case "full": return "everyone";
+  }
+  return step;
+}
+
 // releaseOf finds the release a gate belongs to: the release its run belongs
 // to when the run is in the recent runs, else the release whose commit and
 // repository the gate names.
@@ -72,6 +93,8 @@ export const isProtected = (a: Pick<Approval, "reason">): boolean => /^protected
 // gateTitle says what a gate asks, in a line.
 export function gateTitle(a: Pick<Approval, "issue_key" | "issue_title" | "step" | "reason">, releaseName?: string): string {
   if (previewGateNumber(a) !== undefined) return `Check ${a.issue_title} in a preview`;
+  const flag = flagGateKey(a);
+  if (flag) return `Roll ${flag} out to ${flagStepWords(a.step)}`;
   const sha = releaseGateSHA(a);
   if (sha) return `Deploy ${releaseName ?? sha} to ${a.step}`;
   if (isProtected(a)) return `Protected paths changed in ${a.issue_key}`;
@@ -80,7 +103,7 @@ export function gateTitle(a: Pick<Approval, "issue_key" | "issue_title" | "step"
 
 const emptyText: Record<ApprovalKind | "all", { title: string; body: string }> = {
   all: { title: "Nothing waits for you", body: "Human gates, agents' questions and refined specs show up here, and as a count in the sidebar." },
-  gate: { title: "No gates wait for a decision", body: "A run stops at a human gate (protected changes, a merge approval, a bug-fix decision, a release stage or a preview check) and waits here." },
+  gate: { title: "No gates wait for a decision", body: "A run stops at a human gate (protected changes, a merge approval, a bug-fix decision, a release stage, a preview check or a flag rollout step) and waits here." },
   question: { title: "No agent waits for an answer", body: "An agent that asks with the ask-human tool pauses until someone answers here." },
   spec: { title: "No refined spec waits for approval", body: "With spec approval required, the refiner's spec of an issue waits here before the issue runs." },
 };

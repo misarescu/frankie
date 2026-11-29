@@ -21,6 +21,24 @@ describe("activity (M9 issue page)", () => {
     ]);
   });
 
+  test("each edit of the spec is listed with the person, in time order (D153)", () => {
+    const got = activity({
+      ...base, spec_approved_at: "2026-11-25T12:00:00Z", spec_approved_by: "ana",
+      spec_edits: [
+        { at: "2026-11-25T09:00:00Z", by: "bo", kind: "source" },
+        { at: "2026-11-25T13:00:00Z", by: "cy", kind: "copy", note: "commenting on the source issue failed" },
+        { at: "2026-11-25T11:00:00Z", by: "bo", kind: "proposal" },
+      ],
+    });
+    expect(got.slice(1).map((e) => [e.who, e.what])).toEqual([
+      ["bo", "edited the spec on its source issue"],
+      ["bo", "edited the refined spec"],
+      ["ana", "approved the spec"],
+      ["cy", "edited the spec (commenting on the source issue failed)"],
+    ]);
+    expect(got[4]!.tone).toBe("warn");
+  });
+
   test("an issue without a source was created", () => {
     expect(activity(base)[0]!.what).toBe("created it");
   });

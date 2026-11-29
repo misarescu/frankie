@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/misarescu/frankie/internal/domain"
 )
@@ -19,6 +20,7 @@ type rawIssue struct {
 	Title         string    `json:"title"`
 	Body          string    `json:"body"`
 	HTMLURL       string    `json:"html_url"`
+	UpdatedAt     time.Time `json:"updated_at"`
 	State         string    `json:"state"`
 	RepositoryURL string    `json:"repository_url"`
 	PullRequest   *struct{} `json:"pull_request"`
@@ -41,7 +43,7 @@ type rawIssue struct {
 
 func (r rawIssue) external() domain.ExternalIssue {
 	e := domain.ExternalIssue{Ref: r.HTMLURL, Repo: repoFromURL(r.RepositoryURL), Number: r.Number, Title: r.Title,
-		Body: r.Body, Author: r.User.Login, Open: r.State == "open"}
+		Body: r.Body, Author: r.User.Login, Open: r.State == "open", UpdatedAt: r.UpdatedAt}
 	for _, l := range r.Labels {
 		e.Labels = append(e.Labels, l.Name)
 	}
@@ -195,4 +197,32 @@ func (c *Client) Comment(ctx context.Context, ref, body string) error {
 		return err
 	}
 	return c.do(ctx, http.MethodPost, path+"/comments", map[string]string{"body": body}, nil)
+}
+
+// UpdateIssueBody replaces the issue's body if it is still as it was at
+// ifUpdatedAt (IssueSource.UpdateIssueBody, D153, D157), and returns the issue as
+// GitHub now has it. GitHub has no conditional update on an issue, so the check
+// reads the issue first: a change landing between the read and the write is
+// overwritten, a window of one round trip. A newer issue is returned inside a
+// *domain.IssueChangedError and nothing is written.
+func (c *Client) UpdateIssueBody(ctx context.Context, ref, body string, ifUpdatedAt time.Time) (domain.ExternalIssue, error) {
+	if ifUpdatedAt.IsZero() {
+		return domain.ExternalIssue{}, errors.New("github: a body update needs the issue's updated_at")
+	}
+	cur, err := c.Get(ctx, ref)
+	if err != nil {
+		return domain.ExternalIssue{}, err
+	}
+	if !cur.UpdatedAt.Equal(ifUpdatedAt) {
+		return domain.ExternalIssue{}, &domain.IssueChangedError{Newer: cur}
+	}
+	path, err := issuePath(ref)
+	if err != nil {
+		return domain.ExternalIssue{}, err
+	}
+	var raw rawIssue
+	if err := c.do(ctx, http.MethodPatch, path, map[string]string{"body": body}, &raw); err != nil {
+		return domain.ExternalIssue{}, err
+	}
+	return raw.external(), nil
 }

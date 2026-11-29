@@ -178,6 +178,13 @@ type issueDetailJSON struct {
 	// SpecRejectedAt is set while a draft is held (D64, D66): its spec was sent
 	// back or its refinement failed, and it waits until someone asks again.
 	SpecRejectedAt *time.Time `json:"spec_rejected_at,omitempty"`
+	// SourceUpdatedAt is the provider issue's updated_at the spec was read at;
+	// an edit of a draft carries it back as base_updated_at (D153).
+	SourceUpdatedAt *time.Time `json:"source_updated_at,omitempty"`
+	// SpecEdit says whether and how the spec can be edited now; SpecEdits lists
+	// the edits made in the page, oldest first (D153).
+	SpecEdit  specEditJSON      `json:"spec_edit"`
+	SpecEdits []specEditLogJSON `json:"spec_edits"`
 	// Who completed or canceled the issue, when, and why (D70).
 	ClosedAt    *time.Time     `json:"closed_at,omitempty"`
 	ClosedBy    string         `json:"closed_by,omitempty"`
@@ -237,6 +244,20 @@ func (s *Server) issueDetail(ctx context.Context, is domain.Issue) (issueDetailJ
 		return out, err
 	}
 	out.Project = p.Name
+	out.SourceUpdatedAt = is.SourceUpdatedAt
+	active, err := s.Store.CountActiveRuns(ctx, is.ID)
+	if err != nil {
+		return out, err
+	}
+	out.SpecEdit = s.specEditState(ctx, is, active)
+	edits, err := s.Store.ListSpecEdits(ctx, is.ID)
+	if err != nil {
+		return out, err
+	}
+	out.SpecEdits = make([]specEditLogJSON, len(edits))
+	for i, e := range edits {
+		out.SpecEdits[i] = specEditLogJSON{At: e.CreatedAt, By: e.EditedBy, Kind: string(e.Kind), Note: e.Note}
+	}
 	if out.StartRequestedBy == "" {
 		by, via, err := s.Store.StartRequester(ctx, is)
 		if err != nil {

@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { paths } from "@/paths";
 import type { Question } from "@/questions";
 import type { Spec } from "@/specs";
+import { editedNote } from "@/spec-edit";
 
 const link = "inline-flex items-center gap-1 text-xs text-primary hover:underline";
 
@@ -139,6 +140,7 @@ export function SpecCard({ spec: s }: { spec: Spec }) {
       }
     >
       {s.summary && <Reason>{s.summary}</Reason>}
+      {s.edited_by && <p className="mt-2 text-xs text-muted-fg">The refined spec was {editedNote(s.edited_by)}; the note above is the refiner's.</p>}
       <div className="mt-3 space-y-3 text-[13px]">
         <div>
           <h4 className="text-xs2 font-medium uppercase tracking-wider text-muted-fg">Refined spec</h4>

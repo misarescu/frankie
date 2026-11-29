@@ -60,6 +60,9 @@ CREATE TABLE issues (
   -- When the provider issue was closed to match (D71); null while that is
   -- still to do for an issue a person closed.
   source_closed_at    timestamptz,
+  -- The provider issue's own updated_at as of the last sync or edit of a draft
+  -- (D153, D157): the precondition of writing a draft's body back to the provider.
+  source_updated_at   timestamptz,
   created_at          timestamptz NOT NULL DEFAULT now(),
   updated_at          timestamptz NOT NULL DEFAULT now(),
   -- An external issue (e.g. a GitHub issue URL) syncs into at most one Issue per project.
@@ -68,6 +71,21 @@ CREATE TABLE issues (
 );
 
 CREATE INDEX issues_parent_id_idx ON issues (parent_id);
+
+-- Each in-page edit of an issue's spec (D153, D157), listed in its Activity with
+-- the signed-in person. kind says whose text changed: the provider's body of a
+-- draft ('source'), the refiner's proposal ('proposal') or Frankie's copy ('copy').
+CREATE TABLE issue_spec_edits (
+  id         uuid        PRIMARY KEY,
+  issue_id   uuid        NOT NULL REFERENCES issues (id),
+  kind       text        NOT NULL CHECK (kind IN ('source', 'proposal', 'copy')),
+  edited_by  text        NOT NULL,
+  -- What else happened, e.g. that the provider comment failed.
+  note       text        NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX issue_spec_edits_issue_idx ON issue_spec_edits (issue_id, created_at);
 
 -- The dependency DAG (D57): issue_id waits for depends_on_id. Both are in the same
 -- project, and the store rejects edges that close a cycle (counting the hierarchy).

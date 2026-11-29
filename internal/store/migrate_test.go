@@ -1,8 +1,11 @@
 package store
 
 import (
+	"fmt"
 	"sync"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/misarescu/frankie/internal/domain"
 )
@@ -46,17 +49,25 @@ func TestMigrationReleasesIssuesMergedBeforeReleases(t *testing.T) {
 		domain.IssueCanceled: domain.IssueCanceled,
 		domain.IssueFailed:   domain.IssueFailed,
 	}
-	before := map[domain.IssueStatus]domain.Issue{}
+	// Raw inserts: the store's queries read columns later migrations add.
+	before := map[domain.IssueStatus]uuid.UUID{}
+	n := 0
 	for from := range want {
-		before[from] = mustIssue(t, s, p.ID, from)
+		n++
+		id := domain.NewID()
+		if _, err := pool.Exec(t.Context(), `INSERT INTO issues (id, project_id, number, key, type, title, status, created_by)
+			VALUES ($1, $2, $3, $4, 'task', 'do the thing', $5, 'test')`, id, p.ID, n, fmt.Sprintf("am-%d", n), string(from)); err != nil {
+			t.Fatal(err)
+		}
+		before[from] = id
 	}
 	if err := Migrate(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
-	for from, is := range before {
-		got, err := s.GetIssue(t.Context(), is.ID)
+	for from, id := range before {
+		got, err := s.GetIssue(t.Context(), id)
 		if err != nil || got.Status != want[from] {
-			t.Errorf("issue %s was %s: now %s, %v; want %s", is.Key, from, got.Status, err, want[from])
+			t.Errorf("issue %s was %s: now %s, %v; want %s", id, from, got.Status, err, want[from])
 		}
 	}
 }

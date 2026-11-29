@@ -1,6 +1,10 @@
 package domain
 
-import "testing"
+import (
+	"errors"
+	"fmt"
+	"testing"
+)
 
 // D60: a label or the source's issue type decides the type.
 func TestSourceIssueType(t *testing.T) {
@@ -46,5 +50,17 @@ func TestNewExternalIssueValidate(t *testing.T) {
 	}
 	if err := (NewExternalIssue{Title: "  ", Body: "x"}).Validate(); err == nil {
 		t.Error("an issue without a title passed")
+	}
+}
+
+// D153: a changed issue is matched by errors.Is and carries the newer issue.
+func TestIssueChangedError(t *testing.T) {
+	err := fmt.Errorf("github: %w", &IssueChangedError{Newer: ExternalIssue{Body: "newer"}})
+	var changed *IssueChangedError
+	if !errors.Is(err, ErrIssueChanged) || !errors.As(err, &changed) || changed.Newer.Body != "newer" {
+		t.Fatalf("err = %v, want ErrIssueChanged carrying the newer issue", err)
+	}
+	if errors.Is(err, ErrBodyUpdateUnsupported) {
+		t.Error("a changed issue matched the unsupported error")
 	}
 }

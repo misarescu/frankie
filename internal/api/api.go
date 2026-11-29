@@ -65,6 +65,9 @@ type Server struct {
 	MaxConcurrentIssues int
 	// Router resolves git connections and repositories (M11).
 	Router *router.Router
+	// IssueText overrides Router as where an edited spec is written and
+	// commented (D153); tests set it.
+	IssueText issueTextSource
 	// Secrets encrypts and decrypts git connection credentials at rest (M11).
 	Secrets *secrets.Box
 	// hashPasswordFn overrides auth.HashPassword in unit tests.
@@ -156,5 +159,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/issues/{key}/complete", s.requireAuth(domain.RoleMember, s.completeIssue))
 	mux.HandleFunc("POST /api/issues/{key}/cancel", s.requireAuth(domain.RoleMember, s.cancelIssue))
 	mux.HandleFunc("POST /api/issues/{key}/spec", s.requireAuth(domain.RoleMember, s.decideSpec))
+	mux.HandleFunc("PUT /api/issues/{key}/spec", s.requireAuth(domain.RoleMember, s.editSpec))
 	mux.HandleFunc("POST /api/questions/{id}/answer", s.requireAuth(domain.RoleMember, s.answerQuestion))
 }

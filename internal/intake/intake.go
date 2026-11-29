@@ -123,7 +123,7 @@ func (in *Intake) syncProject(ctx context.Context, p Project) error {
 		typ := t.issueType(n)
 		src = append(src, store.SourceIssue{Ref: ref, Type: typ, Title: n.issue.Title, Spec: n.issue.Body,
 			Labels: n.issue.Labels, CreatedBy: providerPrefix + ":" + n.issue.Author, ParentRef: n.parent,
-			BlockedBy: n.blockedBy, Status: domain.IssueDraft, FileHints: domain.ExtractFileHints(n.issue.Body)})
+			BlockedBy: n.blockedBy, Status: domain.IssueDraft, FileHints: domain.ExtractFileHints(n.issue.Body), UpdatedAt: n.issue.UpdatedAt})
 	}
 	res, err := in.Store.SyncIssues(ctx, p.ID, src)
 	if err != nil {

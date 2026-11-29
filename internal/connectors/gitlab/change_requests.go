@@ -21,11 +21,14 @@ type mergeRequest struct {
 	HasConflicts   bool   `json:"has_conflicts"`
 }
 
+// mergedSHA is the commit the merge put on the target branch. With the merge
+// commit method a squash merge has both: the squash commit is only the merge
+// commit's second parent.
 func (m mergeRequest) mergedSHA() string {
-	if m.SquashSHA != "" {
-		return m.SquashSHA
+	if m.MergeCommitSHA != "" {
+		return m.MergeCommitSHA
 	}
-	return m.MergeCommitSHA
+	return m.SquashSHA
 }
 
 // OpenPullRequest opens a GitLab merge request head -> base, or returns the

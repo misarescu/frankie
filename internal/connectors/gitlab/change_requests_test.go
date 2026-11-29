@@ -86,3 +86,21 @@ func TestChangeRequestsAndCommitStatus(t *testing.T) {
 		t.Fatalf("MergeChangeRequest = %q, %v", msha, err)
 	}
 }
+
+func TestMergedSHA(t *testing.T) {
+	tests := []struct {
+		name string
+		mr   mergeRequest
+		want string
+	}{
+		{"merge commit method, squashed: the merge commit is on the target", mergeRequest{MergeCommitSHA: "merge", SquashSHA: "squash"}, "merge"},
+		{"fast-forward, squashed: the squash commit is the target's head", mergeRequest{SquashSHA: "squash"}, "squash"},
+		{"merge commit method, not squashed", mergeRequest{MergeCommitSHA: "merge"}, "merge"},
+		{"fast-forward, not squashed: the caller falls back to the head", mergeRequest{SHA: "head"}, ""},
+	}
+	for _, tt := range tests {
+		if got := tt.mr.mergedSHA(); got != tt.want {
+			t.Errorf("%s: mergedSHA() = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}

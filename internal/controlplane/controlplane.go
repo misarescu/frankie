@@ -117,6 +117,11 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 			return err
 		}
 	}
+	if len(cfg.Repos) > 0 && credBox != nil {
+		if _, err := buildHelmRepoSeeds(cfg.Repos); err != nil {
+			return err
+		}
+	}
 
 	st, err := openStore(ctx, cfg, log)
 	if err != nil {
@@ -219,14 +224,9 @@ func seedRepos(ctx context.Context, st *store.Store, credBox *secrets.Box, cfg C
 		return fmt.Errorf("controlplane: encrypt seed github token: %w", err)
 	}
 	hint := secrets.Hint(string(domain.AuthTypeToken), cfg.GitHubToken, nil, nil)
-	seeds := make([]store.HelmRepoSeed, 0, len(cfg.Repos))
-	for _, r := range cfg.Repos {
-		seeds = append(seeds, store.HelmRepoSeed{
-			FullName:   r.Name,
-			KeyPrefix:  r.KeyPrefix,
-			BaseBranch: r.BaseBranch,
-			CloneURL:   r.Upstream,
-		})
+	seeds, err := buildHelmRepoSeeds(cfg.Repos)
+	if err != nil {
+		return err
 	}
 	seeded, err := st.SeedHelmReposOnce(ctx, store.NewGitConnection{
 		Name:                "GitHub (migrated from Helm)",
@@ -244,6 +244,23 @@ func seedRepos(ctx context.Context, st *store.Store, credBox *secrets.Box, cfg C
 		log.Info("seeded repositories from Helm into Postgres", "count", len(seeds))
 	}
 	return nil
+}
+
+func buildHelmRepoSeeds(repos []RepoConfig) ([]store.HelmRepoSeed, error) {
+	seeds := make([]store.HelmRepoSeed, 0, len(repos))
+	for _, r := range repos {
+		cloneURL, err := domain.NormalizeConnectionURL(r.Upstream)
+		if err != nil {
+			return nil, fmt.Errorf("controlplane: repo %q: invalid upstream: %w", r.Name, err)
+		}
+		seeds = append(seeds, store.HelmRepoSeed{
+			FullName:   r.Name,
+			KeyPrefix:  r.KeyPrefix,
+			BaseBranch: r.BaseBranch,
+			CloneURL:   cloneURL,
+		})
+	}
+	return seeds, nil
 }
 
 // openStore retries until Postgres accepts connections: in a cluster the

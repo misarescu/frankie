@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
@@ -19,8 +18,6 @@ import (
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
 )
-
-var keyPrefixRE = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,15}$`)
 
 type connectionJSON struct {
 	ID              uuid.UUID                   `json:"id"`
@@ -494,8 +491,8 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	keyPrefix := strings.ToLower(strings.TrimSpace(req.KeyPrefix))
-	if keyPrefix != "" && !keyPrefixRE.MatchString(keyPrefix) {
-		http.Error(w, "key_prefix must start with a letter and use lowercase letters, digits, _ or - (max 16 chars)", http.StatusBadRequest)
+	if keyPrefix != "" && !domain.ValidKeyPrefix(keyPrefix) {
+		http.Error(w, "key_prefix must be 2-10 lowercase letters or digits starting with a letter", http.StatusBadRequest)
 		return
 	}
 

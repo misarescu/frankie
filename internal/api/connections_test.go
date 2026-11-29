@@ -133,6 +133,19 @@ func TestConnectionsAndRepositoriesAPI(t *testing.T) {
 		t.Fatalf("GET /connections/{id}/repositories = %d: %s", status, body)
 	}
 
+	// Save-time key_prefix validation enforces D22 (2-10 lowercase alnum, leading letter).
+	for _, badPrefix := range []string{"a", "abcdefghijk", "my-app", "my_app", "1ab"} {
+		status, body = doReq(adminTok, http.MethodPost, "/api/repositories", `{
+			"connection_id": "`+createdConn.ID.String()+`",
+			"full_name": "acme/squash-app",
+			"base_branch": "main",
+			"key_prefix": "`+badPrefix+`"
+		}`)
+		if status != http.StatusBadRequest || !strings.Contains(string(body), "2-10 lowercase letters or digits") {
+			t.Fatalf("POST /api/repositories (bad key_prefix=%q) = %d: %s", badPrefix, status, body)
+		}
+	}
+
 	// Save-time capability check rejects rebase on Bitbucket.
 	status, body = doReq(adminTok, http.MethodPost, "/api/repositories", `{
 		"connection_id": "`+createdConn.ID.String()+`",

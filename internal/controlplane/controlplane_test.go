@@ -149,6 +149,15 @@ func TestRunRejectsBadConfig(t *testing.T) {
 	if err := Run(t.Context(), Config{GitProxyKey: []byte("0123456789abcdef0123456789abcdef"), CredentialsKey: []byte("short")}, Listeners{}, quiet); err == nil {
 		t.Error("short credentials key accepted")
 	}
+	for _, badUpstream := range []string{"git@github.com:a/b.git", "ssh://git@github.com/a/b.git", "https://user:pass@github.com/a/b.git", ""} {
+		if err := Run(t.Context(), Config{
+			GitProxyKey:    []byte("0123456789abcdef0123456789abcdef"),
+			CredentialsKey: []byte("fedcba9876543210fedcba9876543210"),
+			Repos:          []RepoConfig{{Name: "a/b", Upstream: badUpstream, KeyPrefix: "ab"}},
+		}, Listeners{}, quiet); err == nil {
+			t.Errorf("invalid seed upstream %q accepted when credentials key is set", badUpstream)
+		}
+	}
 }
 
 func TestRunSeedsHelmReposOnceAndSurvivesRestart(t *testing.T) {
@@ -204,5 +213,22 @@ func TestRunSeedsHelmReposOnceAndSurvivesRestart(t *testing.T) {
 	startOnce(cfgNoRepos)
 	if err := conn.QueryRow(t.Context(), `SELECT count(*) FROM repositories WHERE full_name = 'misarescu/frankie'`).Scan(&repoCount); err != nil || repoCount != 1 {
 		t.Fatalf("repo count after removing Helm repos = %d, %v; want 1", repoCount, err)
+	}
+}
+
+func TestSeedReposRejectsNonHTTPUpstream(t *testing.T) {
+	dbURL := storetest.DatabaseURL(t)
+	cfg := Config{
+		DatabaseURL:    dbURL,
+		GitProxyKey:    []byte("0123456789abcdef0123456789abcdef"),
+		CredentialsKey: []byte("fedcba9876543210fedcba9876543210"),
+		GitHubToken:    "ghp_test_token_1234",
+		Repos: []RepoConfig{
+			{Name: "misarescu/frankie", Upstream: "git@github.com:misarescu/frankie.git", KeyPrefix: "frk", BaseBranch: "main"},
+		},
+	}
+	err := Run(t.Context(), cfg, Listeners{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err == nil {
+		t.Fatal("Run accepted non-http(s) Helm seed upstream")
 	}
 }

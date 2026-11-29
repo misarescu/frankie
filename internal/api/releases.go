@@ -72,8 +72,11 @@ type deploymentJSON struct {
 	Status       string               `json:"status"`
 	Reason       string               `json:"reason,omitempty"`
 	Verification *domain.Verification `json:"verification,omitempty"`
-	StartedAt    *time.Time           `json:"started_at,omitempty"`
-	FinishedAt   *time.Time           `json:"finished_at,omitempty"`
+	// FlagVerifications is how the verification of each flag state ended, in
+	// the order they ran, for a release with feature flags (D162).
+	FlagVerifications []domain.Verification `json:"flag_verifications,omitempty"`
+	StartedAt         *time.Time            `json:"started_at,omitempty"`
+	FinishedAt        *time.Time            `json:"finished_at,omitempty"`
 }
 
 // releaseRunJSON is a run of the release agent (D129); its steps are the
@@ -187,7 +190,7 @@ func (s *Server) releaseDetail(ctx context.Context, rel domain.Release) (release
 	}
 	for _, d := range deps {
 		out.Deployments = append(out.Deployments, deploymentJSON{Stage: d.Stage, Driver: d.Driver, Status: string(d.Status),
-			Reason: d.Reason, Verification: d.Verification, StartedAt: d.StartedAt, FinishedAt: d.FinishedAt})
+			Reason: d.Reason, Verification: d.Verification, FlagVerifications: d.FlagVerifications, StartedAt: d.StartedAt, FinishedAt: d.FinishedAt})
 	}
 	runs, err := s.Store.ListReleaseRuns(ctx, rel.ID)
 	if err != nil {

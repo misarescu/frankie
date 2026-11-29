@@ -26,6 +26,8 @@ export type Verification = {
   inconclusive?: boolean;
   summary: string;
   failures?: TestFailure[];
+  // The state the release's feature flags were in while the suite ran (D162).
+  flag_state?: "off" | "on";
 };
 
 export type Deployment = {
@@ -34,6 +36,8 @@ export type Deployment = {
   status: string;
   reason?: string;
   verification?: Verification;
+  // How the verification of each flag state ended, in the order they ran (D162).
+  flag_verifications?: Verification[];
   started_at?: string;
   finished_at?: string;
 };
@@ -65,6 +69,19 @@ export function verificationText(v: Verification | undefined): string {
   if (v.passed) return v.summary;
   if (v.inconclusive) return `could not judge the release: ${v.summary}`;
   return v.summary || "failed";
+}
+
+// flagStateText names the flag state a verification ran in (D162); empty
+// for a release without flags.
+export function flagStateText(v: Verification): string {
+  return v.flag_state ? `flags ${v.flag_state}` : "";
+}
+
+// verificationsOf is the verifications a deployment shows: one per flag state
+// when the release has flags (D162), else its single verification.
+export function verificationsOf(d: Pick<Deployment, "verification" | "flag_verifications">): Verification[] {
+  if (d.flag_verifications && d.flag_verifications.length > 0) return d.flag_verifications;
+  return d.verification ? [d.verification] : [];
 }
 
 // A stage without a verify step records a passing verification with this

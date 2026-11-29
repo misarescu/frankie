@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isLive, notesSourceText, pipelineStages, releaseName, verificationState, verificationText, versionText } from "./releases";
+import { flagStateText, isLive, notesSourceText, pipelineStages, releaseName, verificationState, verificationsOf, verificationText, versionText } from "./releases";
 
 const sha = "d48a6d6c0ffee0000000000000000000000000ab";
 
@@ -49,4 +49,17 @@ test("the pipeline adds a stage whose gate waits", () => {
   expect(pipelineStages(staged, ["production"])).toEqual([...staged, { stage: "production", status: "awaiting_human" }]);
   expect(pipelineStages([...staged, { stage: "production", status: "pending" }], ["production"]))
     .toEqual([...staged, { stage: "production", status: "awaiting_human" }]);
+});
+
+test("a release with flags shows a verification per flag state", () => {
+  const single = { passed: true, summary: "280 tests passed" };
+  const off = { passed: true, summary: "280 tests passed", flag_state: "off" as const };
+  const on = { passed: false, summary: "1 of 285 tests failed", flag_state: "on" as const };
+  expect(verificationsOf({})).toEqual([]);
+  expect(verificationsOf({ verification: single })).toEqual([single]);
+  // The latest verification is also the deployment's own; the list wins.
+  expect(verificationsOf({ verification: on, flag_verifications: [off, on] })).toEqual([off, on]);
+  expect(flagStateText(off)).toBe("flags off");
+  expect(flagStateText(on)).toBe("flags on");
+  expect(flagStateText(single)).toBe("");
 });

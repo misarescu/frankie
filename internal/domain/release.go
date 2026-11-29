@@ -134,8 +134,8 @@ type Deployment struct {
 	// FlagVerifications is how the verification of each flag state ended, in
 	// the order they ran, for a release with feature flags (D162).
 	FlagVerifications []Verification
-	StartedAt    *time.Time
-	FinishedAt   *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	StartedAt         *time.Time
+	FinishedAt        *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }

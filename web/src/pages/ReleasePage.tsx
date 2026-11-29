@@ -22,7 +22,7 @@ import type { Project } from "@/issues";
 import { paths } from "@/paths";
 import { formatWhen, shortSHA } from "@/format";
 import {
-  isLive, notesSourceText, pipelineStages, releaseName, verificationState, verificationText, versionText,
+  flagStateText, isLive, notesSourceText, pipelineStages, releaseName, verificationState, verificationsOf, verificationText, versionText,
   type Deployment, type ReleaseDetail,
 } from "@/releases";
 import { usd } from "@/steps";
@@ -218,7 +218,7 @@ function GateBanner({ gate }: { gate: Approval }) {
 // did, and how its verification ended with the failed tests and the issues
 // they are tagged with.
 function DeploymentCard({ d }: { d: Deployment }) {
-  const v = d.verification;
+  const vs = verificationsOf(d);
   return (
     <Card>
       <CardHeader>
@@ -234,17 +234,18 @@ function DeploymentCard({ d }: { d: Deployment }) {
         </div>
         <StatusBadge status={d.status} />
       </CardHeader>
-      {(d.reason || v) && (
+      {(d.reason || vs.length > 0) && (
         <CardContent className="space-y-2 text-[13px]">
           {d.reason && <p className="[overflow-wrap:anywhere]">{d.reason}</p>}
-          {v && (
-            <div className="space-y-2">
+          {vs.map((v, i) => (
+            <div key={v.flag_state ?? i} className="space-y-2">
               <p className="flex flex-wrap items-center gap-2">
                 <StatusBadge status={verificationState(v)} label={verificationState(v) === "skipped" ? "no verification" : `verification ${verificationState(v)}`} />
+                {flagStateText(v) && <span className="mono text-xs text-muted-fg">{flagStateText(v)}</span>}
                 <span className="tnum font-medium [overflow-wrap:anywhere]">{verificationText(v)}</span>
               </p>
               {v.failures && v.failures.length > 0 && (
-                <ul className="divide-y divide-line rounded-md border border-line" aria-label="Failed tests">
+                <ul className="divide-y divide-line rounded-md border border-line" aria-label={v.flag_state ? `Failed tests with the flags ${v.flag_state}` : "Failed tests"}>
                   {v.failures.map((f, n) => (
                     <li key={n} className="space-y-1 px-3 py-2">
                       <div className="flex flex-wrap items-baseline gap-x-2">
@@ -257,7 +258,7 @@ function DeploymentCard({ d }: { d: Deployment }) {
                 </ul>
               )}
             </div>
-          )}
+          ))}
         </CardContent>
       )}
     </Card>

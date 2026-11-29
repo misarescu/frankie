@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,12 +46,15 @@ type ReleaseStage struct {
 // in order. Skip says why nothing is released; Failed why the release was
 // recorded as failed before any stage (its stages are invalid).
 type ReleasePlan struct {
-	ReleaseID string               `json:",omitempty"`
-	Stages    []ReleaseStage       `json:",omitempty"`
-	Skip      string               `json:",omitempty"`
-	Failed    string               `json:",omitempty"`
-	Issues    []string             `json:",omitempty"` // keys of the issues it contains
-	Status    domain.ReleaseStatus `json:",omitempty"`
+	ReleaseID string         `json:",omitempty"`
+	Stages    []ReleaseStage `json:",omitempty"`
+	Skip      string         `json:",omitempty"`
+	Failed    string         `json:",omitempty"`
+	Issues    []string       `json:",omitempty"` // keys of the issues it contains
+	// Flags are the feature flags its issues ship behind, sorted, each once
+	// (D159); a stage's flagd driver gets them as drivers.Subject.Flags.
+	Flags  []string             `json:",omitempty"`
+	Status domain.ReleaseStatus `json:",omitempty"`
 	// Agent runs the release agent (release.agent at the commit, D129).
 	Agent bool `json:",omitempty"`
 }
@@ -93,7 +97,7 @@ func (a *Activities) PrepareRelease(ctx context.Context, req PrepareReleaseReque
 		return ReleasePlan{}, err
 	}
 	plan := ReleasePlan{ReleaseID: rel.ID.String(), Status: rel.Status}
-	if plan.Issues, err = a.issueKeys(ctx, rel); err != nil {
+	if plan.Issues, plan.Flags, err = a.issueKeys(ctx, rel); err != nil {
 		return ReleasePlan{}, err
 	}
 	switch rel.Status {
@@ -164,14 +168,18 @@ func (a *Activities) checkReleaseStages(ctx context.Context, p config.Project) (
 }
 
 // issueKeys names the issues a release contains.
-func (a *Activities) issueKeys(ctx context.Context, rel domain.Release) ([]string, error) {
-	keys := make([]string, 0, len(rel.IssueIDs))
+func (a *Activities) issueKeys(ctx context.Context, rel domain.Release) (keys, flags []string, err error) {
+	keys = make([]string, 0, len(rel.IssueIDs))
 	for _, id := range rel.IssueIDs {
 		is, err := a.Store.GetIssue(ctx, id)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		keys = append(keys, is.Key)
+		if is.FlagName != "" && !slices.Contains(flags, is.FlagName) {
+			flags = append(flags, is.FlagName)
+		}
 	}
-	return keys, nil
+	slices.Sort(flags)
+	return keys, flags, nil
 }

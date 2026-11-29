@@ -92,6 +92,7 @@ Each merge the merge queue makes asks the repo's `Release` workflow (one per rep
 2. **For each release stage, in order:** record the deployment, `Publish`, ask `Status` until the stage runs the commit (every 10 seconds, at most 15 minutes), then `verify`. The deployment records how the verification ended, with the failed tests (D130).
 3. **A stage that fails** (publishing, not running the commit in time, or verification) ends its deployment `failed` with the reason and stops the release. It is rolled back when the stage allows (`rollback`, or the driver can when unset); the release ends `rolled_back`, or `failed` when it was not rolled back or rolling back failed.
    **A failed verification** is a bug in what the release contains, so it also opens a bug issue on the provider (D115). The issue carries the intake label and `bug`, so it lands on the board as a draft bug that runs `bug-fix` once someone starts it. It names the release, its commit, the stage and whether it was rolled back, and the failing tests. It lists the suspects: the release's issues the failing tests are tagged with, or every issue in it when none is. Other failures (publishing, the stage never running the commit) are the stage's and open none.
+   **A progressive stage (D161)** deploys nothing: it publishes the release's flags, `off`, waits until the stage serves them, starts a rollout per flag (below) and passes. The release does not wait for the rollouts.
 4. **Every stage passed:** the release `succeeded` and its issues are `released`.
 
 A merge made by a person on the provider (D61) asks for no release; the next merge from the queue releases it with everything else.
@@ -191,5 +192,10 @@ Stack:
 Effect on the factory when enabled for a project:
 
 - **Spec template** has a flag field (name for features, none for bug fixes): a `Flag: <key>` line in the issue, or the refiner's `flag`. The coder role wraps code in it; the reviewer checks it. A story or task without one is not started, unless it is labelled `no-flag` (D159).
-- **Rollout stage** with the `flagd` driver: internal users > test pool > percentage > 100%, each step a gate (usually human).
+- **Rollout stage** with the `flagd` driver: internal users > test pool > percentage > 100%, each step a gate (usually human). A project that has the stage must have `flags.enabled: true` (D161).
+- **Flag rollout (D161).** A release's progressive stage publishes its flags `off` and starts a `FlagRollout` workflow per flag (`flag/<project key prefix>/<flag key>`), which is a Run of the flag. It takes the flag through the stage's steps, in order:
+  - a step whose `gate` is not `none` opens a **human gate** in the approvals inbox, "Roll flag X out to <who>", with the issue and release the flag is for, who sees it now and who will after; it waits at most 72 hours;
+  - approved (or no gate), the control plane **promotes** the flag through the driver (a commit to the flag file), waits until the stage's flagd **serves** it, and records the flag's new state; at full it records when, which starts the cleanup clock (D154);
+  - a rejection, no decision in time or a cancel **holds** the flag where it is, with the reason; a promotion the stage does not serve is rolled back and holds it too. A member **resumes** it from the project's Flags page (`POST /api/projects/{project}/flags/{key}/rollout`), at the step after where the flag stands, so a rejected or failed step is asked again.
+  - The release workflow does not wait for any of it: a flag chooses who sees what is already deployed, and a flag may take days to reach everyone.
 - **Automatic flag cleanup**: when a flag stays at 100% for N days, the system opens a "remove flag X" issue for the agents (D154: N defaults to 14, a per-project release setting). Without this, flag debt accumulates quickly when agents write the code.

@@ -114,13 +114,16 @@ type IssueSource interface {
     Get(ctx context.Context, ref string) (ExternalIssue, error)
     UpdateStatus(ctx context.Context, ref string, status IssueStatus) error
     Comment(ctx context.Context, ref string, body string) error
+    // UpdateBody writes the issue body (D153). The save carries the provider's updated_at; a changed issue is refused.
+    UpdateBody(ctx context.Context, ref string, body string, updatedAt time.Time) error
+    // Webhook is the early sketch. D152's receiver does not apply the payload as the new state.
     Webhook(ctx context.Context, r *http.Request) ([]SourceEvent, error)
 }
 ```
 
-Intake (D27): the control plane polls `List` (with `since`) and, once webhooks are reachable, also accepts `Webhook` deliveries; both go through one idempotent intake keyed by `source_ref`, so a delivery and a poll that see the same issue create it once.
+Intake (D27, D152): the control plane polls `List` (with `since`). A webhook does not carry the issue in. The receiver records that a repository or object changed, and intake fetches the issue on its next poll, idempotent on `source_ref`, so a hint and a poll that see the same issue create it once. Polling stays on to reconcile a missed delivery.
 
-Issues carry a start request (`start_requested_at`, `start_requested_by`, D62), which the scheduler reads; intake never starts issues. `file_hints[]` come from the paths the issue's text names in backticks while the text follows the source, and `changed_paths[]` are the files its latest change touched (D63). Since D60 intake syncs trees: the labeled issues with their open sub-issues and their open same-repo blockers, with parents and dependencies, applied atomically per project. The source is authoritative for the links of the issues it reports and for a draft's text; refined or started issues keep the factory's copy. Intake uses the narrower provider-neutral `IssueSource` methods `ListLabeledIssues`, `SubIssues` and `BlockedBy` (`domain.ExternalIssue`) so far. The first write-back (D71) uses `Get`, `UpdateStatus` and `Comment`: when a person completes or cancels an issue (D70), the control plane comments on its provider issue naming who closed it and why, and closes it as completed or not planned.
+Issues carry a start request (`start_requested_at`, `start_requested_by`, D62), which the scheduler reads; intake never starts issues. `file_hints[]` come from the paths the issue's text names in backticks while the text follows the source, and `changed_paths[]` are the files its latest change touched (D63). Since D60 intake syncs trees: the labeled issues with their open sub-issues and their open same-repo blockers, with parents and dependencies, applied atomically per project. The source is authoritative for the links of the issues it reports and for a draft's text; refined or started issues keep the factory's copy. Intake uses the narrower provider-neutral `IssueSource` methods `ListLabeledIssues`, `SubIssues` and `BlockedBy` (`domain.ExternalIssue`) so far. The first write-back (D71) uses `Get`, `UpdateStatus` and `Comment`: when a person completes or cancels an issue (D70), the control plane comments on its provider issue naming who closed it and why, and closes it as completed or not planned. D153 adds `UpdateBody` for GitHub and GitLab: a member's edit of a draft is written to the provider issue with the `updated_at` the page read, and intake then reads that body back.
 
 The `flux` release driver (D117) reads and writes a GitOps file through the GitHub connector's `ReadFile`, `WriteFile` and `FileCommits` (`domain.RepoFile`, `domain.Commit`); a write names the blob it replaces, so a concurrent change is refused, not overwritten.
 

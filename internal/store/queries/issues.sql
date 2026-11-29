@@ -1,6 +1,6 @@
 -- name: CreateIssue :one
-INSERT INTO issues (id, project_id, number, key, parent_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, file_hints)
-VALUES (@id, @project_id, @number, @key, sqlc.narg('parent_id'), @type, @title, @spec, @acceptance_criteria, @status, @priority, sqlc.narg('source_ref'), @labels, @created_by, @file_hints)
+INSERT INTO issues (id, project_id, number, key, parent_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, file_hints, flag_name)
+VALUES (@id, @project_id, @number, @key, sqlc.narg('parent_id'), @type, @title, @spec, @acceptance_criteria, @status, @priority, sqlc.narg('source_ref'), @labels, @created_by, @file_hints, @flag_name)
 RETURNING *;
 
 -- name: GetIssue :one
@@ -100,7 +100,7 @@ ORDER BY i.priority DESC, i.number;
 -- ready), the factory's copy is authoritative. A changed text lifts a rejection.
 -- name: UpdateDraftIssueFromSource :one
 UPDATE issues
-SET title = @title, spec = @spec, labels = @labels, type = @type, file_hints = @file_hints,
+SET title = @title, spec = @spec, labels = @labels, type = @type, file_hints = @file_hints, flag_name = @flag_name,
     source_updated_at = coalesce(sqlc.narg('source_updated_at'), source_updated_at),
     spec_rejected_at = NULL, updated_at = now()
 WHERE id = @id AND status = 'draft'
@@ -167,10 +167,12 @@ UPDATE issues SET spec_proposal = @spec_proposal, updated_at = now()
 WHERE id = @id AND status = 'refining'
 RETURNING *;
 
--- Approving a refined spec makes it the issue's spec (D66).
+-- Approving a refined spec makes it the issue's spec (D66); its flag, when it
+-- names one, becomes the issue's (D159).
 -- name: ApplySpecProposal :one
 UPDATE issues
 SET spec = @spec, acceptance_criteria = @acceptance_criteria, file_hints = @file_hints,
+    flag_name = CASE WHEN type = 'bug' THEN '' ELSE coalesce(nullif(@flag_name::text, ''), flag_name) END,
     spec_proposal = NULL, updated_at = now()
 WHERE id = @id
 RETURNING *;
@@ -230,7 +232,7 @@ SELECT (EXISTS (SELECT 1 FROM approvals a JOIN step_runs s ON s.id = a.step_run_
 -- changing lifts a rejection, as UpdateDraftIssueFromSource does.
 -- name: SetDraftSpecFromSource :one
 UPDATE issues
-SET spec = @spec, file_hints = @file_hints, source_updated_at = @source_updated_at,
+SET spec = @spec, file_hints = @file_hints, flag_name = CASE WHEN type = 'bug' THEN '' ELSE @flag_name::text END, source_updated_at = @source_updated_at,
     spec_rejected_at = NULL, updated_at = now()
 WHERE id = @id AND status = 'draft'
 RETURNING *;
@@ -238,7 +240,8 @@ RETURNING *;
 -- A native draft, or an issue the factory owns the copy of: only Frankie's text changes.
 -- name: SetIssueSpecCopy :one
 UPDATE issues
-SET spec = @spec, file_hints = @file_hints, updated_at = now()
+SET spec = @spec, file_hints = @file_hints,
+    flag_name = CASE WHEN type = 'bug' THEN '' ELSE coalesce(nullif(@flag_name::text, ''), flag_name) END, updated_at = now()
 WHERE id = @id AND status = @status
 RETURNING *;
 

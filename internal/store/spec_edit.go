@@ -55,7 +55,7 @@ func (s *Store) EditDraftSource(ctx context.Context, id uuid.UUID, spec string, 
 	var out domain.Issue
 	err := s.inTx(ctx, func(q *db.Queries) error {
 		row, err := q.SetDraftSpecFromSource(ctx, db.SetDraftSpecFromSourceParams{ID: id, Spec: spec,
-			FileHints: nonNil(domain.ExtractFileHints(spec)), SourceUpdatedAt: &sourceUpdatedAt})
+			FileHints: nonNil(domain.ExtractFileHints(spec)), FlagName: domain.ExtractFlag(spec), SourceUpdatedAt: &sourceUpdatedAt})
 		if err = mapErr("set draft spec", err); errors.Is(err, ErrNotFound) {
 			return fmt.Errorf("store: edit spec of %s: %w: it is no longer a draft", id, ErrConflict)
 		} else if err != nil {
@@ -140,7 +140,7 @@ func (s *Store) EditSpecCopy(ctx context.Context, id uuid.UUID, spec, by string)
 				hints = append(hints, h)
 			}
 		}
-		row, err := q.SetIssueSpecCopy(ctx, db.SetIssueSpecCopyParams{ID: id, Spec: spec, FileHints: nonNil(hints), Status: cur.Status})
+		row, err := q.SetIssueSpecCopy(ctx, db.SetIssueSpecCopyParams{ID: id, Spec: spec, FileHints: nonNil(hints), FlagName: domain.ExtractFlag(spec), Status: cur.Status})
 		if err = mapErr("set spec copy", err); errors.Is(err, ErrNotFound) {
 			return fmt.Errorf("store: edit spec of %s: %w: it changed meanwhile", cur.Key, ErrConflict)
 		} else if err != nil {

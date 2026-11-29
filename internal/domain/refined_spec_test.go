@@ -18,6 +18,10 @@ func TestParseRefinedSpec(t *testing.T) {
 	if _, err := ParseRefinedSpec([]byte(`{"spec":"x","acceptance_criteria":["y"]}`)); err != nil {
 		t.Errorf("hints and summary are optional: %v", err)
 	}
+	// D159: the flag is optional and a flag key.
+	if r, err := ParseRefinedSpec([]byte(`{"spec":"x","acceptance_criteria":["y"],"flag":"new-ui"}`)); err != nil || r.Flag != "new-ui" {
+		t.Errorf("a refined spec with a flag = %+v, %v", r, err)
+	}
 
 	criteria := func(n int) string { return `[` + strings.TrimSuffix(strings.Repeat(`"c",`, n), ",") + `]` }
 	bad := map[string]string{
@@ -33,6 +37,7 @@ func TestParseRefinedSpec(t *testing.T) {
 		"criterion too long": `{"spec":"x","acceptance_criteria":["` + strings.Repeat("x", maxCriterion+1) + `"]}`,
 		"absolute hint":      `{"spec":"x","acceptance_criteria":["y"],"file_hints":["/etc/passwd"]}`,
 		"escaping hint":      `{"spec":"x","acceptance_criteria":["y"],"file_hints":["../x"]}`,
+		"flag not a key":     `{"spec":"x","acceptance_criteria":["y"],"flag":"New UI"}`,
 		"hint with spaces":   `{"spec":"x","acceptance_criteria":["y"],"file_hints":["see the api"]}`,
 		"summary too long":   `{"spec":"x","acceptance_criteria":["y"],"summary":"` + strings.Repeat("x", maxRefinedSpecSummary+1) + `"}`,
 	}

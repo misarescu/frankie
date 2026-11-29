@@ -44,7 +44,7 @@ type SyncResult struct {
 
 // SyncIssues applies a source's issue tree to a project in one transaction under
 // the project lock (D60). New refs become issues. A draft takes the source's
-// title, spec, labels, type and file hints (D64); once its spec is approved or it
+// title, spec, labels, type, file hints and flag (D64, D159); once its spec is approved or it
 // is ready, the factory's copy is kept. The
 // source is authoritative for the parent and the dependencies of the issues it
 // reports: each is set to what the tree says. A link that breaks the hierarchy
@@ -179,8 +179,9 @@ func upsertSourceIssue(ctx context.Context, q *db.Queries, projectID uuid.UUID, 
 			}
 		}
 	}
+	flag := domain.FlagFor(typ, domain.ExtractFlag(in.Spec))
 	if row.Title == in.Title && row.Spec == in.Spec && slices.Equal(row.Labels, nonNil(in.Labels)) && row.Type == string(typ) &&
-		slices.Equal(row.FileHints, nonNil(in.FileHints)) {
+		slices.Equal(row.FileHints, nonNil(in.FileHints)) && row.FlagName == flag {
 		if !in.UpdatedAt.IsZero() && (row.SourceUpdatedAt == nil || !row.SourceUpdatedAt.Equal(in.UpdatedAt)) {
 			// Only the source's clock moved (a comment, a label elsewhere): keep the
 			// edit precondition current without touching the draft.
@@ -194,7 +195,7 @@ func upsertSourceIssue(ctx context.Context, q *db.Queries, projectID uuid.UUID, 
 		at = &in.UpdatedAt
 	}
 	row, err = q.UpdateDraftIssueFromSource(ctx, db.UpdateDraftIssueFromSourceParams{ID: row.ID, Title: in.Title, Spec: in.Spec,
-		Labels: nonNil(in.Labels), Type: string(typ), FileHints: nonNil(in.FileHints), SourceUpdatedAt: at})
+		Labels: nonNil(in.Labels), Type: string(typ), FileHints: nonNil(in.FileHints), FlagName: flag, SourceUpdatedAt: at})
 	return row, false, warn, mapErr("update issue from source", err)
 }
 

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -58,6 +59,9 @@ type NewIssue struct {
 	Labels             []string
 	CreatedBy          string
 	FileHints          []string // paths the issue is expected to touch (D63)
+	// FlagName is the issue's feature flag (D159); when empty, the first
+	// `Flag: <key>` line of Spec names it. A bug has none.
+	FlagName string
 }
 
 // CreateIssue inserts an issue with the project's next number and key. A SourceRef
@@ -115,6 +119,7 @@ func createIssue(ctx context.Context, q *db.Queries, in NewIssue) (db.Issue, err
 		Labels:             nonNil(in.Labels),
 		CreatedBy:          in.CreatedBy,
 		FileHints:          nonNil(in.FileHints),
+		FlagName:           domain.FlagFor(in.Type, cmp.Or(in.FlagName, domain.ExtractFlag(in.Spec))),
 	})
 	if err != nil {
 		return db.Issue{}, mapErr("create issue", err)
@@ -197,7 +202,8 @@ func (s *Store) resolveMissedIssueTransition(ctx context.Context, id uuid.UUID, 
 }
 
 func projectFromRow(r db.Project) domain.Project {
-	return domain.Project{ID: r.ID, Name: r.Name, KeyPrefix: r.KeyPrefix, SpecApproval: r.SpecApproval, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+	return domain.Project{ID: r.ID, Name: r.Name, KeyPrefix: r.KeyPrefix, SpecApproval: r.SpecApproval,
+		FlagsEnabled: r.FlagsEnabled, FlagCleanupDays: int(r.FlagCleanupDays), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
 func issueFromRow(r db.Issue) domain.Issue {
@@ -224,6 +230,7 @@ func issueFromRow(r db.Issue) domain.Issue {
 		SpecApprovedBy:     deref(r.SpecApprovedBy),
 		SpecRejectedAt:     r.SpecRejectedAt,
 		SpecFeedback:       r.SpecFeedback,
+		FlagName:           r.FlagName,
 		SpecProposal:       proposalFromRow(r.SpecProposal),
 		ClosedAt:           r.ClosedAt,
 		ClosedBy:           deref(r.ClosedBy),

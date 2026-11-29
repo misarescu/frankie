@@ -180,3 +180,26 @@ func TestFindingsInPromptAndPRBody(t *testing.T) {
 		t.Errorf("body = %s", body)
 	}
 }
+
+// D159: an issue with a flag says so in every prompt of its steps; one without does not.
+func TestPromptsNameTheIssuesFlag(t *testing.T) {
+	in := IssueRunInput{IssueKey: "gc-3", Title: "Redesign the shelf", Spec: "Make it new.", BaseBranch: "main", Flag: "new-ui"}
+	step := AgentStep{StepID: "implement", Inputs: []string{"spec"}}
+	for name, p := range map[string]string{
+		"step prompt": StepPrompt(in, "agent/gc-3/x", false, step, nil),
+		"prompt":      Prompt(in, "agent/gc-3/x", false),
+	} {
+		if !strings.Contains(p, "Feature flag: new-ui") {
+			t.Errorf("%s does not name the flag:\n%s", name, p)
+		}
+	}
+	in.Flag = ""
+	for name, p := range map[string]string{
+		"step prompt": StepPrompt(in, "agent/gc-3/x", false, step, nil),
+		"prompt":      Prompt(in, "agent/gc-3/x", false),
+	} {
+		if strings.Contains(p, "Feature flag") {
+			t.Errorf("%s names a flag the issue lacks:\n%s", name, p)
+		}
+	}
+}

@@ -53,6 +53,9 @@ type IssueRunInput struct {
 	// Type is the issue's type (epic, story, task or bug); it picks the
 	// workflow when the project names one per type (D94).
 	Type string `json:",omitempty"`
+	// Flag is the feature flag the issue's change ships behind (D159); the
+	// coder wraps the change in it and the reviewer checks the wrap.
+	Flag string `json:",omitempty"`
 }
 
 // IssueDependency is an issue another one depends on, as refinement sees it.

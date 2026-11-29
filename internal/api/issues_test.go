@@ -274,3 +274,28 @@ func refKeys(refs []issueRefJSON) []string {
 	}
 	return out
 }
+
+// D159: the issue page shows the issue's flag, from its text.
+func TestIssueDetailHasFlag(t *testing.T) {
+	st, srv, run, _ := testServer(t)
+	running, err := st.GetIssue(t.Context(), run.IssueID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	flagged, err := st.CreateIssue(t.Context(), store.NewIssue{ProjectID: running.ProjectID, Type: domain.IssueTask, Title: "Redesign",
+		Spec: "Flag: new-ui\nRedesign the shelf.", CreatedBy: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if code := getJSON(t, srv.URL+"/api/issues/"+flagged.Key, &got); code != http.StatusOK || got["flag"] != "new-ui" {
+		t.Fatalf("flagged issue = %d, flag %v", code, got["flag"])
+	}
+	got = nil
+	if code := getJSON(t, srv.URL+"/api/issues/"+running.Key, &got); code != http.StatusOK {
+		t.Fatalf("GET issue = %d", code)
+	}
+	if _, has := got["flag"]; has {
+		t.Errorf("an issue without a flag has flag %v", got["flag"])
+	}
+}

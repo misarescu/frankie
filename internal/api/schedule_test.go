@@ -162,3 +162,36 @@ func TestStartIssuesWarnsAboutOverlap(t *testing.T) {
 		t.Errorf("detail = hints %q, changed %q, overlaps %+v", detail.FileHints, detail.ChangedPaths, detail.Overlaps)
 	}
 }
+
+// D159: on a project with flags on, starting a task without a flag is refused
+// with 409 and the reason; with a flag, or labelled no-flag, it starts.
+func TestStartIssuesNeedsFlag(t *testing.T) {
+	st, srv, run, _ := testServer(t)
+	ctx := t.Context()
+	running, err := st.GetIssue(ctx, run.IssueID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetProjectFlagsEnabled(ctx, running.ProjectID, true); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(spec string, labels ...string) domain.Issue {
+		is, err := st.CreateIssue(ctx, store.NewIssue{ProjectID: running.ProjectID, Type: domain.IssueTask, Title: "t", Spec: spec,
+			Status: domain.IssueReady, CreatedBy: "t", Labels: labels})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is
+	}
+	bare, flagged, exempt := mk(""), mk("Flag: new-ui\nbody"), mk("", "no-flag")
+
+	code, body := flagsDo(t, http.MethodPost, srv.URL+"/api/issues/start", testToken, `{"keys":["`+bare.Key+`"]}`)
+	if code != http.StatusConflict || !strings.Contains(string(body), bare.Key+" needs a flag") || !strings.Contains(string(body), "Flag: <key>") {
+		t.Fatalf("starting without a flag = %d %q, want 409 saying it needs one", code, body)
+	}
+	for _, is := range []domain.Issue{flagged, exempt} {
+		if code := postJSON(t, srv.URL+"/api/issues/start", `{"keys":["`+is.Key+`"]}`); code != http.StatusAccepted {
+			t.Errorf("starting %s = %d, want 202", is.Key, code)
+		}
+	}
+}

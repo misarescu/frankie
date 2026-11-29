@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -58,7 +59,7 @@ func (s *Store) StartRequester(ctx context.Context, is domain.Issue) (by, via st
 
 // RequestIssueStart asks to start each issue, and so everything under it (D62).
 // Asking again keeps the first request. A terminal issue (released or canceled)
-// cannot be started.
+// cannot be started, and neither can one that needs a flag and has none (D159).
 func (s *Store) RequestIssueStart(ctx context.Context, ids []uuid.UUID, by string) ([]domain.Issue, error) {
 	if by == "" {
 		return nil, errors.New("store: request start: empty requester")
@@ -73,6 +74,9 @@ func (s *Store) RequestIssueStart(ctx context.Context, ids []uuid.UUID, by strin
 			if st := domain.IssueStatus(is.Status); st == domain.IssueReleased || st == domain.IssueCanceled {
 				return fmt.Errorf("store: start %s: %w: it is %s", is.Key, ErrConflict, st)
 			}
+			if err := checkFlagsForStart(ctx, q, is); err != nil {
+				return err
+			}
 			row, err := q.RequestIssueStart(ctx, db.RequestIssueStartParams{ID: id, RequestedBy: by})
 			if err != nil {
 				return mapErr("request issue start", err)
@@ -82,6 +86,44 @@ func (s *Store) RequestIssueStart(ctx context.Context, ids []uuid.UUID, by strin
 		return nil
 	})
 	return out, err
+}
+
+// checkFlagsForStart refuses to start an issue, or an issue under it, that
+// would run without the flag its project needs (D159): on a project with flags
+// on, a story or task that is a leaf needs a flag unless it is labelled no-flag.
+// Issues that already run or finished are left alone.
+func checkFlagsForStart(ctx context.Context, q *db.Queries, is db.Issue) error {
+	p, err := q.GetProject(ctx, is.ProjectID)
+	if err != nil {
+		return mapErr("get project", err)
+	}
+	if !p.FlagsEnabled {
+		return nil
+	}
+	sub, err := q.ListIssueSubtree(ctx, is.ID)
+	if err != nil {
+		return mapErr("list issue subtree", err)
+	}
+	hasChildren := make(map[uuid.UUID]bool, len(sub))
+	for _, r := range sub {
+		if r.ParentID != nil {
+			hasChildren[*r.ParentID] = true
+		}
+	}
+	var missing []string
+	for _, r := range sub {
+		switch domain.IssueStatus(r.Status) {
+		case domain.IssueDraft, domain.IssueRefining, domain.IssueReady, domain.IssueFailed:
+			if issueFromRow(r).MissingFlag(true, hasChildren[r.ID]) {
+				missing = append(missing, r.Key)
+			}
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("store: start %s: %w: %s needs a flag: this project uses feature flags, so add a line `Flag: <key>` to its text, or label it %s if it cannot be flagged",
+			is.Key, ErrConflict, strings.Join(missing, ", "), domain.LabelNoFlag)
+	}
+	return nil
 }
 
 // RetryIssue re-arms a failed issue (failed -> ready, with its state_change event)

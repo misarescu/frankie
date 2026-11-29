@@ -41,6 +41,7 @@ func Prompt(in IssueRunInput, branch string, continuing bool) string {
 		fmt.Fprintf(&b, "Source: %s\n", in.SourceURL)
 	}
 	fmt.Fprintf(&b, "Your branch: %s (based on %s)\n", branch, in.BaseBranch)
+	writeFlag(&b, in.Flag)
 	if continuing {
 		b.WriteString("The branch already has an earlier attempt at this issue (see git log). " +
 			"Review it, keep what is right and fix what is incomplete or failing; the lint and test checks must pass.\n")
@@ -76,6 +77,7 @@ func StepPrompt(in IssueRunInput, branch string, continuing bool, s AgentStep, a
 		fmt.Fprintf(&b, "Source: %s\n", in.SourceURL)
 	}
 	fmt.Fprintf(&b, "Your branch: %s (based on %s)\n", branch, in.BaseBranch)
+	writeFlag(&b, in.Flag)
 	if continuing {
 		b.WriteString("The branch already has earlier work on this issue (see git log). Build on it: keep what is right and fix what is not.\n")
 	}
@@ -121,6 +123,13 @@ func StepPrompt(in IssueRunInput, branch string, continuing bool, s AgentStep, a
 		b.WriteString("\nWhen you are done, summarize what you did and how you verified it.")
 	}
 	return b.String()
+}
+
+// writeFlag names the issue's feature flag (D159): the change ships behind it.
+func writeFlag(b *strings.Builder, flag string) {
+	if flag != "" {
+		fmt.Fprintf(b, "Feature flag: %s (the change ships behind this flag)\n", flag)
+	}
 }
 
 // writeDependencies tells the refiner what the issue builds on (M5.1): each

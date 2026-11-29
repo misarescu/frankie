@@ -154,7 +154,7 @@ func ResolveFor(ctx context.Context, r FileReader, repo, baseBranch, issueType s
 		if ds == nil {
 			return Snapshot{}, errors.New("snapshot: the workflow has a preview gate, but no release drivers were given to find the preview stage")
 		}
-		if err := config.ValidateStages(ctx, project.Stages, ds); err != nil {
+		if err := config.ValidateProjectStages(ctx, project, ds); err != nil {
 			return Snapshot{}, fmt.Errorf("snapshot: %w: %w", ErrInvalid, err)
 		}
 		if st, ok := config.PreviewStage(project.Stages, ds); ok {

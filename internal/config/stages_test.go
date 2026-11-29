@@ -247,6 +247,30 @@ func TestParseProjectRolloutStage(t *testing.T) {
 	}
 }
 
+// M13, D161: a progressive stage needs the project to have turned flags on.
+func TestValidateProjectStagesNeedFlags(t *testing.T) {
+	check := func(yaml string) error {
+		p, err := ParseProject([]byte(yaml), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ValidateProjectStages(t.Context(), p, testDrivers(t))
+	}
+	err := check(rolloutStages)
+	if err == nil || !strings.Contains(err.Error(), "stages.rollout: a progressive stage rolls feature flags out, so the project needs flags.enabled: true") {
+		t.Errorf("progressive stage without flags.enabled = %v", err)
+	}
+	if err := check("flags: {enabled: true}\n" + rolloutStages); err != nil {
+		t.Errorf("progressive stage with flags.enabled = %v", err)
+	}
+	if err := check(goodreadsStages); err != nil {
+		t.Errorf("stages without a progressive one, flags off = %v", err)
+	}
+	if err := check("stages: [{name: r, driver: flagd}]"); err == nil || !strings.Contains(err.Error(), "needs steps") {
+		t.Errorf("the stage checks still run first = %v", err)
+	}
+}
+
 func TestParseProjectRejectsSteps(t *testing.T) {
 	step := func(steps string) string { return "stages: [{name: r, driver: flagd, steps: " + steps + "}]" }
 	tests := []struct{ name, yaml, want string }{

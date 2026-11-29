@@ -338,6 +338,29 @@ func ValidateStages(ctx context.Context, stages []Stage, ds StageDrivers) error 
 	return nil
 }
 
+// ValidateProjectStages is ValidateStages plus what needs the rest of the
+// project (D161): a progressive stage rolls feature flags out, so the project
+// must have turned them on (flags.enabled), as a project that starts without
+// them has issues with no flag to roll out.
+func ValidateProjectStages(ctx context.Context, p Project, ds StageDrivers) error {
+	if err := ValidateStages(ctx, p.Stages, ds); err != nil {
+		return err
+	}
+	if p.Flags.Enabled {
+		return nil
+	}
+	var errs []error
+	for _, s := range p.Stages {
+		if d, err := ds.Get(s.Driver); err == nil && d.Capabilities().Progressive {
+			errs = append(errs, fmt.Errorf("stages.%s: a progressive stage rolls feature flags out, so the project needs flags.enabled: true", s.Name))
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("%s: %w", ProjectConfigPath, err)
+	}
+	return nil
+}
+
 // validateStageFlags checks a stage's flags: a progressive flag driver that
 // accepts its config, on a stage that is not itself the rollout.
 func validateStageFlags(ctx context.Context, at string, s Stage, caps drivers.Capabilities, ds StageDrivers) []error {

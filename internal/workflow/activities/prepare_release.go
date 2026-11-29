@@ -142,7 +142,7 @@ func (a *Activities) releaseStages(ctx context.Context, raw []byte) (stages []Re
 // what this deployment can do.
 func (a *Activities) checkReleaseStages(ctx context.Context, p config.Project) (stages []ReleaseStage, invalid string) {
 	reg := a.driverRegistry()
-	if err := config.ValidateStages(ctx, p.Stages, reg); err != nil {
+	if err := config.ValidateProjectStages(ctx, p, reg); err != nil {
 		return nil, err.Error()
 	}
 	var unsupported []string

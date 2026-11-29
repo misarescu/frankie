@@ -156,6 +156,25 @@ EOF
 
 	echo "== seed"
 	psql_in <"$SKILL_DIR/scripts/seed.sql"
+	psql_in <"$SKILL_DIR/scripts/seed-spec-edit.sql"
+
+	# The one stand-in behind the control plane: GitHub's issue endpoints, for
+	# editing a spec (M12, D153, D157). The seeded GitHub connection is pointed
+	# at it, so a draft's body update and the comment on a ready issue go there.
+	echo "== fake GitHub (the issue endpoints behind editing a spec)"
+	FAKE_GH_PORT="$(free_port)"
+	(cd "$SKILL_DIR/scripts" && exec "${DETACH[@]}" node fake-github.mjs "$FAKE_GH_PORT" </dev/null >"$RUN_DIR/fake-github.log" 2>&1) &
+	{ echo "FAKE_GH_PORT=$FAKE_GH_PORT"; echo "FAKE_GH_PID=$!"; } >>"$RUN_DIR/state.env"
+	for _ in $(seq 1 20); do
+		curl -fsS "http://127.0.0.1:$FAKE_GH_PORT/_control/state" >/dev/null 2>&1 && break
+		sleep 0.5
+	done
+	curl -fsS "http://127.0.0.1:$FAKE_GH_PORT/_control/state" >/dev/null || die "fake GitHub did not start"
+	CONN_ID="$(curl -fsS -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$API_PORT/api/connections" | node -pe 'const c=JSON.parse(require("fs").readFileSync(0,"utf8")).find((x)=>x.provider==="github"); c ? c.id : ""')"
+	[ -n "$CONN_ID" ] || die "no GitHub connection to point at the fake GitHub"
+	curl -fsS -X PATCH -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+		-d "{\"api_url\":\"http://127.0.0.1:$FAKE_GH_PORT\"}" "http://127.0.0.1:$API_PORT/api/connections/$CONN_ID" >/dev/null \
+		|| die "could not point the GitHub connection at the fake GitHub"
 
 	echo "== web UI"
 	(cd "$REPO/web" && { [ -d node_modules ] || bun install --frozen-lockfile; })
@@ -261,6 +280,9 @@ cmd_doctor() {
 		owner="$(listener_pid "$port")"
 		if [ "$owner" = "$pid" ]; then ok "$name: pid $pid owns port $port"; else fail "$name: port $port is held by '${owner:-nobody}', not our pid $pid"; fi
 	done
+	if [ -n "${FAKE_GH_PORT:-}" ]; then
+		if curl -fsS "http://127.0.0.1:$FAKE_GH_PORT/_control/state" >/dev/null 2>&1; then ok "fake GitHub answers on $FAKE_GH_PORT"; else fail "fake GitHub does not answer on $FAKE_GH_PORT"; fi
+	fi
 	if [ -n "${PG_NAME:-}" ]; then
 		if [ "$(docker inspect -f '{{.State.Running}}' "$PG_NAME" 2>/dev/null)" = true ]; then ok "postgres container $PG_NAME running"; else fail "postgres container $PG_NAME is not running"; fi
 	else
@@ -287,7 +309,7 @@ cmd_cleanup() {
 	mkdir -p "$EVIDENCE_DIR/logs"
 	cp -f "$RUN_DIR"/*.log "$EVIDENCE_DIR/logs/" 2>/dev/null || true
 	node "$SKILL_DIR/scripts/browser.mjs" stop >/dev/null 2>&1 || true
-	for var in WEB_PID CP_PID; do
+	for var in WEB_PID CP_PID FAKE_GH_PID; do
 		pid="${!var:-}"
 		pid_alive "$pid" && { kill "$pid" 2>/dev/null || true; for _ in 1 2 3 4 5 6 7 8 9 10; do pid_alive "$pid" || break; sleep 0.5; done; pid_alive "$pid" && kill -9 "$pid" 2>/dev/null || true; }
 	done

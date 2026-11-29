@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/misarescu/frankie/internal/domain"
 )
@@ -187,6 +188,12 @@ func (c *Client) CreateIssue(ctx context.Context, repo string, in domain.NewExte
 		return domain.ExternalIssue{}, err
 	}
 	return raw.external(repo), nil
+}
+
+// UpdateIssueBody is not supported: D153 gives Bitbucket no body update (its
+// issue tracker is deferred, D150).
+func (c *Client) UpdateIssueBody(_ context.Context, _, _ string, _ time.Time) (domain.ExternalIssue, error) {
+	return domain.ExternalIssue{}, fmt.Errorf("bitbucket: %w", domain.ErrBodyUpdateUnsupported)
 }
 
 // Comment adds a comment to a Bitbucket issue.

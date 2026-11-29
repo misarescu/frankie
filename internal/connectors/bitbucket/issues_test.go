@@ -2,10 +2,12 @@ package bitbucket
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/misarescu/frankie/internal/domain"
 )
@@ -120,5 +122,13 @@ func TestListLabeledIssuesIncludesOnHold(t *testing.T) {
 	}
 	if !gotOnHold {
 		t.Fatalf("on-hold labeled issue 11 was dropped: %+v", issues)
+	}
+}
+
+// D153: Bitbucket has no body update; the error says so, for the API to map.
+func TestUpdateIssueBodyUnsupported(t *testing.T) {
+	_, err := NewClient("u", "tok", "http://unused", "http://unused").UpdateIssueBody(t.Context(), "https://bitbucket.org/ws/app/issues/5", "x", time.Now())
+	if !errors.Is(err, domain.ErrBodyUpdateUnsupported) {
+		t.Fatalf("err = %v, want ErrBodyUpdateUnsupported", err)
 	}
 }

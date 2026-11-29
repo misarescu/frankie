@@ -9,10 +9,11 @@ import type { ConnectionAuthType, ConnectionTestResult, GitConnection, GitProvid
 import { cancelIssue, completeIssue, retryIssue, startIssues } from "@/issues";
 import { answer } from "@/questions";
 import { decideSpec, type SpecDecision } from "@/specs";
+import { editSpec } from "@/spec-edit";
 import { abort, steer } from "@/steps";
 import { keys } from "./queries";
 
-export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "steer" | "abort";
+export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -27,6 +28,7 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
       return [keys.approvals, ["issue"], ["issues"], keys.runs, ["run"], ["release"], ["releases"]];
     case "answer":
       return [keys.questions, ["issue"], ["run"]];
+    case "edit-spec":
     case "decide-spec":
       return [keys.specs, ...issue, ["issues"]];
     case "steer":
@@ -264,6 +266,16 @@ export function useDecideSpec() {
   return useMutation({
     mutationFn: (v: { key: string; decision: SpecDecision; comment: string }) => decideSpec(apiFetch, v.key, v.decision, v.comment),
     onSuccess: (_, v) => refresh(qc, staleAfter("decide-spec", v.key)),
+  });
+}
+
+// useEditSpec saves an issue's spec (D153, D157); a draft's save carries the
+// provider's updated_at the page read as base.
+export function useEditSpec() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { key: string; spec: string; base?: string }) => editSpec(apiFetch, v.key, v.spec, v.base),
+    onSuccess: (_, v) => refresh(qc, staleAfter("edit-spec", v.key)),
   });
 }
 

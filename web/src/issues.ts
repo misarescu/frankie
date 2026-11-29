@@ -3,6 +3,7 @@
 
 import type { GitProviderKind } from "./connections";
 import type { LiveRunRef } from "./live";
+import type { SpecEditLog, SpecEditState } from "./spec-edit";
 
 export type Project = {
   id: string;
@@ -35,7 +36,7 @@ export type IssueSummary = {
 
 export type IssueRef = { key: string; type: string; title: string; status: string };
 
-export type RefinedSpec = { spec: string; acceptance_criteria: string[]; file_hints?: string[]; summary?: string };
+export type RefinedSpec = { spec: string; acceptance_criteria: string[]; file_hints?: string[]; summary?: string; edited_by?: string };
 
 export type Overlap = { key: string; with: string; paths: string[] };
 
@@ -66,6 +67,12 @@ export type IssueDetail = {
   // failed, and it waits until someone asks again (D64, D66).
   spec_rejected_at?: string;
   spec_proposal?: RefinedSpec;
+  // The provider issue's updated_at the spec was read at: an edit of a draft
+  // carries it back (D153). spec_edit is how the spec may be edited now and
+  // spec_edits the edits made in the page; an older control plane sends neither.
+  source_updated_at?: string;
+  spec_edit?: SpecEditState;
+  spec_edits?: SpecEditLog[];
   // Who completed or canceled the issue, when, and why (D70).
   closed_at?: string;
   closed_by?: string;

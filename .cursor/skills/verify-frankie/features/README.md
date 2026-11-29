@@ -25,8 +25,9 @@ The maintained source for verifying what an operator sees in Frankie's web UI. R
   | vfy-14 | task, ready | vfy-10 | 200-character title, 3,200-character spec with code and a 240-character unbroken token, 8 acceptance criteria; waits for vfy-13 and vfy-15; overlaps vfy-11 and vfy-12 |
   | vfy-15 | task, merged | vfy-10 | run `…2115` through every gate type; $0.90; merged change request #15; in releases `b0b0b0b` and `c0ffeec` |
   | vfy-16 | task, canceled | vfy-9 | canceled with a reason after spending $0.40 (run `…2116`) |
-  | vfy-17 | task, queued | | in the merge queue: succeeded run `…2117` ending in `merge-queue.enqueue`, open change request #17 |
+  | vfy-17 | task, queued | | first in the merge queue: succeeded run `…2117` ending in `merge-queue.enqueue`, open change request #17, `enqueue-update` and `enqueue-checks` done, `enqueue-ci` running |
   | vfy-18 | task, draft | | waits for vfy-11 |
+  | vfy-19, vfy-20 | task, queued | | behind vfy-17 in the merge queue: runs `…2119`, `…2120`, open change requests #19 and #20 |
   | oth-1..3 | epic, task ready, task merged | | the second project: oth-2 waits for oth-3; oth-3 has run `…2403` ($0.18) |
 
   Runs worth opening (`/runs/<id>`):
@@ -56,11 +57,12 @@ The maintained source for verifying what an operator sees in Frankie's web UI. R
 - For `scripts/walk.mjs`, include `"auth": {"username": "$ADMIN_USER", "password": "$ADMIN_PASSWORD"}` in the paths/steps JSON (use `"auth": null` on a path entry to verify unauthenticated redirect to `/login`).
 - Set `FRANKIE_VERIFY_FEATURE=<feature id>` and write artifacts to `$EVIDENCE_DIR/<feature id>/` (`frankie-verify env` prints `EVIDENCE_DIR`).
 - Shorthand in the recipes: `S=.cursor/skills/verify-frankie/scripts`, `B="node $S/browser.mjs"`.
-- There is no Temporal, Kubernetes or GitHub behind this instance: nothing advances on its own, and anything that signals a workflow answers `workflows are not running`.
+- There is no Temporal, Kubernetes or real GitHub behind this instance: nothing advances on its own, and anything that signals a workflow answers `workflows are not running`. The one stand-in is `scripts/fake-github.mjs`, serving the issue endpoints behind editing a spec.
+- Spec editing (`issue-page.md`, M12): `scripts/seed-spec-edit.sql` follows seed.sql and adds vfy-19 and vfy-20 (drafts synced from fake GitHub issues #101 and #102), vfy-21 (ready, from #103) and vfy-22 (refining, no proposal yet), so the board lists 22 issues of verify/demo. Launch starts the fake GitHub (`FAKE_GH_PORT` in the state file; `curl $GH/_control/state` shows its issues and the comments Frankie posted; `POST $GH/_control/edit/verify/demo/<n>` with `{"body":"..."}` plays someone editing on GitHub) and points the seeded GitHub connection at it. Make a member and a viewer for the recipes with `POST /api/users` and the personal token.
 
 ## Driving conventions
 
-- Navigate with `goto /path`. From M9 (D141) the UI has path URLs, with tabs, views, filters and the selected step as search parameters: `/` (the last project's board), `/projects/vfy/board` (`?view=graph`, `?finished=1`), `/projects/vfy/runs` (`?status=active|failed`), `/projects/vfy/releases`, `/issues/vfy-11` (`?tab=overview|runs|issues|activity`), `/runs/<id>` (`?step=<step run id>`), `/releases/<id>`, `/approvals` (`?kind=gate|question|spec`); `/projects/oth/board` is the second project. The old hash URLs (`#/issues/vfy-2`) redirect to these. Pages refetch every 3-15 s; wait with `expect`, never a fixed sleep.
+- Navigate with `goto /path`. From M9 (D141) the UI has path URLs, with tabs, views, filters and the selected step as search parameters: `/` (the last project's board), `/projects/vfy/board` (`?view=graph`, `?finished=1`), `/projects/vfy/runs` (`?status=active|failed`), `/projects/vfy/queue`, `/projects/vfy/releases`, `/issues/vfy-11` (`?tab=overview|runs|issues|activity`), `/runs/<id>` (`?step=<step run id>`), `/releases/<id>`, `/approvals` (`?kind=gate|question|spec`); `/projects/oth/board` is the second project. The old hash URLs (`#/issues/vfy-2`) redirect to these. Pages refetch every 3-15 s; wait with `expect`, never a fixed sleep.
 - `node ../scripts/walk.mjs` loads a list of these paths in both viewports and themes and fails on console, page or `/api` errors, on a GET `/api` URL asked for more than 4 times in one load, and on text a path says must stay `absent` (also while its `slow` requests are held) or be `present`; a path's `mock` answers chosen `/api` routes with given JSON (a run missing from the run list, `runs.md`); `--history` checks back, forward and reload.
 - Prefer ARIA roles and accessible names; scope to a table row with `--in-row` and to a card with `--in-section`.
 - Treat commands as literal; quoted names are the UI's visible text.
@@ -86,6 +88,7 @@ Each feature file starts with an H1 and one paragraph of user-visible behavior, 
 - [Issue page](./issue-page.md): `/issues/<key>`, one issue's header and actions, what waits for a person on it, its live run, and the Overview, Runs, Issues and Activity tabs; start, cancel, retry and spec decisions.
 - [Approvals inbox](./approvals-inbox.md): `/approvals`, pending human gates (on issues and before release stages), agent questions and refined specs waiting for a person.
 - [Runs and transcripts](./runs.md): `/projects/<prefix>/runs` and `/runs/<id>`, a project's runs with filters, and a run's steps beside the selected step's live transcript, with steer, abort and gate decisions in place.
+- [Merge queue](./merge-queue.md): `/projects/<prefix>/queue`, a project's change requests waiting to merge in order, each with what the queue is doing with it and since when (M12, D156).
 - [Releases](./releases.md): `/projects/<prefix>/releases` and `/releases/<id>`, a project's releases, their stages, verification, notes and issues.
 
-Not mapped (needs the live factory): human gate decisions taking effect (issue gates and release-stage gates), answering and steering agents, retry, the merge queue, release deployment. The steer and abort controls on a running agent step (`/runs/<id>`) are mapped in `runs.md` only as far as they render and answer `workflows are not running`.
+Not mapped (needs the live factory): human gate decisions taking effect (issue gates and release-stage gates), answering and steering agents, retry, the merge queue advancing (the page is mapped, with entries read from Postgres), release deployment. The steer and abort controls on a running agent step (`/runs/<id>`) are mapped in `runs.md` only as far as they render and answer `workflows are not running`.

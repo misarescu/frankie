@@ -23,6 +23,8 @@ type specJSON struct {
 	FileHints          []string `json:"file_hints"`
 	// Summary is the refiner's note to the approver: what it changed and assumed.
 	Summary string `json:"summary,omitempty"`
+	// EditedBy is who changed the refined spec in the page before approval (D153).
+	EditedBy string `json:"edited_by,omitempty"`
 	// OriginalSpec is the issue's text before refinement.
 	OriginalSpec string `json:"original_spec"`
 	// RunID is the refinement's run, for its transcript.
@@ -67,7 +69,7 @@ func (s *Server) listSpecs(w http.ResponseWriter, r *http.Request) {
 		}
 		p := is.SpecProposal
 		sp := specJSON{Key: is.Key, Type: string(is.Type), Title: is.Title, Project: name, Spec: p.Spec,
-			AcceptanceCriteria: nonNilStrings(p.AcceptanceCriteria), FileHints: nonNilStrings(p.FileHints), Summary: p.Summary,
+			AcceptanceCriteria: nonNilStrings(p.AcceptanceCriteria), FileHints: nonNilStrings(p.FileHints), Summary: p.Summary, EditedBy: p.EditedBy,
 			OriginalSpec: is.Spec, Labels: nonNilStrings(is.Labels), SourceRef: is.SourceRef, RequestedBy: s.requester(r, is)}
 		if runs, err := s.Store.ListIssueRuns(ctx, is.ID); err == nil && len(runs) > 0 {
 			sp.RunID = runs[0].ID.String()

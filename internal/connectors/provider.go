@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/misarescu/frankie/internal/domain"
 )
@@ -51,6 +52,10 @@ type Provider interface {
 	UpdateStatus(ctx context.Context, ref string, status domain.IssueStatus) error
 	CreateIssue(ctx context.Context, repo string, in domain.NewExternalIssue) (domain.ExternalIssue, error)
 	Comment(ctx context.Context, ref, body string) error
+	// UpdateIssueBody replaces an issue's text when it is unchanged since ifUpdatedAt,
+	// else returns a *domain.IssueChangedError (D153). Bitbucket returns
+	// domain.ErrBodyUpdateUnsupported.
+	UpdateIssueBody(ctx context.Context, ref, body string, ifUpdatedAt time.Time) (domain.ExternalIssue, error)
 }
 
 type fallbackRepoKey struct{}

@@ -3,6 +3,7 @@ package github
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/misarescu/frankie/internal/domain"
 )
@@ -194,5 +196,62 @@ func TestCreateIssue(t *testing.T) {
 	}
 	if _, err := c.CreateIssue(t.Context(), "o/r", domain.NewExternalIssue{Title: " "}); err == nil {
 		t.Error("an issue without a title was created")
+	}
+}
+
+const updatedIssueJSON = `{"number":1,"title":"Search","body":"%s","state":"open","html_url":"https://github.com/o/r/issues/1",
+ "repository_url":"https://api.github.com/repos/o/r","updated_at":"%s"}`
+
+// D153, D157: the body is written when the issue is as the caller read it, and
+// the issue GitHub returns carries its new updated_at.
+func TestUpdateIssueBody(t *testing.T) {
+	var patched map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/o/r/issues/1":
+			_, _ = fmt.Fprintf(w, updatedIssueJSON, "old", "2026-11-29T10:00:00Z")
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/o/r/issues/1":
+			_ = json.NewDecoder(r.Body).Decode(&patched)
+			_, _ = fmt.Fprintf(w, updatedIssueJSON, "new text", "2026-11-29T10:05:00Z")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := NewClient("pat", srv.URL)
+	got, err := c.UpdateIssueBody(t.Context(), "https://github.com/o/r/issues/1", "new text", time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if patched["body"] != "new text" || len(patched) != 1 {
+		t.Errorf("PATCH body = %v, want only the body", patched)
+	}
+	if got.Body != "new text" || !got.UpdatedAt.Equal(time.Date(2026, 11, 29, 10, 5, 0, 0, time.UTC)) {
+		t.Errorf("returned issue = %+v", got)
+	}
+}
+
+// D153 (1): an issue that changed since the caller read it is not written; the
+// error carries its newer text.
+func TestUpdateIssueBodyConflict(t *testing.T) {
+	patched := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			patched = true
+		}
+		_, _ = fmt.Fprintf(w, updatedIssueJSON, "edited on GitHub", "2026-11-29T10:03:00Z")
+	}))
+	defer srv.Close()
+	_, err := NewClient("pat", srv.URL).UpdateIssueBody(t.Context(), "https://github.com/o/r/issues/1", "mine", time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC))
+	var changed *domain.IssueChangedError
+	if !errors.Is(err, domain.ErrIssueChanged) || !errors.As(err, &changed) || changed.Newer.Body != "edited on GitHub" ||
+		!changed.Newer.UpdatedAt.Equal(time.Date(2026, 11, 29, 10, 3, 0, 0, time.UTC)) {
+		t.Fatalf("err = %v, want ErrIssueChanged carrying the newer issue", err)
+	}
+	if patched {
+		t.Error("the body was written over a newer issue")
+	}
+	if _, err := NewClient("pat", srv.URL).UpdateIssueBody(t.Context(), "https://github.com/o/r/issues/1", "mine", time.Time{}); err == nil {
+		t.Error("a body update without the issue's updated_at was accepted")
 	}
 }

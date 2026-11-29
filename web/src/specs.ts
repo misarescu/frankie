@@ -11,6 +11,7 @@ export type Spec = {
   acceptance_criteria: string[];
   file_hints: string[];
   summary?: string; // the refiner's note: what it changed and assumed
+  edited_by?: string; // who changed the refined spec in the page before approval (D153)
   original_spec: string;
   run_id?: string; // the refinement's run, for its transcript
   labels: string[];

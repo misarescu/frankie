@@ -28,7 +28,7 @@ export function issueChain(project: Pick<Project, "name" | "key_prefix"> | undef
 }
 
 // The pages a project has, whose crumb alone does not say which project.
-const projectPages = new Set(["Board", "Runs", "Releases"]);
+const projectPages = new Set(["Board", "Runs", "Merge queue", "Releases"]);
 
 // pageTitle names the page in the browser's tab and history: its last
 // crumb, with what it sits in when that alone is ambiguous (the run of a

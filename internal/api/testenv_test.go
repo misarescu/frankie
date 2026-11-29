@@ -36,6 +36,12 @@ func testServerWith(t *testing.T, sig Signaler) (*store.Store, *httptest.Server,
 // admin user holding testToken.
 func testServerAuth(t *testing.T, sig Signaler, authCfg AuthConfig) (*store.Store, *httptest.Server, domain.Run, *Hub) {
 	t.Helper()
+	return testServerFull(t, sig, authCfg, nil)
+}
+
+// testServerFull is testServerAuth with a hook to set up the Server before it serves.
+func testServerFull(t *testing.T, sig Signaler, authCfg AuthConfig, tweak func(*Server)) (*store.Store, *httptest.Server, domain.Run, *Hub) {
+	t.Helper()
 	dbURL := storetest.DatabaseURL(t)
 	st, err := store.Open(t.Context(), dbURL)
 	if err != nil {
@@ -84,7 +90,11 @@ func testServerAuth(t *testing.T, sig Signaler, authCfg AuthConfig) (*store.Stor
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	(&Server{Store: st, Hub: hub, Log: log, Signaler: sig, Auth: authCfg}).Register(mux)
+	srvr := &Server{Store: st, Hub: hub, Log: log, Signaler: sig, Auth: authCfg}
+	if tweak != nil {
+		tweak(srvr)
+	}
+	srvr.Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return st, srv, run, hub

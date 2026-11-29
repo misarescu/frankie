@@ -46,3 +46,9 @@ JOIN runs r ON r.id = a.run_id
 JOIN flags f ON f.id = r.flag_id
 WHERE a.status = 'pending' AND f.project_id = @project_id
 ORDER BY a.created_at;
+
+-- The flags of a project whose rollout runs (a run of the flag not ended).
+-- name: ListFlagsWithActiveRun :many
+SELECT DISTINCT r.flag_id::uuid AS flag_id
+FROM runs r JOIN flags f ON f.id = r.flag_id
+WHERE f.project_id = @project_id AND r.status IN ('pending', 'running');

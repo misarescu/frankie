@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,7 @@ type releaseFixture struct {
 	issue   domain.Issue
 	flux    *driverstest.Fake
 	plain   *driverstest.Fake
+	flagd   *driverstest.Fake
 	verdict Verification
 	asked   []VerifyRequest
 }
@@ -57,9 +59,10 @@ func newReleaseFixture(t *testing.T, cfg string) *releaseFixture {
 	f := &releaseFixture{
 		flux:    &driverstest.Fake{DriverName: "flux", Caps: drivers.Capabilities{Rollback: true, Health: true}},
 		plain:   &driverstest.Fake{DriverName: "plain"},
+		flagd:   &driverstest.Fake{DriverName: "flagd", Caps: drivers.Capabilities{Rollback: true, Progressive: true, Health: true}},
 		verdict: Verification{Passed: true, Summary: "12 tests passed"},
 	}
-	reg, err := drivers.NewRegistry(f.flux, f.plain)
+	reg, err := drivers.NewRegistry(f.flux, f.plain, f.flagd)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +78,11 @@ func newReleaseFixture(t *testing.T, cfg string) *releaseFixture {
 
 // mergeIssue records the issue's change request merged as sha.
 func mergeIssue(t *testing.T, st *store.Store, issueID uuid.UUID, sha string) domain.Issue {
+	return mergeIssueNo(t, st, issueID, sha, 0)
+}
+
+// mergeIssueNo is mergeIssue with the change request number 7+n, for a release of several issues.
+func mergeIssueNo(t *testing.T, st *store.Store, issueID uuid.UUID, sha string, n int) domain.Issue {
 	t.Helper()
 	ctx := t.Context()
 	for _, to := range []domain.IssueStatus{domain.IssueRunning, domain.IssueAwaitingHuman} {
@@ -90,8 +98,8 @@ func mergeIssue(t *testing.T, st *store.Store, issueID uuid.UUID, sha string) do
 	if err != nil {
 		t.Fatal(err)
 	}
-	cr, err := st.UpsertChangeRequest(ctx, store.NewChangeRequest{IssueID: issueID, RunID: run.ID, Repo: relRepo, Number: 7,
-		ProviderRef: "https://github.com/" + relRepo + "/pull/7", Branch: "agent/gc-1/x", HeadSHA: strings.Repeat("a", 40)})
+	cr, err := st.UpsertChangeRequest(ctx, store.NewChangeRequest{IssueID: issueID, RunID: run.ID, Repo: relRepo, Number: 7 + n,
+		ProviderRef: "https://github.com/" + relRepo + "/pull/" + strconv.Itoa(7+n), Branch: "agent/gc-1/x" + strings.Repeat("y", n), HeadSHA: strings.Repeat("a", 40)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,6 +255,80 @@ func TestPrepareReleaseCarriesAHumanGate(t *testing.T) {
 	}
 	if plan.Stages[0].Gate != "" || plan.Stages[1].Gate != config.GateHuman {
 		t.Errorf("gates = %q, %q; want none, human", plan.Stages[0].Gate, plan.Stages[1].Gate)
+	}
+}
+
+// putFlag makes the release's issue ship behind the flag (D159).
+func (f *releaseFixture) putFlag(t *testing.T, key string) {
+	t.Helper()
+	if _, err := f.a.Store.Pool().Exec(t.Context(), `UPDATE issues SET flag_name = $1 WHERE id = $2`, key, f.issue.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const rolloutStagesYAML = `
+flags: {enabled: true}
+stages:
+  - name: staging
+    driver: flux
+  - name: rollout
+    driver: flagd
+    steps:
+      - {name: internal}
+      - {name: test-pool, gate: none}
+      - {name: percentage, percentage: 25}
+      - {name: full}
+`
+
+// M13, D161: a release lists the flags its issues ship behind, and a
+// progressive stage carries its steps and says so in the plan.
+func TestPrepareReleaseCarriesFlagsAndRolloutSteps(t *testing.T) {
+	f := newReleaseFixture(t, rolloutStagesYAML)
+	f.putFlag(t, "new-ui")
+	plan := f.prepare(t)
+	if plan.Failed != "" || len(plan.Stages) != 2 {
+		t.Fatalf("plan = %+v", plan)
+	}
+	if !slices.Equal(plan.Flags, []string{"new-ui"}) {
+		t.Errorf("flags = %v, want [new-ui]", plan.Flags)
+	}
+	if plan.Stages[0].Progressive || len(plan.Stages[0].Steps) != 0 {
+		t.Errorf("staging = %+v, want an ordinary stage", plan.Stages[0])
+	}
+	rollout := plan.Stages[1]
+	wantSteps := []config.RolloutStep{{Name: "internal"}, {Name: "test-pool", Gate: "none"}, {Name: "percentage", Percentage: 25}, {Name: "full"}}
+	if !rollout.Progressive || !slices.Equal(rollout.Steps, wantSteps) {
+		t.Errorf("rollout = %+v, want a progressive stage with %+v", rollout, wantSteps)
+	}
+}
+
+// A release of issues without flags lists none, and one flag named by two
+// issues is listed once.
+func TestPrepareReleaseFlagsOfIssues(t *testing.T) {
+	f := newReleaseFixture(t, rolloutStagesYAML)
+	if plan := f.prepare(t); len(plan.Flags) != 0 || len(plan.Stages) != 2 {
+		t.Fatalf("a release without flags = %+v", plan)
+	}
+
+	f = newReleaseFixture(t, rolloutStagesYAML)
+	f.putFlag(t, "new-ui")
+	is2, err := f.a.Store.CreateIssue(t.Context(), store.NewIssue{ProjectID: f.issue.ProjectID, Type: domain.IssueTask, Title: "Polish the new UI",
+		Status: domain.IssueReady, CreatedBy: "test", FlagName: "new-ui"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mergeIssueNo(t, f.a.Store, is2.ID, relSHA, 1)
+	if plan := f.prepare(t); !slices.Equal(plan.Flags, []string{"new-ui"}) || len(plan.Issues) != 2 {
+		t.Errorf("two issues, one flag = %+v", plan)
+	}
+}
+
+// M13, D161: a progressive stage rolls flags out, so the project needs them on.
+func TestPrepareReleaseRolloutStageNeedsFlagsEnabled(t *testing.T) {
+	f := newReleaseFixture(t, strings.Replace(rolloutStagesYAML, "flags: {enabled: true}\n", "", 1))
+	plan := f.prepare(t)
+	if !strings.Contains(plan.Failed, "flags.enabled: true") || plan.Status != domain.ReleaseFailed || len(plan.Stages) != 0 {
+		t.Errorf("plan = %+v, want a failed release that says the project needs flags.enabled", plan)
 	}
 }
 

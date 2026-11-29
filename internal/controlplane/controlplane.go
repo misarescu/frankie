@@ -180,13 +180,14 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	}
 	var signaler api.Signaler // stays nil without Temporal: decisions are refused
 	var queries workflow.QueueQuerier
+	var rollouts activities.RolloutStarter // nil without Temporal: a rollout cannot be resumed
 	if cfg.TemporalAddress != "" {
 		c, stop, err := startWorkflows(ctx, cfg, st, signer, connRouter, hintBus, log)
 		if err != nil {
 			return err
 		}
 		defer stop()
-		signaler, queries = c, c
+		signaler, queries, rollouts = c, c, flagRolloutStarter{c: c}
 	}
 
 	hub := api.NewHub(cfg.DatabaseURL, log.With("component", "events"))
@@ -195,7 +196,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	apiSrv := &api.Server{
 		Store: st, Hub: hub, Log: log, Signaler: signaler, Auth: authCfg,
 		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
-		Router: connRouter, Secrets: credBox, Webhooks: registrar, Queries: queries, Checks: connRouter,
+		Router: connRouter, Secrets: credBox, Webhooks: registrar, Queries: queries, Checks: connRouter, Rollouts: rollouts,
 	}
 	apiSrv.Register(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })

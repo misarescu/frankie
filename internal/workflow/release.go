@@ -125,7 +125,14 @@ func runRelease(ctx workflow.Context, repo string, req ReleaseRequest) {
 				return
 			}
 		}
-		status, reason, failed := deployStage(ctx, activities.StageRequest{ReleaseID: plan.ReleaseID, Repo: repo, SHA: sha, BaseBranch: req.BaseBranch, Stage: st})
+		stageReq := activities.StageRequest{ReleaseID: plan.ReleaseID, Repo: repo, SHA: sha, BaseBranch: req.BaseBranch, Stage: st}
+		// A progressive stage publishes the release's flags, off, and starts
+		// their rollouts once it serves them (D161).
+		rollout := st.Progressive && workflow.GetVersion(ctx, "flag-rollout", workflow.DefaultVersion, 1) >= 1
+		if rollout {
+			stageReq.Flags = plan.Flags
+		}
+		status, reason, failed := deployStage(ctx, stageReq, rollout)
 		if status != domain.ReleaseSucceeded {
 			finishRelease(ctx, plan.ReleaseID, status, reason)
 			// A failed verification is a bug in what the release contains:
@@ -156,7 +163,11 @@ func runRelease(ctx workflow.Context, repo string, req ReleaseRequest) {
 
 // deployStage deploys the release to one stage: succeeded, or failed or
 // rolled back with the reason. failed is the verification when it failed.
-func deployStage(ctx workflow.Context, req activities.StageRequest) (status domain.ReleaseStatus, reason string, failed *activities.Verification) {
+// With rollout, the stage is progressive (D161): it publishes req.Flags and
+// waits for the stage to serve them, then starts a rollout per flag and
+// passes, without waiting for the rollouts: a flag chooses who sees what is
+// already deployed.
+func deployStage(ctx workflow.Context, req activities.StageRequest, rollout bool) (status domain.ReleaseStatus, reason string, failed *activities.Verification) {
 	var a *activities.Activities
 	short := workflow.WithActivityOptions(ctx, shortOptions)
 	if err := workflow.ExecuteActivity(short, a.StartDeployment, req).Get(ctx, &req.DeploymentID); err != nil {
@@ -171,6 +182,13 @@ func deployStage(ctx workflow.Context, req activities.StageRequest) (status doma
 			reason = "waiting for the stage failed: " + err.Error()
 		} else if !st.Ready {
 			reason = st.Reason
+		}
+	}
+	if reason == "" && rollout && len(req.Flags) > 0 {
+		err := workflow.ExecuteActivity(short, a.StartFlagRollouts, activities.StartFlagRolloutsRequest{
+			ReleaseID: req.ReleaseID, Repo: req.Repo, Flags: req.Flags, Stage: req.Stage}).Get(ctx, nil)
+		if err != nil {
+			reason = "starting the flags' rollouts failed: " + err.Error()
 		}
 	}
 	if reason == "" {

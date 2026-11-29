@@ -119,6 +119,20 @@ func (s *Store) ListFlagRuns(ctx context.Context, id uuid.UUID) ([]domain.Run, e
 	return out, nil
 }
 
+// FlagsRolling returns the IDs of the project's flags whose rollout runs: a run
+// of the flag has not ended (D161).
+func (s *Store) FlagsRolling(ctx context.Context, projectID uuid.UUID) (map[uuid.UUID]bool, error) {
+	ids, err := s.q.ListFlagsWithActiveRun(ctx, projectID)
+	if err != nil {
+		return nil, mapErr("list flags with an active run", err)
+	}
+	out := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}
+
 // FlagGate is the human gate a flag's rollout waits at.
 type FlagGate struct {
 	FlagKey   domain.FlagKey

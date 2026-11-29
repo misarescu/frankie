@@ -40,6 +40,13 @@ type ReleaseStage struct {
 	// Gate is config.GateHuman when a person approves before the stage
 	// deploys (D139).
 	Gate string `json:",omitempty"`
+	// Progressive: the stage's driver rolls feature flags out (D161). The
+	// stage then deploys nothing: it publishes the release's flags, off, and a
+	// rollout per flag moves them through Steps.
+	Progressive bool `json:",omitempty"`
+	// Steps are the rollout's steps, snapshotted with the stage; only on a
+	// progressive stage.
+	Steps []config.RolloutStep `json:",omitempty"`
 }
 
 // ReleasePlan is a prepared release: its ID and the stages it moves through,
@@ -159,7 +166,7 @@ func (a *Activities) checkReleaseStages(ctx context.Context, p config.Project) (
 			rollback = *s.Rollback
 		}
 		stages = append(stages, ReleaseStage{Name: s.Name, Driver: s.Driver, Config: s.Config, URL: s.URL, Verify: s.Verify, Rollback: rollback,
-			ReadyTimeout: s.ReadyWithin(), Gate: s.Gate})
+			ReadyTimeout: s.ReadyWithin(), Gate: s.Gate, Progressive: d.Capabilities().Progressive, Steps: s.Steps})
 	}
 	if len(unsupported) > 0 {
 		return nil, config.ProjectConfigPath + ": " + strings.Join(unsupported, "; ")

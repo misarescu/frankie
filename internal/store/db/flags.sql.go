@@ -139,6 +139,33 @@ func (q *Queries) ListFlagRuns(ctx context.Context, flagID *uuid.UUID) ([]Run, e
 	return items, nil
 }
 
+const listFlagsWithActiveRun = `-- name: ListFlagsWithActiveRun :many
+SELECT DISTINCT r.flag_id::uuid AS flag_id
+FROM runs r JOIN flags f ON f.id = r.flag_id
+WHERE f.project_id = $1 AND r.status IN ('pending', 'running')
+`
+
+// The flags of a project whose rollout runs (a run of the flag not ended).
+func (q *Queries) ListFlagsWithActiveRun(ctx context.Context, projectID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listFlagsWithActiveRun, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var flag_id uuid.UUID
+		if err := rows.Scan(&flag_id); err != nil {
+			return nil, err
+		}
+		items = append(items, flag_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingFlagGates = `-- name: ListPendingFlagGates :many
 SELECT f.key AS flag_key, a.step_run_id, a.run_id, s.step_id, a.reason, a.expires_at
 FROM approvals a

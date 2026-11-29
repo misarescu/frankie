@@ -244,6 +244,23 @@ func TestFlagRunsAndGates(t *testing.T) {
 	if err != nil || len(runs) != 1 || runs[0].ID != run.ID {
 		t.Fatalf("ListFlagRuns = %+v, %v", runs, err)
 	}
+	if rolling, err := s.FlagsRolling(ctx, p.ID); err != nil || !rolling[f.ID] || len(rolling) != 1 {
+		t.Errorf("FlagsRolling with a pending run = %v, %v", rolling, err)
+	}
+	for _, to := range []domain.ExecStatus{domain.ExecRunning, domain.ExecFailed} {
+		if _, err := s.TransitionRun(ctx, run.ID, run.Status, to); err != nil {
+			t.Fatal(err)
+		}
+		run.Status = to
+	}
+	if rolling, err := s.FlagsRolling(ctx, p.ID); err != nil || len(rolling) != 0 {
+		t.Errorf("FlagsRolling with an ended run = %v, %v", rolling, err)
+	}
+	run, err = s.CreateRun(ctx, NewRun{FlagID: f.ID, WorkflowSnapshot: json.RawMessage(`{}`), WorkflowVersion: "flag-rollout",
+		TemporalWorkflowID: "flag/" + p.KeyPrefix + "/new-ui", TemporalRunID: "t2"})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	step, err := s.CreateStepRun(ctx, NewStepRun{RunID: run.ID, StepID: "percentage-25", Attempt: 1, Kind: domain.StepGate})
 	if err != nil {
@@ -265,7 +282,7 @@ func TestFlagRunsAndGates(t *testing.T) {
 		t.Fatalf("inbox = %+v, %v", pending, err)
 	}
 	if got := pending[0]; got.IssueKey != "flag-new-ui" || got.IssueTitle != "Flag new-ui of "+p.Name || got.FlagProject != p.KeyPrefix ||
-		got.TemporalWorkflowID != run.TemporalWorkflowID || got.TemporalRunID != "t1" {
+		got.TemporalWorkflowID != run.TemporalWorkflowID || got.TemporalRunID != "t2" {
 		t.Errorf("inbox item = %+v", got)
 	}
 	one, err := s.GetPendingApproval(ctx, step.ID)

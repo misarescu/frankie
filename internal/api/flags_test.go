@@ -1,14 +1,21 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/workflow"
+	"github.com/misarescu/frankie/internal/workflow/activities"
 )
 
 // flagsDo sends a request with a bearer token and returns the status and body.
@@ -133,5 +140,236 @@ func TestProjectSettings(t *testing.T) {
 	}
 	if c := got.Changes[0]; c.From != "30" || c.To != "0" || c.By != testActorName {
 		t.Errorf("newest change = %+v, want 30 to 0 by %s", c, testActorName)
+	}
+}
+
+// rolloutStage is the progressive stage a flag was introduced at.
+var rolloutStage = activities.ReleaseStage{Name: "rollout", Driver: "flagd", Progressive: true, Rollback: true, Steps: []config.RolloutStep{
+	{Name: "internal"}, {Name: "test-pool", Gate: "none"}, {Name: "percentage", Percentage: 25}, {Name: "full"}}}
+
+// fakeRollouts records the rollouts the API starts.
+type fakeRollouts struct {
+	started []activities.FlagRolloutInput
+	err     error
+}
+
+func (f *fakeRollouts) StartFlagRollout(_ context.Context, in activities.FlagRolloutInput) error {
+	f.started = append(f.started, in)
+	return f.err
+}
+
+// rolloutFlag records a flag released by a merged issue at rolloutStage, in the
+// state, and its release.
+func rolloutFlag(t *testing.T, st *store.Store, run domain.Run, state domain.RolloutState, pct int) (domain.Flag, domain.Release) {
+	t.Helper()
+	ctx := t.Context()
+	is, err := st.GetIssue(ctx, run.IssueID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, _, err := st.CreateRelease(ctx, store.NewRelease{ProjectID: is.ProjectID, Repo: "misarescu/Goodreads-Clone", SHA: strings.Repeat("c", 40)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage, err := json.Marshal(rolloutStage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := st.UpsertFlag(ctx, store.NewFlag{ProjectID: is.ProjectID, Key: "new-ui", IssueID: is.ID, ReleaseID: &rel.ID, Stage: stage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state != domain.RolloutOff {
+		if f, err = st.SetFlagState(ctx, f.ID, state, pct); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return f, rel
+}
+
+// D161: the flags list carries each flag's steps from its stage, the step it
+// reaches next, whether a rollout runs, and the gate it waits at.
+func TestListFlagsRollout(t *testing.T) {
+	st, srv, run, _ := testServer(t)
+	ctx := t.Context()
+	f, _ := rolloutFlag(t, st, run, domain.RolloutTestPool, 0)
+	url := srv.URL + "/api/projects/gc/flags"
+
+	var got flagsJSON
+	if code := getJSON(t, url, &got); code != http.StatusOK || len(got.Flags) != 1 {
+		t.Fatalf("GET flags = %d, %+v", code, got)
+	}
+	g := got.Flags[0]
+	wantSteps := []flagStepJSON{{Name: "internal", Approval: true}, {Name: "test-pool"}, {Name: "percentage", Percentage: 25, Approval: true}, {Name: "full", Approval: true}}
+	if !slices.Equal(g.Steps, wantSteps) || g.NextStep != 2 || g.Rolling || g.Gate != nil {
+		t.Fatalf("a flag at the test pool = steps %+v, next %d, rolling %v, gate %+v; want %+v, 2, idle", g.Steps, g.NextStep, g.Rolling, g.Gate, wantSteps)
+	}
+
+	frun, err := st.CreateRun(ctx, store.NewRun{FlagID: f.ID, WorkflowSnapshot: []byte(`{}`), WorkflowVersion: "flag-rollout", TemporalWorkflowID: "flag/gc/new-ui", TemporalRunID: "t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step, err := st.CreateStepRun(ctx, store.NewStepRun{RunID: frun.ID, StepID: "percentage-25", Attempt: 1, Kind: domain.StepGate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.OpenApproval(ctx, store.NewApproval{StepRunID: step.ID, Reason: "Roll new-ui out to 25%", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if code := getJSON(t, url, &got); code != http.StatusOK {
+		t.Fatalf("GET flags = %d", code)
+	}
+	g = got.Flags[0]
+	if !g.Rolling || g.Gate == nil || g.Gate.StepRunID != step.ID || g.Gate.RunID != frun.ID || g.Gate.Step != "percentage-25" {
+		t.Errorf("a flag whose rollout waits at a gate = rolling %v, gate %+v", g.Rolling, g.Gate)
+	}
+
+	// A flag with no stage has no steps, and an empty list, not null.
+	if _, err := st.UpsertFlag(ctx, store.NewFlag{ProjectID: f.ProjectID, Key: "old-flag", IssueID: f.IssueID}); err != nil {
+		t.Fatal(err)
+	}
+	if code := getJSON(t, url, &got); code != http.StatusOK || len(got.Flags) != 2 {
+		t.Fatalf("GET flags = %d, %+v", code, got)
+	}
+	for _, fl := range got.Flags {
+		if fl.Key == "old-flag" && (fl.Steps == nil || len(fl.Steps) != 0 || fl.NextStep != 0) {
+			t.Errorf("a flag without a stage = %+v", fl)
+		}
+	}
+}
+
+// D161: a decision on a flag's gate reaches the rollout's workflow: the
+// inbox names the flag and the signal goes to the flag's run.
+func TestFlagGateDecision(t *testing.T) {
+	sig := &fakeSignaler{}
+	st, srv, run, _ := testServerWith(t, sig)
+	ctx := t.Context()
+	f, _ := rolloutFlag(t, st, run, domain.RolloutOff, 0)
+	frun, err := st.CreateRun(ctx, store.NewRun{FlagID: f.ID, WorkflowSnapshot: []byte(`{}`), WorkflowVersion: "flag-rollout", TemporalWorkflowID: "flag/gc/new-ui", TemporalRunID: "t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step, err := st.CreateStepRun(ctx, store.NewStepRun{RunID: frun.ID, StepID: "internal", Attempt: 1, Kind: domain.StepGate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.OpenApproval(ctx, store.NewApproval{StepRunID: step.ID, Reason: "Roll `new-ui` out to internal users.", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+
+	var inbox []approvalJSON
+	if code := getJSON(t, srv.URL+"/api/approvals", &inbox); code != http.StatusOK || len(inbox) != 1 {
+		t.Fatalf("inbox = %d, %+v", code, inbox)
+	}
+	if a := inbox[0]; a.IssueKey != "flag-new-ui" || a.Step != "internal" || a.FlagProject != "gc" || a.RunID != frun.ID || !strings.HasPrefix(a.IssueTitle, "Flag new-ui of ") {
+		t.Errorf("inbox item = %+v", a)
+	}
+	if code := postDecision(t, srv.URL+"/api/gates/"+step.ID.String()+"/decision", "application/json", `{"decision":"approve"}`); code != http.StatusAccepted {
+		t.Fatalf("decision = %d", code)
+	}
+	if len(sig.sent) != 1 || sig.sent[0].workflowID != "flag/gc/new-ui" || sig.sent[0].runID != "t1" || sig.sent[0].name != workflow.HumanDecisionSignal {
+		t.Errorf("signals = %+v, want the decision to the flag's workflow execution", sig.sent)
+	}
+}
+
+// D161: a member resumes a flag's rollout at the step after where it stands.
+func TestResumeFlagRollout(t *testing.T) {
+	rollouts := &fakeRollouts{}
+	st, srv, run, _ := testServerFull(t, nil, AuthConfig{}, func(s *Server) { s.Rollouts = rollouts })
+	ctx := t.Context()
+	f, rel := rolloutFlag(t, st, run, domain.RolloutInternal, 0)
+	if _, err := st.HoldFlag(ctx, f.ID, "step test-pool: rejected by mihai"); err != nil {
+		t.Fatal(err)
+	}
+	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	url := srv.URL + "/api/projects/gc/flags/new-ui/rollout"
+
+	if code, _ := flagsDo(t, http.MethodPost, url, viewerTok, ""); code != http.StatusForbidden {
+		t.Errorf("viewer resume = %d, want 403", code)
+	}
+	if code, _ := flagsDo(t, http.MethodPost, url, "", ""); code != http.StatusUnauthorized {
+		t.Errorf("resume without a token = %d, want 401", code)
+	}
+	if code, _ := flagsDo(t, http.MethodPost, srv.URL+"/api/projects/nope/flags/new-ui/rollout", memberTok, ""); code != http.StatusNotFound {
+		t.Errorf("resume in an unknown project = %d, want 404", code)
+	}
+	if code, _ := flagsDo(t, http.MethodPost, srv.URL+"/api/projects/gc/flags/nope/rollout", memberTok, ""); code != http.StatusNotFound {
+		t.Errorf("resume of an unknown flag = %d, want 404", code)
+	}
+	if len(rollouts.started) != 0 {
+		t.Fatalf("refused resumes started %+v", rollouts.started)
+	}
+
+	code, body := flagsDo(t, http.MethodPost, url, memberTok, "")
+	if code != http.StatusAccepted {
+		t.Fatalf("member resume = %d: %s", code, body)
+	}
+	if len(rollouts.started) != 1 {
+		t.Fatalf("started = %+v", rollouts.started)
+	}
+	in := rollouts.started[0]
+	if in.FlagID != f.ID.String() || in.Project != "gc" || in.Key != "new-ui" || in.Repo != rel.Repo || in.From != 1 || in.By != "member1" ||
+		in.Stage.Name != "rollout" || len(in.Stage.Steps) != 4 {
+		t.Errorf("rollout = %+v, want the flag from step 1 (test-pool) by member1 with its stage", in)
+	}
+
+	// A rollout that runs refuses a second start, whichever way it is known.
+	if _, err := st.CreateRun(ctx, store.NewRun{FlagID: f.ID, WorkflowSnapshot: []byte(`{}`), WorkflowVersion: "flag-rollout", TemporalWorkflowID: "flag/gc/new-ui", TemporalRunID: "t1"}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := flagsDo(t, http.MethodPost, url, memberTok, ""); code != http.StatusConflict {
+		t.Errorf("resume while a run is open = %d, want 409", code)
+	}
+	rollouts.err = activities.ErrRolloutRunning
+	runs, _ := st.ListFlagRuns(ctx, f.ID)
+	if _, err := st.TransitionRun(ctx, runs[0].ID, domain.ExecPending, domain.ExecFailed); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := flagsDo(t, http.MethodPost, url, memberTok, ""); code != http.StatusConflict {
+		t.Errorf("resume while the workflow is running = %d, want 409", code)
+	}
+	rollouts.err = errors.New("temporal is down")
+	if code, _ := flagsDo(t, http.MethodPost, url, memberTok, ""); code != http.StatusBadGateway {
+		t.Errorf("resume with the workflow unreachable = %d, want 502", code)
+	}
+
+	// At full there is nothing to resume.
+	if _, err := st.SetFlagState(ctx, f.ID, domain.RolloutFull, 0); err != nil {
+		t.Fatal(err)
+	}
+	rollouts.err = nil
+	n := len(rollouts.started)
+	if code, _ := flagsDo(t, http.MethodPost, url, memberTok, ""); code != http.StatusConflict || len(rollouts.started) != n {
+		t.Errorf("resume of a flag at full = %d, want 409 and no start", code)
+	}
+}
+
+// D161: a flag off with no rollout running starts from the first step; one
+// without a stage or without Temporal cannot be resumed.
+func TestResumeFlagRolloutEdges(t *testing.T) {
+	st, srv, run, _ := testServer(t)
+	_, _ = rolloutFlag(t, st, run, domain.RolloutOff, 0)
+	url := srv.URL + "/api/projects/gc/flags/new-ui/rollout"
+	if code, _ := flagsDo(t, http.MethodPost, url, testToken, ""); code != http.StatusServiceUnavailable {
+		t.Errorf("resume without Temporal = %d, want 503", code)
+	}
+
+	rollouts := &fakeRollouts{}
+	st2, srv2, run2, _ := testServerFull(t, nil, AuthConfig{}, func(s *Server) { s.Rollouts = rollouts })
+	rolloutFlag(t, st2, run2, domain.RolloutOff, 0)
+	if code, _ := flagsDo(t, http.MethodPost, srv2.URL+"/api/projects/gc/flags/new-ui/rollout", testToken, ""); code != http.StatusAccepted || len(rollouts.started) != 1 || rollouts.started[0].From != 0 {
+		t.Errorf("start of an off flag = %d, %+v; want 202 from step 0", code, rollouts.started)
+	}
+
+	is, err := st2.GetIssue(t.Context(), run2.IssueID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st2.UpsertFlag(t.Context(), store.NewFlag{ProjectID: is.ProjectID, Key: "bare", IssueID: is.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := flagsDo(t, http.MethodPost, srv2.URL+"/api/projects/gc/flags/bare/rollout", testToken, ""); code != http.StatusConflict {
+		t.Errorf("resume of a flag without a stage = %d, want 409", code)
 	}
 }

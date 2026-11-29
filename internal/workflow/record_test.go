@@ -14,6 +14,7 @@ package workflow
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -592,9 +593,20 @@ type releaseStub struct {
 	// step run ID of each gate opened.
 	gated bool
 	gates chan string
+	// rollout replaces production with a progressive stage and ships a flag
+	// (D161).
+	rollout bool
 }
 
 func (s *releaseStub) PrepareRelease(_ context.Context, req activities.PrepareReleaseRequest) (activities.ReleasePlan, error) {
+	if s.rollout {
+		return activities.ReleasePlan{ReleaseID: "0198f2a4-5555-7000-8000-" + req.SHA[:12], Status: domain.ReleaseInProgress, Issues: []string{"gc-1"}, Flags: []string{"new-ui"},
+			Stages: []activities.ReleaseStage{
+				{Name: "staging", Driver: "flux", Config: []byte(`{"path":"apps/goodreads/staging"}`), URL: "https://goodreads-stg.example.ts.net", Verify: "e2e-suite", Rollback: true},
+				{Name: "rollout", Driver: "flagd", Config: []byte(`{"repo":"misarescu/Goodreads-CD","path":"apps/goodreads/staging/flags.json"}`), Rollback: true, Progressive: true,
+					Steps: []config.RolloutStep{{Name: "internal"}, {Name: "full"}}},
+			}}, nil
+	}
 	return activities.ReleasePlan{ReleaseID: "0198f2a4-5555-7000-8000-" + req.SHA[:12], Status: domain.ReleaseInProgress, Issues: []string{"gc-1"}, Agent: s.agent,
 		Stages: []activities.ReleaseStage{
 			{Name: "staging", Driver: "flux", Config: []byte(`{"path":"apps/goodreads/staging"}`), URL: "https://goodreads-stg.example.ts.net", Verify: "e2e-suite", Rollback: true},
@@ -611,7 +623,11 @@ func (s *releaseStub) OpenReleaseGate(context.Context, activities.ReleaseGateReq
 func (s *releaseStub) CloseHumanGate(context.Context, activities.HumanGateClose) error { return nil }
 
 func (s *releaseStub) StartDeployment(_ context.Context, req activities.StageRequest) (string, error) {
-	return "0198f2a4-6666-7000-8000-00000000000" + map[string]string{"staging": "1", "production": "2"}[req.Stage.Name], nil
+	return "0198f2a4-6666-7000-8000-00000000000" + map[string]string{"staging": "1", "production": "2", "rollout": "3"}[req.Stage.Name], nil
+}
+
+func (s *releaseStub) StartFlagRollouts(_ context.Context, req activities.StartFlagRolloutsRequest) ([]string, error) {
+	return req.Flags, nil
 }
 
 func (s *releaseStub) PublishStage(context.Context, activities.StageRequest) error { return nil }
@@ -714,6 +730,9 @@ func TestRecordReleaseHistories(t *testing.T) {
 		{"release_agent_analysis.json", &releaseStub{agent: true, failVerify: true}, nil},
 		// release-stage-gate version (D139): production waits for a person.
 		{"release_gate_approved.json", &releaseStub{gated: true, gates: make(chan string, 1)}, nil},
+		// flag-rollout version (D161): a progressive stage publishes the
+		// release's flags and starts their rollouts.
+		{"release_flag_rollout.json", &releaseStub{rollout: true}, nil},
 	} {
 		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != rec.file {
 			continue
@@ -813,6 +832,105 @@ func (s *previewCheckStub) OpenPreviewGate(context.Context, activities.PreviewGa
 
 func (s *previewCheckStub) CloseHumanGate(context.Context, activities.HumanGateClose) error {
 	return nil
+}
+
+// flagRolloutStub answers for the FlagRollout Activities in a recording
+// (D161).
+type flagRolloutStub struct {
+	// gates receives the step run ID of each human gate opened.
+	gates chan string
+	// notServed makes the stage never serve the promoted step.
+	notServed bool
+}
+
+func (s *flagRolloutStub) StartFlagRolloutRun(context.Context, activities.FlagRolloutInput) (activities.FlagRolloutStarted, error) {
+	return activities.FlagRolloutStarted{RunID: "0198f2a4-9999-7000-8000-000000000001"}, nil
+}
+
+func (s *flagRolloutStub) OpenFlagStep(_ context.Context, st activities.FlagStep) (string, error) {
+	id := fmt.Sprintf("0198f2a4-aaaa-7000-8000-00000000000%d", st.Index+1)
+	if st.Step().Approval() {
+		s.gates <- id
+	}
+	return id, nil
+}
+
+func (s *flagRolloutStub) PromoteFlag(context.Context, activities.FlagStep) (json.RawMessage, error) {
+	return json.RawMessage(`{"flags":{"new-ui":{"revision":"r"}}}`), nil
+}
+
+func (s *flagRolloutStub) AwaitFlag(context.Context, activities.FlagStep) (activities.StageStatus, error) {
+	if s.notServed {
+		return activities.StageStatus{Reason: "rollout did not run ccccccc within 15m0s: flag new-ui is served at \"\""}, nil
+	}
+	return activities.StageStatus{Ready: true}, nil
+}
+
+func (s *flagRolloutStub) RollbackFlag(context.Context, activities.FlagStep) error { return nil }
+func (s *flagRolloutStub) RecordFlagStep(context.Context, activities.FlagStep) error {
+	return nil
+}
+func (s *flagRolloutStub) EndFlagRollout(context.Context, activities.EndFlagRolloutRequest) error {
+	return nil
+}
+func (s *flagRolloutStub) CloseHumanGate(context.Context, activities.HumanGateClose) error {
+	return nil
+}
+
+// TestRecordFlagRolloutHistories records FlagRollout (D161): a rollout every
+// gate of which a person approves; one rejected at its first gate, which
+// holds the flag; and one whose first step the stage never serves, which is
+// rolled back. FRANKIE_RECORD_ONLY records one file.
+//
+//	FRANKIE_RECORD_TEMPORAL=localhost:7266 mise exec -- go test -tags record ./internal/workflow -run TestRecordFlagRolloutHistories
+func TestRecordFlagRolloutHistories(t *testing.T) {
+	addr := os.Getenv("FRANKIE_RECORD_TEMPORAL")
+	if addr == "" {
+		t.Skip("FRANKIE_RECORD_TEMPORAL is not set")
+	}
+	c, err := client.Dial(client.Options{HostPort: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	for _, rec := range []struct {
+		file      string
+		stub      *flagRolloutStub
+		decisions []bool // one per gate that opens
+	}{
+		{"flag_rollout_completed.json", &flagRolloutStub{gates: make(chan string, 4)}, []bool{true, true, true}},
+		{"flag_rollout_rejected.json", &flagRolloutStub{gates: make(chan string, 4)}, []bool{false}},
+		{"flag_rollout_rolled_back.json", &flagRolloutStub{gates: make(chan string, 4), notServed: true}, []bool{true}},
+	} {
+		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != rec.file {
+			continue
+		}
+		queue := fmt.Sprintf("record-flag-%d", time.Now().UnixNano())
+		w := worker.New(c, queue, worker.Options{})
+		w.RegisterWorkflow(FlagRollout)
+		w.RegisterActivity(rec.stub)
+		if err := w.Start(); err != nil {
+			t.Fatal(err)
+		}
+		run, err := c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{ID: "record-" + queue, TaskQueue: queue}, FlagRollout, flagRolloutInput())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, approved := range rec.decisions {
+			d := HumanDecision{StepRunID: <-rec.stub.gates, Approved: approved, By: "mihai"}
+			if !approved {
+				d.Comment = "not before the launch"
+			}
+			if err := c.SignalWorkflow(t.Context(), run.GetID(), run.GetRunID(), HumanDecisionSignal, d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := run.Get(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		writeHistory(t, c, run, rec.file)
+		w.Stop()
+	}
 }
 
 // TestRecordPreviewCheckHistories records PreviewCheck (D158): a check that

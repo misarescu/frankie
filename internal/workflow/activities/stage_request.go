@@ -22,6 +22,10 @@ type StageRequest struct {
 	BaseBranch   string `json:",omitempty"`
 	Stage        ReleaseStage
 	DeploymentID string `json:",omitempty"`
+	// Flags are the feature flags the release introduces (D161). The release
+	// workflow sets them for a progressive stage only, whose driver publishes
+	// them off; the other drivers deploy the release and have no use for them.
+	Flags []string `json:",omitempty"`
 }
 
 // stageCall is a StageRequest resolved: its driver, its deployment and the
@@ -53,7 +57,7 @@ func (a *Activities) resolve(ctx context.Context, req StageRequest) (stageCall, 
 	}
 	return stageCall{driver: d, deployment: dep, request: drivers.Request{
 		Stage:      drivers.Stage{Name: req.Stage.Name, Config: req.Stage.Config},
-		Subject:    drivers.Subject{Repo: req.Repo, SHA: req.SHA, ReleaseID: releaseID},
+		Subject:    drivers.Subject{Repo: req.Repo, SHA: req.SHA, ReleaseID: releaseID, Flags: req.Flags},
 		Deployment: drivers.Deployment{ID: dep.ID, State: dep.DriverState},
 	}}, nil
 }

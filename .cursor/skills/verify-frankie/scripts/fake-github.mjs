@@ -14,7 +14,7 @@
 //
 // Usage: node fake-github.mjs <port>. State lives in memory for the life of
 // the process. The issues below are the ones scripts/seed-spec-edit.sql
-// points vfy-19, vfy-20 and vfy-21 at: keep both in step.
+// points vfy-23, vfy-24 and vfy-25 at: keep both in step.
 import http from "node:http";
 
 const port = Number(process.argv[2]);

@@ -19,6 +19,7 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/webhookreg"
 )
 
 // AuthConfig configures M10 authentication and session cookies (D144-D147).
@@ -67,6 +68,9 @@ type Server struct {
 	Router *router.Router
 	// Secrets encrypts and decrypts git connection credentials at rest (M11).
 	Secrets *secrets.Box
+	// Webhooks keeps connections' webhook secrets and registers their
+	// repositories' webhooks (M12, D155); nil without a credentials key.
+	Webhooks *webhookreg.Registrar
 	// hashPasswordFn overrides auth.HashPassword in unit tests.
 	hashPasswordFn func(string) (string, error)
 }
@@ -125,6 +129,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/connections/{id}", s.requireAuth(domain.RoleAdmin, s.deleteConnection))
 	mux.HandleFunc("POST /api/connections/{id}/test", s.requireAuth(domain.RoleAdmin, s.testConnection))
 	mux.HandleFunc("GET /api/connections/{id}/repositories", s.requireAuth(domain.RoleAdmin, s.listConnectionRepositories))
+	mux.HandleFunc("POST /api/connections/{id}/webhook-secret", s.requireAuth(domain.RoleAdmin, s.rotateWebhookSecret))
+	mux.HandleFunc("POST /api/connections/{id}/webhooks/register", s.requireAuth(domain.RoleAdmin, s.registerWebhooks))
 	mux.HandleFunc("GET /api/repositories", s.requireAuth(domain.RoleAdmin, s.listRepositories))
 	mux.HandleFunc("POST /api/repositories", s.requireAuth(domain.RoleAdmin, s.createRepository))
 	mux.HandleFunc("PATCH /api/repositories/{id}", s.requireAuth(domain.RoleAdmin, s.updateRepository))

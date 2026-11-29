@@ -57,7 +57,11 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- if and $auth.previewMode $auth.publicURL -}}
 {{- fail "controlPlane.auth.previewMode cannot be enabled with controlPlane.auth.publicURL" -}}
 {{- end -}}
+{{- if and .Values.webhooks.publicURL (not .Values.webhooks.enabled) -}}
+{{- fail "webhooks.publicURL needs webhooks.enabled: the control plane would register webhooks no receiver serves" -}}
+{{- end -}}
 {{- $cfg := dict
+  "webhooks" (dict "publicURL" (toString (.Values.webhooks.publicURL | default "")))
   "repos" $repos
   "intakeLabel" .Values.controlPlane.intake.label
   "pollInterval" .Values.controlPlane.intake.pollInterval

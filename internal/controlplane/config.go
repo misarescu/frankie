@@ -128,6 +128,10 @@ type fileConfig struct {
 	} `json:"toolchains"`
 	// EgressProjectAllow is egressProxy.projectAllow (D80).
 	EgressProjectAllow bool `json:"egressProjectAllow"`
+	// Webhooks is the provider webhook receiver's public address (D155).
+	Webhooks struct {
+		PublicURL string `json:"publicURL"`
+	} `json:"webhooks"`
 	// Auth configures M10 sign-in, sessions, allowlist and SSO (D144-D147).
 	Auth struct {
 		PublicURL      string   `json:"publicURL"`
@@ -355,6 +359,19 @@ func (fc fileConfig) toolchain() (ToolchainConfig, error) {
 	return cfg, nil
 }
 
+// webhooksPublicURL validates webhooks.publicURL: empty (webhooks not
+// registered) or an http(s) base URL without a path-less trailing slash.
+func webhooksPublicURL(raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+	u, err := domain.NormalizeConnectionURL(raw)
+	if err != nil {
+		return "", fmt.Errorf("controlplane: config: webhooks.publicURL: %w", err)
+	}
+	return u, nil
+}
+
 // LoadConfigFile reads the non-secret configuration into cfg.
 func LoadConfigFile(path string, cfg *Config) error {
 	raw, err := os.ReadFile(path)
@@ -379,6 +396,9 @@ func LoadConfigFile(path string, cfg *Config) error {
 	cfg.TemporalAddress, cfg.TemporalNamespace = fc.Temporal.Address, fc.Temporal.Namespace
 	cfg.GatewayAdminURL = fc.GatewayAdminURL
 	cfg.EgressProjectAllow = fc.EgressProjectAllow
+	if cfg.WebhooksPublicURL, err = webhooksPublicURL(fc.Webhooks.PublicURL); err != nil {
+		return err
+	}
 
 	var poll, deadline, session, idle time.Duration
 	for _, d := range []struct {

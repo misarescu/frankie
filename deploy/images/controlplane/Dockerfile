@@ -11,10 +11,15 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w -X github.com/misarescu/frankie/internal/buildinfo.commit=${COMMIT}" -o /out/controlplane ./cmd/controlplane
+# The webhook receiver (D155) ships in this image: it shares the module and the
+# store, and needs no image of its own. The chart runs it with command /webhooks.
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags="-s -w" -o /out/webhooks ./cmd/webhooks
 
 FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=build /out/controlplane /controlplane
+COPY --from=build /out/webhooks /webhooks
 # Numeric (distroless "nonroot") so runAsNonRoot can be verified by the kubelet.
 USER 65532:65532
-EXPOSE 8080 8081
+EXPOSE 8080 8081 8082
 ENTRYPOINT ["/controlplane"]

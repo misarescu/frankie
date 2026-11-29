@@ -20,6 +20,7 @@ import (
 	"github.com/misarescu/frankie/internal/egress"
 	"github.com/misarescu/frankie/internal/gateway"
 	"github.com/misarescu/frankie/internal/gitproxy"
+	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/images"
 	"github.com/misarescu/frankie/internal/store"
 )
@@ -357,6 +358,9 @@ type Activities struct {
 	// PublicURL is the web UI's origin; the preview check's commit status
 	// links to its run there (D158). Empty links to the preview instead.
 	PublicURL string
+	// Hints, when set, cuts the wait for a commit's CI short when the provider
+	// reports a CI change (D155); nil leaves the wait to its poll interval.
+	Hints *hints.Bus
 }
 
 // ReleaseConfig times a release's stages.

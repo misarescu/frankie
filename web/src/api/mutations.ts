@@ -5,14 +5,15 @@
 import { useMutation, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { decide, type Decision } from "@/approvals";
 import { apiFetch, type APIToken, type Invite, type Role, type User } from "@/auth";
-import type { ConnectionAuthType, ConnectionTestResult, GitConnection, GitProviderKind, Repository } from "@/connections";
+import type { ConnectionAuthType, ConnectionTestResult, GitConnection, GitProviderKind, Repository, WebhookResponse } from "@/connections";
 import { cancelIssue, completeIssue, retryIssue, startIssues } from "@/issues";
 import { answer } from "@/questions";
 import { decideSpec, type SpecDecision } from "@/specs";
+import { editSpec } from "@/spec-edit";
 import { abort, steer } from "@/steps";
 import { keys } from "./queries";
 
-export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "steer" | "abort";
+export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -27,6 +28,7 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
       return [keys.approvals, ["issue"], ["issues"], keys.runs, ["run"], ["release"], ["releases"]];
     case "answer":
       return [keys.questions, ["issue"], ["run"]];
+    case "edit-spec":
     case "decide-spec":
       return [keys.specs, ...issue, ["issues"]];
     case "steer":
@@ -267,6 +269,16 @@ export function useDecideSpec() {
   });
 }
 
+// useEditSpec saves an issue's spec (D153, D157); a draft's save carries the
+// provider's updated_at the page read as base.
+export function useEditSpec() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { key: string; spec: string; base?: string }) => editSpec(apiFetch, v.key, v.spec, v.base),
+    onSuccess: (_, v) => refresh(qc, staleAfter("edit-spec", v.key)),
+  });
+}
+
 export function useSteer() {
   const qc = useQueryClient();
   return useMutation({
@@ -349,6 +361,23 @@ export function useTestConnection() {
       jsonRequest<ConnectionTestResult>(apiFetch, `/api/connections/${encodeURIComponent(id)}/test`, "POST"),
   });
 }
+
+// Webhooks (M12, D155): both answer per repository and refresh the connections
+// and the repositories, which show the last result.
+function useWebhookAction(path: "webhook-secret" | "webhooks/register") {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      jsonRequest<WebhookResponse>(apiFetch, `/api/connections/${encodeURIComponent(id)}/${path}`, "POST"),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: keys.connections });
+      void qc.invalidateQueries({ queryKey: keys.repositories });
+    },
+  });
+}
+
+export const useRotateWebhookSecret = () => useWebhookAction("webhook-secret");
+export const useRegisterWebhooks = () => useWebhookAction("webhooks/register");
 
 export function useCreateRepository() {
   const qc = useQueryClient();

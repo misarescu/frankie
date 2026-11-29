@@ -229,6 +229,7 @@ func issueFromRow(r db.Issue) domain.Issue {
 		ClosedBy:           deref(r.ClosedBy),
 		CloseReason:        r.CloseReason,
 		SourceClosedAt:     r.SourceClosedAt,
+		SourceUpdatedAt:    r.SourceUpdatedAt,
 		CreatedAt:          r.CreatedAt,
 		UpdatedAt:          r.UpdatedAt,
 	}

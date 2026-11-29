@@ -347,3 +347,70 @@ func TestCredentialsKeyChart(t *testing.T) {
 		t.Errorf("external credentialsKeySecret not mounted:\n%s", extSpec)
 	}
 }
+
+// M12 (D152, D155): the webhook receiver is off by default; enabled, it is a
+// Deployment of the control plane image running /webhooks that only the listed
+// peers reach and that reaches only DNS and Postgres.
+func TestWebhooksChart(t *testing.T) {
+	has := func(objs []object, kind, name string) *object {
+		i := slices.IndexFunc(objs, func(o object) bool { return o.Kind == kind && o.Name == name })
+		if i < 0 {
+			return nil
+		}
+		return &objs[i]
+	}
+	spec := func(o *object) string {
+		b, _ := yaml.Marshal(o.Doc["spec"])
+		return string(b)
+	}
+
+	for _, o := range production(t) {
+		if strings.HasSuffix(o.Name, "-webhooks") {
+			t.Errorf("%s %s rendered with webhooks.enabled=false", o.Kind, o.Name)
+		}
+	}
+
+	on := render(t, "frankie", "frankie", "-f", "frankie/values-concrete.yaml",
+		"--set", "webhooks.enabled=true",
+		"--set", "webhooks.publicURL=https://hooks.example.com",
+		"--set-json", `webhooks.ingressFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"cloudflared"}}}]`)
+	dep := has(on, "Deployment", "frankie-webhooks")
+	if dep == nil {
+		t.Fatal("no Deployment frankie-webhooks when webhooks.enabled=true")
+	}
+	d := spec(dep)
+	for _, want := range []string{"- /webhooks", "--listen=:8082", "frankie-controlplane:sha-test", "name: FRANKIE_CREDENTIALS_KEY", "key: credentials-key", "automountServiceAccountToken: false"} {
+		if !strings.Contains(d, want) {
+			t.Errorf("Deployment lacks %q:\n%s", want, d)
+		}
+	}
+	if strings.Contains(d, "FRANKIE_GITPROXY_KEY") || strings.Contains(d, "FRANKIE_GITHUB_TOKEN") {
+		t.Errorf("the receiver mounts secrets it does not need:\n%s", d)
+	}
+	if svc := has(on, "Service", "frankie-webhooks"); svc == nil || !strings.Contains(spec(svc), "port: 8082") {
+		t.Errorf("Service frankie-webhooks missing or not on 8082: %v", svc)
+	}
+	np := has(on, "NetworkPolicy", "frankie-webhooks")
+	if np == nil {
+		t.Fatal("no NetworkPolicy frankie-webhooks")
+	}
+	n := spec(np)
+	if !strings.Contains(n, "cloudflared") || strings.Contains(n, "kube-apiserver") || strings.Count(n, "port: 5432") != 1 {
+		t.Errorf("NetworkPolicy should admit the listed peers and reach only DNS and Postgres:\n%s", n)
+	}
+	if pg := has(on, "NetworkPolicy", "frankie-postgres"); pg == nil || !strings.Contains(spec(pg), "webhooks") {
+		t.Error("Postgres does not admit the receiver")
+	}
+	if cm := has(on, "ConfigMap", "frankie-controlplane-config"); cm == nil || !strings.Contains(fmt.Sprint(cm.Doc["data"]), "https://hooks.example.com") {
+		t.Error("the control plane's config lacks webhooks.publicURL")
+	}
+
+	// The control plane would register webhooks no receiver serves.
+	if _, err := exec.LookPath("helm"); err == nil {
+		cmd := exec.CommandContext(t.Context(), "helm", "template", "frankie", "frankie", "--set", "images.tag=sha-test",
+			"--set", "webhooks.publicURL=https://hooks.example.com")
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "webhooks.enabled") {
+			t.Errorf("expected helm failure for publicURL without enabled, got %v:\n%s", err, out)
+		}
+	}
+}

@@ -19,6 +19,10 @@ type RefinedSpec struct {
 	FileHints []string `json:"file_hints,omitempty"`
 	// Summary tells the approver what the refiner changed or assumed, and why.
 	Summary string `json:"summary,omitempty"`
+	// EditedBy is who changed the proposal's spec in the page before approving
+	// it (D153); the refiner's Summary then describes text that is no longer
+	// exactly its own. Empty for an unedited proposal.
+	EditedBy string `json:"edited_by,omitempty"`
 }
 
 // Limits keep a refined spec small enough to store, review and prompt with.

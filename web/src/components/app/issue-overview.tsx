@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { SpecDecision } from "@/components/app/decisions";
 import { IssueChildrenShort } from "@/components/app/issue-children";
 import { LiveRunCard } from "@/components/app/issue-live-run";
+import { SpecEditable } from "@/components/app/spec-editor";
 import { IssueLink } from "@/components/app/IssueLink";
 import { StatusBadge } from "@/components/app/StatusBadge";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -86,9 +87,11 @@ export function IssueOverview({ issue }: { issue: IssueDetail }) {
                 <span className="font-medium">{issue.spec_rejected_at ? "Held" : "Last sent back"}:</span> {issue.spec_feedback}
               </p>
             )}
-            {issue.spec
-              ? <div className="max-w-[72ch] text-[13.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{issue.spec}</div>
-              : <p className="text-[13px] text-muted-fg">No description.</p>}
+            <SpecEditable issue={issue} text={issue.spec} modes={["source", "copy"]}>
+              {issue.spec
+                ? <div className="max-w-[72ch] text-[13.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{issue.spec}</div>
+                : <p className="text-[13px] text-muted-fg">No description.</p>}
+            </SpecEditable>
           </CardContent>
         </Section>
         {issue.acceptance_criteria.length > 0 && (

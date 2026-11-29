@@ -23,6 +23,7 @@ import (
 	"github.com/misarescu/frankie/internal/egress"
 	"github.com/misarescu/frankie/internal/gateway"
 	"github.com/misarescu/frankie/internal/gitproxy"
+	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/images"
 	"github.com/misarescu/frankie/internal/intake"
 	"github.com/misarescu/frankie/internal/mergequeue"
@@ -183,7 +184,7 @@ func withEgress(snap snapshot.Snapshot, in activities.IssueRunInput, allowed boo
 
 // startWorkflows connects to Temporal, runs the worker and the intake loop. It
 // returns the client, which the API uses to signal human gate decisions.
-func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gitproxy.Signer, prov connectors.Provider, log *slog.Logger) (client.Client, func(), error) {
+func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gitproxy.Signer, prov connectors.Provider, hintBus *hints.Bus, log *slog.Logger) (client.Client, func(), error) {
 	if cfg.Kube == nil {
 		return nil, nil, errors.New("controlplane: workflows need Kubernetes access to launch agent pods")
 	}
@@ -250,7 +251,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 		}
 	}
 	acts := &activities.Activities{Store: st, Kube: cfg.Kube, Gateway: gw, Signer: signer, GitHub: prov, Toolchain: toolchain, Agent: cfg.Agent, Gate: cfg.Gate, Services: cfg.Services,
-		Egress: egressSigner, Queue: c, TaskQueue: workflow.TaskQueue, IntakeLabel: cfg.IntakeLabel, PublicURL: cfg.Auth.PublicURL, Log: log.With("component", "activities")}
+		Egress: egressSigner, Queue: c, TaskQueue: workflow.TaskQueue, IntakeLabel: cfg.IntakeLabel, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
 	// Stages that verify with e2e-suite run the project's suite in a gate pod (D116).
 	acts.Verifier = activities.SuiteVerifier{A: acts}
 	// Release drivers run in-process (D109): flux commits to a stage's GitOps
@@ -266,7 +267,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	}
 	log.Info("temporal worker started", "address", cfg.TemporalAddress, "taskQueue", workflow.TaskQueue)
 
-	mw := &mergequeue.Watcher{Store: st, Source: prov, Interval: max(cfg.PollInterval, 10*time.Second),
+	mw := &mergequeue.Watcher{Store: st, Source: prov, Interval: max(cfg.PollInterval, 10*time.Second), Hints: hintBus,
 		Log: log.With("component", "mergequeue")}
 	go mw.Run(ctx)
 	// Open change requests no run opened are checked in a preview (D151, D158).
@@ -295,6 +296,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 			Config:   prov,
 			Label:    cfg.IntakeLabel,
 			Interval: max(cfg.PollInterval, 10*time.Second),
+			Hints:    hintBus,
 			Log:      log.With("component", "intake"),
 			ListProjects: func(ctx context.Context) ([]intake.Project, error) {
 				active, err := st.ListActiveProjectRepos(ctx)

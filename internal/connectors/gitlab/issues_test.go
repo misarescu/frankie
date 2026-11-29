@@ -2,9 +2,11 @@ package gitlab
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/misarescu/frankie/internal/domain"
 )
@@ -138,5 +140,44 @@ func TestWorkItemRefs(t *testing.T) {
 	}
 	if err := c.UpdateStatus(t.Context(), ref, domain.IssueMerged); err != nil || !closed {
 		t.Fatalf("UpdateStatus = %v, closed=%v", err, closed)
+	}
+}
+
+// D153, D157: the description is written when the issue is as the caller read
+// it; a newer issue is returned in the error and left alone.
+func TestUpdateIssueBody(t *testing.T) {
+	updatedAt := "2026-11-29T10:00:00.000Z"
+	var put map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.EscapedPath() != "/projects/grp%2Fapp/issues/12" {
+			http.NotFound(w, r)
+			return
+		}
+		doc := map[string]any{"iid": 12, "title": "t", "description": "old", "web_url": "https://gitlab.com/grp/app/-/issues/12", "state": "opened", "updated_at": updatedAt}
+		if r.Method == http.MethodPut {
+			put = map[string]string{}
+			_ = json.NewDecoder(r.Body).Decode(&put)
+			doc["description"], doc["updated_at"] = put["description"], "2026-11-29T10:05:00.000Z"
+		}
+		_ = json.NewEncoder(w).Encode(doc)
+	}))
+	defer srv.Close()
+	c := NewClient("tok", "https://gitlab.com", srv.URL)
+	ref := "https://gitlab.com/grp/app/-/issues/12"
+
+	got, err := c.UpdateIssueBody(t.Context(), ref, "new text", time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC))
+	if err != nil || put["description"] != "new text" || len(put) != 1 {
+		t.Fatalf("UpdateIssueBody = %+v, %v; PUT %v", got, err, put)
+	}
+	if got.Body != "new text" || !got.UpdatedAt.Equal(time.Date(2026, 11, 29, 10, 5, 0, 0, time.UTC)) {
+		t.Errorf("returned issue = %+v", got)
+	}
+
+	put = nil
+	updatedAt = "2026-11-29T10:03:00.000Z" // someone edited it on GitLab
+	_, err = c.UpdateIssueBody(t.Context(), ref, "mine", time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC))
+	var changed *domain.IssueChangedError
+	if !errors.Is(err, domain.ErrIssueChanged) || !errors.As(err, &changed) || changed.Newer.Body != "old" || put != nil {
+		t.Fatalf("err = %v, PUT %v; want ErrIssueChanged carrying the newer issue and no write", err, put)
 	}
 }

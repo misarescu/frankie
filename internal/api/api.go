@@ -20,6 +20,7 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/webhookreg"
 	"github.com/misarescu/frankie/internal/workflow"
 )
 
@@ -72,8 +73,14 @@ type Server struct {
 	MaxConcurrentIssues int
 	// Router resolves git connections and repositories (M11).
 	Router *router.Router
+	// IssueText overrides Router as where an edited spec is written and
+	// commented (D153); tests set it.
+	IssueText issueTextSource
 	// Secrets encrypts and decrypts git connection credentials at rest (M11).
 	Secrets *secrets.Box
+	// Webhooks keeps connections' webhook secrets and registers their
+	// repositories' webhooks (M12, D155); nil without a credentials key.
+	Webhooks *webhookreg.Registrar
 	// hashPasswordFn overrides auth.HashPassword in unit tests.
 	hashPasswordFn func(string) (string, error)
 }
@@ -132,6 +139,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/connections/{id}", s.requireAuth(domain.RoleAdmin, s.deleteConnection))
 	mux.HandleFunc("POST /api/connections/{id}/test", s.requireAuth(domain.RoleAdmin, s.testConnection))
 	mux.HandleFunc("GET /api/connections/{id}/repositories", s.requireAuth(domain.RoleAdmin, s.listConnectionRepositories))
+	mux.HandleFunc("POST /api/connections/{id}/webhook-secret", s.requireAuth(domain.RoleAdmin, s.rotateWebhookSecret))
+	mux.HandleFunc("POST /api/connections/{id}/webhooks/register", s.requireAuth(domain.RoleAdmin, s.registerWebhooks))
 	mux.HandleFunc("GET /api/repositories", s.requireAuth(domain.RoleAdmin, s.listRepositories))
 	mux.HandleFunc("POST /api/repositories", s.requireAuth(domain.RoleAdmin, s.createRepository))
 	mux.HandleFunc("PATCH /api/repositories/{id}", s.requireAuth(domain.RoleAdmin, s.updateRepository))
@@ -164,5 +173,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/issues/{key}/complete", s.requireAuth(domain.RoleMember, s.completeIssue))
 	mux.HandleFunc("POST /api/issues/{key}/cancel", s.requireAuth(domain.RoleMember, s.cancelIssue))
 	mux.HandleFunc("POST /api/issues/{key}/spec", s.requireAuth(domain.RoleMember, s.decideSpec))
+	mux.HandleFunc("PUT /api/issues/{key}/spec", s.requireAuth(domain.RoleMember, s.editSpec))
 	mux.HandleFunc("POST /api/questions/{id}/answer", s.requireAuth(domain.RoleMember, s.answerQuestion))
 }

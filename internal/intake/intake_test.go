@@ -5,11 +5,15 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/store/storetest"
 )
@@ -99,6 +103,7 @@ func TestPollSyncsTree(t *testing.T) {
 	api, ui := ext(2), ext(3)
 	ui.OpenBlockers = 1
 	solo := ext(4, "factory")
+	solo.UpdatedAt = time.Date(2026, 11, 29, 9, 30, 0, 0, time.UTC)
 	src := &fakeSource{issues: []domain.ExternalIssue{epic, solo},
 		subs: map[int][]domain.ExternalIssue{1: {api, ui}}, blockedBy: map[int][]domain.ExternalIssue{3: {api}}}
 	in := &Intake{Store: s, Source: src, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -117,6 +122,10 @@ func TestPollSyncsTree(t *testing.T) {
 	e, a, u, o := get(epic), get(api), get(ui), get(solo)
 	if e.Type != domain.IssueEpic {
 		t.Errorf("epic type = %s", e.Type)
+	}
+	// D153: a draft keeps the source's updated_at, the precondition of an in-page edit.
+	if o.SourceUpdatedAt == nil || !o.SourceUpdatedAt.Equal(solo.UpdatedAt) {
+		t.Errorf("source_updated_at = %v, want %v", o.SourceUpdatedAt, solo.UpdatedAt)
 	}
 	if a.ParentID == nil || *a.ParentID != e.ID || u.ParentID == nil || *u.ParentID != e.ID {
 		t.Errorf("sub-issue parents = %v, %v; want the epic", a.ParentID, u.ParentID)
@@ -200,4 +209,109 @@ func TestPollSyncsProjectConfig(t *testing.T) {
 	if required() {
 		t.Error("a repo without config still requires approval")
 	}
+}
+
+// repoSource serves each repo's labeled issues; a test changes them while Run polls.
+type repoSource struct {
+	mu     sync.Mutex
+	issues map[string][]domain.ExternalIssue
+}
+
+func (r *repoSource) add(repo string, n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.issues[repo] = append(r.issues[repo], domain.ExternalIssue{Number: n, Title: "issue " + strconv.Itoa(n), Open: true, Author: "mi",
+		Ref: "https://github.com/" + repo + "/issues/" + strconv.Itoa(n), Repo: repo, Labels: []string{"factory"}})
+}
+
+func (r *repoSource) ListLabeledIssues(_ context.Context, repo, _ string) ([]domain.ExternalIssue, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.issues[repo]), nil
+}
+
+func (r *repoSource) SubIssues(context.Context, string, int) ([]domain.ExternalIssue, error) {
+	return nil, nil
+}
+
+func (r *repoSource) BlockedBy(context.Context, string, int) ([]domain.ExternalIssue, error) {
+	return nil, nil
+}
+
+// hasIssue reports whether the project has taken in the issue with the number.
+func hasIssue(s *store.Store, p domain.Project, repo string, n int) bool {
+	_, err := s.GetIssueBySourceRef(context.Background(), p.ID, "https://github.com/"+repo+"/issues/"+strconv.Itoa(n))
+	return err == nil
+}
+
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+// D152, D155: an issue hint syncs the hinted project at once, long before the
+// poll interval, and leaves the other projects to the poll.
+func TestRunSyncsTheHintedProjectBeforeTheInterval(t *testing.T) {
+	s := storetest.New(t)
+	a, err := s.CreateProject(t.Context(), "acme/a", "aa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.CreateProject(t.Context(), "acme/b", "bb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &repoSource{issues: map[string][]domain.ExternalIssue{}}
+	src.add("acme/a", 1)
+	src.add("acme/b", 1)
+	bus := hints.NewBus()
+	in := &Intake{Store: s, Source: src, Label: "factory", Interval: time.Hour, Hints: bus, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Projects: []Project{{ID: a.ID, Repo: "acme/a", BaseBranch: "main"}, {ID: b.ID, Repo: "acme/b", BaseBranch: "main"}}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go in.Run(ctx)
+	eventually(t, "the first poll", func() bool { return hasIssue(s, a, "acme/a", 1) && hasIssue(s, b, "acme/b", 1) })
+
+	src.add("acme/a", 2)
+	src.add("acme/b", 2)
+	bus.Publish(domain.ProviderHint{Repo: "Acme/A", Kind: domain.HintIssue, Number: 2})
+	eventually(t, "the hinted project to sync", func() bool { return hasIssue(s, a, "acme/a", 2) })
+	time.Sleep(200 * time.Millisecond)
+	if hasIssue(s, b, "acme/b", 2) {
+		t.Error("a hint for acme/a synced acme/b too")
+	}
+
+	// A hint for another kind of change does not wake intake.
+	src.add("acme/a", 3)
+	bus.Publish(domain.ProviderHint{Repo: "acme/a", Kind: domain.HintCI, SHA: "abc"})
+	time.Sleep(200 * time.Millisecond)
+	if hasIssue(s, a, "acme/a", 3) {
+		t.Error("a CI hint woke intake")
+	}
+}
+
+// D152: polling still works with no hints.
+func TestRunPollsWithoutHints(t *testing.T) {
+	s := storetest.New(t)
+	p, err := s.CreateProject(t.Context(), "acme/a", "aa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &repoSource{issues: map[string][]domain.ExternalIssue{}}
+	src.add("acme/a", 1)
+	in := &Intake{Store: s, Source: src, Label: "factory", Interval: 50 * time.Millisecond, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Projects: []Project{{ID: p.ID, Repo: "acme/a", BaseBranch: "main"}}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go in.Run(ctx)
+	eventually(t, "the first poll", func() bool { return hasIssue(s, p, "acme/a", 1) })
+	src.add("acme/a", 2)
+	eventually(t, "the next poll", func() bool { return hasIssue(s, p, "acme/a", 2) })
 }

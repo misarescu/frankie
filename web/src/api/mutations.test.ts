@@ -23,6 +23,13 @@ test("an answer refreshes the questions; a spec decision the specs and that issu
   expect(spec).toContainEqual(["issues"]);
 });
 
+test("a spec edit refreshes that issue, the board and the inbox", () => {
+  const k = staleAfter("edit-spec", "gc-88");
+  expect(k).toContainEqual(["issue", "gc-88"]);
+  expect(k).toContainEqual(["issues"]);
+  expect(k).toContainEqual(["specs"]);
+});
+
 test("steer and abort refresh the run", () => {
   expect(staleAfter("steer")).toContainEqual(["run"]);
   expect(staleAfter("abort")).toContainEqual(["run"]);

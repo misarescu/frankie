@@ -307,6 +307,30 @@ temporal:
     limits: { cpu: "1", memory: 512Mi }
 
 # Web UI (React + Bun).
+# Provider webhook receiver (M12, D152, D155): the one internet-facing piece for
+# GitHub and GitLab deliveries. The control plane stays cluster-internal (D147).
+# A delivery only tells Frankie that something changed; polling stays the
+# reconciler, so leaving this off costs latency, not correctness.
+#   Deliveries go to <publicURL>/hooks/<connection id>.
+# With publicURL set, the control plane makes every GitHub and GitLab connection
+# (token auth) have a secret and every repository its webhook, on start and
+# hourly. A GitHub App's webhook is set in the App's settings.
+webhooks:
+  enabled: false
+  # How the internet reaches the receiver, e.g. https://frankie-hooks.example.com
+  # (a Cloudflare Tunnel route to svc/frankie-webhooks:8082, or an Ingress).
+  # Required to register webhooks; needs enabled: true.
+  publicURL: ""
+  port: 8082
+  # NetworkPolicy peers admitted to the receiver's port (Kubernetes
+  # NetworkPolicyPeer entries); nothing else may reach it. With none, nothing
+  # can, so set it when enabling, e.g. the cloudflared namespace on Kapsule:
+  #   - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cloudflared } }
+  ingressFrom: []
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { cpu: 200m, memory: 128Mi }
+
 web:
   # The UI; a preview of the factory runs without it (D131).
   enabled: true

@@ -62,7 +62,7 @@ INSERT INTO git_connections (
   app_id, installation_id, username, encrypted_credential, credential_hint, created_by
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-RETURNING id, name, provider, auth_type, base_url, api_url, app_id, installation_id, username, encrypted_credential, credential_hint, created_by, created_at, updated_at
+RETURNING id, name, provider, auth_type, base_url, api_url, app_id, installation_id, username, encrypted_credential, credential_hint, created_by, created_at, updated_at, webhook_secret_ciphertext
 `
 
 type CreateGitConnectionParams struct {
@@ -111,6 +111,7 @@ func (q *Queries) CreateGitConnection(ctx context.Context, arg CreateGitConnecti
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WebhookSecretCiphertext,
 	)
 	return i, err
 }
@@ -184,7 +185,7 @@ func (q *Queries) DeleteRepository(ctx context.Context, id uuid.UUID) (int64, er
 }
 
 const getGitConnection = `-- name: GetGitConnection :one
-SELECT id, name, provider, auth_type, base_url, api_url, app_id, installation_id, username, encrypted_credential, credential_hint, created_by, created_at, updated_at FROM git_connections WHERE id = $1
+SELECT id, name, provider, auth_type, base_url, api_url, app_id, installation_id, username, encrypted_credential, credential_hint, created_by, created_at, updated_at, webhook_secret_ciphertext FROM git_connections WHERE id = $1
 `
 
 func (q *Queries) GetGitConnection(ctx context.Context, id uuid.UUID) (GitConnection, error) {
@@ -205,12 +206,13 @@ func (q *Queries) GetGitConnection(ctx context.Context, id uuid.UUID) (GitConnec
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WebhookSecretCiphertext,
 	)
 	return i, err
 }
 
 const getGitConnectionByName = `-- name: GetGitConnectionByName :one
-SELECT id, name, provider, auth_type, base_url, api_url, app_id, installation_id, username, encrypted_credential, credential_hint, created_by, created_at, updated_at FROM git_connections WHERE name = $1
+SELECT id, name, provider, auth_type, base_url, api_url, app_id, installation_id, username, encrypted_credential, credential_hint, created_by, created_at, updated_at, webhook_secret_ciphertext FROM git_connections WHERE name = $1
 `
 
 func (q *Queries) GetGitConnectionByName(ctx context.Context, name string) (GitConnection, error) {
@@ -231,6 +233,7 @@ func (q *Queries) GetGitConnectionByName(ctx context.Context, name string) (GitC
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WebhookSecretCiphertext,
 	)
 	return i, err
 }
@@ -405,7 +408,7 @@ func (q *Queries) ListActiveProjectRepositories(ctx context.Context) ([]ListActi
 
 const listGitConnections = `-- name: ListGitConnections :many
 SELECT
-  c.id, c.name, c.provider, c.auth_type, c.base_url, c.api_url, c.app_id, c.installation_id, c.username, c.encrypted_credential, c.credential_hint, c.created_by, c.created_at, c.updated_at,
+  c.id, c.name, c.provider, c.auth_type, c.base_url, c.api_url, c.app_id, c.installation_id, c.username, c.encrypted_credential, c.credential_hint, c.created_by, c.created_at, c.updated_at, c.webhook_secret_ciphertext,
   count(r.id)::integer AS repository_count
 FROM git_connections c
 LEFT JOIN repositories r ON r.connection_id = c.id
@@ -414,21 +417,22 @@ ORDER BY c.created_at ASC, c.id ASC
 `
 
 type ListGitConnectionsRow struct {
-	ID                  uuid.UUID
-	Name                string
-	Provider            string
-	AuthType            string
-	BaseUrl             string
-	ApiUrl              string
-	AppID               *int64
-	InstallationID      *int64
-	Username            string
-	EncryptedCredential []byte
-	CredentialHint      string
-	CreatedBy           string
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
-	RepositoryCount     int32
+	ID                      uuid.UUID
+	Name                    string
+	Provider                string
+	AuthType                string
+	BaseUrl                 string
+	ApiUrl                  string
+	AppID                   *int64
+	InstallationID          *int64
+	Username                string
+	EncryptedCredential     []byte
+	CredentialHint          string
+	CreatedBy               string
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+	WebhookSecretCiphertext []byte
+	RepositoryCount         int32
 }
 
 func (q *Queries) ListGitConnections(ctx context.Context) ([]ListGitConnectionsRow, error) {
@@ -455,6 +459,7 @@ func (q *Queries) ListGitConnections(ctx context.Context) ([]ListGitConnectionsR
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.WebhookSecretCiphertext,
 			&i.RepositoryCount,
 		); err != nil {
 			return nil, err
@@ -592,7 +597,7 @@ SET
   credential_hint = $9,
   updated_at = now()
 WHERE id = $1
-RETURNING id, name, provider, auth_type, base_url, api_url, app_id, installation_id, username, encrypted_credential, credential_hint, created_by, created_at, updated_at
+RETURNING id, name, provider, auth_type, base_url, api_url, app_id, installation_id, username, encrypted_credential, credential_hint, created_by, created_at, updated_at, webhook_secret_ciphertext
 `
 
 type UpdateGitConnectionParams struct {
@@ -635,6 +640,7 @@ func (q *Queries) UpdateGitConnection(ctx context.Context, arg UpdateGitConnecti
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WebhookSecretCiphertext,
 	)
 	return i, err
 }

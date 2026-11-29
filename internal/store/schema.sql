@@ -60,6 +60,9 @@ CREATE TABLE issues (
   -- When the provider issue was closed to match (D71); null while that is
   -- still to do for an issue a person closed.
   source_closed_at    timestamptz,
+  -- The provider issue's own updated_at as of the last sync or edit of a draft
+  -- (D153, D157): the precondition of writing a draft's body back to the provider.
+  source_updated_at   timestamptz,
   created_at          timestamptz NOT NULL DEFAULT now(),
   updated_at          timestamptz NOT NULL DEFAULT now(),
   -- An external issue (e.g. a GitHub issue URL) syncs into at most one Issue per project.
@@ -68,6 +71,21 @@ CREATE TABLE issues (
 );
 
 CREATE INDEX issues_parent_id_idx ON issues (parent_id);
+
+-- Each in-page edit of an issue's spec (D153, D157), listed in its Activity with
+-- the signed-in person. kind says whose text changed: the provider's body of a
+-- draft ('source'), the refiner's proposal ('proposal') or Frankie's copy ('copy').
+CREATE TABLE issue_spec_edits (
+  id         uuid        PRIMARY KEY,
+  issue_id   uuid        NOT NULL REFERENCES issues (id),
+  kind       text        NOT NULL CHECK (kind IN ('source', 'proposal', 'copy')),
+  edited_by  text        NOT NULL,
+  -- What else happened, e.g. that the provider comment failed.
+  note       text        NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX issue_spec_edits_issue_idx ON issue_spec_edits (issue_id, created_at);
 
 -- The dependency DAG (D57): issue_id waits for depends_on_id. Both are in the same
 -- project, and the store rejects edges that close a cycle (counting the hierarchy).
@@ -425,6 +443,8 @@ CREATE TABLE git_connections (
   created_by           text        NOT NULL DEFAULT '',
   created_at           timestamptz NOT NULL DEFAULT now(),
   updated_at           timestamptz NOT NULL DEFAULT now(),
+  -- Encrypted like encrypted_credential; NULL until a webhook secret is set (D155).
+  webhook_secret_ciphertext bytea,
   CONSTRAINT git_connections_auth_check CHECK (
     (auth_type = 'github_app' AND provider = 'github' AND app_id IS NOT NULL AND app_id > 0 AND installation_id IS NOT NULL AND installation_id > 0)
     OR (auth_type = 'token' AND app_id IS NULL AND installation_id IS NULL)
@@ -456,6 +476,42 @@ CREATE TABLE project_repositories (
 
 CREATE UNIQUE INDEX project_repositories_one_primary_idx ON project_repositories (project_id) WHERE is_primary;
 CREATE INDEX project_repositories_repository_id_idx ON project_repositories (repository_id);
+
+-- Provider webhook deliveries (M12, D152, D155). The receiver records each
+-- accepted delivery so a replay is dropped, and one hint per change it reports.
+-- A hint only says that something changed: Frankie reads the state through the
+-- paths it already polls. Deliveries are pruned after 7 days, hints after a day.
+CREATE TABLE webhook_deliveries (
+  provider      text        NOT NULL,
+  delivery_id   text        NOT NULL,
+  connection_id uuid        NOT NULL REFERENCES git_connections (id) ON DELETE CASCADE,
+  received_at   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (provider, delivery_id)
+);
+
+CREATE INDEX webhook_deliveries_received_at_idx ON webhook_deliveries (received_at);
+
+CREATE TABLE provider_hints (
+  id            bigserial   PRIMARY KEY,
+  connection_id uuid        NOT NULL REFERENCES git_connections (id) ON DELETE CASCADE,
+  repo          text        NOT NULL,
+  kind          text        NOT NULL CHECK (kind IN ('issue', 'change_request', 'ci')),
+  number        integer,
+  sha           text,
+  received_at   timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX provider_hints_received_at_idx ON provider_hints (received_at);
+
+-- What the last attempt to register a repository's webhook on the provider did
+-- (D155), shown in Settings > Connections.
+CREATE TABLE repository_webhooks (
+  repository_id uuid        PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
+  status        text        NOT NULL CHECK (status IN ('registered', 'error')),
+  hook_id       text        NOT NULL DEFAULT '',
+  message       text        NOT NULL DEFAULT '',
+  checked_at    timestamptz NOT NULL DEFAULT now()
+);
 
 -- One-time startup seeds (e.g. migrating Helm controlPlane.repos once in M11).
 CREATE TABLE bootstrap_markers (

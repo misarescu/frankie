@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -29,6 +30,9 @@ type SourceIssue struct {
 	Status domain.IssueStatus
 	// FileHints are the paths the source's text names (D63); they follow the text.
 	FileHints []string
+	// UpdatedAt is the source issue's updated_at (zero when the source gives
+	// none); a draft keeps it as the precondition of an in-page edit (D153).
+	UpdatedAt time.Time
 }
 
 // SyncResult reports what SyncIssues did.
@@ -152,6 +156,10 @@ func upsertSourceIssue(ctx context.Context, q *db.Queries, projectID uuid.UUID, 
 	if err = mapErr("get issue by source ref", err); errors.Is(err, ErrNotFound) {
 		row, err = createIssue(ctx, q, NewIssue{ProjectID: projectID, Type: in.Type, Title: in.Title, Spec: in.Spec,
 			Status: in.Status, SourceRef: in.Ref, Labels: in.Labels, CreatedBy: in.CreatedBy, FileHints: in.FileHints})
+		if err == nil && !in.UpdatedAt.IsZero() {
+			row.SourceUpdatedAt = &in.UpdatedAt
+			err = mapErr("set source updated at", q.SetIssueSourceUpdatedAt(ctx, db.SetIssueSourceUpdatedAtParams{ID: row.ID, SourceUpdatedAt: row.SourceUpdatedAt}))
+		}
 		return row, err == nil, "", err
 	}
 	if err != nil || row.Status != string(domain.IssueDraft) {
@@ -173,10 +181,20 @@ func upsertSourceIssue(ctx context.Context, q *db.Queries, projectID uuid.UUID, 
 	}
 	if row.Title == in.Title && row.Spec == in.Spec && slices.Equal(row.Labels, nonNil(in.Labels)) && row.Type == string(typ) &&
 		slices.Equal(row.FileHints, nonNil(in.FileHints)) {
-		return row, false, warn, nil
+		if !in.UpdatedAt.IsZero() && (row.SourceUpdatedAt == nil || !row.SourceUpdatedAt.Equal(in.UpdatedAt)) {
+			// Only the source's clock moved (a comment, a label elsewhere): keep the
+			// edit precondition current without touching the draft.
+			row.SourceUpdatedAt = &in.UpdatedAt
+			err = mapErr("set source updated at", q.SetIssueSourceUpdatedAt(ctx, db.SetIssueSourceUpdatedAtParams{ID: row.ID, SourceUpdatedAt: row.SourceUpdatedAt}))
+		}
+		return row, false, warn, err
+	}
+	var at *time.Time
+	if !in.UpdatedAt.IsZero() {
+		at = &in.UpdatedAt
 	}
 	row, err = q.UpdateDraftIssueFromSource(ctx, db.UpdateDraftIssueFromSourceParams{ID: row.ID, Title: in.Title, Spec: in.Spec,
-		Labels: nonNil(in.Labels), Type: string(typ), FileHints: nonNil(in.FileHints)})
+		Labels: nonNil(in.Labels), Type: string(typ), FileHints: nonNil(in.FileHints), SourceUpdatedAt: at})
 	return row, false, warn, mapErr("update issue from source", err)
 }
 

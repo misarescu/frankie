@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { changeText, cleanupSentence, parseCleanupDays, putProjectSettings, stateLabel, stateTone } from "./flags";
+import { canResume, changeText, cleanupSentence, parseCleanupDays, putProjectSettings, resumeFlagRollout, rolloutProgress, rolloutStatus, type RolloutStatus, stateLabel, stateTone, stepLabel, type Flag } from "./flags";
 
 test("M13 D159: a flag's rollout reads as who sees the feature", () => {
   expect(stateLabel({ state: "off", percentage: 0 })).toBe("Off");
@@ -50,4 +50,56 @@ test("M13 D154: a refused save says why", async () => {
   await expect(putProjectSettings(fetchFn, "gc", 400)).rejects.toThrow("flagCleanupDays must be between 0 and 365");
   const forbidden = async () => new Response("", { status: 403 });
   await expect(putProjectSettings(forbidden, "gc", 3)).rejects.toThrow("status 403");
+});
+
+// M13 D161: a flag's rollout, from the steps its API row carries.
+const steps: Flag["steps"] = [
+  { name: "internal", approval: true },
+  { name: "test-pool", approval: false },
+  { name: "percentage", percentage: 25, approval: true },
+  { name: "full", approval: true },
+];
+const rollout = (f: Partial<Flag>) => ({ steps, next_step: 0, ...f });
+const openGate = { step_run_id: "s", run_id: "r", step: "percentage-25", expires_at: "2026-12-01T00:00:00Z" };
+
+test("M13 D161: a step reads as who it opens the flag to", () => {
+  expect(steps.map(stepLabel)).toEqual(["Internal users", "Test pool", "25%", "Everyone"]);
+});
+
+test("M13 D161: the progress row marks the steps reached, the one waited at and the ones after", () => {
+  const row = (f: Partial<Flag>) => rolloutProgress(rollout(f)).map((p) => p.status);
+  expect(row({})).toEqual(["next", "later", "later", "later"]);
+  expect(row({ next_step: 2 })).toEqual(["done", "done", "next", "later"]);
+  expect(row({ next_step: 2, rolling: true, gate: openGate })).toEqual(["done", "done", "waiting", "later"]);
+  expect(row({ next_step: 4 })).toEqual(["done", "done", "done", "done"]);
+  expect(rolloutProgress(rollout({})).map((p) => p.approval)).toEqual([true, false, true, true]);
+  expect(rolloutProgress({ steps: [], next_step: 0 })).toEqual([]);
+});
+
+test("M13 D161: a rollout is idle, running, waiting at a gate, held or done; a member resumes a held or idle one", () => {
+  const cases: [Partial<Flag>, RolloutStatus, boolean][] = [
+    [{}, "idle", true],
+    [{ held_reason: "step internal: rejected by ana" }, "held", true],
+    [{ rolling: true }, "running", false],
+    [{ rolling: true, gate: openGate }, "waiting", false],
+    [{ next_step: 4 }, "done", false],
+    [{ steps: [] }, "none", false],
+  ];
+  for (const [f, status, resumable] of cases) {
+    expect(rolloutStatus(rollout(f))).toBe(status);
+    expect(canResume(rollout(f))).toBe(resumable);
+  }
+});
+
+test("M13 D161: resuming posts to the flag's rollout and says why it was refused", async () => {
+  const seen: { url: string; init?: RequestInit }[] = [];
+  const ok = async (url: string, init?: RequestInit) => { seen.push({ url, init }); return new Response(JSON.stringify({ from: 2 }), { status: 202 }); };
+  await resumeFlagRollout(ok, "gc", "new-ui");
+  expect(seen[0]!.url).toBe("/api/projects/gc/flags/new-ui/rollout");
+  expect(seen[0]!.init?.method).toBe("POST");
+
+  const refused = async () => new Response("a rollout of the flag is running\n", { status: 409 });
+  await expect(resumeFlagRollout(refused, "gc", "new-ui")).rejects.toThrow("a rollout of the flag is running");
+  const bare = async () => new Response("", { status: 403 });
+  await expect(resumeFlagRollout(bare, "gc", "new-ui")).rejects.toThrow("status 403");
 });

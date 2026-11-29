@@ -8,6 +8,23 @@ type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export type RolloutState = "off" | "internal" | "test_pool" | "percentage" | "full";
 
+// One step of a flag's rollout, from the stage it was introduced at (D161).
+export type FlagStep = {
+  name: "internal" | "test-pool" | "percentage" | "full";
+  percentage?: number;
+  // A person approves the step in the inbox before it moves the flag.
+  approval: boolean;
+};
+
+// The human gate a flag's rollout waits at; it is decided in the approvals inbox.
+export type FlagGate = {
+  step_run_id: string;
+  run_id: string;
+  // The step the gate asks about: internal, test-pool, percentage-25, full.
+  step: string;
+  expires_at: string;
+};
+
 export type Flag = {
   key: string;
   issue_key: string;
@@ -21,6 +38,12 @@ export type Flag = {
   held_reason?: string;
   created_at: string;
   updated_at: string;
+  steps: FlagStep[];
+  // The index of the first step the flag has not reached; steps.length at full.
+  next_step: number;
+  // A rollout of the flag runs: it waits at the gate or moves the flag.
+  rolling?: boolean;
+  gate?: FlagGate;
 };
 
 export type Flags = {
@@ -57,6 +80,58 @@ export function stateTone(state: RolloutState): BadgeTone {
     case "full": return "ok";
     default: return "primary";
   }
+}
+
+// stepLabel is how a rollout step reads: who it opens the flag to.
+export function stepLabel(s: Pick<FlagStep, "name" | "percentage">): string {
+  switch (s.name) {
+    case "internal": return "Internal users";
+    case "test-pool": return "Test pool";
+    case "percentage": return `${s.percentage}%`;
+    case "full": return "Everyone";
+  }
+}
+
+export type StepProgress = { label: string; approval: boolean; status: "done" | "waiting" | "next" | "later" };
+
+// rolloutProgress lays a flag's steps out as a progress row: the steps it has
+// reached, the one its rollout waits at (waiting, when it has a gate open) or
+// moves it to (next), and the ones after.
+export function rolloutProgress(f: Pick<Flag, "steps" | "next_step" | "gate" | "rolling">): StepProgress[] {
+  return f.steps.map((s, i) => ({
+    label: stepLabel(s),
+    approval: s.approval,
+    status: i < f.next_step ? "done" : i > f.next_step ? "later" : f.gate && f.rolling ? "waiting" : "next",
+  }));
+}
+
+export type RolloutStatus = "none" | "done" | "waiting" | "running" | "held" | "idle";
+
+// rolloutStatus says where a flag's rollout stands: none (no stage kept with
+// the flag), done (at the last step), waiting (a gate is open), running, held
+// (stopped with a reason, until a member resumes it) or idle (not started).
+export function rolloutStatus(f: Pick<Flag, "steps" | "next_step" | "gate" | "rolling" | "held_reason">): RolloutStatus {
+  if (f.steps.length === 0) return "none";
+  if (f.next_step >= f.steps.length) return "done";
+  if (f.gate) return "waiting";
+  if (f.rolling) return "running";
+  return f.held_reason ? "held" : "idle";
+}
+
+// canResume: a member may start the rollout again: it is held or never began.
+export const canResume = (f: Pick<Flag, "steps" | "next_step" | "gate" | "rolling" | "held_reason">): boolean => {
+  const s = rolloutStatus(f);
+  return s === "held" || s === "idle";
+};
+
+// resumeFlagRollout starts a flag's rollout again, at the step after where the
+// flag stands (D161); the control plane answers 409 while a rollout runs.
+export async function resumeFlagRollout(fetchFn: Fetch, project: string, key: string): Promise<void> {
+  const r = await fetchFn(`/api/projects/${encodeURIComponent(project)}/flags/${encodeURIComponent(key)}/rollout`, {
+    method: "POST",
+    credentials: "same-origin",
+  });
+  if (r.status !== 202) throw new Error((await r.text()).trim() || `status ${r.status}`);
 }
 
 // parseCleanupDays reads the settings field: a whole number from 0 to 365.

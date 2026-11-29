@@ -1,22 +1,30 @@
 import { useQuery } from "@tanstack/react-query";
-import { FlagIcon } from "lucide-react";
-import { flagsQuery } from "@/api/queries";
+import { FlagIcon, UserCheckIcon } from "lucide-react";
+import { useResumeFlagRollout } from "@/api/mutations";
+import { flagsQuery, meQuery } from "@/api/queries";
+import { AppLink } from "@/components/app/AppLink";
+import { canOperate } from "@/auth";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { IssueLink } from "@/components/app/IssueLink";
 import { PageHeader } from "@/components/app/PageHeader";
 import { useProject } from "@/components/app/project";
-import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
+import { EmptyState, ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { projectCrumb } from "@/crumbs";
 import { ago, formatWhen } from "@/format";
-import { stateLabel, stateTone, type Flag } from "@/flags";
+import { canResume, rolloutProgress, rolloutStatus, stateLabel, stateTone, type Flag, type StepProgress } from "@/flags";
+import { flagStepWords } from "@/inbox";
+import { paths } from "@/paths";
 
 // FlagsPage lists a project's feature flags (D159): who sees each feature,
 // the issue that named it and, once it reaches everyone, since when, which
-// starts its cleanup clock (D154).
+// starts its cleanup clock (D154). Each flag shows its rollout (D161): the
+// steps it moves through, the gate it waits at, why it is held and, for a
+// member, a button to resume it.
 export function FlagsPage() {
   const project = useProject();
   useCrumbs([projectCrumb(project), { label: "Flags" }]);
@@ -41,9 +49,9 @@ export function FlagsPage() {
         </EmptyState>
       ) : (
         <>
-          <FlagsTable flags={list} />
+          <FlagsTable flags={list} project={project.key_prefix} />
           <ul className="space-y-3 md:hidden">
-            {list.map((f) => <li key={f.key}><FlagCard flag={f} /></li>)}
+            {list.map((f) => <li key={f.key}><FlagCard flag={f} project={project.key_prefix} /></li>)}
           </ul>
         </>
       )}
@@ -51,11 +59,48 @@ export function FlagsPage() {
   );
 }
 
-function State({ flag }: { flag: Flag }) {
+const stepTone: Record<StepProgress["status"], BadgeTone> = { done: "ok", waiting: "warn", next: "primary", later: "neutral" };
+const stepWord: Record<StepProgress["status"], string> = { done: "reached", waiting: "waiting for approval", next: "next", later: "later" };
+
+// Rollout is a flag's state and how its rollout stands: its steps as a progress
+// row, the gate it waits at (decided in the inbox), why it is held, and the
+// member's button to resume it (D161).
+function Rollout({ flag, project }: { flag: Flag; project: string }) {
+  const me = useQuery(meQuery());
+  const resume = useResumeFlagRollout();
+  const status = rolloutStatus(flag);
+  const progress = rolloutProgress(flag);
   return (
-    <div className="space-y-1">
+    <div className="space-y-2">
       <Badge tone={stateTone(flag.state)}>{stateLabel(flag)}</Badge>
+      {progress.length > 0 && (
+        <ol aria-label={`Rollout steps of ${flag.key}`} className="flex flex-wrap items-center gap-1">
+          {progress.map((p, i) => (
+            <li key={i}>
+              <Badge tone={stepTone[p.status]} title={`${p.label}: ${stepWord[p.status]}${p.approval ? ", a person approves it" : ""}`}
+                aria-label={`${p.label}: ${stepWord[p.status]}`}>
+                {p.approval && <UserCheckIcon className="size-3" aria-hidden />}{p.label}
+              </Badge>
+            </li>
+          ))}
+        </ol>
+      )}
+      {flag.gate && (
+        <div className="text-xs">
+          <span className="text-warn">Waiting for a person to approve the rollout to {flagStepWords(flag.gate.step)}. </span>
+          <AppLink href={paths.approvals("gate")} className="text-primary hover:underline">Approve in the inbox</AppLink>
+        </div>
+      )}
+      {status === "running" && <div className="text-xs text-muted-fg">The rollout is moving the flag.</div>}
       {flag.held_reason && <div className="text-xs text-warn [overflow-wrap:anywhere]">Held: {flag.held_reason}</div>}
+      {canResume(flag) && canOperate(me.data?.role) && (
+        <div>
+          <Button size="sm" variant="outline" disabled={resume.isPending} onClick={() => resume.mutate({ project, key: flag.key })}>
+            {resume.isPending ? "Starting…" : status === "held" ? "Resume rollout" : "Start rollout"}
+          </Button>
+          <WriteError error={resume.error} what="resume the rollout" className="mt-1" />
+        </div>
+      )}
     </div>
   );
 }
@@ -70,7 +115,7 @@ function AtFull({ flag }: { flag: Flag }) {
   );
 }
 
-function FlagsTable({ flags }: { flags: Flag[] }) {
+function FlagsTable({ flags, project }: { flags: Flag[]; project: string }) {
   return (
     <Card className="hidden overflow-hidden md:block">
       <Table>
@@ -86,7 +131,7 @@ function FlagsTable({ flags }: { flags: Flag[] }) {
           {flags.map((f) => (
             <TableRow key={f.key}>
               <TableCell className="align-top"><span className="mono font-medium">{f.key}</span></TableCell>
-              <TableCell className="align-top whitespace-normal"><State flag={f} /></TableCell>
+              <TableCell className="align-top whitespace-normal"><Rollout flag={f} project={project} /></TableCell>
               <TableCell className="align-top whitespace-normal"><IssueLink issueKey={f.issue_key} title={f.issue_title} className="font-semibold [overflow-wrap:anywhere]" /></TableCell>
               <TableCell className="align-top whitespace-nowrap"><AtFull flag={f} /></TableCell>
             </TableRow>
@@ -98,14 +143,13 @@ function FlagsTable({ flags }: { flags: Flag[] }) {
 }
 
 // FlagCard is a flag at phone width, where the table does not fit.
-function FlagCard({ flag: f }: { flag: Flag }) {
+function FlagCard({ flag: f, project }: { flag: Flag; project: string }) {
   return (
     <Card className="space-y-2 px-4 py-3 text-[13px]">
       <div className="flex items-start justify-between gap-2">
         <span className="mono font-medium [overflow-wrap:anywhere]">{f.key}</span>
-        <Badge tone={stateTone(f.state)}>{stateLabel(f)}</Badge>
       </div>
-      {f.held_reason && <div className="text-xs text-warn [overflow-wrap:anywhere]">Held: {f.held_reason}</div>}
+      <Rollout flag={f} project={project} />
       <IssueLink issueKey={f.issue_key} title={f.issue_title} className="font-semibold [overflow-wrap:anywhere]" />
       <div className="text-xs text-muted-fg">At everyone since: <AtFull flag={f} /></div>
     </Card>

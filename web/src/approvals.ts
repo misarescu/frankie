@@ -13,6 +13,8 @@ export type Approval = {
   created_at: string;
   // The gate before a merge also takes "request-changes" (D92).
   can_request_changes?: boolean;
+  // The key prefix of the project whose flag a rollout gate is about (D161); only on those.
+  flag_project?: string;
 };
 
 export type Decision = "approve" | "reject" | "request-changes";

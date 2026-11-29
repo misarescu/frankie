@@ -14,6 +14,7 @@ package workflow
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -592,14 +593,23 @@ type releaseStub struct {
 	// step run ID of each gate opened.
 	gated bool
 	gates chan string
+	// flags gives staging a flag driver and the release the flag new-ui
+	// (D162); failFlagState is the flag state whose verification fails.
+	flags         bool
+	failFlagState string
 }
 
 func (s *releaseStub) PrepareRelease(_ context.Context, req activities.PrepareReleaseRequest) (activities.ReleasePlan, error) {
-	return activities.ReleasePlan{ReleaseID: "0198f2a4-5555-7000-8000-" + req.SHA[:12], Status: domain.ReleaseInProgress, Issues: []string{"gc-1"}, Agent: s.agent,
+	plan := activities.ReleasePlan{ReleaseID: "0198f2a4-5555-7000-8000-" + req.SHA[:12], Status: domain.ReleaseInProgress, Issues: []string{"gc-1"}, Agent: s.agent,
 		Stages: []activities.ReleaseStage{
 			{Name: "staging", Driver: "flux", Config: []byte(`{"path":"apps/goodreads/staging"}`), URL: "https://goodreads-stg.example.ts.net", Verify: "e2e-suite", Rollback: true},
 			{Name: "production", Driver: "flux", Config: []byte(`{"path":"apps/goodreads/production"}`), Rollback: true, Gate: map[bool]string{true: config.GateHuman}[s.gated]},
-		}}, nil
+		}}
+	if s.flags {
+		plan.Flags = []string{"new-ui"}
+		plan.Stages[0].Flags = &activities.ReleaseStageFlags{Driver: "flagd", Config: []byte(`{"path":"apps/goodreads/staging/flags.json"}`), Keys: plan.Flags}
+	}
+	return plan, nil
 }
 
 func (s *releaseStub) OpenReleaseGate(context.Context, activities.ReleaseGateRequest) (string, error) {
@@ -621,7 +631,29 @@ func (s *releaseStub) AwaitStage(context.Context, activities.StageRequest) (acti
 	return activities.StageStatus{Ready: true}, nil
 }
 
+// The flag Activities of a stage verified in both flag states (D162).
+
+func (s *releaseStub) PublishStageFlags(context.Context, activities.StageRequest) (json.RawMessage, error) {
+	return json.RawMessage(`{"flags":{"new-ui":{"revision":"off"}}}`), nil
+}
+
+func (s *releaseStub) PromoteStageFlags(context.Context, activities.StageRequest) (json.RawMessage, error) {
+	return json.RawMessage(`{"flags":{"new-ui":{"revision":"full"}}}`), nil
+}
+
+func (s *releaseStub) AwaitStageFlags(context.Context, activities.StageRequest) (activities.StageStatus, error) {
+	return activities.StageStatus{Ready: true}, nil
+}
+
+func (s *releaseStub) RollbackStageFlags(context.Context, activities.StageRequest) (json.RawMessage, error) {
+	return json.RawMessage(`{}`), nil
+}
+
 func (s *releaseStub) VerifyStage(_ context.Context, req activities.StageRequest) (activities.Verification, error) {
+	if s.flags && req.FlagState != "" && req.FlagState == s.failFlagState {
+		return activities.Verification{Summary: "1 of 12 tests failed: Books/new-ui",
+			Failures: []activities.TestFailure{{Test: "Books/new-ui", IssueKeys: []string{"gc-1"}, Message: "expected the new UI"}}}, nil
+	}
 	if s.failVerify && req.Stage.Name == "staging" {
 		return activities.Verification{Summary: "1 of 12 tests failed: Books/search",
 			Failures: []activities.TestFailure{{Test: "Books/search", IssueKeys: []string{"gc-1"}, Message: "expected 200, got 500"}}}, nil
@@ -714,6 +746,10 @@ func TestRecordReleaseHistories(t *testing.T) {
 		{"release_agent_analysis.json", &releaseStub{agent: true, failVerify: true}, nil},
 		// release-stage-gate version (D139): production waits for a person.
 		{"release_gate_approved.json", &releaseStub{gated: true, gates: make(chan string, 1)}, nil},
+		// flag-states version (D162): staging verified with the flags off and
+		// on; and the flags failing the suite once on.
+		{"release_flag_states.json", &releaseStub{flags: true}, nil},
+		{"release_flag_states_failed.json", &releaseStub{flags: true, failFlagState: "on"}, nil},
 	} {
 		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != rec.file {
 			continue

@@ -39,7 +39,7 @@ Preconditions: fresh launch, doctor clean, name and token set (`setup` block in 
 ## Gotchas
 
 - The start panel can say `Starting on the scheduler's next pass` for a startable issue, but no scheduler runs here, so nothing starts: the proof of a start request is the `requested` marker and the `start_requested_*` columns, not a run appearing. A real start (a run appearing, status `running`) is unverified without Temporal.
-- Link and checkbox names are prefixes: `vfy-1` also matches `vfy-10`..`vfy-18`. Use `--exact` on `select vfy-1` and pick keys that are not a prefix of another (`vfy-4`, `vfy-6`).
+- Link and checkbox names are prefixes: `vfy-1` also matches `vfy-10`..`vfy-20`. Use `--exact` on `select vfy-1` and pick keys that are not a prefix of another (`vfy-4`, `vfy-6`).
 - `Show finished` lives in the list's card; the `Dependencies` view has no toggle of its own, so tick it in the list first (or open `?view=graph&finished=1`).
 - Without a name a start succeeds but is recorded as `web`. Set both name and token first.
 - The seed's `maxConcurrentIssues` is 5 and several issues are already running; if you see `no free slot`, the config was changed.

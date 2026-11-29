@@ -1,0 +1,307 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/google/uuid"
+	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/converter"
+
+	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/workflow"
+)
+
+const queueRepo = "acme/widgets"
+
+type fakeQueue struct {
+	view workflow.QueueView
+	err  error
+}
+
+func (q fakeQueue) QueryWorkflowWithOptions(_ context.Context, req *client.QueryWorkflowWithOptionsRequest) (*client.QueryWorkflowWithOptionsResponse, error) {
+	if q.err != nil {
+		return nil, q.err
+	}
+	if req.WorkflowID != "merge-queue/"+queueRepo || req.QueryType != workflow.MergeQueueQuery {
+		return nil, errors.New("unexpected query " + req.WorkflowID + " " + req.QueryType)
+	}
+	p, err := converter.GetDefaultDataConverter().ToPayloads(q.view)
+	if err != nil {
+		return nil, err
+	}
+	return &client.QueryWorkflowWithOptionsResponse{QueryResult: client.NewValue(p)}, nil
+}
+
+type fakeChecks struct {
+	status domain.CommitStatus
+	err    error
+	sha    string
+}
+
+func (c *fakeChecks) CommitStatus(_ context.Context, repo, sha string) (domain.CommitStatus, error) {
+	c.sha = sha
+	if repo != queueRepo {
+		return domain.CommitStatus{}, errors.New("unexpected repo " + repo)
+	}
+	return c.status, c.err
+}
+
+// queuedIssue records an issue of acme/widgets waiting in its merge queue with
+// an open change request and the enqueue step, and returns what the queue's
+// query reports for it.
+func queuedIssue(t *testing.T, st *store.Store, projectID uuid.UUID, title string, number int) (workflow.QueueViewEntry, domain.StepRun) {
+	t.Helper()
+	ctx := t.Context()
+	is, err := st.CreateIssue(ctx, store.NewIssue{ProjectID: projectID, Type: domain.IssueTask, Title: title, Status: domain.IssueQueued, CreatedBy: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := st.CreateRun(ctx, store.NewRun{IssueID: is.ID, WorkflowSnapshot: []byte(`{}`), WorkflowVersion: "1", TemporalWorkflowID: "issue-" + is.Key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpsertChangeRequest(ctx, store.NewChangeRequest{IssueID: is.ID, RunID: run.ID, Repo: queueRepo, Number: number,
+		ProviderRef: "https://github.com/acme/widgets/pull/" + string(rune('0'+number)), Branch: "agent/" + is.Key + "/x", HeadSHA: "sha-" + is.Key}); err != nil {
+		t.Fatal(err)
+	}
+	enq, err := st.CreateStepRun(ctx, store.NewStepRun{RunID: run.ID, StepID: "enqueue", Attempt: 1, Kind: domain.StepAction})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return workflow.QueueViewEntry{IssueKey: is.Key, WorkflowID: "issue-" + is.Key, RunID: run.ID.String(), StepID: "enqueue", Attempt: 1,
+		Number: number, Branch: "agent/" + is.Key + "/x", HeadSHA: "sha-" + is.Key}, enq
+}
+
+// queueStep records a queue step of run in status running or succeeded.
+func queueStep(t *testing.T, st *store.Store, entry workflow.QueueViewEntry, suffix string, kind domain.StepKind, attempt int, done bool) domain.StepRun {
+	t.Helper()
+	ctx := t.Context()
+	run, err := uuid.Parse(entry.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sr, err := st.CreateStepRun(ctx, store.NewStepRun{RunID: run, StepID: entry.StepID + suffix, Attempt: attempt, Kind: kind})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sr, err = st.TransitionStepRun(ctx, sr.ID, domain.ExecPending, domain.ExecRunning); err != nil {
+		t.Fatal(err)
+	}
+	if done {
+		if sr, err = st.TransitionStepRun(ctx, sr.ID, domain.ExecRunning, domain.ExecSucceeded); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return sr
+}
+
+// queueServer serves the API over st with the queue's sources.
+func queueServer(t *testing.T, st *store.Store, queries workflow.QueueQuerier, checks CommitStatuser) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	(&Server{Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Queries: queries, Checks: checks}).Register(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// queueProject creates the repository acme/widgets and its project (wdg).
+func queueProject(t *testing.T, st *store.Store) domain.Project {
+	t.Helper()
+	conn, err := st.CreateGitConnection(t.Context(), store.NewGitConnection{Name: "GitHub", Provider: domain.GitProviderGitHub,
+		AuthType: domain.AuthTypeToken, EncryptedCredential: []byte("enc"), CredentialHint: "ghp_...abcd"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateRepositoryWithProject(t.Context(), store.NewRepository{ConnectionID: conn.ID, FullName: queueRepo, BaseBranch: "main",
+		ProjectKeyPrefix: "wdg"}); err != nil {
+		t.Fatal(err)
+	}
+	projects, err := st.ListProjects(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range projects {
+		if p.KeyPrefix == "wdg" {
+			return p
+		}
+	}
+	t.Fatal("no project wdg")
+	return domain.Project{}
+}
+
+// D156: each entry is the issue, its change request, its position, and what
+// the queue is doing with it or waiting on, since when.
+func TestGetMergeQueue(t *testing.T) {
+	st, _, _, _ := testServer(t)
+	p := queueProject(t, st)
+	first, _ := queuedIssue(t, st, p.ID, "Add search", 1)
+	second, enq2 := queuedIssue(t, st, p.ID, "Fix login", 2)
+	queueStep(t, st, first, "-update", domain.StepAction, 1, true)
+	queueStep(t, st, first, "-checks", domain.StepGate, 1, true)
+	ci := queueStep(t, st, first, "-ci", domain.StepGate, 1, false)
+	if _, err := st.SetStepRunCommit(t.Context(), ci.ID, "updated-sha"); err != nil {
+		t.Fatal(err)
+	}
+	checks := &fakeChecks{status: domain.CommitStatus{State: domain.CheckPending, Checks: []domain.Check{
+		{Name: "build", State: domain.CheckSuccess, URL: "https://ci/build"}, {Name: "e2e", State: domain.CheckPending}}}}
+	srv := queueServer(t, st, fakeQueue{view: workflow.QueueView{Repo: queueRepo, Current: &first, Pending: []workflow.QueueViewEntry{second}}}, checks)
+
+	var got mergeQueueJSON
+	if code := getJSON(t, srv.URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK {
+		t.Fatalf("GET = %d", code)
+	}
+	if got.Repo != queueRepo || got.BaseBranch != "main" || got.Source != "workflow" || len(got.Entries) != 2 {
+		t.Fatalf("queue = %+v", got)
+	}
+	a, b := got.Entries[0], got.Entries[1]
+	if a.Position != 1 || a.IssueKey != first.IssueKey || a.IssueTitle != "Add search" || a.ChangeRequestNumber != 1 ||
+		a.ChangeRequestURL != "https://github.com/acme/widgets/pull/1" || a.State != "ci" || a.Step != "ci" || a.StepStatus != "running" || a.Since == nil || a.Tries != 1 {
+		t.Errorf("current = %+v", a)
+	}
+	if len(a.Checks) != 2 || a.Checks[0] != (queueCheckJSON{Name: "build", State: "success", URL: "https://ci/build"}) || a.Checks[1].Name != "e2e" || a.Checks[1].State != "pending" {
+		t.Errorf("checks = %+v", a.Checks)
+	}
+	if checks.sha != "updated-sha" {
+		t.Errorf("checks read at %q, want the commit the CI wait recorded", checks.sha)
+	}
+	if b.Position != 2 || b.IssueKey != second.IssueKey || b.State != "waiting" || b.Since == nil || b.Since.Before(enq2.CreatedAt) || len(b.Checks) != 0 {
+		t.Errorf("pending = %+v", b)
+	}
+}
+
+// What the current entry is doing follows its newest queue step.
+func TestGetMergeQueueStates(t *testing.T) {
+	tests := []struct {
+		name  string
+		steps func(*testing.T, *store.Store, workflow.QueueViewEntry)
+		want  string
+		step  string
+	}{
+		{name: "no step yet", steps: func(*testing.T, *store.Store, workflow.QueueViewEntry) {}, want: "starting"},
+		{name: "updating", steps: func(t *testing.T, st *store.Store, e workflow.QueueViewEntry) {
+			queueStep(t, st, e, "-update", domain.StepAction, 1, false)
+		}, want: "updating", step: "update"},
+		{name: "re-running a gate", steps: func(t *testing.T, st *store.Store, e workflow.QueueViewEntry) {
+			queueStep(t, st, e, "-update", domain.StepAction, 1, true)
+			queueStep(t, st, e, "-checks", domain.StepGate, 1, false)
+		}, want: "gates", step: "checks"},
+		{name: "merging", steps: func(t *testing.T, st *store.Store, e workflow.QueueViewEntry) {
+			queueStep(t, st, e, "-update", domain.StepAction, 1, true)
+			queueStep(t, st, e, "-ci", domain.StepGate, 1, true)
+			queueStep(t, st, e, "-merge", domain.StepAction, 1, false)
+		}, want: "merging", step: "merge"},
+		{name: "updated again after the base moved", steps: func(t *testing.T, st *store.Store, e workflow.QueueViewEntry) {
+			queueStep(t, st, e, "-update", domain.StepAction, 1, true)
+			queueStep(t, st, e, "-ci", domain.StepGate, 1, true)
+			queueStep(t, st, e, "-merge", domain.StepAction, 1, true)
+			queueStep(t, st, e, "-update", domain.StepAction, 2, false)
+		}, want: "updating", step: "update"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st, _, _, _ := testServer(t)
+			p := queueProject(t, st)
+			e, _ := queuedIssue(t, st, p.ID, "Add search", 1)
+			tt.steps(t, st, e)
+			srv := queueServer(t, st, fakeQueue{view: workflow.QueueView{Repo: queueRepo, Current: &e}}, &fakeChecks{})
+			var got mergeQueueJSON
+			if code := getJSON(t, srv.URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK || len(got.Entries) != 1 {
+				t.Fatalf("GET = %d, %+v", code, got)
+			}
+			if g := got.Entries[0]; g.State != tt.want || g.Step != tt.step {
+				t.Errorf("entry = %+v, want state %s step %s", g, tt.want, tt.step)
+			}
+		})
+	}
+}
+
+// A finished CI wait reports the checks it recorded; a provider that cannot
+// be read leaves them out but not the entry.
+func TestGetMergeQueueChecksSources(t *testing.T) {
+	st, _, _, _ := testServer(t)
+	p := queueProject(t, st)
+	e, _ := queuedIssue(t, st, p.ID, "Add search", 1)
+	queueStep(t, st, e, "-update", domain.StepAction, 1, true)
+	ci := queueStep(t, st, e, "-ci", domain.StepGate, 1, false)
+	view := fakeQueue{view: workflow.QueueView{Repo: queueRepo, Current: &e}}
+
+	srv := queueServer(t, st, view, &fakeChecks{err: errors.New("rate limited")})
+	var got mergeQueueJSON
+	if code := getJSON(t, srv.URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK || len(got.Entries) != 1 || got.Entries[0].State != "ci" || len(got.Entries[0].Checks) != 0 {
+		t.Fatalf("provider down: %d %+v", code, got)
+	}
+
+	details := []byte(`{"sha":"x","state":"success","checks":[{"name":"build","state":"success"}]}`)
+	if _, err := st.RecordGateResult(t.Context(), store.NewGateResult{StepRunID: ci.ID, Type: domain.GateProviderChecks, Policy: domain.GateBlocking, Verdict: domain.GatePass, Details: details}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.TransitionStepRun(t.Context(), ci.ID, domain.ExecRunning, domain.ExecSucceeded); err != nil {
+		t.Fatal(err)
+	}
+	got = mergeQueueJSON{}
+	if code := getJSON(t, queueServer(t, st, view, nil).URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK ||
+		len(got.Entries) != 1 || len(got.Entries[0].Checks) != 1 || got.Entries[0].Checks[0].Name != "build" {
+		t.Fatalf("recorded checks: %d %+v", code, got)
+	}
+}
+
+func TestGetMergeQueueEmptyAndErrors(t *testing.T) {
+	st, _, _, _ := testServer(t)
+	queueProject(t, st)
+
+	var got mergeQueueJSON
+	if code := getJSON(t, queueServer(t, st, fakeQueue{view: workflow.QueueView{Repo: queueRepo}}, nil).URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK ||
+		got.Entries == nil || len(got.Entries) != 0 || got.Repo != queueRepo {
+		t.Errorf("empty queue: %d %+v", code, got)
+	}
+	if code := getJSON(t, queueServer(t, st, fakeQueue{err: errors.New("temporal down")}, nil).URL+"/api/projects/wdg/merge-queue", nil); code != http.StatusBadGateway {
+		t.Errorf("temporal down = %d, want 502", code)
+	}
+	srv := queueServer(t, st, fakeQueue{}, nil)
+	if code := getJSON(t, srv.URL+"/api/projects/nope/merge-queue", nil); code != http.StatusNotFound {
+		t.Errorf("unknown project = %d, want 404", code)
+	}
+	// gc has no repository: nothing to queue, not an error.
+	if code := getJSON(t, srv.URL+"/api/projects/gc/merge-queue", &got); code != http.StatusOK || len(got.Entries) != 0 {
+		t.Errorf("project without repository = %d %+v", code, got)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/projects/wdg/merge-queue", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("anonymous = %d, want 401", resp.StatusCode)
+	}
+}
+
+// Without Temporal the queue is read from the open change requests of the
+// project's queued issues, oldest first.
+func TestGetMergeQueueFromDatabase(t *testing.T) {
+	st, _, _, _ := testServer(t)
+	p := queueProject(t, st)
+	first, _ := queuedIssue(t, st, p.ID, "Add search", 1)
+	queueStep(t, st, first, "-update", domain.StepAction, 1, false)
+	queuedIssue(t, st, p.ID, "Fix login", 2)
+
+	var got mergeQueueJSON
+	if code := getJSON(t, queueServer(t, st, nil, nil).URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK {
+		t.Fatalf("GET = %d", code)
+	}
+	if got.Source != "database" || len(got.Entries) != 2 || got.Entries[0].IssueKey != first.IssueKey || got.Entries[0].State != "updating" ||
+		got.Entries[1].State != "waiting" || got.Entries[1].Position != 2 {
+		t.Errorf("queue = %+v", got)
+	}
+}

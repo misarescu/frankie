@@ -9,6 +9,7 @@ import type { GitConnection, RemoteRepository, Repository } from "@/connections"
 import type { RunEvent, RunSummary } from "@/events";
 import { detailWithTotal, summaryWithTotal, type IssueDetail, type IssueSummary, type Project } from "@/issues";
 import type { Question } from "@/questions";
+import type { MergeQueue } from "@/mergequeue";
 import { isLive, type ReleaseDetail, type ReleaseSummary } from "@/releases";
 import { isActiveRun } from "@/runs";
 import type { Spec } from "@/specs";
@@ -35,6 +36,7 @@ export const keys = {
   approvals: ["approvals"] as const,
   questions: ["questions"] as const,
   specs: ["specs"] as const,
+  mergeQueue: (project: string) => ["merge-queue", project] as const,
   releases: (project: string) => ["releases", project] as const,
   release: (id: string) => ["release", id] as const,
 };
@@ -194,6 +196,14 @@ export const questionsQuery = () => queryOptions({
 export const specsQuery = () => queryOptions({
   queryKey: keys.specs,
   queryFn: () => getJSON<Spec[]>("/api/specs"),
+  refetchInterval: 5_000,
+});
+
+// The merge queue of a project, by its key prefix (D156); a queue moves
+// within seconds, so it refetches every 5.
+export const mergeQueueQuery = (project: string) => queryOptions({
+  queryKey: keys.mergeQueue(project),
+  queryFn: () => getJSON<MergeQueue>(`/api/projects/${enc(project)}/merge-queue`),
   refetchInterval: 5_000,
 });
 

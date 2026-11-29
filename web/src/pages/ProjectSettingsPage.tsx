@@ -71,7 +71,7 @@ export function ProjectSettingsPage() {
                 onChange={(e) => setDays(e.target.value)} />
             </label>
             <p id="cleanup-help" className={"days" in parsed ? "text-xs text-muted-fg" : "text-xs text-bad"}>
-              {"days" in parsed ? cleanupSentence(parsed.days) : parsed.error} The issue waits for someone to start it. Most is {MAX_CLEANUP_DAYS}.
+              {"days" in parsed ? cleanupSentence(parsed.days) : parsed.error} The issue waits for someone to start it. From 0 to {MAX_CLEANUP_DAYS} days.
             </p>
             {!writable && <p className="text-xs text-muted-fg">Only a member can change this.</p>}
             <WriteError error={save.error} what="save the setting" />

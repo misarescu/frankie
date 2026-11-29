@@ -297,6 +297,31 @@ func TestRunSyncsTheHintedProjectBeforeTheInterval(t *testing.T) {
 	}
 }
 
+// D155: a provider's issue list can lag its webhook by seconds, so a hint
+// syncs the hinted project once more shortly after, which takes in an issue
+// the first sync did not see yet.
+func TestRunSyncsAgainAfterAHintWhenTheListLags(t *testing.T) {
+	s := storetest.New(t)
+	a, err := s.CreateProject(t.Context(), "acme/a", "aa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &repoSource{issues: map[string][]domain.ExternalIssue{}}
+	src.add("acme/a", 1)
+	bus := hints.NewBus()
+	in := &Intake{Store: s, Source: src, Label: "factory", Interval: time.Hour, HintRecheck: 300 * time.Millisecond, Hints: bus,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Projects: []Project{{ID: a.ID, Repo: "acme/a", BaseBranch: "main"}}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go in.Run(ctx)
+	eventually(t, "the first poll", func() bool { return hasIssue(s, a, "acme/a", 1) })
+
+	bus.Publish(domain.ProviderHint{Repo: "acme/a", Kind: domain.HintIssue, Number: 2})
+	time.Sleep(100 * time.Millisecond) // the sync on the hint ran before the list showed issue 2
+	src.add("acme/a", 2)
+	eventually(t, "the recheck to take in the lagging issue", func() bool { return hasIssue(s, a, "acme/a", 2) })
+}
+
 // D152: polling still works with no hints.
 func TestRunPollsWithoutHints(t *testing.T) {
 	s := storetest.New(t)

@@ -5,11 +5,11 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -35,6 +35,7 @@ type rig struct {
 	gitlab   uuid.UUID
 	bitbuck  uuid.UUID
 	noSecret uuid.UUID
+	logs     *syncBuffer
 }
 
 func newRig(t *testing.T) *rig {
@@ -65,16 +66,52 @@ func newRig(t *testing.T) *rig {
 		}
 		return c.ID
 	}
-	r := &rig{st: st}
+	r := &rig{st: st, logs: &syncBuffer{}}
 	r.github = mk("gh", domain.GitProviderGitHub, "acme/widgets", "wid", ghSecret)
 	r.gitlab = mk("gl", domain.GitProviderGitLab, "grp/widgets", "grw", glSecret)
 	r.bitbuck = mk("bb", domain.GitProviderBitbucket, "ws/widgets", "bbw", "bitbucket-secret")
 	r.noSecret = mk("gh2", domain.GitProviderGitHub, "acme/nosecret", "nos", "")
-	rec := &Receiver{Store: st, Secrets: box, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Decoders: map[domain.GitProviderKind]connectors.WebhookDecoder{
+	rec := &Receiver{Store: st, Secrets: box, Log: slog.New(slog.NewTextHandler(r.logs, nil)), Decoders: map[domain.GitProviderKind]connectors.WebhookDecoder{
 		domain.GitProviderGitHub: github.DecodeWebhook, domain.GitProviderGitLab: gitlab.DecodeWebhook}}
 	r.srv = httptest.NewServer(rec.Handler())
 	t.Cleanup(r.srv.Close)
 	return r
+}
+
+// syncBuffer collects the receiver's log, written from the server's goroutines.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// D155: an operator sees each delivery the receiver recorded, with what it
+// hinted, and not a replay as a second one.
+func TestRecordedDeliveriesAreLogged(t *testing.T) {
+	r := newRig(t)
+	body := `{"project":{"path_with_namespace":"grp/widgets"},"object_attributes":{"iid":3}}`
+	r.gitlab1(t, "uuid-logged", "Issue Hook", body)
+	r.gitlab1(t, "uuid-logged", "Issue Hook", body)
+	logs := r.logs.String()
+	if n := strings.Count(logs, "webhook: recorded"); n != 1 {
+		t.Fatalf("%d recorded lines, want 1; log:\n%s", n, logs)
+	}
+	for _, want := range []string{"provider=gitlab", "repo=grp/widgets", "kind=issue", "delivery=uuid-logged"} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("recorded line lacks %q; log:\n%s", want, logs)
+		}
+	}
 }
 
 func ghSig(body string) string {

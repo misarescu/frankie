@@ -96,3 +96,47 @@ func TestIssuesLifecycle(t *testing.T) {
 		t.Fatalf("CreateIssue = %+v, %v", created, err)
 	}
 }
+
+// gitlab.com returns .../-/work_items/<N> as a new issue's web_url; the
+// factory keeps it as the issue's ref and must still reach the issue.
+func TestWorkItemRefs(t *testing.T) {
+	var closed, commented bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.EscapedPath() == "/projects/mischu-group%2Fmischu-project/issues":
+			_ = json.NewEncoder(w).Encode([]map[string]any{{
+				"iid": 1, "title": "Build the todo service", "state": "opened",
+				"web_url": "https://gitlab.com/mischu-group/mischu-project/-/work_items/1",
+			}})
+		case r.Method == http.MethodGet && r.URL.EscapedPath() == "/projects/mischu-group%2Fmischu-project/issues/1":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"iid": 1, "state": "opened",
+				"web_url": "https://gitlab.com/mischu-group/mischu-project/-/work_items/1",
+			})
+		case r.Method == http.MethodPut && r.URL.EscapedPath() == "/projects/mischu-group%2Fmischu-project/issues/1":
+			closed = true
+		case r.Method == http.MethodPost && r.URL.EscapedPath() == "/projects/mischu-group%2Fmischu-project/issues/1/notes":
+			commented = true
+			w.WriteHeader(http.StatusCreated)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient("tok", "https://gitlab.com", srv.URL)
+	issues, err := c.ListLabeledIssues(t.Context(), "mischu-group/mischu-project", "factory")
+	if err != nil || len(issues) != 1 || issues[0].Repo != "mischu-group/mischu-project" || issues[0].Number != 1 {
+		t.Fatalf("ListLabeledIssues = %+v, %v", issues, err)
+	}
+	ref := issues[0].Ref
+	if got, err := c.Get(t.Context(), ref); err != nil || got.Number != 1 || !got.Open {
+		t.Fatalf("Get(%s) = %+v, %v", ref, got, err)
+	}
+	if err := c.Comment(t.Context(), ref, "done"); err != nil || !commented {
+		t.Fatalf("Comment = %v, commented=%v", err, commented)
+	}
+	if err := c.UpdateStatus(t.Context(), ref, domain.IssueMerged); err != nil || !closed {
+		t.Fatalf("UpdateStatus = %v, closed=%v", err, closed)
+	}
+}

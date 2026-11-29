@@ -77,15 +77,16 @@ func FallbackRepo(ctx context.Context) string {
 // Supported forms:
 //   - GitHub / Bitbucket: https://<host>/<owner>/<repo>/issues/<N>
 //   - GitLab:             https://<host>/<group>[/<subgroup>...]/<repo>/-/issues/<N>
+//     or .../-/work_items/<N>, the web_url gitlab.com returns for new issues
 func ParseIssueRef(ref string) (repo string, number int, ok bool) {
 	u, err := url.Parse(strings.TrimSpace(ref))
 	if err != nil || u.Path == "" {
 		return "", 0, false
 	}
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	// GitLab: <repo parts...> / "-" / "issues" / <N>
+	// GitLab: <repo parts...> / "-" / "issues" or "work_items" / <N>
 	for i := 2; i+2 < len(parts); i++ {
-		if parts[i] == "-" && parts[i+1] == "issues" && i+2 == len(parts)-1 {
+		if parts[i] == "-" && (parts[i+1] == "issues" || parts[i+1] == "work_items") && i+2 == len(parts)-1 {
 			n, err := strconv.Atoi(parts[i+2])
 			if err != nil || n < 1 {
 				return "", 0, false

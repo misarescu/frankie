@@ -323,6 +323,55 @@ func TestSetDeploymentVerification(t *testing.T) {
 	}
 }
 
+// M13, D162: a deployment keeps the verification of each flag state, in the
+// order they ran; the latest is also its verification; a state recorded again
+// replaces its earlier record.
+func TestAddDeploymentFlagVerification(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	p := mustProject(t, s)
+	rel := mustRelease(t, s, p.ID, "m1")
+	dep, err := s.CreateDeployment(ctx, NewDeployment{ReleaseID: rel.ID, Stage: "staging", Driver: "flux"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dep.FlagVerifications) != 0 {
+		t.Errorf("new deployment's flag verifications = %+v, want none", dep.FlagVerifications)
+	}
+	off := domain.Verification{Passed: true, Summary: "280 tests passed", FlagState: domain.FlagsOff}
+	if _, err := s.AddDeploymentFlagVerification(ctx, dep.ID, off); err != nil {
+		t.Fatal(err)
+	}
+	on := domain.Verification{Summary: "1 of 285 tests failed", FlagState: domain.FlagsOn,
+		Failures: []domain.TestFailure{{Test: "Books/new-ui", IssueKeys: []string{"gc-70"}}}}
+	if _, err := s.AddDeploymentFlagVerification(ctx, dep.ID, on); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetDeployment(ctx, dep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.FlagVerifications) != 2 || got.FlagVerifications[0].FlagState != domain.FlagsOff || !got.FlagVerifications[0].Passed ||
+		got.FlagVerifications[1].FlagState != domain.FlagsOn || got.FlagVerifications[1].Passed || len(got.FlagVerifications[1].Failures) != 1 {
+		t.Errorf("flag verifications = %+v, want off passed then on failed", got.FlagVerifications)
+	}
+	if got.Verification == nil || got.Verification.FlagState != domain.FlagsOn || got.Verification.Passed {
+		t.Errorf("verification = %+v, want the latest (on, failed)", got.Verification)
+	}
+	// A retry of the off verification replaces its record; it is the latest run now.
+	again := domain.Verification{Passed: true, Summary: "281 tests passed", FlagState: domain.FlagsOff}
+	got, err = s.AddDeploymentFlagVerification(ctx, dep.ID, again)
+	if err != nil || len(got.FlagVerifications) != 2 || got.FlagVerifications[1].Summary != "281 tests passed" {
+		t.Errorf("after a retry = %+v, %v; want two records, the off one replaced", got.FlagVerifications, err)
+	}
+	if _, err := s.AddDeploymentFlagVerification(ctx, dep.ID, domain.Verification{Passed: true}); err == nil {
+		t.Error("a verification without a flag state was accepted")
+	}
+	if _, err := s.AddDeploymentFlagVerification(ctx, domain.NewID(), off); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown deployment = %v, want ErrNotFound", err)
+	}
+}
+
 // M7, D115: a release records the bug issue its failed verification opened, once.
 func TestSetReleaseBugIssue(t *testing.T) {
 	s := newTestStore(t)

@@ -300,6 +300,8 @@ func TestFlagRoles(t *testing.T) {
 		"coder":         {"Feature flag", "OpenFeature", "default of `false`"},
 		"code-reviewer": {"feature flag", "OpenFeature", "defaults to off"},
 		"refiner":       {"`flag`", "flags: {enabled: true}", "Flag: <key>"},
+		// D162: tests for both states, read from the environment of the stage's two runs.
+		"e2e-test-writer": {"Feature flag", "E2E_FLAG_STATE", "E2E_FLAGS", "without `E2E_FLAG_STATE`", "the flag off", "the new behavior is absent"},
 	} {
 		r, err := Get(role)
 		if err != nil {

@@ -104,7 +104,17 @@ type Verification struct {
 	Inconclusive bool          `json:"inconclusive,omitempty"`
 	Summary      string        `json:"summary"`
 	Failures     []TestFailure `json:"failures,omitempty"`
+	// FlagState is the state the release's feature flags were in while the
+	// suite ran, FlagsOff or FlagsOn; empty when the release has no flags
+	// (D162).
+	FlagState string `json:"flag_state,omitempty"`
 }
+
+// The flag states a verification runs in (D162).
+const (
+	FlagsOff = "off"
+	FlagsOn  = "on"
+)
 
 // Deployment is a Release at one Stage: what its driver did and how it ended.
 type Deployment struct {
@@ -121,8 +131,11 @@ type Deployment struct {
 	Reason string
 	// Verification is how the stage's verification ended, once it ran (D130).
 	Verification *Verification
-	StartedAt    *time.Time
-	FinishedAt   *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// FlagVerifications is how the verification of each flag state ended, in
+	// the order they ran, for a release with feature flags (D162).
+	FlagVerifications []Verification
+	StartedAt         *time.Time
+	FinishedAt        *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }

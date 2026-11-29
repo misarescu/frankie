@@ -11,8 +11,50 @@ import (
 	"github.com/google/uuid"
 )
 
+const addDeploymentFlagVerification = `-- name: AddDeploymentFlagVerification :one
+UPDATE deployments SET
+  verification = $1::jsonb,
+  flag_verifications = coalesce((
+    SELECT jsonb_agg(e ORDER BY n)
+    FROM jsonb_array_elements(coalesce(flag_verifications, '[]'::jsonb)) WITH ORDINALITY AS t(e, n)
+    WHERE e ->> 'flag_state' IS DISTINCT FROM ($1::jsonb ->> 'flag_state')
+  ), '[]'::jsonb) || jsonb_build_array($1::jsonb),
+  updated_at = now()
+WHERE id = $2
+RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications
+`
+
+type AddDeploymentFlagVerificationParams struct {
+	Verification []byte
+	ID           uuid.UUID
+}
+
+// Records how the verification of one flag state ended (D162): it is the
+// deployment's latest verification and takes its place in the list of the flag
+// states', replacing an earlier record of the same state.
+func (q *Queries) AddDeploymentFlagVerification(ctx context.Context, arg AddDeploymentFlagVerificationParams) (Deployment, error) {
+	row := q.db.QueryRow(ctx, addDeploymentFlagVerification, arg.Verification, arg.ID)
+	var i Deployment
+	err := row.Scan(
+		&i.ID,
+		&i.ReleaseID,
+		&i.Stage,
+		&i.Driver,
+		&i.DriverState,
+		&i.Status,
+		&i.Reason,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Verification,
+		&i.FlagVerifications,
+	)
+	return i, err
+}
+
 const getDeployment = `-- name: GetDeployment :one
-SELECT id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification FROM deployments WHERE id = $1
+SELECT id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications FROM deployments WHERE id = $1
 `
 
 func (q *Queries) GetDeployment(ctx context.Context, id uuid.UUID) (Deployment, error) {
@@ -31,12 +73,13 @@ func (q *Queries) GetDeployment(ctx context.Context, id uuid.UUID) (Deployment, 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Verification,
+		&i.FlagVerifications,
 	)
 	return i, err
 }
 
 const getDeploymentByStage = `-- name: GetDeploymentByStage :one
-SELECT id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification FROM deployments WHERE release_id = $1 AND stage = $2
+SELECT id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications FROM deployments WHERE release_id = $1 AND stage = $2
 `
 
 type GetDeploymentByStageParams struct {
@@ -60,6 +103,7 @@ func (q *Queries) GetDeploymentByStage(ctx context.Context, arg GetDeploymentByS
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Verification,
+		&i.FlagVerifications,
 	)
 	return i, err
 }
@@ -130,7 +174,7 @@ const insertDeployment = `-- name: InsertDeployment :one
 INSERT INTO deployments (id, release_id, stage, driver)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (release_id, stage) DO NOTHING
-RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification
+RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications
 `
 
 type InsertDeploymentParams struct {
@@ -162,6 +206,7 @@ func (q *Queries) InsertDeployment(ctx context.Context, arg InsertDeploymentPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Verification,
+		&i.FlagVerifications,
 	)
 	return i, err
 }
@@ -275,7 +320,7 @@ func (q *Queries) LinkReleaseIssues(ctx context.Context, arg LinkReleaseIssuesPa
 }
 
 const listDeployments = `-- name: ListDeployments :many
-SELECT id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification FROM deployments WHERE release_id = $1 ORDER BY created_at, id
+SELECT id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications FROM deployments WHERE release_id = $1 ORDER BY created_at, id
 `
 
 // In the order they started.
@@ -301,6 +346,7 @@ func (q *Queries) ListDeployments(ctx context.Context, releaseID uuid.UUID) ([]D
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Verification,
+			&i.FlagVerifications,
 		); err != nil {
 			return nil, err
 		}
@@ -388,7 +434,7 @@ func (q *Queries) ListReleasesForProject(ctx context.Context, arg ListReleasesFo
 const setDeploymentDriverState = `-- name: SetDeploymentDriverState :one
 UPDATE deployments SET driver_state = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification
+RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications
 `
 
 type SetDeploymentDriverStateParams struct {
@@ -412,6 +458,7 @@ func (q *Queries) SetDeploymentDriverState(ctx context.Context, arg SetDeploymen
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Verification,
+		&i.FlagVerifications,
 	)
 	return i, err
 }
@@ -419,7 +466,7 @@ func (q *Queries) SetDeploymentDriverState(ctx context.Context, arg SetDeploymen
 const setDeploymentVerification = `-- name: SetDeploymentVerification :one
 UPDATE deployments SET verification = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification
+RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications
 `
 
 type SetDeploymentVerificationParams struct {
@@ -445,6 +492,7 @@ func (q *Queries) SetDeploymentVerification(ctx context.Context, arg SetDeployme
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Verification,
+		&i.FlagVerifications,
 	)
 	return i, err
 }
@@ -582,7 +630,7 @@ SET status      = $1::text,
     finished_at = CASE WHEN $1::text IN ('succeeded', 'failed', 'rolled_back') THEN coalesce(finished_at, now()) ELSE finished_at END,
     updated_at  = now()
 WHERE id = $3 AND status = $4::text
-RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification
+RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications
 `
 
 type TransitionDeploymentParams struct {
@@ -614,6 +662,7 @@ func (q *Queries) TransitionDeployment(ctx context.Context, arg TransitionDeploy
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Verification,
+		&i.FlagVerifications,
 	)
 	return i, err
 }

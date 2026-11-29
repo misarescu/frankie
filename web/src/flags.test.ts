@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { changeText, cleanupSentence, parseCleanupDays, putProjectSettings, stateLabel, stateTone } from "./flags";
+import { changeText, cleanupIssue, cleanupSentence, parseCleanupDays, putProjectSettings, stateLabel, stateTone } from "./flags";
 
 test("M13 D159: a flag's rollout reads as who sees the feature", () => {
   expect(stateLabel({ state: "off", percentage: 0 })).toBe("Off");
@@ -50,4 +50,11 @@ test("M13 D154: a refused save says why", async () => {
   await expect(putProjectSettings(fetchFn, "gc", 400)).rejects.toThrow("flagCleanupDays must be between 0 and 365");
   const forbidden = async () => new Response("", { status: 403 });
   await expect(putProjectSettings(forbidden, "gc", 3)).rejects.toThrow("status 403");
+});
+
+test("M13 D163: a flag shows its cleanup issue, or the provider's link until it is synced", () => {
+  expect(cleanupIssue({ cleanup_issue_key: "gc-31", cleanup_issue_ref: "https://github.com/a/b/issues/9" })).toEqual({ kind: "issue", key: "gc-31" });
+  expect(cleanupIssue({ cleanup_issue_ref: "https://github.com/a/b/issues/9" })).toEqual({ kind: "external", href: "https://github.com/a/b/issues/9" });
+  expect(cleanupIssue({ cleanup_issue_ref: "javascript:alert(1)" })).toEqual({ kind: "none" });
+  expect(cleanupIssue({})).toEqual({ kind: "none" });
 });

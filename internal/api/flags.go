@@ -17,8 +17,13 @@ type flagJSON struct {
 	Percentage  int        `json:"percentage"`
 	AtFullSince *time.Time `json:"at_full_since,omitempty"`
 	HeldReason  string     `json:"held_reason,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	// CleanupIssueKey is the factory's issue that removes the flag once it
+	// stayed at full (D163); CleanupIssueRef the provider's reference to it,
+	// from the moment it is opened until intake has synced it.
+	CleanupIssueKey string    `json:"cleanup_issue_key,omitempty"`
+	CleanupIssueRef string    `json:"cleanup_issue_ref,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 type flagsJSON struct {
@@ -48,7 +53,7 @@ func (s *Server) listFlags(w http.ResponseWriter, r *http.Request) {
 	out := flagsJSON{Enabled: p.FlagsEnabled, Flags: make([]flagJSON, len(rows))}
 	for i, f := range rows {
 		out.Flags[i] = flagJSON{Key: string(f.Key), IssueKey: f.IssueKey, IssueTitle: f.IssueTitle, State: string(f.State),
-			Percentage: f.Percentage, AtFullSince: f.AtFullSince, HeldReason: f.HeldReason, CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt}
+			Percentage: f.Percentage, AtFullSince: f.AtFullSince, HeldReason: f.HeldReason, CleanupIssueKey: f.CleanupIssueKey, CleanupIssueRef: f.CleanupIssueRef, CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt}
 	}
 	writeJSON(w, out)
 }

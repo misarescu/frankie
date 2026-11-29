@@ -49,7 +49,7 @@ The maintained source for verifying what an operator sees in Frankie's web UI. R
   | `b0b0b0b` | `…0603` | rolled back: `staging` verification 12 of 14 with two failed tests (one naming vfy-15), bug issue ref, release agent cost $0.19 |
   | `v0.1.0` | `…0601` | succeeded: `staging` passed, `production` pending |
 
-  The inbox (`/approvals`) lists two gates (`vfy-6` and `release-fedcba9`), one question (vfy-12) and one spec (vfy-5).
+  The inbox (`/approvals`) lists three gates (`vfy-6`, `release-fedcba9` and `flag-new-search`), one question (vfy-12) and one spec (vfy-5).
 
 - Fixed ids: run `…02NN` belongs to `vfy-NN` for NN = 04, 06, 07 and `…21NN` for NN = 11 to 17; `…22NN` is vfy-NN's refinement; `…0208`, `…2303` and `…2304` are release runs. A step run id ends in `3` + issue number + step number + attempt: `00000000-0000-7000-8000-000000311032` is vfy-11's step 03 (`implement`), attempt 2.
 - `frankie-verify api stop` and `api start` take the control plane down and back for the API-error states (see `../SKILL.md`).

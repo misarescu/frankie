@@ -109,3 +109,34 @@ func TestNeedsApproval(t *testing.T) {
 		t.Error("project setting not stored")
 	}
 }
+
+// D159: approving the refiner's result makes its flag the issue's; a result
+// without one keeps the flag the issue's text named.
+func TestApproveSpecTakesRefinedFlag(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	for _, tt := range []struct{ name, text, refined, want string }{
+		{"the refiner names one", "", "new-ui", "new-ui"},
+		{"the refiner names none", "Flag: from-text\nbody", "", "from-text"},
+		{"the refiner overrides the text", "Flag: from-text\nbody", "new-ui", "new-ui"},
+		{"neither", "", "", ""},
+	} {
+		is, err := s.CreateIssue(ctx, NewIssue{ProjectID: mustProject(t, s).ID, Type: domain.IssueTask, Title: "t", Spec: tt.text, Status: domain.IssueRefining, CreatedBy: "t"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := mustRun(t, s, is.ID)
+		if _, err := s.TransitionRun(ctx, r.ID, domain.ExecPending, domain.ExecRunning); err != nil {
+			t.Fatal(err)
+		}
+		proposal := refined
+		proposal.Flag = tt.refined
+		if err := s.RecordRefinement(ctx, is.ID, r.ID, proposal); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.ApproveSpec(ctx, is.ID, "ana")
+		if err != nil || got.FlagName != tt.want {
+			t.Errorf("%s: flag = %q, %v; want %q", tt.name, got.FlagName, err, tt.want)
+		}
+	}
+}

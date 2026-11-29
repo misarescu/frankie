@@ -211,3 +211,50 @@ func TestSyncIssuesRefreshesDraftsOnly(t *testing.T) {
 		t.Fatalf("approved issue = %q, want its approved copy kept", got.Title)
 	}
 }
+
+// D159: a draft's flag follows the `Flag: <key>` line of its source text, and a
+// bug has none.
+func TestSyncIssuesFlag(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	ctx := t.Context()
+	flagged := src("1", domain.IssueTask, "")
+	flagged.Spec = "Flag: new-ui\n\nRedesign the shelf."
+	bug := src("2", domain.IssueBug, "")
+	bug.Spec = "Flag: new-ui\n\nBroken."
+	plain := src("3", domain.IssueTask, "")
+	res := mustSync(t, s, p, flagged, bug, plain)
+	flag := func(ref string) string {
+		is, err := s.GetIssue(ctx, res.Issues[ghIssues+ref].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is.FlagName
+	}
+	if got := [3]string{flag("1"), flag("2"), flag("3")}; got != [3]string{"new-ui", "", ""} {
+		t.Fatalf("flags after the first sync = %q", got)
+	}
+
+	// The text changes on the provider: the draft's flag follows it.
+	flagged.Spec = "Flag: shelf-v2\n\nRedesign the shelf."
+	plain.Spec = "Flag: `fresh`\nNow with a flag."
+	res = mustSync(t, s, p, flagged, bug, plain)
+	if got := [2]string{flag("1"), flag("3")}; got != [2]string{"shelf-v2", "fresh"} {
+		t.Errorf("flags after the text changed = %q", got)
+	}
+	flagged.Spec = "No flag any more."
+	res = mustSync(t, s, p, flagged, bug, plain)
+	if got := flag("1"); got != "" {
+		t.Errorf("flag after the line was removed = %q", got)
+	}
+
+	// A ready issue keeps its own copy, flag included (D64).
+	if _, err := s.TransitionIssue(ctx, res.Issues[ghIssues+"3"].ID, domain.IssueDraft, domain.IssueReady); err != nil {
+		t.Fatal(err)
+	}
+	plain.Spec = "Flag: other"
+	res = mustSync(t, s, p, flagged, bug, plain)
+	if got := flag("3"); got != "fresh" {
+		t.Errorf("flag of a ready issue = %q, want it kept", got)
+	}
+}

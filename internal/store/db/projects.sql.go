@@ -34,7 +34,7 @@ func (q *Queries) AllocateIssueNumber(ctx context.Context, id uuid.UUID) (Alloca
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (id, name, key_prefix)
 VALUES ($1, $2, $3)
-RETURNING id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval
+RETURNING id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days
 `
 
 type CreateProjectParams struct {
@@ -54,12 +54,51 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.KeyPrefix,
 		&i.NextIssueNumber,
 		&i.SpecApproval,
+		&i.FlagsEnabled,
+		&i.FlagCleanupDays,
+	)
+	return i, err
+}
+
+const createProjectSettingChange = `-- name: CreateProjectSettingChange :one
+INSERT INTO project_setting_changes (id, project_id, setting, old_value, new_value, changed_by)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, project_id, setting, old_value, new_value, changed_by, created_at
+`
+
+type CreateProjectSettingChangeParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	Setting   string
+	OldValue  string
+	NewValue  string
+	ChangedBy string
+}
+
+func (q *Queries) CreateProjectSettingChange(ctx context.Context, arg CreateProjectSettingChangeParams) (ProjectSettingChange, error) {
+	row := q.db.QueryRow(ctx, createProjectSettingChange,
+		arg.ID,
+		arg.ProjectID,
+		arg.Setting,
+		arg.OldValue,
+		arg.NewValue,
+		arg.ChangedBy,
+	)
+	var i ProjectSettingChange
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Setting,
+		&i.OldValue,
+		&i.NewValue,
+		&i.ChangedBy,
+		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval FROM projects WHERE id = $1
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days FROM projects WHERE id = $1
 `
 
 func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -73,12 +112,14 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 		&i.KeyPrefix,
 		&i.NextIssueNumber,
 		&i.SpecApproval,
+		&i.FlagsEnabled,
+		&i.FlagCleanupDays,
 	)
 	return i, err
 }
 
 const getProjectByName = `-- name: GetProjectByName :one
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval FROM projects WHERE name = $1
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days FROM projects WHERE name = $1
 `
 
 func (q *Queries) GetProjectByName(ctx context.Context, name string) (Project, error) {
@@ -92,12 +133,53 @@ func (q *Queries) GetProjectByName(ctx context.Context, name string) (Project, e
 		&i.KeyPrefix,
 		&i.NextIssueNumber,
 		&i.SpecApproval,
+		&i.FlagsEnabled,
+		&i.FlagCleanupDays,
 	)
 	return i, err
 }
 
+const listProjectSettingChanges = `-- name: ListProjectSettingChanges :many
+SELECT id, project_id, setting, old_value, new_value, changed_by, created_at FROM project_setting_changes WHERE project_id = $1
+ORDER BY created_at DESC, id DESC LIMIT $2
+`
+
+type ListProjectSettingChangesParams struct {
+	ProjectID  uuid.UUID
+	MaxChanges int32
+}
+
+// A project's setting changes, newest first.
+func (q *Queries) ListProjectSettingChanges(ctx context.Context, arg ListProjectSettingChangesParams) ([]ProjectSettingChange, error) {
+	rows, err := q.db.Query(ctx, listProjectSettingChanges, arg.ProjectID, arg.MaxChanges)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectSettingChange
+	for rows.Next() {
+		var i ProjectSettingChange
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Setting,
+			&i.OldValue,
+			&i.NewValue,
+			&i.ChangedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjects = `-- name: ListProjects :many
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval FROM projects ORDER BY name
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days FROM projects ORDER BY name
 `
 
 func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
@@ -117,6 +199,8 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.KeyPrefix,
 			&i.NextIssueNumber,
 			&i.SpecApproval,
+			&i.FlagsEnabled,
+			&i.FlagCleanupDays,
 		); err != nil {
 			return nil, err
 		}
@@ -136,6 +220,57 @@ SELECT id FROM projects WHERE id = $1 FOR UPDATE
 // together close a cycle that each alone would not.
 func (q *Queries) LockProject(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, lockProject, id)
+	return err
+}
+
+const lockProjectRow = `-- name: LockProjectRow :one
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days FROM projects WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockProjectRow(ctx context.Context, id uuid.UUID) (Project, error) {
+	row := q.db.QueryRow(ctx, lockProjectRow, id)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.KeyPrefix,
+		&i.NextIssueNumber,
+		&i.SpecApproval,
+		&i.FlagsEnabled,
+		&i.FlagCleanupDays,
+	)
+	return i, err
+}
+
+const setProjectFlagCleanupDays = `-- name: SetProjectFlagCleanupDays :exec
+UPDATE projects SET flag_cleanup_days = $1, updated_at = now() WHERE id = $2
+`
+
+type SetProjectFlagCleanupDaysParams struct {
+	FlagCleanupDays int32
+	ID              uuid.UUID
+}
+
+func (q *Queries) SetProjectFlagCleanupDays(ctx context.Context, arg SetProjectFlagCleanupDaysParams) error {
+	_, err := q.db.Exec(ctx, setProjectFlagCleanupDays, arg.FlagCleanupDays, arg.ID)
+	return err
+}
+
+const setProjectFlagsEnabled = `-- name: SetProjectFlagsEnabled :exec
+UPDATE projects SET flags_enabled = $1, updated_at = now()
+WHERE id = $2 AND flags_enabled IS DISTINCT FROM $1
+`
+
+type SetProjectFlagsEnabledParams struct {
+	FlagsEnabled bool
+	ID           uuid.UUID
+}
+
+// flags.enabled of the repo's config, synced by intake (D159).
+func (q *Queries) SetProjectFlagsEnabled(ctx context.Context, arg SetProjectFlagsEnabledParams) error {
+	_, err := q.db.Exec(ctx, setProjectFlagsEnabled, arg.FlagsEnabled, arg.ID)
 	return err
 }
 

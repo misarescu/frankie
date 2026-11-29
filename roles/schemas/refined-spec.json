@@ -19,6 +19,7 @@
       "maxItems": 50,
       "items": { "type": "string", "minLength": 1, "maxLength": 300, "description": "Path relative to the repository root; a directory ends in /." }
     },
+    "flag": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "The feature flag the change ships behind, when the project uses flags and the issue is a feature; omit it for a bug fix." },
     "summary": { "type": "string", "maxLength": 2000, "description": "For the approver: what changed from the issue, and every assumption." }
   }
 }

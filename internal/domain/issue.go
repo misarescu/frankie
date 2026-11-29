@@ -13,8 +13,12 @@ type Project struct {
 	KeyPrefix string // immutable; see ValidKeyPrefix
 	// SpecApproval: issues need an approved spec unless a label says otherwise (D64).
 	SpecApproval bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// FlagsEnabled is flags.enabled of the repo's config (D159); FlagCleanupDays
+	// is how many days a flag stays at full before its cleanup issue opens (D154).
+	FlagsEnabled    bool
+	FlagCleanupDays int
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // IssueType is the level of an issue in the epic > story > task hierarchy, or a bug.
@@ -120,6 +124,9 @@ type Issue struct {
 	SpecApprovedBy string
 	SpecRejectedAt *time.Time
 	SpecFeedback   string
+	// FlagName is the feature flag the change ships behind (D159); empty for a
+	// bug and for an issue without one.
+	FlagName string
 	// SpecProposal is the refiner's result waiting for approval while the issue
 	// is refining (D66); approving applies it.
 	SpecProposal *RefinedSpec

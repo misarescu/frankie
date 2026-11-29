@@ -30,6 +30,12 @@ test("a spec edit refreshes that issue, the board and the inbox", () => {
   expect(k).toContainEqual(["specs"]);
 });
 
+test("M13 D154: saving a project setting refreshes the settings and the flags", () => {
+  const k = staleAfter("project-settings");
+  expect(k).toContainEqual(["project-settings"]);
+  expect(k).toContainEqual(["flags"]);
+});
+
 test("steer and abort refresh the run", () => {
   expect(staleAfter("steer")).toContainEqual(["run"]);
   expect(staleAfter("abort")).toContainEqual(["run"]);

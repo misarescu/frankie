@@ -7,6 +7,7 @@ import type { Approval } from "@/approvals";
 import { notifyUnauthorized, type APIToken, type AuthProviders, type Invite, type InvitePreview, type User } from "@/auth";
 import type { GitConnection, RemoteRepository, Repository } from "@/connections";
 import type { RunEvent, RunSummary } from "@/events";
+import type { Flags, ProjectSettings } from "@/flags";
 import { detailWithTotal, summaryWithTotal, type IssueDetail, type IssueSummary, type Project } from "@/issues";
 import type { Question } from "@/questions";
 import type { MergeQueue } from "@/mergequeue";
@@ -37,6 +38,8 @@ export const keys = {
   questions: ["questions"] as const,
   specs: ["specs"] as const,
   mergeQueue: (project: string) => ["merge-queue", project] as const,
+  flags: (project: string) => ["flags", project] as const,
+  projectSettings: (project: string) => ["project-settings", project] as const,
   releases: (project: string) => ["releases", project] as const,
   release: (id: string) => ["release", id] as const,
 };
@@ -205,6 +208,20 @@ export const mergeQueueQuery = (project: string) => queryOptions({
   queryKey: keys.mergeQueue(project),
   queryFn: () => getJSON<MergeQueue>(`/api/projects/${enc(project)}/merge-queue`),
   refetchInterval: 5_000,
+});
+
+// A project's feature flags, by its key prefix (D159); a rollout moves through
+// gates, so it refetches every 10 seconds.
+export const flagsQuery = (project: string) => queryOptions({
+  queryKey: keys.flags(project),
+  queryFn: () => getJSON<Flags>(`/api/projects/${enc(project)}/flags`),
+  refetchInterval: 10_000,
+});
+
+// What a member changes about a project in the UI (D154).
+export const projectSettingsQuery = (project: string) => queryOptions({
+  queryKey: keys.projectSettings(project),
+  queryFn: () => getJSON<ProjectSettings>(`/api/projects/${enc(project)}/settings`),
 });
 
 export const releasesQuery = (project: string) => queryOptions({

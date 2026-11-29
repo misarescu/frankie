@@ -22,7 +22,7 @@ func (s *Store) SetProjectSpecApproval(ctx context.Context, id uuid.UUID, requir
 // ready, in one transaction with its state_change event (D64, D66). A draft is
 // approved as written ("approved without refinement" in docs/spec/02); a refining
 // issue must carry the refiner's result, which becomes its spec, acceptance
-// criteria and file hints.
+// criteria, file hints and, when it names one, flag (D159).
 func (s *Store) ApproveSpec(ctx context.Context, id uuid.UUID, by string) (domain.Issue, error) {
 	if strings.TrimSpace(by) == "" {
 		return domain.Issue{}, errors.New("store: approve spec: empty approver")
@@ -40,7 +40,7 @@ func (s *Store) ApproveSpec(ctx context.Context, id uuid.UUID, by string) (domai
 		case from == domain.IssueRefining:
 			p := proposalFromRow(cur.SpecProposal)
 			if _, err := q.ApplySpecProposal(ctx, db.ApplySpecProposalParams{ID: id, Spec: p.Spec,
-				AcceptanceCriteria: nonNil(p.AcceptanceCriteria), FileHints: nonNil(p.FileHints)}); err != nil {
+				AcceptanceCriteria: nonNil(p.AcceptanceCriteria), FileHints: nonNil(p.FileHints), FlagName: p.Flag}); err != nil {
 				return mapErr("apply spec proposal", err)
 			}
 		case from != domain.IssueDraft:

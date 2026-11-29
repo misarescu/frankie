@@ -41,7 +41,11 @@ func TestMigrationReleasesIssuesMergedBeforeReleases(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(pool)
-	p := mustProject(t, s)
+	// Raw inserts: the store's queries read columns later migrations add.
+	projectID := domain.NewID()
+	if _, err := pool.Exec(t.Context(), `INSERT INTO projects (id, name, key_prefix) VALUES ($1, 'migrating', 'am')`, projectID); err != nil {
+		t.Fatal(err)
+	}
 	want := map[domain.IssueStatus]domain.IssueStatus{
 		domain.IssueMerged:   domain.IssueReleased,
 		domain.IssueRunning:  domain.IssueRunning,
@@ -49,14 +53,13 @@ func TestMigrationReleasesIssuesMergedBeforeReleases(t *testing.T) {
 		domain.IssueCanceled: domain.IssueCanceled,
 		domain.IssueFailed:   domain.IssueFailed,
 	}
-	// Raw inserts: the store's queries read columns later migrations add.
 	before := map[domain.IssueStatus]uuid.UUID{}
 	n := 0
 	for from := range want {
 		n++
 		id := domain.NewID()
 		if _, err := pool.Exec(t.Context(), `INSERT INTO issues (id, project_id, number, key, type, title, status, created_by)
-			VALUES ($1, $2, $3, $4, 'task', 'do the thing', $5, 'test')`, id, p.ID, n, fmt.Sprintf("am-%d", n), string(from)); err != nil {
+			VALUES ($1, $2, $3, $4, 'task', 'do the thing', $5, 'test')`, id, projectID, n, fmt.Sprintf("am-%d", n), string(from)); err != nil {
 			t.Fatal(err)
 		}
 		before[from] = id

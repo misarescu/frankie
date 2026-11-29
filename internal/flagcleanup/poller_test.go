@@ -247,7 +247,7 @@ func TestACrashBetweenOpeningAndRecordingOpensNoSecondIssue(t *testing.T) {
 // Another flag's issue is not taken for this one's.
 func TestOnlyTheFlagsOwnMarkerMatches(t *testing.T) {
 	f := newFixture(t)
-	f.src.issues = []domain.ExternalIssue{{Ref: "https://github.com/acme/app/issues/9", Labels: []string{LabelFlagCleanup},
+	f.src.issues = []domain.ExternalIssue{{Ref: "https://github.com/acme/app/issues/9", Labels: []string{domain.LabelFlagCleanup},
 		Body: Body(domain.Flag{Key: "other"}, f.origin, f.now) + Marker(domain.NewID())}}
 	f.poll()
 	if len(f.src.created) != 1 {

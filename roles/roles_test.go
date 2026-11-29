@@ -331,3 +331,19 @@ func TestFlagRoles(t *testing.T) {
 		}
 	}
 }
+
+// M13 (D163): the flag-cleanup role removes a flag at full, keeping the "on" tests.
+func TestFlagCleanupRole(t *testing.T) {
+	r, err := Get("flag-cleanup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.OutputContract != "" {
+		t.Errorf("flag-cleanup writes code like the coder, with no contract: %+v", r)
+	}
+	for _, want := range []string{"OpenFeature", `"off" code path`, `tests of the "on" state`, "registry", "do not push"} {
+		if !strings.Contains(strings.ToLower(r.SystemPrompt), strings.ToLower(want)) {
+			t.Errorf("prompt lacks %q", want)
+		}
+	}
+}

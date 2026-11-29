@@ -1,0 +1,30 @@
+# The platform's workflow for the issue that removes a flag (M13, D163): issues
+# labelled flag-cleanup run it instead of the project's workflow. It is
+# default-build with the flag-cleanup role as the coder. A project that wants
+# another overrides it with `.factory/workflows/flag-cleanup.yaml`.
+name: flag-cleanup
+version: 1
+steps:
+  - id: implement
+    agent: { role: flag-cleanup }
+  - id: checks
+    gate:
+      type: command
+      run: ["mise run lint", "mise run test"]
+      onFail: { goto: implement, maxLoops: 3 }
+  - id: review
+    parallel:
+      - agent: { role: code-reviewer }
+    gate:
+      type: agent-verdict
+      require: all
+      onFail: { goto: implement, maxLoops: 2 }
+  - id: open-change-request
+    action: change-request.open
+  - id: preview
+    gate:
+      type: preview
+      onFail: { goto: implement, maxLoops: 2 }
+  - id: merge
+    action: merge-queue.enqueue
+    onFail: { goto: implement, maxLoops: 2 }

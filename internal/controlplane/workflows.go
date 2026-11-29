@@ -151,7 +151,7 @@ func (t temporalStarter) StartRefinement(ctx context.Context, in activities.Issu
 // tries again on its next poll. IssueRun is no longer started; it stays
 // registered until its runs drain.
 func chooseWorkflow(ctx context.Context, files snapshot.FileReader, models Models, egressAllowed bool, ds config.StageDrivers, in activities.IssueRunInput) (any, any, error) {
-	snap, err := snapshot.ResolveFor(ctx, files, in.Repo, in.BaseBranch, in.Type, ds)
+	snap, err := snapshot.ResolveForLabels(ctx, files, in.Repo, in.BaseBranch, in.Type, in.Labels, ds)
 	switch {
 	case errors.Is(err, snapshot.ErrInvalid):
 		snap = snapshot.Snapshot{Error: err.Error()}

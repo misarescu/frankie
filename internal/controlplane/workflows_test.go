@@ -139,6 +139,22 @@ func TestChooseWorkflowMergeApproval(t *testing.T) {
 	}
 }
 
+// M13 (D163): an issue labelled flag-cleanup runs the flag-cleanup workflow,
+// as the run input's labels say.
+func TestChooseWorkflowForFlagCleanup(t *testing.T) {
+	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.Providers{{Name: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
+	for labels, want := range map[string]string{"factory": "default-build", "factory flag-cleanup": "flag-cleanup"} {
+		in := activities.IssueRunInput{IssueKey: "gc-31", Repo: "acme/app", BaseBranch: "main", Type: "task", Labels: strings.Fields(labels)}
+		_, arg, err := chooseWorkflow(t.Context(), repoFiles{files: map[string]string{}}, models, false, nil, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := arg.(workflow.InterpretInput).Snapshot; s.Error != "" || s.Workflow.Name != want {
+			t.Errorf("labels %q: workflow %q, error %q; want %s", labels, s.Workflow.Name, s.Error, want)
+		}
+	}
+}
+
 // M6 (D96): a bug runs bug-fix without any project setting; a task does not.
 func TestChooseWorkflowForBugs(t *testing.T) {
 	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.Providers{{Name: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}

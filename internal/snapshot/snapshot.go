@@ -96,6 +96,13 @@ func Resolve(ctx context.Context, r FileReader, repo, baseBranch string) (Snapsh
 // ds are the deployment's release drivers, which tell the project's preview
 // stage from its release stages.
 func ResolveFor(ctx context.Context, r FileReader, repo, baseBranch, issueType string, ds config.StageDrivers) (Snapshot, error) {
+	return ResolveForLabels(ctx, r, repo, baseBranch, issueType, nil, ds)
+}
+
+// ResolveForLabels is ResolveFor for an issue with labels: a label that
+// selects a built-in definition (workflows.ForLabels, D163) wins over what the
+// project names, since the issue is a particular kind of work.
+func ResolveForLabels(ctx context.Context, r FileReader, repo, baseBranch, issueType string, labels []string, ds config.StageDrivers) (Snapshot, error) {
 	rd, err := open(ctx, r, repo, baseBranch)
 	if err != nil {
 		return Snapshot{}, err
@@ -104,7 +111,7 @@ func ResolveFor(ctx context.Context, r FileReader, repo, baseBranch, issueType s
 	if err != nil {
 		return Snapshot{}, err
 	}
-	project.Workflow = cmp.Or(project.WorkflowFor(issueType), workflows.DefaultFor(issueType))
+	project.Workflow = cmp.Or(workflows.ForLabels(labels), project.WorkflowFor(issueType), workflows.DefaultFor(issueType))
 
 	s := Snapshot{BaseSHA: rd.sha, IssueBudgetUSD: project.Budgets.IssueUSD, EgressAllow: project.Egress.Allow, MergeMethod: project.MergeMethod(),
 		CILogs: project.Merge.CILogs, MergeApproval: project.MergeApprovalRequired(nil)}

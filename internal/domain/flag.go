@@ -19,6 +19,10 @@ import (
 // has flags on: work that cannot be flagged, such as the flag setup itself.
 const LabelNoFlag = "no-flag"
 
+// LabelFlagCleanup marks the issue Frankie opens to remove a flag that stayed
+// at full (D163). Issues carrying it run the built-in flag-cleanup workflow.
+const LabelFlagCleanup = "flag-cleanup"
+
 // Days a flag stays at full before its cleanup issue opens (D154).
 const (
 	DefaultFlagCleanupDays = 14

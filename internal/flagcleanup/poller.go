@@ -18,10 +18,6 @@ import (
 	"github.com/misarescu/frankie/internal/store"
 )
 
-// LabelFlagCleanup marks the issue Frankie opens to remove a flag. Issues
-// carrying it run the built-in flag-cleanup workflow (D163).
-const LabelFlagCleanup = "flag-cleanup"
-
 // labelTask types the issue for intake (D60): a task, started from the board.
 const labelTask = "task"
 
@@ -107,9 +103,9 @@ func (p *Poller) pollProject(ctx context.Context, pr Project) error {
 		return errors.Join(errs...)
 	}
 	// What an earlier pass opened but could not record, found by its marker.
-	open, err := p.Source.ListLabeledIssues(ctx, pr.Repo, LabelFlagCleanup)
+	open, err := p.Source.ListLabeledIssues(ctx, pr.Repo, domain.LabelFlagCleanup)
 	if err != nil {
-		return errors.Join(append(errs, fmt.Errorf("list the %s issues: %w", LabelFlagCleanup, err))...)
+		return errors.Join(append(errs, fmt.Errorf("list the %s issues: %w", domain.LabelFlagCleanup, err))...)
 	}
 	for _, f := range due {
 		if err := p.open(ctx, pr, f, open, now); err != nil {
@@ -135,7 +131,7 @@ func (p *Poller) open(ctx context.Context, pr Project, f domain.Flag, open []dom
 	if err != nil {
 		return err
 	}
-	labels := []string{labelTask, domain.LabelNoFlag, LabelFlagCleanup}
+	labels := []string{labelTask, domain.LabelNoFlag, domain.LabelFlagCleanup}
 	if p.Label != "" {
 		labels = append([]string{p.Label}, labels...)
 	}

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { canResume, changeText, cleanupSentence, parseCleanupDays, putProjectSettings, resumeFlagRollout, rolloutProgress, rolloutStatus, type RolloutStatus, stateLabel, stateTone, stepLabel, type Flag } from "./flags";
+import { canResume, changeText, cleanupIssue, cleanupSentence, parseCleanupDays, putProjectSettings, resumeFlagRollout, rolloutProgress, rolloutStatus, type RolloutStatus, stateLabel, stateTone, stepLabel, type Flag } from "./flags";
 
 test("M13 D159: a flag's rollout reads as who sees the feature", () => {
   expect(stateLabel({ state: "off", percentage: 0 })).toBe("Off");
@@ -102,4 +102,11 @@ test("M13 D161: resuming posts to the flag's rollout and says why it was refused
   await expect(resumeFlagRollout(refused, "gc", "new-ui")).rejects.toThrow("a rollout of the flag is running");
   const bare = async () => new Response("", { status: 403 });
   await expect(resumeFlagRollout(bare, "gc", "new-ui")).rejects.toThrow("status 403");
+});
+
+test("M13 D163: a flag shows its cleanup issue, or the provider's link until it is synced", () => {
+  expect(cleanupIssue({ cleanup_issue_key: "gc-31", cleanup_issue_ref: "https://github.com/a/b/issues/9" })).toEqual({ kind: "issue", key: "gc-31" });
+  expect(cleanupIssue({ cleanup_issue_ref: "https://github.com/a/b/issues/9" })).toEqual({ kind: "external", href: "https://github.com/a/b/issues/9" });
+  expect(cleanupIssue({ cleanup_issue_ref: "javascript:alert(1)" })).toEqual({ kind: "none" });
+  expect(cleanupIssue({})).toEqual({ kind: "none" });
 });

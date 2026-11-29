@@ -120,3 +120,33 @@ func TestBugFixIsTheDefaultForBugs(t *testing.T) {
 		t.Errorf("merge onFail = %+v", o)
 	}
 }
+
+// M13 (D163): an issue labelled flag-cleanup runs flag-cleanup, which is
+// default-build with the flag-cleanup role as the coder.
+func TestFlagCleanupWorkflow(t *testing.T) {
+	if ForLabels(nil) != "" || ForLabels([]string{"bug", "task"}) != "" {
+		t.Error("labels that name no built-in workflow selected one")
+	}
+	if got := ForLabels([]string{"factory", "task", "no-flag", domain.LabelFlagCleanup}); got != "flag-cleanup" {
+		t.Errorf("ForLabels = %q, want flag-cleanup", got)
+	}
+	fc, err := Get("flag-cleanup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	def, err := Get(Default)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fc.Steps) != len(def.Steps) {
+		t.Fatalf("flag-cleanup has %d steps, default-build %d", len(fc.Steps), len(def.Steps))
+	}
+	for i, s := range fc.Steps {
+		if d := def.Steps[i]; s.ID != d.ID || s.Kind() != d.Kind() {
+			t.Errorf("step %d is %s (%v), default-build has %s (%v)", i, s.ID, s.Kind(), d.ID, d.Kind())
+		}
+	}
+	if fc.Steps[0].Agent == nil || fc.Steps[0].Agent.Role != "flag-cleanup" {
+		t.Errorf("implement = %+v, want the flag-cleanup role", fc.Steps[0])
+	}
+}

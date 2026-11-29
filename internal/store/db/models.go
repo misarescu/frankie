@@ -89,19 +89,20 @@ type Event struct {
 }
 
 type Flag struct {
-	ID             uuid.UUID
-	ProjectID      uuid.UUID
-	Key            string
-	IssueID        uuid.UUID
-	ReleaseID      *uuid.UUID
-	State          string
-	Percentage     int32
-	AtFullSince    *time.Time
-	HeldReason     string
-	CleanupIssueID *uuid.UUID
-	Stage          []byte
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	ID              uuid.UUID
+	ProjectID       uuid.UUID
+	Key             string
+	IssueID         uuid.UUID
+	ReleaseID       *uuid.UUID
+	State           string
+	Percentage      int32
+	AtFullSince     *time.Time
+	HeldReason      string
+	CleanupIssueID  *uuid.UUID
+	Stage           []byte
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	CleanupIssueRef string
 }
 
 type GateResult struct {

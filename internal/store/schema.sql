@@ -387,8 +387,10 @@ CREATE TABLE flags (
   at_full_since    timestamptz,
   -- Why the rollout waits: a rejected or timed-out step.
   held_reason      text        NOT NULL DEFAULT '',
-  -- The "remove the flag" issue opened for it.
+  -- The "remove the flag" issue opened for it, once intake has synced it; the
+  -- provider's reference to it from the moment it is opened (D163).
   cleanup_issue_id uuid        REFERENCES issues (id),
+  cleanup_issue_ref text       NOT NULL DEFAULT '',
   -- The rollout stage as it stood when the flag was introduced (invariant 4).
   stage            jsonb,
   created_at       timestamptz NOT NULL DEFAULT now(),

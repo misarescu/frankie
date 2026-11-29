@@ -158,6 +158,31 @@ func TestResolveForIssueType(t *testing.T) {
 	}
 }
 
+// M13 (D163): the flag-cleanup label selects the built-in flag-cleanup
+// workflow over what the project names; a repo's own definition of that name
+// still replaces it, and other labels change nothing.
+func TestResolveForLabelsSelectsFlagCleanup(t *testing.T) {
+	files := map[string]string{
+		".factory/config.yaml":         "workflow: fast\nworkflows: {task: fast}\n",
+		".factory/workflows/fast.yaml": loopWorkflow,
+	}
+	labels := []string{"factory", "task", "no-flag", "flag-cleanup"}
+	s, err := ResolveForLabels(t.Context(), &repo{files: files}, "acme/app", "main", "task", labels, nil)
+	if err != nil || s.Workflow.Name != "flag-cleanup" || s.Source != "built-in" || s.Roles["flag-cleanup"].Name != "flag-cleanup" {
+		t.Fatalf("flag-cleanup issue: workflow %q from %q, %v", s.Workflow.Name, s.Source, err)
+	}
+	if s, err = ResolveForLabels(t.Context(), &repo{files: files}, "acme/app", "main", "task", []string{"factory", "task"}, nil); err != nil || s.Workflow.Name != "fast" {
+		t.Errorf("an issue without the label: workflow %q, %v; want the project's fast", s.Workflow.Name, err)
+	}
+	if s, err = ResolveForLabels(t.Context(), &repo{files: map[string]string{}}, "acme/app", "main", "task", nil, nil); err != nil || s.Workflow.Name != "default-build" {
+		t.Errorf("an issue with no labels: workflow %q, %v; want default-build", s.Workflow.Name, err)
+	}
+	files[".factory/workflows/flag-cleanup.yaml"] = strings.Replace(loopWorkflow, "name: fast", "name: flag-cleanup", 1)
+	if s, err = ResolveForLabels(t.Context(), &repo{files: files}, "acme/app", "main", "task", labels, nil); err != nil || s.Source != ".factory/workflows/flag-cleanup.yaml" {
+		t.Errorf("a repo's own flag-cleanup: source %q, %v", s.Source, err)
+	}
+}
+
 func TestResolveInvalid(t *testing.T) {
 	tests := []struct {
 		name  string

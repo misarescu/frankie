@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
@@ -67,6 +69,25 @@ func TestListFlags(t *testing.T) {
 	}
 	if f := got.Flags[0]; f.Key != "new-ui" || f.IssueKey != is.Key || f.IssueTitle != is.Title || f.State != string(domain.RolloutOff) || f.Percentage != 0 || f.AtFullSince != nil {
 		t.Errorf("flag = %+v", f)
+	}
+
+	// D163: the flag shows its cleanup issue, the provider's reference first.
+	f, err := st.GetFlag(ctx, is.ProjectID, "new-ui")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetFlagCleanupRef(ctx, f.ID, "https://github.com/acme/app/issues/9"); err != nil {
+		t.Fatal(err)
+	}
+	if code := getJSON(t, url, &got); code != http.StatusOK || got.Flags[0].CleanupIssueRef != "https://github.com/acme/app/issues/9" || got.Flags[0].CleanupIssueKey != "" {
+		t.Errorf("a flag with an opened cleanup issue = %d, %+v", code, got.Flags[0])
+	}
+	synced := mustSyncedIssue(t, st, is.ProjectID)
+	if _, err := st.SetFlagCleanupIssue(ctx, f.ID, synced.ID); err != nil {
+		t.Fatal(err)
+	}
+	if code := getJSON(t, url, &got); code != http.StatusOK || got.Flags[0].CleanupIssueKey != synced.Key {
+		t.Errorf("a flag with a synced cleanup issue = %d, %+v; want key %q", code, got.Flags[0], synced.Key)
 	}
 
 	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
@@ -372,4 +393,15 @@ func TestResumeFlagRolloutEdges(t *testing.T) {
 	if code, _ := flagsDo(t, http.MethodPost, srv2.URL+"/api/projects/gc/flags/bare/rollout", testToken, ""); code != http.StatusConflict {
 		t.Errorf("resume of a flag without a stage = %d, want 409", code)
 	}
+}
+
+// mustSyncedIssue creates the issue intake would sync from a cleanup issue.
+func mustSyncedIssue(t *testing.T, st *store.Store, projectID uuid.UUID) domain.Issue {
+	t.Helper()
+	is, err := st.CreateIssue(t.Context(), store.NewIssue{ProjectID: projectID, Type: domain.IssueTask, Title: "Remove flag new-ui",
+		Status: domain.IssueDraft, CreatedBy: "test", Labels: []string{domain.LabelFlagCleanup}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return is
 }

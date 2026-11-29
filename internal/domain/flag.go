@@ -19,6 +19,10 @@ import (
 // has flags on: work that cannot be flagged, such as the flag setup itself.
 const LabelNoFlag = "no-flag"
 
+// LabelFlagCleanup marks the issue Frankie opens to remove a flag that stayed
+// at full (D163). Issues carrying it run the built-in flag-cleanup workflow.
+const LabelFlagCleanup = "flag-cleanup"
+
 // Days a flag stays at full before its cleanup issue opens (D154).
 const (
 	DefaultFlagCleanupDays = 14
@@ -129,6 +133,9 @@ type Flag struct {
 	HeldReason string
 	// CleanupIssueID is the issue opened to remove the flag.
 	CleanupIssueID *uuid.UUID
+	// CleanupIssueRef is the provider's reference to that issue from the
+	// moment it is opened, before intake has synced it (D163); "" until then.
+	CleanupIssueRef string
 	// Stage is the rollout stage as it stood when the flag was introduced.
 	Stage     json.RawMessage
 	CreatedAt time.Time

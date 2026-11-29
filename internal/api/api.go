@@ -5,6 +5,7 @@
 // M4: a run's steps, and steering or aborting a running agent step (docs/spec/04).
 // M5: projects, issues, scheduling and spec approval (D59, D62, D64).
 // M7: releases (D130). M7.1: the build commit, for previews (D131).
+// M12: the merge queue view (D156).
 // M10: users, sessions, SSO, roles and per-person API tokens; every API request
 // is authenticated and writes record the signed-in person (D144-D147).
 package api
@@ -19,6 +20,7 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/workflow"
 )
 
 // AuthConfig configures M10 authentication and session cookies (D144-D147).
@@ -55,6 +57,11 @@ type Server struct {
 	// Signaler delivers human gate decisions, steers and aborts to
 	// workflows; nil when the control plane runs without Temporal.
 	Signaler Signaler
+	// Queries reads the merge queue workflows for the merge queue view
+	// (D156); nil without Temporal, which reads the queue from Postgres.
+	Queries workflow.QueueQuerier
+	// Checks reads a commit's CI checks for a queued change request.
+	Checks CommitStatuser
 	// Auth configures sessions, SSO, roles and rate limits (M10, D144-D147).
 	Auth AuthConfig
 	// Version is the commit the control plane was built from, for GET
@@ -146,6 +153,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/issues", s.requireRead(true, s.listIssues))
 	mux.HandleFunc("GET /api/issues/{key}", s.requireRead(true, s.getIssue))
 	mux.HandleFunc("GET /api/specs", s.requireAuth(domain.RoleViewer, s.listSpecs))
+	mux.HandleFunc("GET /api/projects/{project}/merge-queue", s.requireAuth(domain.RoleViewer, s.getMergeQueue))
 	mux.HandleFunc("GET /api/releases", s.requireAuth(domain.RoleViewer, s.listReleases))
 	mux.HandleFunc("GET /api/releases/{id}", s.requireAuth(domain.RoleViewer, s.getRelease))
 	mux.HandleFunc("GET /api/version", s.requireRead(true, s.GetVersion))

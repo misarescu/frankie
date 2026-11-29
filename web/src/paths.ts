@@ -19,6 +19,7 @@ export const paths = {
     `/projects/${enc(project)}/board${query({ view: s.view === "graph" ? "graph" : undefined, finished: s.finished })}`,
   runs: (project: string, status?: RunsFilter) => `/projects/${enc(project)}/runs${query({ status })}`,
   releases: (project: string) => `/projects/${enc(project)}/releases`,
+  queue: (project: string) => `/projects/${enc(project)}/queue`,
   issue: (key: string, tab?: IssueTab) => `/issues/${enc(key)}${query({ tab: tab === "overview" ? undefined : tab })}`,
   run: (id: string, step?: string) => `/runs/${enc(id)}${query({ step })}`,
   release: (id: string) => `/releases/${enc(id)}`,

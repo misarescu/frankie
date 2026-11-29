@@ -361,7 +361,8 @@ func TestMergeQueueContinuesAsNew(t *testing.T) {
 	}
 }
 
-// Recorded histories (record_test.go) keep replaying as the queue changes.
+// Recorded histories (record_test.go) keep replaying as the queue changes,
+// with the entries query handler (D156) registered: it adds no command.
 func TestMergeQueueReplaysRecordedHistories(t *testing.T) {
 	r := worker.NewWorkflowReplayer()
 	r.RegisterWorkflow(MergeQueue)

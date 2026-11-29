@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/misarescu/frankie/internal/connectors"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/drivers"
 )
@@ -81,6 +82,7 @@ func rollbackMarker(id fmt.Stringer) string { return "Frankie-Rollback: " + id.S
 // stage's kustomization unless the stage already pins it. A retry finds the
 // commit an earlier attempt made by the deployment's marker in its message.
 func (d *Driver) Publish(ctx context.Context, r drivers.Request) (drivers.State, error) {
+	ctx = connectors.WithFallbackRepo(ctx, r.Subject.Repo)
 	cfg, st, err := d.load(r)
 	if err != nil {
 		return nil, err
@@ -196,6 +198,7 @@ var ErrMovedOn = errors.New("flux: the stage moved on since the deployment")
 // the stage still pins the deployment's. Nothing to undo when the deployment
 // changed nothing; done when the previous tag is back.
 func (d *Driver) Rollback(ctx context.Context, r drivers.Request) (drivers.State, error) {
+	ctx = connectors.WithFallbackRepo(ctx, r.Subject.Repo)
 	cfg, st, err := d.load(r)
 	if err != nil {
 		return nil, err

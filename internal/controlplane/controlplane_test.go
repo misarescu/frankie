@@ -146,4 +146,63 @@ func TestRunRejectsBadConfig(t *testing.T) {
 		Repos: []RepoConfig{{Name: "a/b", Upstream: "git@github.com:a/b.git", KeyPrefix: "ab"}}}, Listeners{}, quiet); err == nil {
 		t.Error("ssh upstream accepted")
 	}
+	if err := Run(t.Context(), Config{GitProxyKey: []byte("0123456789abcdef0123456789abcdef"), CredentialsKey: []byte("short")}, Listeners{}, quiet); err == nil {
+		t.Error("short credentials key accepted")
+	}
+}
+
+func TestRunSeedsHelmReposOnceAndSurvivesRestart(t *testing.T) {
+	dbURL := storetest.DatabaseURL(t)
+	cfg := Config{
+		DatabaseURL:    dbURL,
+		GitProxyKey:    []byte("0123456789abcdef0123456789abcdef"),
+		CredentialsKey: []byte("fedcba9876543210fedcba9876543210"),
+		GitHubToken:    "ghp_test_token_1234",
+		Repos: []RepoConfig{
+			{Name: "misarescu/frankie", Upstream: "https://github.com/misarescu/frankie.git", KeyPrefix: "frk", BaseBranch: "main"},
+		},
+	}
+
+	startOnce := func(runCfg Config) {
+		apiLis, gitLis := listen(t), listen(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			done <- Run(ctx, runCfg, Listeners{API: apiLis, GitProxy: gitLis}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		}()
+		apiURL := "http://" + apiLis.Addr().String()
+		deadline := time.Now().Add(30 * time.Second)
+		for get(t, apiURL+"/readyz") != http.StatusOK {
+			if time.Now().After(deadline) {
+				cancel()
+				t.Fatal("control plane never became ready")
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatalf("Run after cancel: %v", err)
+		}
+	}
+
+	// First boot seeds Helm repo into Postgres.
+	startOnce(cfg)
+
+	conn, err := pgx.Connect(t.Context(), dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(t.Context()) }()
+	var repoCount int
+	if err := conn.QueryRow(t.Context(), `SELECT count(*) FROM repositories WHERE full_name = 'misarescu/frankie'`).Scan(&repoCount); err != nil || repoCount != 1 {
+		t.Fatalf("seeded repo count = %d, %v; want 1", repoCount, err)
+	}
+
+	// Second boot WITHOUT Helm repos still keeps the repository in Postgres.
+	cfgNoRepos := cfg
+	cfgNoRepos.Repos = nil
+	startOnce(cfgNoRepos)
+	if err := conn.QueryRow(t.Context(), `SELECT count(*) FROM repositories WHERE full_name = 'misarescu/frankie'`).Scan(&repoCount); err != nil || repoCount != 1 {
+		t.Fatalf("repo count after removing Helm repos = %d, %v; want 1", repoCount, err)
+	}
 }

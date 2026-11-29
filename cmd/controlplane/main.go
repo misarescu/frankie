@@ -6,6 +6,7 @@
 //
 //	FRANKIE_DATABASE_URL             Postgres URL (required)
 //	FRANKIE_GITPROXY_KEY             git proxy token signing key, >= 32 bytes (required)
+//	FRANKIE_CREDENTIALS_KEY          AES-256-GCM key for encrypted git connection credentials, >= 32 bytes (M11)
 //	FRANKIE_EGRESS_KEY               egress token signing key, >= 32 bytes (with egressProjectAllow, D80)
 //	FRANKIE_AUTH_STATE_KEY           OAuth state signing key, >= 32 bytes (required when SSO is enabled, D145)
 //	FRANKIE_BOOTSTRAP_ADMIN_USERNAME initial admin username when DB has no users (default "admin", D145)
@@ -53,6 +54,7 @@ func run() error {
 	cfg := controlplane.Config{
 		DatabaseURL:      os.Getenv("FRANKIE_DATABASE_URL"),
 		GitProxyKey:      []byte(os.Getenv("FRANKIE_GITPROXY_KEY")),
+		CredentialsKey:   []byte(os.Getenv("FRANKIE_CREDENTIALS_KEY")),
 		EgressKey:        []byte(os.Getenv("FRANKIE_EGRESS_KEY")),
 		APIToken:         os.Getenv("FRANKIE_API_TOKEN"),
 		GitHubToken:      os.Getenv("FRANKIE_GITHUB_TOKEN"),

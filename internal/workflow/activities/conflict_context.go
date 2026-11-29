@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/misarescu/frankie/internal/connectors/github"
+	"github.com/misarescu/frankie/internal/domain"
 )
 
 // ConflictRequest names a branch that conflicts with its base branch.
@@ -50,15 +50,15 @@ func (a *Activities) ConflictContext(ctx context.Context, req ConflictRequest) (
 	return b.String(), nil
 }
 
-func patchOf(files []github.ChangedFile, path string) *github.ChangedFile {
-	i := slices.IndexFunc(files, func(f github.ChangedFile) bool { return f.Filename == path })
+func patchOf(files []domain.ChangedFile, path string) *domain.ChangedFile {
+	i := slices.IndexFunc(files, func(f domain.ChangedFile) bool { return f.Filename == path })
 	if i < 0 {
 		return nil
 	}
 	return &files[i]
 }
 
-func writeSide(b *strings.Builder, title string, f *github.ChangedFile, complete bool) {
+func writeSide(b *strings.Builder, title string, f *domain.ChangedFile, complete bool) {
 	switch {
 	case f == nil && complete:
 		fmt.Fprintf(b, "%s: nothing.\n\n", title)

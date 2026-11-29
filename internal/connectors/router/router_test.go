@@ -1,0 +1,119 @@
+package router
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/misarescu/frankie/internal/connectors"
+	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/secrets"
+	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/store/storetest"
+)
+
+func TestRouterDispatchesAcrossProvidersAndFallbackRepo(t *testing.T) {
+	ctx := t.Context()
+	st := storetest.New(t)
+	box, err := secrets.NewBox([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatalf("NewBox: %v", err)
+	}
+
+	ghSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/org/app/commits/main":
+			_, _ = w.Write([]byte("gh-app-sha"))
+		case "/repos/org/app-cd/commits/main":
+			_, _ = w.Write([]byte("gh-cd-sha"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ghSrv.Close()
+
+	glSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.EscapedPath() {
+		case "/projects/grp%2Fsvc/repository/commits/main":
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "gl-svc-sha"})
+		case "/projects/grp%2Fsvc/issues/9":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"iid": 9, "title": "GL issue", "state": "opened",
+				"web_url": "https://gitlab.example.com/grp/svc/-/issues/9",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer glSrv.Close()
+
+	ghEnc, _ := box.Encrypt([]byte("gh-tok"))
+	ghConn, err := st.CreateGitConnection(ctx, store.NewGitConnection{
+		Name:                "GH",
+		Provider:            domain.GitProviderGitHub,
+		AuthType:            domain.AuthTypeToken,
+		BaseURL:             "https://github.com",
+		APIURL:              ghSrv.URL,
+		EncryptedCredential: ghEnc,
+	})
+	if err != nil {
+		t.Fatalf("CreateGitConnection(gh): %v", err)
+	}
+	if _, err := st.CreateRepositoryWithProject(ctx, store.NewRepository{
+		ConnectionID: ghConn.ID, FullName: "org/app", BaseBranch: "main", ProjectKeyPrefix: "app",
+	}); err != nil {
+		t.Fatalf("CreateRepository(gh): %v", err)
+	}
+
+	glEnc, _ := box.Encrypt([]byte("gl-tok"))
+	glConn, err := st.CreateGitConnection(ctx, store.NewGitConnection{
+		Name:                "GL",
+		Provider:            domain.GitProviderGitLab,
+		AuthType:            domain.AuthTypeToken,
+		BaseURL:             "https://gitlab.example.com",
+		APIURL:              glSrv.URL,
+		EncryptedCredential: glEnc,
+	})
+	if err != nil {
+		t.Fatalf("CreateGitConnection(gl): %v", err)
+	}
+	if _, err := st.CreateRepositoryWithProject(ctx, store.NewRepository{
+		ConnectionID: glConn.ID, FullName: "grp/svc", BaseBranch: "main", ProjectKeyPrefix: "svc",
+	}); err != nil {
+		t.Fatalf("CreateRepository(gl): %v", err)
+	}
+
+	r := New(st, box, nil)
+
+	// Direct routing to GitHub and GitLab repositories.
+	if sha, err := r.ResolveRef(ctx, "org/app", "main"); err != nil || sha != "gh-app-sha" {
+		t.Fatalf("ResolveRef(gh) = %q, %v", sha, err)
+	}
+	if sha, err := r.ResolveRef(ctx, "grp/svc", "main"); err != nil || sha != "gl-svc-sha" {
+		t.Fatalf("ResolveRef(gl) = %q, %v", sha, err)
+	}
+
+	// Companion GitOps repo routed via WithFallbackRepo.
+	cdCtx := connectors.WithFallbackRepo(ctx, "org/app")
+	if sha, err := r.ResolveRef(cdCtx, "org/app-cd", "main"); err != nil || sha != "gh-cd-sha" {
+		t.Fatalf("ResolveRef(fallback cd) = %q, %v", sha, err)
+	}
+
+	// Issue ref routing to GitLab.
+	iss, err := r.Get(ctx, "https://gitlab.example.com/grp/svc/-/issues/9")
+	if err != nil || iss.Number != 9 {
+		t.Fatalf("Get(gitlab issue) = %+v, %v", iss, err)
+	}
+
+	// gitproxy.Resolver returns the right clone URL and basic auth per provider.
+	up, err := r.Upstream(ctx, "grp/svc")
+	if err != nil || up.URL.String() != "https://gitlab.example.com/grp/svc.git" {
+		t.Fatalf("Upstream(gl) = %+v, %v", up.URL, err)
+	}
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, up.URL.String(), nil)
+	up.Authorize(req)
+	if u, p, ok := req.BasicAuth(); !ok || u != "oauth2" || p != "gl-tok" {
+		t.Fatalf("Upstream auth = (%q, %q, %v)", u, p, ok)
+	}
+}

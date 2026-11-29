@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/misarescu/frankie/internal/connectors"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/drivers"
 )
@@ -89,6 +90,7 @@ func (d *PreviewDriver) ValidateConfig(_ context.Context, config json.RawMessage
 // remain besides this one. A retry finds the commit an earlier attempt made
 // by the deployment's marker.
 func (d *PreviewDriver) Publish(ctx context.Context, r drivers.Request) (drivers.State, error) {
+	ctx = connectors.WithFallbackRepo(ctx, r.Subject.Repo)
 	cfg, st, err := d.load(r)
 	if err != nil {
 		return nil, err
@@ -201,6 +203,7 @@ func (d *PreviewDriver) Promote(context.Context, drivers.Request, drivers.Rollou
 // put back (D137). Entries Publish dropped stay dropped: their change requests
 // are no longer open.
 func (d *PreviewDriver) Rollback(ctx context.Context, r drivers.Request) (drivers.State, error) {
+	ctx = connectors.WithFallbackRepo(ctx, r.Subject.Repo)
 	cfg, st, err := d.load(r)
 	if err != nil {
 		return nil, err

@@ -1,0 +1,651 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/misarescu/frankie/internal/config"
+	"github.com/misarescu/frankie/internal/connectors/router"
+	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/secrets"
+	"github.com/misarescu/frankie/internal/store"
+)
+
+var keyPrefixRE = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,15}$`)
+
+type connectionJSON struct {
+	ID              uuid.UUID                   `json:"id"`
+	Name            string                      `json:"name"`
+	Provider        domain.GitProviderKind      `json:"provider"`
+	AuthType        domain.ConnectionAuthType   `json:"auth_type"`
+	BaseURL         string                      `json:"base_url"`
+	APIURL          string                      `json:"api_url,omitempty"`
+	AppID           *int64                      `json:"app_id,omitempty"`
+	InstallationID  *int64                      `json:"installation_id,omitempty"`
+	Username        string                      `json:"username,omitempty"`
+	CredentialHint  string                      `json:"credential_hint"`
+	RepositoryCount int                         `json:"repository_count"`
+	Capabilities    domain.ProviderCapabilities `json:"capabilities"`
+	CreatedBy       string                      `json:"created_by,omitempty"`
+	CreatedAt       time.Time                   `json:"created_at"`
+	UpdatedAt       time.Time                   `json:"updated_at"`
+}
+
+func toConnectionJSON(r store.GitConnectionRecord) connectionJSON {
+	return connectionJSON{
+		ID:              r.ID,
+		Name:            r.Name,
+		Provider:        r.Provider,
+		AuthType:        r.AuthType,
+		BaseURL:         r.BaseURL,
+		APIURL:          r.APIURL,
+		AppID:           r.AppID,
+		InstallationID:  r.InstallationID,
+		Username:        r.Username,
+		CredentialHint:  r.CredentialHint,
+		RepositoryCount: r.RepositoryCount,
+		Capabilities:    domain.CapabilitiesFor(r.Provider),
+		CreatedBy:       r.CreatedBy,
+		CreatedAt:       r.CreatedAt,
+		UpdatedAt:       r.UpdatedAt,
+	}
+}
+
+type repositoryJSON struct {
+	ID               uuid.UUID                   `json:"id"`
+	ConnectionID     uuid.UUID                   `json:"connection_id"`
+	ConnectionName   string                      `json:"connection_name"`
+	Provider         domain.GitProviderKind      `json:"provider"`
+	FullName         string                      `json:"full_name"`
+	CloneURL         string                      `json:"clone_url"`
+	BaseBranch       string                      `json:"base_branch"`
+	ProjectID        *uuid.UUID                  `json:"project_id,omitempty"`
+	ProjectName      string                      `json:"project_name,omitempty"`
+	ProjectKeyPrefix string                      `json:"project_key_prefix,omitempty"`
+	Capabilities     domain.ProviderCapabilities `json:"capabilities"`
+	Warnings         []string                    `json:"warnings,omitempty"`
+	CreatedAt        time.Time                   `json:"created_at"`
+	UpdatedAt        time.Time                   `json:"updated_at"`
+}
+
+func toRepositoryJSON(r store.RepositoryDetail, warnings []string) repositoryJSON {
+	return repositoryJSON{
+		ID:               r.ID,
+		ConnectionID:     r.ConnectionID,
+		ConnectionName:   r.ConnectionName,
+		Provider:         r.ConnectionProvider,
+		FullName:         r.FullName,
+		CloneURL:         r.CloneURL,
+		BaseBranch:       r.BaseBranch,
+		ProjectID:        r.ProjectID,
+		ProjectName:      r.ProjectName,
+		ProjectKeyPrefix: r.ProjectKeyPrefix,
+		Capabilities:     domain.CapabilitiesFor(r.ConnectionProvider),
+		Warnings:         warnings,
+		CreatedAt:        r.CreatedAt,
+		UpdatedAt:        r.UpdatedAt,
+	}
+}
+
+func (s *Server) listConnections(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.Store.ListGitConnections(r.Context())
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	out := make([]connectionJSON, len(rows))
+	for i, c := range rows {
+		out[i] = toConnectionJSON(c)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) {
+	if s.Secrets == nil {
+		http.Error(w, "credentials encryption key is not configured on this control plane", http.StatusServiceUnavailable)
+		return
+	}
+	var req struct {
+		Name           string                    `json:"name"`
+		Provider       domain.GitProviderKind    `json:"provider"`
+		AuthType       domain.ConnectionAuthType `json:"auth_type"`
+		BaseURL        string                    `json:"base_url"`
+		APIURL         string                    `json:"api_url"`
+		AppID          *int64                    `json:"app_id"`
+		InstallationID *int64                    `json:"installation_id"`
+		Username       string                    `json:"username"`
+		Credential     string                    `json:"credential"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+	if !req.Provider.Valid() {
+		http.Error(w, "provider must be github, gitlab, or bitbucket", http.StatusBadRequest)
+		return
+	}
+	if req.AuthType == "" {
+		req.AuthType = domain.AuthTypeToken
+	}
+	if !req.AuthType.ValidFor(req.Provider) {
+		http.Error(w, fmt.Sprintf("auth_type %q is not valid for %s", req.AuthType, req.Provider), http.StatusBadRequest)
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		http.Error(w, "name is required", http.StatusBadRequest)
+		return
+	}
+	cred := strings.TrimSpace(req.Credential)
+	if cred == "" {
+		http.Error(w, "credential is required", http.StatusBadRequest)
+		return
+	}
+	baseURL := strings.TrimSpace(req.BaseURL)
+	if baseURL == "" {
+		baseURL = req.Provider.DefaultBaseURL()
+	}
+	baseURL, err := domain.NormalizeConnectionURL(baseURL)
+	if err != nil {
+		http.Error(w, "invalid base_url: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	var apiURL string
+	if strings.TrimSpace(req.APIURL) != "" {
+		apiURL, err = domain.NormalizeConnectionURL(req.APIURL)
+		if err != nil {
+			http.Error(w, "invalid api_url: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	if req.AuthType == domain.AuthTypeGitHubApp {
+		if req.AppID == nil || *req.AppID <= 0 || req.InstallationID == nil || *req.InstallationID <= 0 {
+			http.Error(w, "app_id and installation_id must be positive integers for github_app", http.StatusBadRequest)
+			return
+		}
+	} else {
+		req.AppID = nil
+		req.InstallationID = nil
+	}
+
+	preview := domain.GitConnection{
+		Name:           name,
+		Provider:       req.Provider,
+		AuthType:       req.AuthType,
+		BaseURL:        baseURL,
+		APIURL:         apiURL,
+		AppID:          req.AppID,
+		InstallationID: req.InstallationID,
+		Username:       strings.TrimSpace(req.Username),
+	}
+	if _, err := router.BuildProvider(preview, cred); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	enc, err := s.Secrets.Encrypt([]byte(cred))
+	if err != nil {
+		http.Error(w, "encrypt credential failed", http.StatusInternalServerError)
+		return
+	}
+	hint := secrets.Hint(string(req.AuthType), cred, req.AppID, req.InstallationID)
+
+	rec, err := s.Store.CreateGitConnection(r.Context(), store.NewGitConnection{
+		Name:                name,
+		Provider:            req.Provider,
+		AuthType:            req.AuthType,
+		BaseURL:             baseURL,
+		APIURL:              apiURL,
+		AppID:               req.AppID,
+		InstallationID:      req.InstallationID,
+		Username:            strings.TrimSpace(req.Username),
+		EncryptedCredential: enc,
+		CredentialHint:      hint,
+		CreatedBy:           actorName(r),
+	})
+	if errors.Is(err, store.ErrConflict) {
+		http.Error(w, "a connection with that name already exists", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(toConnectionJSON(rec))
+}
+
+func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		http.Error(w, "invalid connection id", http.StatusBadRequest)
+		return
+	}
+	cur, err := s.Store.GetGitConnection(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "connection not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+
+	var req struct {
+		Name           string  `json:"name"`
+		BaseURL        string  `json:"base_url"`
+		APIURL         *string `json:"api_url"`
+		AppID          *int64  `json:"app_id"`
+		InstallationID *int64  `json:"installation_id"`
+		Username       *string `json:"username"`
+		Credential     string  `json:"credential"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	baseURL := cur.BaseURL
+	if strings.TrimSpace(req.BaseURL) != "" {
+		baseURL, err = domain.NormalizeConnectionURL(req.BaseURL)
+		if err != nil {
+			http.Error(w, "invalid base_url: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	apiURL := cur.APIURL
+	if req.APIURL != nil {
+		if strings.TrimSpace(*req.APIURL) == "" {
+			apiURL = ""
+		} else {
+			apiURL, err = domain.NormalizeConnectionURL(*req.APIURL)
+			if err != nil {
+				http.Error(w, "invalid api_url: "+err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+	}
+	username := cur.Username
+	if req.Username != nil {
+		username = strings.TrimSpace(*req.Username)
+	}
+	appID := cur.AppID
+	instID := cur.InstallationID
+	if cur.AuthType == domain.AuthTypeGitHubApp {
+		if req.AppID != nil {
+			if *req.AppID <= 0 {
+				http.Error(w, "app_id must be positive", http.StatusBadRequest)
+				return
+			}
+			appID = req.AppID
+		}
+		if req.InstallationID != nil {
+			if *req.InstallationID <= 0 {
+				http.Error(w, "installation_id must be positive", http.StatusBadRequest)
+				return
+			}
+			instID = req.InstallationID
+		}
+	}
+
+	var enc []byte
+	var hint string
+	if cred := strings.TrimSpace(req.Credential); cred != "" {
+		if s.Secrets == nil {
+			http.Error(w, "credentials encryption key is not configured", http.StatusServiceUnavailable)
+			return
+		}
+		preview := cur.GitConnection
+		preview.BaseURL = baseURL
+		preview.APIURL = apiURL
+		preview.AppID = appID
+		preview.InstallationID = instID
+		preview.Username = username
+		if _, err := router.BuildProvider(preview, cred); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		enc, err = s.Secrets.Encrypt([]byte(cred))
+		if err != nil {
+			http.Error(w, "encrypt credential failed", http.StatusInternalServerError)
+			return
+		}
+		hint = secrets.Hint(string(cur.AuthType), cred, appID, instID)
+	}
+
+	updated, err := s.Store.UpdateGitConnection(r.Context(), store.UpdateGitConnectionParams{
+		ID:                  id,
+		Name:                req.Name,
+		BaseURL:             baseURL,
+		APIURL:              apiURL,
+		AppID:               appID,
+		InstallationID:      instID,
+		Username:            username,
+		EncryptedCredential: enc,
+		CredentialHint:      hint,
+	})
+	if errors.Is(err, store.ErrConflict) {
+		http.Error(w, "a connection with that name already exists", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(toConnectionJSON(updated))
+}
+
+func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		http.Error(w, "invalid connection id", http.StatusBadRequest)
+		return
+	}
+	err = s.Store.DeleteGitConnection(r.Context(), id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		http.Error(w, "connection not found", http.StatusNotFound)
+	case errors.Is(err, store.ErrConnectionInUse):
+		http.Error(w, "remove all repositories using this connection before deleting it", http.StatusConflict)
+	case err != nil:
+		http.Error(w, "store error", http.StatusInternalServerError)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) testConnection(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		http.Error(w, "invalid connection id", http.StatusBadRequest)
+		return
+	}
+	if s.Router == nil {
+		http.Error(w, "git connector router is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	rec, err := s.Store.GetGitConnection(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "connection not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	prov, err := s.Router.ProviderForRecord(rec)
+	if err != nil {
+		writeTestResult(w, false, "", err.Error(), domain.CapabilitiesFor(rec.Provider))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	summary, err := prov.TestConnection(ctx)
+	if err != nil {
+		writeTestResult(w, false, "", err.Error(), domain.CapabilitiesFor(rec.Provider))
+		return
+	}
+	writeTestResult(w, true, summary, "", domain.CapabilitiesFor(rec.Provider))
+}
+
+func writeTestResult(w http.ResponseWriter, ok bool, summary, errMsg string, caps domain.ProviderCapabilities) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":           ok,
+		"summary":      summary,
+		"error":        errMsg,
+		"capabilities": caps,
+	})
+}
+
+func (s *Server) listConnectionRepositories(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		http.Error(w, "invalid connection id", http.StatusBadRequest)
+		return
+	}
+	if s.Router == nil {
+		http.Error(w, "git connector router is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	prov, err := s.Router.ProviderForConnection(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "connection not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	repos, err := prov.ListRepositories(ctx)
+	if err != nil {
+		http.Error(w, "failed to list remote repositories: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	if repos == nil {
+		repos = []domain.RemoteRepository{}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(repos)
+}
+
+func (s *Server) listRepositories(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.Store.ListRepositories(r.Context())
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	out := make([]repositoryJSON, len(rows))
+	for i, row := range rows {
+		out[i] = toRepositoryJSON(row, nil)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ConnectionID uuid.UUID `json:"connection_id"`
+		FullName     string    `json:"full_name"`
+		CloneURL     string    `json:"clone_url"`
+		BaseBranch   string    `json:"base_branch"`
+		ProjectName  string    `json:"project_name"`
+		KeyPrefix    string    `json:"key_prefix"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+	if req.ConnectionID == uuid.Nil {
+		http.Error(w, "connection_id is required", http.StatusBadRequest)
+		return
+	}
+	fullName := strings.TrimSpace(req.FullName)
+	if err := domain.ValidateRepoFullName(fullName); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	baseBranch := strings.TrimSpace(req.BaseBranch)
+	if baseBranch == "" {
+		baseBranch = "main"
+	}
+	if err := domain.ValidateBaseBranch(baseBranch); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(req.CloneURL) != "" {
+		if _, err := domain.NormalizeConnectionURL(req.CloneURL); err != nil {
+			http.Error(w, "invalid clone_url: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	keyPrefix := strings.ToLower(strings.TrimSpace(req.KeyPrefix))
+	if keyPrefix != "" && !keyPrefixRE.MatchString(keyPrefix) {
+		http.Error(w, "key_prefix must start with a letter and use lowercase letters, digits, _ or - (max 16 chars)", http.StatusBadRequest)
+		return
+	}
+
+	conn, err := s.Store.GetGitConnection(r.Context(), req.ConnectionID)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "connection not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+
+	// Save-time validation against the provider's capabilities using the repo's
+	// .factory/config.yaml when reachable.
+	warnings, err := s.validateRepoCapabilities(r.Context(), conn, fullName, baseBranch)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	detail, err := s.Store.CreateRepositoryWithProject(r.Context(), store.NewRepository{
+		ConnectionID:     req.ConnectionID,
+		FullName:         fullName,
+		CloneURL:         strings.TrimSpace(req.CloneURL),
+		BaseBranch:       baseBranch,
+		ProjectName:      strings.TrimSpace(req.ProjectName),
+		ProjectKeyPrefix: keyPrefix,
+	})
+	if errors.Is(err, store.ErrConflict) {
+		http.Error(w, "repository or project key prefix already exists", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(toRepositoryJSON(detail, warnings))
+}
+
+func (s *Server) updateRepository(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		http.Error(w, "invalid repository id", http.StatusBadRequest)
+		return
+	}
+	var req struct {
+		ConnectionID uuid.UUID `json:"connection_id"`
+		CloneURL     string    `json:"clone_url"`
+		BaseBranch   string    `json:"base_branch"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+	cur, err := s.Store.GetRepository(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "repository not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	connID := req.ConnectionID
+	if connID == uuid.Nil {
+		connID = cur.ConnectionID
+	}
+	conn, err := s.Store.GetGitConnection(r.Context(), connID)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "connection not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	baseBranch := strings.TrimSpace(req.BaseBranch)
+	if baseBranch == "" {
+		baseBranch = cur.BaseBranch
+	}
+	if err := domain.ValidateBaseBranch(baseBranch); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(req.CloneURL) != "" {
+		if _, err := domain.NormalizeConnectionURL(req.CloneURL); err != nil {
+			http.Error(w, "invalid clone_url: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+
+	warnings, err := s.validateRepoCapabilities(r.Context(), conn, cur.FullName, baseBranch)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	detail, err := s.Store.UpdateRepository(r.Context(), store.UpdateRepositoryParams{
+		ID:           id,
+		ConnectionID: connID,
+		CloneURL:     strings.TrimSpace(req.CloneURL),
+		BaseBranch:   baseBranch,
+	})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(toRepositoryJSON(detail, warnings))
+}
+
+func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		http.Error(w, "invalid repository id", http.StatusBadRequest)
+		return
+	}
+	err = s.Store.DeleteRepository(r.Context(), id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		http.Error(w, "repository not found", http.StatusNotFound)
+	case err != nil:
+		http.Error(w, "store error", http.StatusInternalServerError)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) validateRepoCapabilities(ctx context.Context, conn store.GitConnectionRecord, fullName, baseBranch string) ([]string, error) {
+	var mergeMethod domain.MergeMethod
+	var workflowTypes []string
+	var releaseAgent bool
+
+	if s.Router != nil {
+		if prov, err := s.Router.ProviderForRecord(conn); err == nil {
+			checkCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			defer cancel()
+			if raw, found, err := prov.FileAt(checkCtx, fullName, config.ProjectConfigPath, baseBranch); err == nil && found {
+				if pc, err := config.ParseProject(raw, math.MaxInt); err == nil {
+					mergeMethod = pc.Merge.Method
+					releaseAgent = pc.Release.Agent
+					for issueType := range pc.Workflows {
+						workflowTypes = append(workflowTypes, issueType)
+					}
+				}
+			}
+		}
+	}
+	return domain.CheckProviderProjectUsage(conn.Provider, mergeMethod, workflowTypes, releaseAgent)
+}

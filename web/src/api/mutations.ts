@@ -5,6 +5,7 @@
 import { useMutation, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { decide, type Decision } from "@/approvals";
 import { apiFetch, type APIToken, type Invite, type Role, type User } from "@/auth";
+import type { ConnectionAuthType, ConnectionTestResult, GitConnection, GitProviderKind, Repository } from "@/connections";
 import { cancelIssue, completeIssue, retryIssue, startIssues } from "@/issues";
 import { answer } from "@/questions";
 import { decideSpec, type SpecDecision } from "@/specs";
@@ -279,5 +280,119 @@ export function useAbort() {
   return useMutation({
     mutationFn: (v: { stepID: string; reason: string }) => abort(apiFetch, v.stepID, v.reason),
     onSuccess: () => refresh(qc, staleAfter("abort"), true),
+  });
+}
+
+// ---- Git connections & repositories (admin only, M11) ----
+
+export function useCreateConnection() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: {
+      name: string;
+      provider: GitProviderKind;
+      auth_type: ConnectionAuthType;
+      base_url: string;
+      api_url?: string;
+      app_id?: number;
+      installation_id?: number;
+      username?: string;
+      credential: string;
+    }) => jsonRequest<GitConnection>(apiFetch, "/api/connections", "POST", v),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.connections });
+    },
+  });
+}
+
+export function useUpdateConnection() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: {
+      id: string;
+      name: string;
+      base_url: string;
+      api_url?: string;
+      app_id?: number;
+      installation_id?: number;
+      username?: string;
+      credential?: string;
+    }) => jsonRequest<GitConnection>(apiFetch, `/api/connections/${encodeURIComponent(v.id)}`, "PATCH", {
+      name: v.name,
+      base_url: v.base_url,
+      api_url: v.api_url ?? "",
+      app_id: v.app_id,
+      installation_id: v.installation_id,
+      username: v.username ?? "",
+      credential: v.credential || undefined,
+    }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.connections });
+      void qc.invalidateQueries({ queryKey: keys.repositories });
+    },
+  });
+}
+
+export function useDeleteConnection() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => jsonRequest<void>(apiFetch, `/api/connections/${encodeURIComponent(id)}`, "DELETE"),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.connections });
+    },
+  });
+}
+
+export function useTestConnection() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      jsonRequest<ConnectionTestResult>(apiFetch, `/api/connections/${encodeURIComponent(id)}/test`, "POST"),
+  });
+}
+
+export function useCreateRepository() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: {
+      connection_id: string;
+      full_name: string;
+      clone_url?: string;
+      base_branch: string;
+      project_name?: string;
+      key_prefix: string;
+    }) => jsonRequest<Repository>(apiFetch, "/api/repositories", "POST", v),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.repositories });
+      void qc.invalidateQueries({ queryKey: keys.connections });
+      void qc.invalidateQueries({ queryKey: keys.projects });
+    },
+  });
+}
+
+export function useUpdateRepository() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; connection_id?: string; clone_url?: string; base_branch: string }) =>
+      jsonRequest<Repository>(apiFetch, `/api/repositories/${encodeURIComponent(v.id)}`, "PATCH", {
+        connection_id: v.connection_id || undefined,
+        clone_url: v.clone_url || undefined,
+        base_branch: v.base_branch,
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.repositories });
+      void qc.invalidateQueries({ queryKey: keys.projects });
+    },
+  });
+}
+
+export function useDeleteRepository() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => jsonRequest<void>(apiFetch, `/api/repositories/${encodeURIComponent(id)}`, "DELETE"),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.repositories });
+      void qc.invalidateQueries({ queryKey: keys.connections });
+      void qc.invalidateQueries({ queryKey: keys.projects });
+    },
   });
 }

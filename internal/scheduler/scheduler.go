@@ -35,6 +35,9 @@ type Scheduler struct {
 	Store    *store.Store
 	Starter  Starter
 	Projects map[uuid.UUID]Project // by project ID
+	// LookupProject, when set, resolves a project's primary repo dynamically
+	// from Postgres instead of the static Projects map.
+	LookupProject func(ctx context.Context, id uuid.UUID) (Project, bool, error)
 	// Limit is maxConcurrentIssues: how many issues may hold a run at once.
 	Limit    int
 	Interval time.Duration
@@ -121,7 +124,16 @@ func (s *Scheduler) start(ctx context.Context, id uuid.UUID, refine bool) error 
 	if err != nil {
 		return err
 	}
-	p, ok := s.Projects[is.ProjectID]
+	var p Project
+	var ok bool
+	if s.LookupProject != nil {
+		p, ok, err = s.LookupProject(ctx, is.ProjectID)
+		if err != nil {
+			return err
+		}
+	} else {
+		p, ok = s.Projects[is.ProjectID]
+	}
 	if !ok {
 		return errors.New("its project is not configured on this deployment")
 	}

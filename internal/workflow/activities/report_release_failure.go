@@ -79,8 +79,12 @@ func (a *Activities) ReportReleaseFailure(ctx context.Context, req ReleaseFailur
 	if a.IntakeLabel != "" {
 		labels = []string{a.IntakeLabel, bugLabel}
 	}
+	commitURL := "https://github.com/" + req.Repo + "/commit/" + req.SHA
+	if a.GitHub != nil {
+		commitURL = a.GitHub.CommitURL(req.Repo, req.SHA)
+	}
 	created, err := a.GitHub.CreateIssue(ctx, req.Repo, domain.NewExternalIssue{
-		Title: releaseBugTitle(req), Body: releaseBugBody(req, rel.ID, issues) + "\n" + marker + "\n", Labels: labels,
+		Title: releaseBugTitle(req), Body: releaseBugBody(req, rel.ID, issues, commitURL) + "\n" + marker + "\n", Labels: labels,
 	})
 	if err != nil {
 		return "", fmt.Errorf("open the bug issue: %w", err)
@@ -129,7 +133,7 @@ func releaseBugTitle(req ReleaseFailureReport) string {
 	return fmt.Sprintf("Release %s failed on %s: %s and %d more", short(req.SHA), req.Stage, f[0].Test, len(f)-1)
 }
 
-func releaseBugBody(req ReleaseFailureReport, releaseID uuid.UUID, issues []domain.Issue) string {
+func releaseBugBody(req ReleaseFailureReport, releaseID uuid.UUID, issues []domain.Issue, commitURL string) string {
 	var b strings.Builder
 	outcome := "was not rolled back"
 	if req.RolledBack {
@@ -179,7 +183,7 @@ func releaseBugBody(req ReleaseFailureReport, releaseID uuid.UUID, issues []doma
 
 	writeAnalysis(&b, req.Analysis)
 	b.WriteString("**Release**\n\n")
-	fmt.Fprintf(&b, "- Commit: https://github.com/%s/commit/%s\n", req.Repo, req.SHA)
+	fmt.Fprintf(&b, "- Commit: %s\n", commitURL)
 	fmt.Fprintf(&b, "- Frankie release: `%s`\n", releaseID)
 	if req.URL != "" {
 		fmt.Fprintf(&b, "- Stage: %s at %s\n", req.Stage, req.URL)

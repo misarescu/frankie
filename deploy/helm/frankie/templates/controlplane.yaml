@@ -5,6 +5,7 @@
 {{- $apiToken := randAlphaNum 48 }}
 {{- $egressKey := randAlphaNum 48 }}
 {{- $authStateKey := randAlphaNum 48 }}
+{{- $credKey := randAlphaNum 48 }}
 {{- with lookup "v1" "Secret" .Release.Namespace $name }}
 {{- $key = index .data "gitproxy-key" | b64dec }}
 {{- if hasKey .data "api-token" }}
@@ -15,6 +16,9 @@
 {{- end }}
 {{- if hasKey .data "auth-state-key" }}
 {{- $authStateKey = index .data "auth-state-key" | b64dec }}
+{{- end }}
+{{- if hasKey .data "credentials-key" }}
+{{- $credKey = index .data "credentials-key" | b64dec }}
 {{- end }}
 {{- end }}
 apiVersion: v1
@@ -35,6 +39,8 @@ stringData:
   egress-key: {{ $egressKey | quote }}
   # Signs OAuth/OIDC state cookies (D145).
   auth-state-key: {{ $authStateKey | quote }}
+  # Encrypts git connection credentials at rest in Postgres (M11).
+  credentials-key: {{ $credKey | quote }}
 ---
 # The control plane launches agent and gate pods, and reads gate pod logs, and
 # nothing else, in the agents namespace.
@@ -144,6 +150,13 @@ spec:
             - name: FRANKIE_AUTH_STATE_KEY
               valueFrom:
                 secretKeyRef: { name: {{ $name }}, key: auth-state-key }
+            - name: FRANKIE_CREDENTIALS_KEY
+              valueFrom:
+                {{- if .Values.controlPlane.credentialsKeySecret }}
+                secretKeyRef: { name: {{ .Values.controlPlane.credentialsKeySecret }}, key: key }
+                {{- else }}
+                secretKeyRef: { name: {{ $name }}, key: credentials-key }
+                {{- end }}
             {{- if .Values.controlPlane.auth.previewMode }}
             - name: FRANKIE_API_TOKEN
               valueFrom:

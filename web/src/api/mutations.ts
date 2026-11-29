@@ -6,6 +6,7 @@ import { useMutation, useQueryClient, type QueryClient, type QueryKey } from "@t
 import { decide, type Decision } from "@/approvals";
 import { apiFetch, type APIToken, type Invite, type Role, type User } from "@/auth";
 import type { ConnectionAuthType, ConnectionTestResult, GitConnection, GitProviderKind, Repository, WebhookResponse } from "@/connections";
+import { putProjectSettings } from "@/flags";
 import { cancelIssue, completeIssue, retryIssue, startIssues } from "@/issues";
 import { answer } from "@/questions";
 import { decideSpec, type SpecDecision } from "@/specs";
@@ -13,7 +14,7 @@ import { editSpec } from "@/spec-edit";
 import { abort, steer } from "@/steps";
 import { keys } from "./queries";
 
-export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort";
+export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -34,6 +35,8 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
     case "steer":
     case "abort":
       return [["run"], ["issue"], keys.runs];
+    case "project-settings":
+      return [["project-settings"], ["flags"]];
   }
 }
 
@@ -292,6 +295,16 @@ export function useAbort() {
   return useMutation({
     mutationFn: (v: { stepID: string; reason: string }) => abort(apiFetch, v.stepID, v.reason),
     onSuccess: () => refresh(qc, staleAfter("abort"), true),
+  });
+}
+
+// useSetFlagCleanupDays changes how many days a flag stays at everyone before
+// its cleanup issue opens (D154); the project is its key prefix.
+export function useSetFlagCleanupDays() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; days: number }) => putProjectSettings(apiFetch, v.project, v.days),
+    onSuccess: () => refresh(qc, staleAfter("project-settings")),
   });
 }
 

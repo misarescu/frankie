@@ -45,6 +45,8 @@ test("M9: the page title names the page, and what it sits in when that is ambigu
   expect(pageTitle([p, { label: "vfy-8 Accounts" }])).toBe("vfy-8 Accounts · Frankie");
   expect(pageTitle([p, { label: "Board" }])).toBe("Board · demo · Frankie");
   expect(pageTitle([p, { label: "Approvals" }])).toBe("Approvals · Frankie");
+  expect(pageTitle([p, { label: "Flags" }])).toBe("Flags · demo · Frankie");
+  expect(pageTitle([p, { label: "Project settings" }])).toBe("Project settings · demo · Frankie");
   expect(pageTitle([p, { label: "vfy-8", href: "/issues/vfy-8" }, { label: "Run 00002113", href: "/runs/x" }, { label: "fix" }])).toBe("fix · Run 00002113 · Frankie");
   expect(pageTitle([p, { label: "vfy-8", href: "/issues/vfy-8" }, { label: "Run 00002113" }])).toBe("Run 00002113 · Frankie");
   expect(pageTitle([p, { label: "Releases", href: "/projects/vfy/releases" }, { label: "v0.1.0" }])).toBe("v0.1.0 · Releases · Frankie");

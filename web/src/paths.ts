@@ -20,6 +20,8 @@ export const paths = {
   runs: (project: string, status?: RunsFilter) => `/projects/${enc(project)}/runs${query({ status })}`,
   releases: (project: string) => `/projects/${enc(project)}/releases`,
   queue: (project: string) => `/projects/${enc(project)}/queue`,
+  flags: (project: string) => `/projects/${enc(project)}/flags`,
+  projectSettings: (project: string) => `/projects/${enc(project)}/settings`,
   issue: (key: string, tab?: IssueTab) => `/issues/${enc(key)}${query({ tab: tab === "overview" ? undefined : tab })}`,
   run: (id: string, step?: string) => `/runs/${enc(id)}${query({ step })}`,
   release: (id: string) => `/releases/${enc(id)}`,

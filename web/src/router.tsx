@@ -11,11 +11,13 @@ import { AccountPage } from "@/pages/AccountPage";
 import { ApprovalsPage } from "@/pages/ApprovalsPage";
 import { BoardPage } from "@/pages/BoardPage";
 import { ConnectionsPage } from "@/pages/ConnectionsPage";
+import { FlagsPage } from "@/pages/FlagsPage";
 import { HomePage } from "@/pages/HomePage";
 import { InvitePage } from "@/pages/InvitePage";
 import { IssuePage } from "@/pages/IssuePage";
 import { LoginPage } from "@/pages/LoginPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
+import { ProjectSettingsPage } from "@/pages/ProjectSettingsPage";
 import { ReleasePage } from "@/pages/ReleasePage";
 import { MergeQueuePage } from "@/pages/MergeQueuePage";
 import { ReleasesPage } from "@/pages/ReleasesPage";
@@ -84,6 +86,8 @@ const boardRoute = createRoute({ getParentRoute: () => projectRoute, path: "/boa
 const runsRoute = createRoute({ getParentRoute: () => projectRoute, path: "/runs", validateSearch: runsSearch, component: RunsPage });
 const queueRoute = createRoute({ getParentRoute: () => projectRoute, path: "/queue", component: MergeQueuePage });
 const releasesRoute = createRoute({ getParentRoute: () => projectRoute, path: "/releases", component: ReleasesPage });
+const flagsRoute = createRoute({ getParentRoute: () => projectRoute, path: "/flags", component: FlagsPage });
+const projectSettingsRoute = createRoute({ getParentRoute: () => projectRoute, path: "/settings", component: ProjectSettingsPage });
 
 const issueRoute = createRoute({ getParentRoute: () => rootRoute, path: "/issues/$key", validateSearch: issueSearch, component: IssuePage });
 const runRoute = createRoute({ getParentRoute: () => rootRoute, path: "/runs/$id", validateSearch: runSearch, component: RunPage });
@@ -98,7 +102,7 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   inviteRoute,
   homeRoute,
-  projectRoute.addChildren([boardRoute, runsRoute, queueRoute, releasesRoute]),
+  projectRoute.addChildren([boardRoute, runsRoute, queueRoute, releasesRoute, flagsRoute, projectSettingsRoute]),
   issueRoute,
   runRoute,
   releaseRoute,

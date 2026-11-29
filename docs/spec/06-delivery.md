@@ -164,6 +164,6 @@ Stack:
 
 Effect on the factory when enabled for a project:
 
-- **Spec template** has a flag field (name for features, none for bug fixes). The coder role wraps code in it; the reviewer checks it.
+- **Spec template** has a flag field (name for features, none for bug fixes): a `Flag: <key>` line in the issue, or the refiner's `flag`. The coder role wraps code in it; the reviewer checks it. A story or task without one is not started, unless it is labelled `no-flag` (D159).
 - **Rollout stage** with the `flagd` driver: internal users > test pool > percentage > 100%, each step a gate (usually human).
 - **Automatic flag cleanup**: when a flag stays at 100% for N days, the system opens a "remove flag X" issue for the agents (D154: N defaults to 14, a per-project release setting). Without this, flag debt accumulates quickly when agents write the code.

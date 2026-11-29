@@ -10,6 +10,8 @@ test("paths", () => {
   expect(paths.runs("frk", "failed")).toBe("/projects/frk/runs?status=failed");
   expect(paths.releases("gc")).toBe("/projects/gc/releases");
   expect(paths.queue("gc")).toBe("/projects/gc/queue");
+  expect(paths.flags("gc")).toBe("/projects/gc/flags");
+  expect(paths.projectSettings("gc")).toBe("/projects/gc/settings");
   expect(paths.issue("gc-83")).toBe("/issues/gc-83");
   expect(paths.issue("gc-83", "overview")).toBe("/issues/gc-83");
   expect(paths.issue("gc-83", "runs")).toBe("/issues/gc-83?tab=runs");

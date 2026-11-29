@@ -304,6 +304,32 @@ func TestLoadConfigFileCPURequests(t *testing.T) {
 }
 
 // M5.2 (D80): whether projects may add egress hosts comes from the chart.
+// D155: webhooks.publicURL is empty (no registration) or an http(s) URL.
+func TestLoadConfigFileWebhooksPublicURL(t *testing.T) {
+	for body, want := range map[string]string{
+		`{}`:                            "",
+		`{"webhooks":{"publicURL":""}}`: "",
+		`{"webhooks":{"publicURL":"https://hooks.example.com/"}}`:    "https://hooks.example.com",
+		`{"webhooks":{"publicURL":"https://example.com/frankie/h"}}`: "https://example.com/frankie/h",
+	} {
+		path := filepath.Join(t.TempDir(), "c.json")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var cfg Config
+		if err := LoadConfigFile(path, &cfg); err != nil || cfg.WebhooksPublicURL != want {
+			t.Errorf("%s: publicURL = %q, %v; want %q", body, cfg.WebhooksPublicURL, err, want)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "c.json")
+	if err := os.WriteFile(path, []byte(`{"webhooks":{"publicURL":"hooks.example.com"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := LoadConfigFile(path, &Config{}); err == nil {
+		t.Error("a publicURL without a scheme was accepted")
+	}
+}
+
 func TestLoadConfigFileEgressProjectAllow(t *testing.T) {
 	for body, want := range map[string]bool{`{"egressProjectAllow": true}`: true, `{}`: false} {
 		path := filepath.Join(t.TempDir(), "c.json")

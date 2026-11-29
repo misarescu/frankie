@@ -6,7 +6,7 @@ import {
 import { useState, type FormEvent } from "react";
 import {
   useCreateConnection, useCreateRepository, useDeleteConnection, useDeleteRepository,
-  useTestConnection, useUpdateConnection, useUpdateRepository,
+  useRegisterWebhooks, useRotateWebhookSecret, useTestConnection, useUpdateConnection, useUpdateRepository,
 } from "@/api/mutations";
 import { connectionRemoteReposQuery, connectionsQuery, meQuery, repositoriesQuery } from "@/api/queries";
 import { isAdmin } from "@/auth";
@@ -23,8 +23,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import {
-  authTypeLabel, defaultBaseURL, providerLabel, suggestKeyPrefix,
+  authTypeLabel, defaultBaseURL, providerLabel, suggestKeyPrefix, webhookFailures, webhookState,
   type ConnectionAuthType, type ConnectionTestResult, type GitConnection, type GitProviderKind, type Repository,
+  type WebhookResponse,
 } from "@/connections";
 
 const PROVIDERS: GitProviderKind[] = ["github", "gitlab", "bitbucket"];
@@ -43,6 +44,11 @@ export function ConnectionsPage() {
   const updateConn = useUpdateConnection();
   const deleteConn = useDeleteConnection();
   const testConn = useTestConnection();
+  const rotateSecret = useRotateWebhookSecret();
+  const registerHooks = useRegisterWebhooks();
+  // The answer of the last rotate or register, shown in a dialog: a rotated
+  // secret is shown once and never again.
+  const [webhookResult, setWebhookResult] = useState<{ connection: GitConnection; resp: WebhookResponse } | null>(null);
 
   const createRepo = useCreateRepository();
   const updateRepo = useUpdateRepository();
@@ -181,6 +187,24 @@ export function ConnectionsPage() {
     });
   };
 
+  const runRegister = (c: GitConnection) => {
+    registerHooks.mutate(c.id, {
+      onSuccess: (resp) => {
+        setWebhookResult({ connection: c, resp });
+        const failed = webhookFailures(resp);
+        toast(failed === 0
+          ? `${c.name}: registered webhooks on ${resp.repositories.length} repositories.`
+          : `${c.name}: ${failed} of ${resp.repositories.length} repositories failed.`);
+      },
+    });
+  };
+
+  const runRotate = (c: GitConnection) => {
+    rotateSecret.mutate(c.id, {
+      onSuccess: (resp) => setWebhookResult({ connection: c, resp }),
+    });
+  };
+
   const openNewRepo = () => {
     const firstConn = connections.data?.[0]?.id ?? "";
     setEditingRepo(null);
@@ -281,7 +305,7 @@ export function ConnectionsPage() {
         </Alert>
       )}
 
-      <WriteError error={deleteConn.error || deleteRepo.error || testConn.error} />
+      <WriteError error={deleteConn.error || deleteRepo.error || testConn.error || rotateSecret.error || registerHooks.error} />
 
       <Card>
         <CardHeader>
@@ -309,12 +333,15 @@ export function ConnectionsPage() {
                     <TableHead>Host</TableHead>
                     <TableHead>Auth</TableHead>
                     <TableHead>Repos</TableHead>
+                    <TableHead>Webhooks</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {connList.map((c) => {
                     const tr = testResults[c.id];
+                    const hooks = webhookState(c);
+                    const canRegister = c.webhook_supported && c.auth_type === "token" && !!c.webhook_url;
                     return (
                       <TableRow key={c.id}>
                         <TableCell className="font-medium">
@@ -335,11 +362,26 @@ export function ConnectionsPage() {
                           <div className="mono text-muted-fg">{c.credential_hint || "—"}</div>
                         </TableCell>
                         <TableCell className="mono text-xs">{c.repository_count}</TableCell>
+                        <TableCell>
+                          <Badge tone={hooks.tone}>{hooks.label}</Badge>
+                        </TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1.5">
                             <Button size="sm" variant="outline" onClick={() => runTest(c)} disabled={testConn.isPending}>
                               Test
                             </Button>
+                            {canRegister && (
+                              <Button size="sm" variant="outline" onClick={() => runRegister(c)} disabled={registerHooks.isPending}
+                                title="Create or update the webhook of each repository, with this connection's credential">
+                                Register webhooks
+                              </Button>
+                            )}
+                            {c.webhook_supported && (
+                              <Button size="sm" variant="outline" onClick={() => runRotate(c)} disabled={rotateSecret.isPending}
+                                title="Generate a new webhook secret and register it">
+                                {c.webhook_secret_set ? "Rotate secret" : "Generate secret"}
+                              </Button>
+                            )}
                             <Button size="sm" variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => openEditConn(c)}>
                               <PencilIcon className="size-3.5" />
                             </Button>
@@ -390,6 +432,7 @@ export function ConnectionsPage() {
                     <TableHead>Project</TableHead>
                     <TableHead>Connection</TableHead>
                     <TableHead>Base branch</TableHead>
+                    <TableHead>Webhook</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -412,6 +455,17 @@ export function ConnectionsPage() {
                         <span className="text-muted-fg">({providerLabel(r.provider)})</span>
                       </TableCell>
                       <TableCell className="mono text-xs">{r.base_branch}</TableCell>
+                      <TableCell className="text-xs">
+                        {r.webhook ? (
+                          <div>
+                            <Badge tone={r.webhook.status === "registered" ? "ok" : "bad"}>
+                              {r.webhook.status === "registered" ? "Registered" : "Failed"}
+                            </Badge>
+                            {r.webhook.message && <div className="mt-1 max-w-xs break-words text-bad">{r.webhook.message}</div>}
+                            <div className="mt-0.5 text-muted-fg">{new Date(r.webhook.checked_at).toLocaleString()}</div>
+                          </div>
+                        ) : "—"}
+                      </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1.5">
                           <Button size="sm" variant="ghost" aria-label={`Edit ${r.full_name}`} onClick={() => openEditRepo(r)}>
@@ -436,6 +490,53 @@ export function ConnectionsPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* The answer of rotating a secret or registering webhooks */}
+      <Dialog open={webhookResult !== null} onOpenChange={(open) => { if (!open) setWebhookResult(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{webhookResult?.resp.secret ? "New webhook secret" : "Webhooks registered"}</DialogTitle>
+            <DialogDescription>{webhookResult?.connection.name}</DialogDescription>
+          </DialogHeader>
+          {webhookResult && (
+            <div className="space-y-3 text-sm">
+              {webhookResult.resp.secret && (
+                <div className="space-y-1">
+                  <p className="text-xs font-medium">Secret (shown once; copy it now)</p>
+                  <code className="mono block break-all rounded-md bg-muted p-2 text-xs" data-testid="webhook-secret">{webhookResult.resp.secret}</code>
+                </div>
+              )}
+              {webhookResult.resp.delivery_url && (
+                <div className="space-y-1">
+                  <p className="text-xs font-medium">Delivery URL</p>
+                  <code className="mono block break-all rounded-md bg-muted p-2 text-xs">{webhookResult.resp.delivery_url}</code>
+                </div>
+              )}
+              {webhookResult.resp.register_error && (
+                <Alert tone="warn"><p>{webhookResult.resp.register_error}</p></Alert>
+              )}
+              {webhookResult.resp.repositories.length > 0 && (
+                <ul className="space-y-1.5">
+                  {webhookResult.resp.repositories.map((r) => (
+                    <li key={r.repository_id} className="flex items-start gap-1.5 text-xs">
+                      {r.status === "registered"
+                        ? <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-ok" />
+                        : <XCircleIcon className="mt-0.5 size-3.5 shrink-0 text-bad" />}
+                      <span>
+                        <span className="mono font-medium">{r.full_name}</span>{" "}
+                        {r.status === "registered" ? (r.created ? "created" : "updated") : <span className="text-bad">{r.message}</span>}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" onClick={() => setWebhookResult(null)}>Done</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Add / Edit Connection Dialog */}
       <Dialog open={connDialog} onOpenChange={setConnDialog}>

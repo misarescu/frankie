@@ -1,0 +1,120 @@
+# Provider webhook receiver (M12, D152, D155). Built into the control plane
+# image as /webhooks. It checks a delivery's signature with the connection's
+# secret and records a hint in Postgres; it holds no cluster access, no git
+# credential and no API.
+{{- if .Values.webhooks.enabled }}
+{{- $name := printf "%s-webhooks" (include "frankie.fullname" .) }}
+{{- $cp := printf "%s-controlplane" (include "frankie.fullname" .) }}
+{{- $pg := printf "%s-postgres" (include "frankie.fullname" .) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "frankie.labels" . | nindent 4 }}
+    app.kubernetes.io/component: webhooks
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "frankie.componentLabels" (list . "webhooks") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "frankie.componentLabels" (list . "webhooks") | nindent 8 }}
+      {{- with .Values.platform.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "frankie.platformScheduling" . | nindent 6 }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: webhooks
+          image: {{ include "frankie.image" (list . "controlplane") }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: ["/webhooks"]
+          args: ["--listen=:{{ .Values.webhooks.port }}"]
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $pg }}, key: password }
+            - name: FRANKIE_DATABASE_URL
+              value: postgres://postgres:$(POSTGRES_PASSWORD)@{{ $pg }}:5432/frankie?sslmode=disable
+            - name: FRANKIE_CREDENTIALS_KEY
+              valueFrom:
+                {{- if .Values.controlPlane.credentialsKeySecret }}
+                secretKeyRef: { name: {{ .Values.controlPlane.credentialsKeySecret }}, key: key }
+                {{- else }}
+                secretKeyRef: { name: {{ $cp }}, key: credentials-key }
+                {{- end }}
+          ports:
+            - { name: http, containerPort: {{ .Values.webhooks.port }} }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.webhooks.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "frankie.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "frankie.componentLabels" (list . "webhooks") | nindent 4 }}
+  ports:
+    - { name: http, port: {{ .Values.webhooks.port }}, targetPort: http }
+---
+# Only the listed peers (the tunnel or ingress) reach the receiver; it reaches
+# DNS and Postgres and nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "frankie.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "frankie.componentLabels" (list . "webhooks") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  {{- with .Values.webhooks.ingressFrom }}
+  ingress:
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - { port: {{ $.Values.webhooks.port }}, protocol: TCP }
+  {{- end }}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "frankie.componentLabels" (list . "postgres") | nindent 14 }}
+      ports:
+        - { port: 5432, protocol: TCP }
+{{- end }}

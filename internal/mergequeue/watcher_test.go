@@ -8,9 +8,14 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/store/storetest"
 )
@@ -113,4 +118,77 @@ func TestWatcherPollReportsErrors(t *testing.T) {
 	if got, _ := s.GetIssue(t.Context(), merged.ID); got.Status != domain.IssueMerged {
 		t.Errorf("%s = %s, want merged despite the other error", merged.Key, got.Status)
 	}
+}
+
+// lockedSource is a ChangeRequestSource a test can change while Run polls.
+type lockedSource struct {
+	mu     sync.Mutex
+	status domain.ChangeRequestStatus
+}
+
+func (l *lockedSource) set(st domain.ChangeRequestStatus) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.status = st
+}
+
+func (l *lockedSource) ChangeRequestStatus(context.Context, string, int) (domain.ChangeRequestStatus, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.status, nil
+}
+
+func issueStatusIs(s *store.Store, id uuid.UUID, want domain.IssueStatus) bool {
+	got, err := s.GetIssue(context.Background(), id)
+	return err == nil && got.Status == want
+}
+
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+// D152, D155: a hint that a change request changed polls the watcher at once.
+func TestWatcherRunPollsOnAHint(t *testing.T) {
+	s := storetest.New(t)
+	p, _ := s.CreateProject(t.Context(), "o/r", "or")
+	is, _ := openCR(t, s, p, domain.IssueAwaitingHuman, 1)
+	src := &lockedSource{status: domain.ChangeRequestOpen}
+	bus := hints.NewBus()
+	w := &Watcher{Store: s, Source: src, Interval: time.Hour, Hints: bus, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go w.Run(ctx)
+	time.Sleep(100 * time.Millisecond) // the first poll sees it open
+
+	src.set(domain.ChangeRequestMerged)
+	bus.Publish(domain.ProviderHint{Repo: "o/r", Kind: domain.HintCI, SHA: "abc"}) // not a change request hint
+	time.Sleep(100 * time.Millisecond)
+	if issueStatusIs(s, is.ID, domain.IssueMerged) {
+		t.Fatal("a CI hint polled the change requests")
+	}
+	bus.Publish(domain.ProviderHint{Repo: "o/r", Kind: domain.HintChangeRequest, Number: 1})
+	eventually(t, "the hinted poll", func() bool { return issueStatusIs(s, is.ID, domain.IssueMerged) })
+}
+
+// D152: polling still works with no hints.
+func TestWatcherRunPollsWithoutHints(t *testing.T) {
+	s := storetest.New(t)
+	p, _ := s.CreateProject(t.Context(), "o/r", "or")
+	is, _ := openCR(t, s, p, domain.IssueAwaitingHuman, 1)
+	src := &lockedSource{status: domain.ChangeRequestOpen}
+	w := &Watcher{Store: s, Source: src, Interval: 50 * time.Millisecond, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go w.Run(ctx)
+	time.Sleep(100 * time.Millisecond)
+	src.set(domain.ChangeRequestMerged)
+	eventually(t, "the next poll", func() bool { return issueStatusIs(s, is.ID, domain.IssueMerged) })
 }

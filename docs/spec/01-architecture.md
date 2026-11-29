@@ -81,6 +81,7 @@ cmd/
   factoryctl/       CLI (start issues, approve gates, tail runs)
   egress-proxy/     hostname-allowlisting CONNECT proxy for agent pods
   imagebuild/       frankie-imagebuild, in the runner base image: builds an image by appending a layer (D81)
+  webhooks/         the internet-facing provider webhook receiver, shipped in the control plane image (D152, D155)
 internal/
   api/              HTTP API for the UI and CLI: runs, transcript replay, live stream (SSE)
   domain/           entities, state machines (no provider types)
@@ -91,6 +92,9 @@ internal/
                     merge_queue.go, release.go), replay fixtures in testdata/ (record_test.go records them)
     activities/     Temporal Activities, one per file (all workflow I/O)
   intake/           issue intake: polls the IssueSource, starts runs (D27)
+  hints/            provider hints from the receiver to the polling loops (D155)
+  webhooks/         the receiver: checks signatures, drops replays, records hints (D155)
+  webhookreg/       per-connection webhook secrets and registering webhooks on the provider (D155)
   snapshot/         resolves a run's workflow definition and roles from the base branch (D41)
   mergequeue/
   controlplane/     process wiring: store, git proxy, API (cmd/controlplane is just config)

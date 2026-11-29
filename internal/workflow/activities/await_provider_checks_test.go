@@ -15,6 +15,7 @@ import (
 
 	"github.com/misarescu/frankie/internal/connectors/github"
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/hints"
 )
 
 // ciServer answers check runs from a sequence of answers, one per read; the
@@ -163,5 +164,81 @@ func TestAwaitProviderChecksLogLimits(t *testing.T) {
 	if !strings.Contains(out.Feedback, "```\nRun make test\n... (2 lines left out)\nError: Process completed with exit code 2.\n```") ||
 		strings.Count(out.Feedback, "The end of its log") != 1 {
 		t.Errorf("feedback:\n%s", out.Feedback)
+	}
+}
+
+// awaitWithPoll runs AwaitProviderChecks with a long poll interval, in the
+// background, so a test can send hints while it sleeps.
+func (f *queueFixture) awaitWithPoll(t *testing.T, gh *github.Client, poll time.Duration) <-chan GateOutcome {
+	t.Helper()
+	f.a.GitHub = gh
+	id := f.step(t, "merge-ci", domain.StepGate)
+	done := make(chan GateOutcome, 1)
+	go func() {
+		v, err := activityEnv(f.a).ExecuteActivity(f.a.AwaitProviderChecks, ProviderChecksRequest{Issue: f.in, StepRunID: id, HeadSHA: queuedHead,
+			Timeout: time.Minute, Grace: time.Second, Poll: poll})
+		if err != nil {
+			t.Errorf("AwaitProviderChecks: %v", err)
+		}
+		var out GateOutcome
+		if v != nil {
+			_ = v.Get(&out)
+		}
+		done <- out
+	}()
+	return done
+}
+
+// D152, D155: a hint that CI changed on the commit cuts the wait short, so
+// the gate does not wait out its poll interval.
+func TestAwaitProviderChecksWakesOnAHint(t *testing.T) {
+	f := newQueueActivityFixture(t)
+	f.a.Hints = hints.NewBus()
+	done := f.awaitWithPoll(t, ciServer(t, ciRunning, ciPassed), time.Hour)
+
+	// Keep announcing until the activity, which subscribes as it starts, hears one.
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	timeout := time.After(15 * time.Second)
+	for {
+		select {
+		case out := <-done:
+			if !out.Passed {
+				t.Fatalf("outcome = %+v, want the CI that passed after the hint", out)
+			}
+			return
+		case <-tick.C:
+			f.a.Hints.Publish(domain.ProviderHint{Repo: f.in.Repo, Kind: domain.HintCI, SHA: queuedHead})
+		case <-timeout:
+			t.Fatal("the hint did not wake AwaitProviderChecks before its hour-long poll interval")
+		}
+	}
+}
+
+// A hint for another commit, another repository or another kind of change
+// leaves the wait to its poll interval.
+func TestAwaitProviderChecksIgnoresOtherHints(t *testing.T) {
+	f := newQueueActivityFixture(t)
+	f.a.Hints = hints.NewBus()
+	const poll = 400 * time.Millisecond
+	start := time.Now()
+	done := f.awaitWithPoll(t, ciServer(t, ciRunning, ciPassed), poll)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case out := <-done:
+			if !out.Passed {
+				t.Fatalf("outcome = %+v", out)
+			}
+			if took := time.Since(start); took < poll {
+				t.Errorf("finished in %s, before the poll interval %s: an unrelated hint woke it", took, poll)
+			}
+			return
+		case <-tick.C:
+			f.a.Hints.Publish(domain.ProviderHint{Repo: f.in.Repo, Kind: domain.HintCI, SHA: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"})
+			f.a.Hints.Publish(domain.ProviderHint{Repo: "someone/else", Kind: domain.HintCI, SHA: queuedHead})
+			f.a.Hints.Publish(domain.ProviderHint{Repo: f.in.Repo, Kind: domain.HintIssue, Number: 3})
+		}
 	}
 }

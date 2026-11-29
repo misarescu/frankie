@@ -98,20 +98,21 @@ type GateResult struct {
 }
 
 type GitConnection struct {
-	ID                  uuid.UUID
-	Name                string
-	Provider            string
-	AuthType            string
-	BaseUrl             string
-	ApiUrl              string
-	AppID               *int64
-	InstallationID      *int64
-	Username            string
-	EncryptedCredential []byte
-	CredentialHint      string
-	CreatedBy           string
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
+	ID                      uuid.UUID
+	Name                    string
+	Provider                string
+	AuthType                string
+	BaseUrl                 string
+	ApiUrl                  string
+	AppID                   *int64
+	InstallationID          *int64
+	Username                string
+	EncryptedCredential     []byte
+	CredentialHint          string
+	CreatedBy               string
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+	WebhookSecretCiphertext []byte
 }
 
 type Issue struct {
@@ -180,6 +181,16 @@ type ProjectRepository struct {
 	CreatedAt    time.Time
 }
 
+type ProviderHint struct {
+	ID           int64
+	ConnectionID uuid.UUID
+	Repo         string
+	Kind         string
+	Number       *int32
+	Sha          *string
+	ReceivedAt   time.Time
+}
+
 type Question struct {
 	ID         uuid.UUID
 	StepRunID  uuid.UUID
@@ -228,6 +239,14 @@ type Repository struct {
 	BaseBranch   string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+type RepositoryWebhook struct {
+	RepositoryID uuid.UUID
+	Status       string
+	HookID       string
+	Message      string
+	CheckedAt    time.Time
 }
 
 type Run struct {
@@ -312,4 +331,11 @@ type UserInvite struct {
 	AcceptedAt *time.Time
 	AcceptedBy *uuid.UUID
 	CreatedAt  time.Time
+}
+
+type WebhookDelivery struct {
+	Provider     string
+	DeliveryID   string
+	ConnectionID uuid.UUID
+	ReceivedAt   time.Time
 }

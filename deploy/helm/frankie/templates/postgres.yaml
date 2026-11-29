@@ -156,7 +156,7 @@ spec:
                 values: [{{ .Release.Name }}]
               - key: app.kubernetes.io/component
                 operator: In
-                values: [controlplane, temporal, llm-gateway, llm-gateway-migrate]
+                values: [controlplane, temporal, llm-gateway, llm-gateway-migrate{{ if .Values.webhooks.enabled }}, webhooks{{ end }}]
       ports:
         - port: 5432
           protocol: TCP

@@ -28,6 +28,13 @@ export type GitConnection = {
   created_by?: string;
   created_at: string;
   updated_at: string;
+  /** Whether the webhook receiver takes this connection's deliveries (GitHub and GitLab). */
+  webhook_supported: boolean;
+  webhook_secret_set: boolean;
+  /** Where the provider delivers; absent until webhooks.publicURL is set. */
+  webhook_url?: string;
+  /** Frankie registers the hooks itself, on start and hourly. */
+  webhook_automatic: boolean;
 };
 
 export type Repository = {
@@ -43,6 +50,8 @@ export type Repository = {
   project_key_prefix?: string;
   capabilities: ProviderCapabilities;
   warnings?: string[];
+  /** The last result of registering this repository's webhook; absent if none was tried. */
+  webhook?: RepositoryWebhook;
   created_at: string;
   updated_at: string;
 };
@@ -93,4 +102,51 @@ export function suggestKeyPrefix(fullName: string): string {
     : words[0]!.slice(0, 4);
   if (!/^[a-z]/.test(candidate)) candidate = `p${candidate}`;
   return candidate.replace(/[^a-z0-9_-]/g, "").slice(0, 12);
+}
+
+// ---- Provider webhooks (M12, D152, D155) ----
+
+/** The last result of registering a repository's webhook on its provider. */
+export type RepositoryWebhook = {
+  status: "registered" | "error";
+  hook_id?: string;
+  message?: string;
+  checked_at: string;
+};
+
+/** One repository's result in a register or rotate answer. */
+export type WebhookRepoResult = {
+  repository_id: string;
+  full_name: string;
+  status: "registered" | "error";
+  hook_id?: string;
+  created?: boolean;
+  message?: string;
+};
+
+/** The answer of rotating a connection's secret or registering its webhooks. */
+export type WebhookResponse = {
+  delivery_url?: string;
+  /** The new secret, shown once; absent when registering. */
+  secret?: string;
+  repositories: WebhookRepoResult[];
+  register_error?: string;
+};
+
+export type WebhookState = { label: string; tone: "neutral" | "ok" | "warn" };
+
+/** What Settings says about a connection's webhooks. */
+export function webhookState(
+  c: Pick<GitConnection, "webhook_supported" | "webhook_secret_set" | "webhook_url" | "webhook_automatic" | "auth_type">,
+): WebhookState {
+  if (!c.webhook_supported) return { label: "Not supported", tone: "neutral" };
+  if (c.auth_type === "github_app") return { label: "Set in the GitHub App", tone: "neutral" };
+  if (!c.webhook_url) return { label: c.webhook_secret_set ? "Secret set, no public URL" : "No public URL", tone: "warn" };
+  if (c.webhook_automatic) return { label: c.webhook_secret_set ? "Automatic" : "Pending", tone: c.webhook_secret_set ? "ok" : "warn" };
+  return { label: "Manual", tone: "neutral" };
+}
+
+/** How many repositories of a register answer failed. */
+export function webhookFailures(r: Pick<WebhookResponse, "repositories">): number {
+  return r.repositories.filter((x) => x.status === "error").length;
 }

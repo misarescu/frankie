@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/store"
 )
 
@@ -24,19 +25,22 @@ type Watcher struct {
 	Store    *store.Store
 	Source   ChangeRequestSource
 	Interval time.Duration
-	Log      *slog.Logger
+	// Hints, when set, runs Poll at once when a change request changed on its
+	// provider (D155); the interval poll stays the reconciler.
+	Hints *hints.Bus
+	Log   *slog.Logger
 }
 
-// Run polls until ctx ends.
+// Run polls until ctx ends, and polls early when a change request changed.
 func (w *Watcher) Run(ctx context.Context) {
+	sub := w.Hints.Subscribe(hints.Filter{Kinds: []domain.HintKind{domain.HintChangeRequest}})
+	defer sub.Close()
 	for {
 		if err := w.Poll(ctx); err != nil {
 			w.Log.Warn("change request watch", "error", err)
 		}
-		select {
-		case <-ctx.Done():
+		if _, err := sub.Wait(ctx, w.Interval, nil); err != nil {
 			return
-		case <-time.After(w.Interval):
 		}
 	}
 }

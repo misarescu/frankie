@@ -17,6 +17,7 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/webhookreg"
 )
 
 type connectionJSON struct {
@@ -35,9 +36,27 @@ type connectionJSON struct {
 	CreatedBy       string                      `json:"created_by,omitempty"`
 	CreatedAt       time.Time                   `json:"created_at"`
 	UpdatedAt       time.Time                   `json:"updated_at"`
+	// Webhooks (D152, D155): whether the receiver takes this connection's
+	// deliveries, whether a secret is set, where the provider delivers (empty
+	// until webhooks.publicURL is set) and whether Frankie registers the hooks.
+	WebhookSupported bool   `json:"webhook_supported"`
+	WebhookSecretSet bool   `json:"webhook_secret_set"`
+	WebhookURL       string `json:"webhook_url,omitempty"`
+	WebhookAutomatic bool   `json:"webhook_automatic"`
 }
 
-func toConnectionJSON(r store.GitConnectionRecord) connectionJSON {
+func (s *Server) connectionView(r store.GitConnectionRecord) connectionJSON {
+	out := s.connectionBase(r)
+	out.WebhookSupported = webhookreg.Supported(r)
+	out.WebhookSecretSet = r.WebhookSecretSet()
+	if s.Webhooks != nil && out.WebhookSupported {
+		out.WebhookURL = s.Webhooks.DeliveryURL(r.ID)
+		out.WebhookAutomatic = out.WebhookURL != "" && r.AuthType == domain.AuthTypeToken
+	}
+	return out
+}
+
+func (s *Server) connectionBase(r store.GitConnectionRecord) connectionJSON {
 	return connectionJSON{
 		ID:              r.ID,
 		Name:            r.Name,
@@ -70,8 +89,18 @@ type repositoryJSON struct {
 	ProjectKeyPrefix string                      `json:"project_key_prefix,omitempty"`
 	Capabilities     domain.ProviderCapabilities `json:"capabilities"`
 	Warnings         []string                    `json:"warnings,omitempty"`
-	CreatedAt        time.Time                   `json:"created_at"`
-	UpdatedAt        time.Time                   `json:"updated_at"`
+	// Webhook is the last result of registering this repository's webhook
+	// (D155); absent when none was tried.
+	Webhook   *webhookJSON `json:"webhook,omitempty"`
+	CreatedAt time.Time    `json:"created_at"`
+	UpdatedAt time.Time    `json:"updated_at"`
+}
+
+type webhookJSON struct {
+	Status    string    `json:"status"`
+	HookID    string    `json:"hook_id,omitempty"`
+	Message   string    `json:"message,omitempty"`
+	CheckedAt time.Time `json:"checked_at"`
 }
 
 func toRepositoryJSON(r store.RepositoryDetail, warnings []string) repositoryJSON {
@@ -101,7 +130,7 @@ func (s *Server) listConnections(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]connectionJSON, len(rows))
 	for i, c := range rows {
-		out[i] = toConnectionJSON(c)
+		out[i] = s.connectionView(c)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
@@ -220,7 +249,7 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(toConnectionJSON(rec))
+	_ = json.NewEncoder(w).Encode(s.connectionView(rec))
 }
 
 func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {
@@ -341,7 +370,7 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(toConnectionJSON(updated))
+	_ = json.NewEncoder(w).Encode(s.connectionView(updated))
 }
 
 func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request) {
@@ -446,9 +475,17 @@ func (s *Server) listRepositories(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
+	hooks, err := s.Store.ListRepositoryWebhooks(r.Context())
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
 	out := make([]repositoryJSON, len(rows))
 	for i, row := range rows {
 		out[i] = toRepositoryJSON(row, nil)
+		if h, ok := hooks[row.ID]; ok {
+			out[i].Webhook = &webhookJSON{Status: h.Status, HookID: h.HookID, Message: h.Message, CheckedAt: h.CheckedAt}
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)

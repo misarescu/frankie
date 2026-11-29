@@ -1,5 +1,6 @@
 // Package intake syncs issues from an IssueSource into the factory's store (D27).
-// It polls; webhooks feed the same Poll path later. Since D60 it syncs whole
+// It polls, and a provider hint (D152, D155) syncs the one project it names
+// before the next poll, which stays the reconciler. Since D60 it syncs whole
 // trees: the labeled issues, their sub-issues and the issues they are blocked
 // by, with parents and dependencies. Since D62 it starts nothing: the scheduler
 // starts issues someone asked to start.
@@ -11,12 +12,15 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/store"
 )
 
@@ -46,26 +50,47 @@ type Intake struct {
 	ListProjects func(ctx context.Context) ([]Project, error)
 	Label        string
 	Interval     time.Duration
-	Log          *slog.Logger
+	// Hints, when set, wakes Run for the repositories whose issues changed (D155).
+	Hints *hints.Bus
+	Log   *slog.Logger
 }
 
-// Run polls until ctx ends.
+// Run polls until ctx ends. Between polls, a hint that an issue of a project's
+// repository changed syncs that project at once.
 func (in *Intake) Run(ctx context.Context) {
+	sub := in.Hints.Subscribe(hints.Filter{Kinds: []domain.HintKind{domain.HintIssue}})
+	defer sub.Close()
 	for {
 		if err := in.Poll(ctx); err != nil {
 			in.Log.Warn("intake poll", "error", err)
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(in.Interval):
+		deadline := time.Now().Add(in.Interval)
+		for {
+			got, err := sub.Wait(ctx, time.Until(deadline), nil)
+			if err != nil {
+				return
+			}
+			if got == nil {
+				break
+			}
+			repos := make([]string, len(got))
+			for i, h := range got {
+				repos[i] = h.Repo
+			}
+			if err := in.pollRepos(ctx, repos); err != nil {
+				in.Log.Warn("intake poll after a hint", "error", err)
+			}
 		}
 	}
 }
 
 // Poll syncs every project's tree once. It is idempotent: an issue is created
 // once per source ref.
-func (in *Intake) Poll(ctx context.Context) error {
+func (in *Intake) Poll(ctx context.Context) error { return in.pollRepos(ctx, nil) }
+
+// pollRepos syncs the projects of the named repositories (case-insensitively),
+// or every project when none are named.
+func (in *Intake) pollRepos(ctx context.Context, repos []string) error {
 	projects := in.Projects
 	if in.ListProjects != nil {
 		var err error
@@ -76,6 +101,9 @@ func (in *Intake) Poll(ctx context.Context) error {
 	}
 	var errs []error
 	for _, p := range projects {
+		if len(repos) > 0 && !slices.ContainsFunc(repos, func(r string) bool { return strings.EqualFold(r, p.Repo) }) {
+			continue
+		}
 		if err := in.syncProject(ctx, p); err != nil {
 			errs = append(errs, err)
 		}

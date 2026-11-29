@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/misarescu/frankie/internal/api"
@@ -21,11 +22,17 @@ import (
 	"github.com/misarescu/frankie/internal/connectors/router"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/gitproxy"
+	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/webhookreg"
 	"github.com/misarescu/frankie/internal/workflow"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
+
+// webhookReconcileInterval is how often the control plane makes sure each
+// connection has a webhook secret and its repositories their webhooks (D155).
+const webhookReconcileInterval = time.Hour
 
 // Config is the control plane's configuration. Secrets come from the
 // environment; the rest from a JSON file rendered by the chart (LoadConfigFile).
@@ -52,6 +59,10 @@ type Config struct {
 	Repos []RepoConfig
 	// GitHubToken authenticates legacy Helm-seeded GitHub repositories (D26, M11).
 	GitHubToken string
+	// WebhooksPublicURL is where the webhook receiver is reached from the
+	// internet (webhooks.publicURL). When set, the control plane keeps each
+	// connection's secret and registers its repositories' webhooks (D155).
+	WebhooksPublicURL string
 	// DBWait bounds how long startup waits for Postgres (and Temporal); default 2 minutes.
 	DBWait time.Duration
 
@@ -152,10 +163,25 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	}
 
 	log.Info("database ready", "seedRepos", len(cfg.Repos))
+	// The webhook receiver (D152, D155) announces hints on Postgres; the bus
+	// wakes the loops that poll. Without a receiver nothing is announced and
+	// the polls run on their intervals.
+	hintBus := hints.NewBus()
+	go hintBus.Listen(ctx, func(ctx context.Context) (*pgx.Conn, error) { return pgx.Connect(ctx, cfg.DatabaseURL) },
+		log.With("component", "hints"))
+	var registrar *webhookreg.Registrar
+	if credBox != nil {
+		registrar = &webhookreg.Registrar{Store: st, Providers: connRouter, Secrets: credBox, PublicURL: cfg.WebhooksPublicURL,
+			Log: log.With("component", "webhooks")}
+		if cfg.WebhooksPublicURL != "" {
+			go registrar.Run(ctx, webhookReconcileInterval)
+			log.Info("webhook registration", "publicURL", cfg.WebhooksPublicURL, "interval", webhookReconcileInterval)
+		}
+	}
 	var signaler api.Signaler // stays nil without Temporal: decisions are refused
 	var queries workflow.QueueQuerier
 	if cfg.TemporalAddress != "" {
-		c, stop, err := startWorkflows(ctx, cfg, st, signer, connRouter, log)
+		c, stop, err := startWorkflows(ctx, cfg, st, signer, connRouter, hintBus, log)
 		if err != nil {
 			return err
 		}
@@ -169,7 +195,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	apiSrv := &api.Server{
 		Store: st, Hub: hub, Log: log, Signaler: signaler, Auth: authCfg,
 		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
-		Router: connRouter, Secrets: credBox, Queries: queries, Checks: connRouter,
+		Router: connRouter, Secrets: credBox, Webhooks: registrar, Queries: queries, Checks: connRouter,
 	}
 	apiSrv.Register(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })

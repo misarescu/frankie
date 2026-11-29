@@ -13,6 +13,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/store"
 )
 
@@ -57,6 +58,13 @@ func (a *Activities) AwaitProviderChecks(ctx context.Context, req ProviderChecks
 	}
 	timeout, grace, poll := cmp.Or(req.Timeout, 60*time.Minute), cmp.Or(req.Grace, 2*time.Minute), cmp.Or(req.Poll, 15*time.Second)
 	start := time.Now()
+	// A hint that CI changed on this commit (D155) cuts a sleep short; the
+	// poll still reads the state, and still runs when no hint comes.
+	sub := a.Hints.Subscribe(hints.Filter{Repo: req.Issue.Repo, Kinds: []domain.HintKind{domain.HintCI}})
+	defer sub.Close()
+	sameCommit := func(h domain.ProviderHint) bool {
+		return h.SHA == "" || strings.HasPrefix(req.HeadSHA, h.SHA) || strings.HasPrefix(h.SHA, req.HeadSHA)
+	}
 	for {
 		st, err := a.GitHub.CommitStatus(ctx, req.Issue.Repo, req.HeadSHA)
 		if err != nil {
@@ -75,10 +83,8 @@ func (a *Activities) AwaitProviderChecks(ctx context.Context, req ProviderChecks
 				Error: fmt.Sprintf("the repo's CI did not finish within %s", timeout)})
 		}
 		activity.RecordHeartbeat(ctx, string(st.State))
-		select {
-		case <-ctx.Done():
-			return GateOutcome{}, ctx.Err()
-		case <-time.After(poll):
+		if _, err := sub.Wait(ctx, poll, sameCommit); err != nil {
+			return GateOutcome{}, err
 		}
 	}
 }

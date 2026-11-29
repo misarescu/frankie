@@ -20,6 +20,7 @@ import (
 	"github.com/misarescu/frankie/internal/egress"
 	"github.com/misarescu/frankie/internal/gateway"
 	"github.com/misarescu/frankie/internal/gitproxy"
+	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/images"
 	"github.com/misarescu/frankie/internal/store"
 )
@@ -354,6 +355,9 @@ type Activities struct {
 	// IntakeLabel is the label intake syncs issues by; the bug issue a failed
 	// release opens carries it (D115).
 	IntakeLabel string
+	// Hints, when set, cuts the wait for a commit's CI short when the provider
+	// reports a CI change (D155); nil leaves the wait to its poll interval.
+	Hints *hints.Bus
 }
 
 // ReleaseConfig times a release's stages.

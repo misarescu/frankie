@@ -27,7 +27,13 @@ type GitConnectionRecord struct {
 	domain.GitConnection
 	RepositoryCount     int
 	EncryptedCredential []byte
+	// EncryptedWebhookSecret is the connection's webhook secret under the
+	// same key as the credential; empty until one is set (D155).
+	EncryptedWebhookSecret []byte
 }
+
+// WebhookSecretSet reports whether a webhook secret is stored.
+func (r GitConnectionRecord) WebhookSecretSet() bool { return len(r.EncryptedWebhookSecret) > 0 }
 
 // NewGitConnection is the input to CreateGitConnection.
 type NewGitConnection struct {
@@ -213,8 +219,9 @@ func (s *Store) ListGitConnections(ctx context.Context) ([]GitConnectionRecord, 
 				CreatedAt:      r.CreatedAt,
 				UpdatedAt:      r.UpdatedAt,
 			},
-			RepositoryCount:     int(r.RepositoryCount),
-			EncryptedCredential: r.EncryptedCredential,
+			RepositoryCount:        int(r.RepositoryCount),
+			EncryptedCredential:    r.EncryptedCredential,
+			EncryptedWebhookSecret: r.WebhookSecretCiphertext,
 		}
 	}
 	return out, nil
@@ -714,8 +721,9 @@ func connectionFromDB(r db.GitConnection, repoCount int) GitConnectionRecord {
 			CreatedAt:      r.CreatedAt,
 			UpdatedAt:      r.UpdatedAt,
 		},
-		RepositoryCount:     repoCount,
-		EncryptedCredential: r.EncryptedCredential,
+		RepositoryCount:        repoCount,
+		EncryptedCredential:    r.EncryptedCredential,
+		EncryptedWebhookSecret: r.WebhookSecretCiphertext,
 	}
 }
 

@@ -81,6 +81,14 @@ const (
 // starts it again.
 func MergeQueue(ctx workflow.Context, in MergeQueueInput) error {
 	pending := in.Pending
+	var current *QueueEntry
+	// The queue view (D156) reads this state; a query handler issues no
+	// commands, so it needs no version.
+	if err := workflow.SetQueryHandler(ctx, MergeQueueQuery, func() (QueueView, error) {
+		return newQueueView(in.Repo, current, pending), nil
+	}); err != nil {
+		return err
+	}
 	ch := workflow.GetSignalChannel(ctx, MergeQueueEnqueueSignal)
 	add := func(e QueueEntry) {
 		for i, p := range pending {
@@ -107,7 +115,9 @@ func MergeQueue(ctx workflow.Context, in MergeQueueInput) error {
 		}
 		e := pending[0]
 		pending = pending[1:]
+		current = &e
 		out := processQueueEntry(ctx, e)
+		current = nil
 		// An issue workflow that ended (canceled, failed) no longer waits.
 		_ = workflow.SignalExternalWorkflow(ctx, e.WorkflowID, "", MergeQueueOutcomeSignal, out).Get(ctx, nil)
 	}

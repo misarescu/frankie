@@ -17,6 +17,7 @@ import { IssuePage } from "@/pages/IssuePage";
 import { LoginPage } from "@/pages/LoginPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { ReleasePage } from "@/pages/ReleasePage";
+import { MergeQueuePage } from "@/pages/MergeQueuePage";
 import { ReleasesPage } from "@/pages/ReleasesPage";
 import { RunPage } from "@/pages/RunPage";
 import { RunsPage } from "@/pages/RunsPage";
@@ -81,6 +82,7 @@ const projectRoute = createRoute({ getParentRoute: () => rootRoute, path: "/proj
 
 const boardRoute = createRoute({ getParentRoute: () => projectRoute, path: "/board", validateSearch: boardSearch, component: BoardPage });
 const runsRoute = createRoute({ getParentRoute: () => projectRoute, path: "/runs", validateSearch: runsSearch, component: RunsPage });
+const queueRoute = createRoute({ getParentRoute: () => projectRoute, path: "/queue", component: MergeQueuePage });
 const releasesRoute = createRoute({ getParentRoute: () => projectRoute, path: "/releases", component: ReleasesPage });
 
 const issueRoute = createRoute({ getParentRoute: () => rootRoute, path: "/issues/$key", validateSearch: issueSearch, component: IssuePage });
@@ -96,7 +98,7 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   inviteRoute,
   homeRoute,
-  projectRoute.addChildren([boardRoute, runsRoute, releasesRoute]),
+  projectRoute.addChildren([boardRoute, runsRoute, queueRoute, releasesRoute]),
   issueRoute,
   runRoute,
   releaseRoute,

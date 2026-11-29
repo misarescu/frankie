@@ -23,6 +23,7 @@ import (
 	"github.com/misarescu/frankie/internal/gitproxy"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/workflow"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
 
@@ -152,13 +153,14 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 
 	log.Info("database ready", "seedRepos", len(cfg.Repos))
 	var signaler api.Signaler // stays nil without Temporal: decisions are refused
+	var queries workflow.QueueQuerier
 	if cfg.TemporalAddress != "" {
 		c, stop, err := startWorkflows(ctx, cfg, st, signer, connRouter, log)
 		if err != nil {
 			return err
 		}
 		defer stop()
-		signaler = c
+		signaler, queries = c, c
 	}
 
 	hub := api.NewHub(cfg.DatabaseURL, log.With("component", "events"))
@@ -167,7 +169,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	apiSrv := &api.Server{
 		Store: st, Hub: hub, Log: log, Signaler: signaler, Auth: authCfg,
 		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
-		Router: connRouter, Secrets: credBox,
+		Router: connRouter, Secrets: credBox, Queries: queries, Checks: connRouter,
 	}
 	apiSrv.Register(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })

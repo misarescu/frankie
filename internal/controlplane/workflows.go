@@ -19,6 +19,7 @@ import (
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/connectors"
 	"github.com/misarescu/frankie/internal/drivers"
+	"github.com/misarescu/frankie/internal/drivers/flagd"
 	"github.com/misarescu/frankie/internal/drivers/flux"
 	"github.com/misarescu/frankie/internal/egress"
 	"github.com/misarescu/frankie/internal/gateway"
@@ -255,9 +256,10 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	// Stages that verify with e2e-suite run the project's suite in a gate pod (D116).
 	acts.Verifier = activities.SuiteVerifier{A: acts}
 	// Release drivers run in-process (D109): flux commits to a stage's GitOps
-	// repository with the provider credential (D117), and flux-preview to a
-	// preview stage's ResourceSet inputs (D124, D125).
-	if acts.Drivers, err = drivers.NewRegistry(flux.New(prov, nil), flux.NewPreview(prov, nil)); err != nil {
+	// repository with the provider credential (D117), flux-preview to a
+	// preview stage's ResourceSet inputs (D124, D125), and flagd to a flag
+	// file there (D160).
+	if acts.Drivers, err = drivers.NewRegistry(flux.New(prov, nil), flux.NewPreview(prov, nil), flagd.New(prov, nil)); err != nil {
 		return nil, nil, fmt.Errorf("controlplane: release drivers: %w", err)
 	}
 	w.RegisterActivity(acts)

@@ -28,6 +28,22 @@ const ChangeRequestPlaceholder = "{changeRequest}"
 // Stage gates. human waits for a person's approval before the stage deploys.
 const GateHuman = "human"
 
+// Rollout step names (D160): who a feature flag is open to, in the order a
+// rollout moves through them. A progressive stage's steps are these.
+const (
+	StepInternal   = "internal"
+	StepTestPool   = "test-pool"
+	StepPercentage = "percentage"
+	StepFull       = "full"
+)
+
+// StepGateNone is a rollout step's gate that needs no person; any other step
+// waits for a person's approval (GateHuman).
+const StepGateNone = "none"
+
+// MaxSteps caps the steps of a rollout.
+const MaxSteps = 12
+
 // A stage's readyTimeout is between these (D131): the wait for a stage to run
 // a deployment is an Activity that Temporal stops after 30 minutes.
 const (
@@ -61,6 +77,43 @@ type Stage struct {
 	// platform's default (D131). A preview of the factory needs longer than an
 	// app's, since it may wait for a node.
 	ReadyTimeout string `json:"readyTimeout,omitempty"`
+	// Steps are the rollout steps of a progressive stage (D160), in order:
+	// internal, test-pool, percentages from lowest to highest, then full.
+	// Required on a progressive stage, refused elsewhere.
+	Steps []RolloutStep `json:"steps,omitempty"`
+	// Flags is the progressive driver that publishes a release's flags to the
+	// flag file the stage's own app reads (D160), for a stage that is not
+	// itself the rollout.
+	Flags *StageFlags `json:"flags,omitempty"`
+}
+
+// RolloutStep is one step of a progressive stage's rollout (D160).
+type RolloutStep struct {
+	// Name is StepInternal, StepTestPool, StepPercentage or StepFull.
+	Name string `json:"name"`
+	// Percentage is the share of users, 1 to 99, of a StepPercentage step.
+	Percentage int `json:"percentage,omitempty"`
+	// Gate is "" or GateHuman (a person approves before the step) or
+	// StepGateNone.
+	Gate string `json:"gate,omitempty"`
+}
+
+// StageFlags names a progressive driver and its config for a flag file.
+type StageFlags struct {
+	Driver string          `json:"driver"`
+	Config json.RawMessage `json:"config,omitempty"`
+}
+
+// Approval reports whether a person approves the step before it moves a flag.
+func (s RolloutStep) Approval() bool { return s.Gate != StepGateNone }
+
+// RolloutSteps is the stage's steps as the driver contract names them.
+func (s Stage) RolloutSteps() []drivers.RolloutStep {
+	out := make([]drivers.RolloutStep, 0, len(s.Steps))
+	for _, st := range s.Steps {
+		out = append(out, drivers.RolloutStep{Name: st.Name, Percentage: st.Percentage})
+	}
+	return out
 }
 
 // ReadyWithin is the stage's readyTimeout, zero when it sets none.
@@ -128,6 +181,62 @@ func validateStages(stages []Stage) []error {
 				errs = append(errs, fmt.Errorf("%s: readyTimeout %q must be a duration from %s to %s", at, s.ReadyTimeout, MinReadyTimeout, MaxReadyTimeout))
 			}
 		}
+		errs = append(errs, validateSteps(at, s.Steps)...)
+		if s.Flags != nil {
+			if !identifierRE.MatchString(s.Flags.Driver) || len(s.Flags.Driver) > maxIdentifierLength {
+				errs = append(errs, fmt.Errorf("%s: flags.driver %q is not a driver name", at, s.Flags.Driver))
+			}
+			if len(bytes.TrimSpace(s.Flags.Config)) == 0 || bytes.Equal(bytes.TrimSpace(s.Flags.Config), []byte("null")) {
+				s.Flags.Config = json.RawMessage(`{}`)
+			} else if err := drivers.ValidateObject(s.Flags.Config); err != nil {
+				errs = append(errs, fmt.Errorf("%s: flags.config %w", at, err))
+			}
+		}
+	}
+	return errs
+}
+
+// validateSteps checks a stage's rollout steps without its driver: known
+// names, a percentage only on percentage steps, from 1 to 99 and rising, the
+// order internal, test-pool, percentages, full, and full last.
+func validateSteps(at string, steps []RolloutStep) []error {
+	if len(steps) == 0 {
+		return nil
+	}
+	var errs []error
+	if len(steps) > MaxSteps {
+		errs = append(errs, fmt.Errorf("%s: %d steps, at most %d", at, len(steps), MaxSteps))
+	}
+	rank := map[string]int{StepInternal: 1, StepTestPool: 2, StepPercentage: 3, StepFull: 4}
+	prevRank, prevPct := 0, 0
+	for i, st := range steps {
+		sat := fmt.Sprintf("%s.steps[%d]", at, i)
+		r, known := rank[st.Name]
+		if !known {
+			errs = append(errs, fmt.Errorf("%s: name %q must be %s, %s, %s or %s", sat, st.Name, StepInternal, StepTestPool, StepPercentage, StepFull))
+			continue
+		}
+		if r < prevRank || (r == prevRank && st.Name != StepPercentage) {
+			errs = append(errs, fmt.Errorf("%s: step %s is out of order: internal, test-pool, percentages (rising), full, each but percentage at most once", sat, st.Name))
+		}
+		if st.Name == StepPercentage {
+			switch {
+			case st.Percentage < 1 || st.Percentage > 99:
+				errs = append(errs, fmt.Errorf("%s: percentage %d must be from 1 to 99", sat, st.Percentage))
+			case st.Percentage <= prevPct:
+				errs = append(errs, fmt.Errorf("%s: percentage %d does not rise above %d", sat, st.Percentage, prevPct))
+			}
+			prevPct = max(prevPct, st.Percentage)
+		} else if st.Percentage != 0 {
+			errs = append(errs, fmt.Errorf("%s: only a %s step has a percentage", sat, StepPercentage))
+		}
+		if st.Gate != "" && st.Gate != GateHuman && st.Gate != StepGateNone {
+			errs = append(errs, fmt.Errorf("%s: gate %q must be %q, %q or empty", sat, st.Gate, GateHuman, StepGateNone))
+		}
+		prevRank = max(prevRank, r)
+	}
+	if steps[len(steps)-1].Name != StepFull {
+		errs = append(errs, fmt.Errorf("%s: the last step must be %s", at, StepFull))
 	}
 	return errs
 }
@@ -164,8 +273,8 @@ type StageDrivers interface {
 // release stages and has no gate. Stages come from a parsed Project.
 func ValidateStages(ctx context.Context, stages []Stage, ds StageDrivers) error {
 	var errs []error
-	previews, releaseSeen := 0, false
-	for _, s := range stages {
+	previews, progressive, releaseSeen := 0, 0, false
+	for i, s := range stages {
 		at := "stages." + s.Name
 		d, err := ds.Get(s.Driver)
 		if err != nil {
@@ -197,14 +306,56 @@ func ValidateStages(ctx context.Context, stages []Stage, ds StageDrivers) error 
 				errs = append(errs, fmt.Errorf("%s: url: only a preview stage's url names %s", at, ChangeRequestPlaceholder))
 			}
 		}
+		if caps.Progressive {
+			progressive++
+			switch {
+			case progressive > 1:
+				errs = append(errs, fmt.Errorf("%s: a project has at most one progressive stage", at))
+			case i != len(stages)-1:
+				errs = append(errs, fmt.Errorf("%s: the progressive stage comes last", at))
+			}
+			if s.Verify != "" {
+				errs = append(errs, fmt.Errorf("%s: a progressive stage deploys nothing to verify, so it has no verify", at))
+			}
+			if len(s.Steps) == 0 {
+				errs = append(errs, fmt.Errorf("%s: a progressive stage needs steps", at))
+			} else if err := drivers.ValidateSteps(d, s.Config, s.RolloutSteps()); err != nil {
+				errs = append(errs, fmt.Errorf("%s: steps: %w", at, err))
+			}
+		} else if len(s.Steps) > 0 {
+			errs = append(errs, fmt.Errorf("%s: steps need a progressive driver, and %s is not", at, s.Driver))
+		}
 		if err := d.ValidateConfig(ctx, s.Config); err != nil {
 			errs = append(errs, fmt.Errorf("%s: config: %w", at, err))
+		}
+		if s.Flags != nil {
+			errs = append(errs, validateStageFlags(ctx, at, s, caps, ds)...)
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("%s: %w", ProjectConfigPath, err)
 	}
 	return nil
+}
+
+// validateStageFlags checks a stage's flags: a progressive flag driver that
+// accepts its config, on a stage that is not itself the rollout.
+func validateStageFlags(ctx context.Context, at string, s Stage, caps drivers.Capabilities, ds StageDrivers) []error {
+	fd, err := ds.Get(s.Flags.Driver)
+	if err != nil {
+		return []error{fmt.Errorf("%s: flags: %w", at, err)}
+	}
+	var errs []error
+	if !fd.Capabilities().Progressive {
+		errs = append(errs, fmt.Errorf("%s: flags: driver %s cannot roll out progressively, which flags need", at, s.Flags.Driver))
+	}
+	if caps.Progressive {
+		errs = append(errs, fmt.Errorf("%s: flags: a progressive stage is itself the rollout and has no flags of its own", at))
+	}
+	if err := fd.ValidateConfig(ctx, s.Flags.Config); err != nil {
+		errs = append(errs, fmt.Errorf("%s: flags: config: %w", at, err))
+	}
+	return errs
 }
 
 func describeMissing(missing []string) string {

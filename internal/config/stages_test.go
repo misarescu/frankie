@@ -1,6 +1,9 @@
 package config
 
 import (
+	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +12,19 @@ import (
 	"github.com/misarescu/frankie/internal/drivers/driverstest"
 )
 
+// stepper is a progressive driver that wants a config key per audience a step
+// opens the flag to, as the flagd driver does with its rules (D160).
+type stepper struct{ driverstest.Fake }
+
+func (s *stepper) ValidateSteps(config json.RawMessage, steps []drivers.RolloutStep) error {
+	for _, st := range steps {
+		if st.Name == StepInternal && !strings.Contains(string(config), `"internal"`) {
+			return errors.New("step internal needs the internal rule")
+		}
+	}
+	return nil
+}
+
 // testDrivers registers fakes shaped like M7's drivers, plus one that can do nothing.
 func testDrivers(t *testing.T) *drivers.Registry {
 	t.Helper()
@@ -16,6 +32,7 @@ func testDrivers(t *testing.T) *drivers.Registry {
 		&driverstest.Fake{DriverName: "flux", Caps: drivers.Capabilities{Rollback: true, Health: true}, RejectKey: "token"},
 		&driverstest.Fake{DriverName: "flux-preview", Caps: drivers.Capabilities{Health: true, Preview: true}},
 		&driverstest.Fake{DriverName: "plain"},
+		&stepper{Fake: driverstest.Fake{DriverName: "flagd", Caps: drivers.Capabilities{Rollback: true, Progressive: true, Health: true}}},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -177,5 +194,111 @@ func TestParseProjectNoStages(t *testing.T) {
 	}
 	if err := ValidateStages(t.Context(), nil, testDrivers(t)); err != nil {
 		t.Errorf("ValidateStages(nil) = %v", err)
+	}
+}
+
+const rolloutStages = `
+stages:
+  - name: staging
+    driver: flux
+    url: https://stg.example.ts.net
+    flags: {driver: flagd, config: {repo: o/cd}}
+  - name: prod
+    driver: flux
+    gate: human
+  - name: rollout
+    driver: flagd
+    config: {internal: {in: [{var: email}, [a@b.c]]}}
+    steps:
+      - {name: internal}
+      - {name: test-pool, gate: none}
+      - {name: percentage, percentage: 10, gate: human}
+      - {name: percentage, percentage: 50}
+      - {name: full}
+`
+
+// M13, D160: a progressive stage has rollout steps, and a stage publishes its
+// flags to a flag file through a progressive driver.
+func TestParseProjectRolloutStage(t *testing.T) {
+	p, err := ParseProject([]byte(rolloutStages), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateStages(t.Context(), p.Stages, testDrivers(t)); err != nil {
+		t.Fatalf("ValidateStages = %v", err)
+	}
+	staging, rollout := p.Stages[0], p.Stages[2]
+	if staging.Flags == nil || staging.Flags.Driver != "flagd" || string(staging.Flags.Config) != `{"repo":"o/cd"}` {
+		t.Errorf("staging flags = %+v", staging.Flags)
+	}
+	want := []RolloutStep{{Name: "internal"}, {Name: "test-pool", Gate: "none"}, {Name: "percentage", Percentage: 10, Gate: "human"}, {Name: "percentage", Percentage: 50}, {Name: "full"}}
+	if !slices.Equal(rollout.Steps, want) {
+		t.Errorf("steps = %+v, want %+v", rollout.Steps, want)
+	}
+	approvals := []bool{}
+	for _, st := range rollout.Steps {
+		approvals = append(approvals, st.Approval())
+	}
+	if !slices.Equal(approvals, []bool{true, false, true, true, true}) {
+		t.Errorf("approvals = %v, want a person for every step but the one with gate none", approvals)
+	}
+	if got := rollout.RolloutSteps()[2]; got.Name != "percentage" || got.Percentage != 10 {
+		t.Errorf("RolloutSteps()[2] = %+v", got)
+	}
+}
+
+func TestParseProjectRejectsSteps(t *testing.T) {
+	step := func(steps string) string { return "stages: [{name: r, driver: flagd, steps: " + steps + "}]" }
+	tests := []struct{ name, yaml, want string }{
+		{"unknown step", step("[{name: half}, {name: full}]"), `name "half"`},
+		{"full is not last", step("[{name: full}, {name: internal}]"), "out of order"},
+		{"no full", step("[{name: internal}]"), "the last step must be full"},
+		{"internal after test-pool", step("[{name: test-pool}, {name: internal}, {name: full}]"), "out of order"},
+		{"internal twice", step("[{name: internal}, {name: internal}, {name: full}]"), "out of order"},
+		{"percentages fall", step("[{name: percentage, percentage: 50}, {name: percentage, percentage: 10}, {name: full}]"), "does not rise above 50"},
+		{"percentage repeated", step("[{name: percentage, percentage: 10}, {name: percentage, percentage: 10}, {name: full}]"), "does not rise above 10"},
+		{"percentage missing", step("[{name: percentage}, {name: full}]"), "percentage 0 must be from 1 to 99"},
+		{"percentage 100", step("[{name: percentage, percentage: 100}, {name: full}]"), "percentage 100 must be from 1 to 99"},
+		{"percentage on internal", step("[{name: internal, percentage: 5}, {name: full}]"), "only a percentage step has a percentage"},
+		{"gate unknown", step("[{name: internal, gate: agent}, {name: full}]"), `gate "agent"`},
+		{"too many", step("[" + strings.Repeat("{name: percentage, percentage: 1},", MaxSteps) + "{name: full}]"), "at most 12"},
+		{"flags without a driver", "stages: [{name: s, driver: flux, flags: {}}]", `flags.driver ""`},
+		{"flags config not an object", "stages: [{name: s, driver: flux, flags: {driver: flagd, config: [a]}}]", "flags.config must be a JSON object"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := ParseProject([]byte(tt.yaml), 0)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("ParseProject = %v, want an error containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestValidateStagesRejectsRollout(t *testing.T) {
+	full := "steps: [{name: full}]"
+	tests := []struct{ name, yaml, want string }{
+		{"steps on a driver that is not progressive", "stages: [{name: s, driver: flux, steps: [{name: full}]}]", "steps need a progressive driver"},
+		{"progressive stage without steps", "stages: [{name: r, driver: flagd}]", "needs steps"},
+		{"progressive stage not last", "stages: [{name: r, driver: flagd, " + full + "}, {name: s, driver: flux}]", "the progressive stage comes last"},
+		{"two progressive stages", "stages: [{name: a, driver: flagd, " + full + "}, {name: b, driver: flagd, " + full + "}]", "at most one progressive stage"},
+		{"progressive stage with verify", "e2e: {command: x}\nstages: [{name: r, driver: flagd, url: 'https://x', verify: e2e-suite, " + full + "}]", "has no verify"},
+		{"driver cannot check the steps", "stages: [{name: r, driver: flagd, steps: [{name: internal}, {name: full}]}]", "step internal needs the internal rule"},
+		{"flags driver unknown", "stages: [{name: s, driver: flux, flags: {driver: unleash}}]", `unknown release driver "unleash"`},
+		{"flags driver not progressive", "stages: [{name: s, driver: flux, flags: {driver: flux}}]", "cannot roll out progressively"},
+		{"flags on the progressive stage", "stages: [{name: r, driver: flagd, " + full + ", flags: {driver: flagd}}]", "has no flags of its own"},
+		{"flags driver rejects its config", "stages: [{name: s, driver: flux, flags: {driver: flux, config: {token: x}}}]", "token is not allowed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := ParseProject([]byte(tt.yaml), 0)
+			if err != nil {
+				t.Fatalf("ParseProject: %v", err)
+			}
+			err = ValidateStages(t.Context(), p.Stages, testDrivers(t))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("ValidateStages = %v, want an error containing %q", err, tt.want)
+			}
+		})
 	}
 }

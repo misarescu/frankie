@@ -65,6 +65,9 @@ func (c *checked) Promote(ctx context.Context, r Request, step RolloutStep) (Sta
 	if step.Name == "" || step.Percentage < 0 || step.Percentage > 100 {
 		return nil, fmt.Errorf("%s: promote: %w: rollout step needs a name and a percentage from 0 to 100", c.d.Name(), ErrInvalidRequest)
 	}
+	if step.Flag != "" && !FlagKeyRE.MatchString(step.Flag) {
+		return nil, fmt.Errorf("%s: promote: %w: %q is not a flag key", c.d.Name(), ErrInvalidRequest, step.Flag)
+	}
 	return c.state("promote", func() (State, error) { return c.d.Promote(ctx, r, step) })
 }
 

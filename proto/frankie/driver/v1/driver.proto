@@ -69,6 +69,9 @@ message Subject {
   // change_request is the change request's number for a preview; 0 for a
   // release.
   int64 change_request = 4;
+  // flags are the feature flags a release introduces (D160), by key. Only a
+  // flag driver reads them; empty for a preview.
+  repeated string flags = 5;
 }
 
 // Deployment is a subject at a stage as the control plane recorded it.
@@ -86,6 +89,9 @@ message RolloutStep {
   string name = 1;
   // percentage of traffic or users, 0 to 100, when the step has one.
   int32 percentage = 2;
+  // flag is the feature flag the step moves, by key, for a flag driver
+  // (D160); empty for a driver that rolls out the deployment itself.
+  string flag = 3;
 }
 
 // Phase is how far a stage is with a deployment.

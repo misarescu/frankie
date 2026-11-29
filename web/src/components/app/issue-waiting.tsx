@@ -5,9 +5,11 @@ import { approvalsQuery, questionsQuery } from "@/api/queries";
 import { AppLink } from "@/components/app/AppLink";
 import { GateDecision, QuestionAnswer, SpecDecision } from "@/components/app/decisions";
 import { InboxAlert } from "@/components/app/states";
+import { SpecEditable } from "@/components/app/spec-editor";
 import { Button } from "@/components/ui/button";
 import { formatWhen, shortSHA } from "@/format";
 import type { IssueDetail } from "@/issues";
+import { editedNote } from "@/spec-edit";
 import { paths, type ApprovalKind } from "@/paths";
 
 function Banner({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
@@ -68,9 +70,17 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
       ))}
       {proposal && (
         <Banner icon={<FileTextIcon className="size-4" />} title="A refined spec waits for approval">
-          {proposal.summary && <p className="text-[13px] text-muted-fg [overflow-wrap:anywhere]"><span className="font-medium text-fg">The refiner: </span>{proposal.summary}</p>}
+          {proposal.summary && (
+            <p className="text-[13px] text-muted-fg [overflow-wrap:anywhere]">
+              <span className="font-medium text-fg">The refiner: </span>{proposal.summary}
+              {proposal.edited_by && <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-xs text-fg">{editedNote(proposal.edited_by)}</span>}
+            </p>
+          )}
+          {!proposal.summary && proposal.edited_by && <p className="text-xs text-muted-fg">The refined spec was {editedNote(proposal.edited_by)}.</p>}
           <div className="max-h-96 overflow-y-auto rounded-md border border-line bg-card px-3 py-2">
-            <p className="max-w-[72ch] text-[13.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{proposal.spec}</p>
+            <SpecEditable issue={issue} text={proposal.spec} modes={["proposal"]}>
+              <p className="max-w-[72ch] text-[13.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{proposal.spec}</p>
+            </SpecEditable>
             {proposal.acceptance_criteria.length > 0 && (
               <>
                 <h3 className="mt-3 text-xs font-medium text-muted-fg">Acceptance criteria</h3>

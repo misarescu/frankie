@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
@@ -99,6 +100,7 @@ func TestPollSyncsTree(t *testing.T) {
 	api, ui := ext(2), ext(3)
 	ui.OpenBlockers = 1
 	solo := ext(4, "factory")
+	solo.UpdatedAt = time.Date(2026, 11, 29, 9, 30, 0, 0, time.UTC)
 	src := &fakeSource{issues: []domain.ExternalIssue{epic, solo},
 		subs: map[int][]domain.ExternalIssue{1: {api, ui}}, blockedBy: map[int][]domain.ExternalIssue{3: {api}}}
 	in := &Intake{Store: s, Source: src, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -117,6 +119,10 @@ func TestPollSyncsTree(t *testing.T) {
 	e, a, u, o := get(epic), get(api), get(ui), get(solo)
 	if e.Type != domain.IssueEpic {
 		t.Errorf("epic type = %s", e.Type)
+	}
+	// D153: a draft keeps the source's updated_at, the precondition of an in-page edit.
+	if o.SourceUpdatedAt == nil || !o.SourceUpdatedAt.Equal(solo.UpdatedAt) {
+		t.Errorf("source_updated_at = %v, want %v", o.SourceUpdatedAt, solo.UpdatedAt)
 	}
 	if a.ParentID == nil || *a.ParentID != e.ID || u.ParentID == nil || *u.ParentID != e.ID {
 		t.Errorf("sub-issue parents = %v, %v; want the epic", a.ParentID, u.ParentID)

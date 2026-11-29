@@ -130,8 +130,11 @@ type Issue struct {
 	CloseReason string
 	// SourceClosedAt is when the provider issue was closed to match (D71).
 	SourceClosedAt *time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// SourceUpdatedAt is the provider issue's updated_at as of the last sync or
+	// edit of a draft, the precondition of an in-page edit (D153); nil until synced.
+	SourceUpdatedAt *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // ChangeRequestStatus is a change request's state on its provider.
@@ -162,4 +165,24 @@ type ChangeRequest struct {
 	MergedAt  *time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+// SpecEditKind says whose text an in-page edit of a spec changed (D153).
+type SpecEditKind string
+
+// Spec edit kinds.
+const (
+	SpecEditSource   SpecEditKind = "source"   // a draft's text on the provider
+	SpecEditProposal SpecEditKind = "proposal" // the refiner's proposal, before approval
+	SpecEditCopy     SpecEditKind = "copy"     // Frankie's own copy
+)
+
+// SpecEdit is one in-page edit of an issue's spec, listed in its Activity.
+type SpecEdit struct {
+	ID        uuid.UUID
+	IssueID   uuid.UUID
+	Kind      SpecEditKind
+	EditedBy  string
+	Note      string
+	CreatedAt time.Time
 }

@@ -8,18 +8,20 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/misarescu/frankie/internal/domain"
 )
 
 type rawIssue struct {
-	IID         int      `json:"iid"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	WebURL      string   `json:"web_url"`
-	State       string   `json:"state"`
-	Labels      []string `json:"labels"`
-	IssueType   string   `json:"issue_type"`
+	IID         int       `json:"iid"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	WebURL      string    `json:"web_url"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	State       string    `json:"state"`
+	Labels      []string  `json:"labels"`
+	IssueType   string    `json:"issue_type"`
 	Author      struct {
 		Username string `json:"username"`
 	} `json:"author"`
@@ -41,6 +43,7 @@ func (r rawIssue) external(fallbackRepo string) domain.ExternalIssue {
 		Labels:     r.Labels,
 		SourceType: r.IssueType,
 		Open:       r.State == "opened",
+		UpdatedAt:  r.UpdatedAt,
 	}
 }
 
@@ -142,6 +145,30 @@ func (c *Client) CreateIssue(ctx context.Context, repo string, in domain.NewExte
 	}
 	var raw rawIssue
 	if err := c.do(ctx, http.MethodPost, projectPath(repo)+"/issues", body, &raw); err != nil {
+		return domain.ExternalIssue{}, err
+	}
+	return raw.external(repo), nil
+}
+
+// UpdateIssueBody replaces the issue's description if it is still as it was at
+// ifUpdatedAt (D153, D157), and returns the issue as GitLab now has it. GitLab's
+// issue update takes no precondition, so the check reads the issue first: a
+// change landing between the read and the write is overwritten. A newer issue
+// is returned inside a *domain.IssueChangedError and nothing is written.
+func (c *Client) UpdateIssueBody(ctx context.Context, ref, body string, ifUpdatedAt time.Time) (domain.ExternalIssue, error) {
+	if ifUpdatedAt.IsZero() {
+		return domain.ExternalIssue{}, errors.New("gitlab: a body update needs the issue's updated_at")
+	}
+	cur, err := c.Get(ctx, ref)
+	if err != nil {
+		return domain.ExternalIssue{}, err
+	}
+	if !cur.UpdatedAt.Equal(ifUpdatedAt) {
+		return domain.ExternalIssue{}, &domain.IssueChangedError{Newer: cur}
+	}
+	repo, n, _ := parseIssueRef(ref)
+	var raw rawIssue
+	if err := c.do(ctx, http.MethodPut, fmt.Sprintf("%s/issues/%d", projectPath(repo), n), map[string]string{"description": body}, &raw); err != nil {
 		return domain.ExternalIssue{}, err
 	}
 	return raw.external(repo), nil

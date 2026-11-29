@@ -145,12 +145,22 @@ type Issue struct {
 	ClosedBy           *string
 	CloseReason        string
 	SourceClosedAt     *time.Time
+	SourceUpdatedAt    *time.Time
 }
 
 type IssueDependency struct {
 	IssueID     uuid.UUID
 	DependsOnID uuid.UUID
 	CreatedAt   time.Time
+}
+
+type IssueSpecEdit struct {
+	ID        uuid.UUID
+	IssueID   uuid.UUID
+	Kind      string
+	EditedBy  string
+	Note      string
+	CreatedAt time.Time
 }
 
 type Project struct {

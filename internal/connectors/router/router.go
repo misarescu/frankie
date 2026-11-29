@@ -402,6 +402,14 @@ func (r *Router) CreateIssue(ctx context.Context, repo string, in domain.NewExte
 	return p.CreateIssue(ctx, repo, in)
 }
 
+func (r *Router) UpdateIssueBody(ctx context.Context, ref, body string, ifUpdatedAt time.Time) (domain.ExternalIssue, error) {
+	p, err := r.providerForRef(ctx, ref)
+	if err != nil {
+		return domain.ExternalIssue{}, err
+	}
+	return p.UpdateIssueBody(ctx, ref, body, ifUpdatedAt)
+}
+
 func (r *Router) Comment(ctx context.Context, ref, body string) error {
 	p, err := r.providerForRef(ctx, ref)
 	if err != nil {

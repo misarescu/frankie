@@ -24,7 +24,14 @@ export type ActivityEntry = {
 
 type Source = Pick<IssueDetail, "created_at" | "created_by" | "source_ref" | "runs"> &
   Partial<Pick<IssueDetail, "start_requested_at" | "start_requested_by" | "start_requested_via" | "spec_approved_at" | "spec_approved_by" |
-    "spec_rejected_at" | "spec_feedback" | "closed_at" | "closed_by" | "close_reason" | "status">>;
+    "spec_rejected_at" | "spec_feedback" | "closed_at" | "closed_by" | "close_reason" | "status" | "spec_edits">>;
+
+// What an edit of the spec changed, as a person reads the Activity (D153).
+const editedWhat = {
+  source: "edited the spec on its source issue",
+  proposal: "edited the refined spec",
+  copy: "edited the spec",
+} as const;
 
 const ended: Record<string, { what: string; tone: ActivityEntry["tone"] }> = {
   succeeded: { what: "succeeded", tone: "ok" },
@@ -50,6 +57,9 @@ export function activity(is: Source): ActivityEntry[] {
       what: is.spec_feedback ? `The spec was sent back: ${is.spec_feedback}` : "The refinement failed; it is held until someone asks again",
       tone: "warn",
     });
+  }
+  for (const e of is.spec_edits ?? []) {
+    out.push({ at: e.at, who: e.by, what: e.note ? `${editedWhat[e.kind]} (${e.note})` : editedWhat[e.kind], tone: e.note ? "warn" : undefined });
   }
   for (const r of is.runs) {
     const name = `Run ${shortID(r.id)}`;

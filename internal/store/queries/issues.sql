@@ -101,6 +101,7 @@ ORDER BY i.priority DESC, i.number;
 -- name: UpdateDraftIssueFromSource :one
 UPDATE issues
 SET title = @title, spec = @spec, labels = @labels, type = @type, file_hints = @file_hints,
+    source_updated_at = coalesce(sqlc.narg('source_updated_at'), source_updated_at),
     spec_rejected_at = NULL, updated_at = now()
 WHERE id = @id AND status = 'draft'
 RETURNING *;
@@ -223,3 +224,43 @@ SELECT (EXISTS (SELECT 1 FROM approvals a JOIN step_runs s ON s.id = a.step_run_
      OR EXISTS (SELECT 1 FROM questions q JOIN step_runs s ON s.id = q.step_run_id JOIN runs r ON r.id = q.run_id
                 WHERE r.issue_id = @issue_id::uuid AND r.status = 'running' AND s.status = 'running' AND q.status = 'pending'))::boolean AS waits,
        EXISTS (SELECT 1 FROM runs r WHERE r.issue_id = @issue_id::uuid AND r.status = 'running')::boolean AS running;
+
+-- A draft's source text edited in place (D153, D157): the body now on the
+-- provider, with its updated_at, as the next sync would read it back. Text
+-- changing lifts a rejection, as UpdateDraftIssueFromSource does.
+-- name: SetDraftSpecFromSource :one
+UPDATE issues
+SET spec = @spec, file_hints = @file_hints, source_updated_at = @source_updated_at,
+    spec_rejected_at = NULL, updated_at = now()
+WHERE id = @id AND status = 'draft'
+RETURNING *;
+
+-- A native draft, or an issue the factory owns the copy of: only Frankie's text changes.
+-- name: SetIssueSpecCopy :one
+UPDATE issues
+SET spec = @spec, file_hints = @file_hints, updated_at = now()
+WHERE id = @id AND status = @status
+RETURNING *;
+
+-- name: EditSpecProposal :one
+UPDATE issues
+SET spec_proposal = @spec_proposal, updated_at = now()
+WHERE id = @id AND status = 'refining' AND spec_proposal IS NOT NULL
+RETURNING *;
+
+-- name: SetIssueSourceUpdatedAt :exec
+UPDATE issues SET source_updated_at = @source_updated_at WHERE id = @id;
+
+-- name: CountActiveRunsOfIssue :one
+SELECT count(*) FROM runs WHERE issue_id = @issue_id AND status IN ('pending', 'running');
+
+-- name: CreateIssueSpecEdit :one
+INSERT INTO issue_spec_edits (id, issue_id, kind, edited_by, note)
+VALUES (@id, @issue_id, @kind, @edited_by, @note)
+RETURNING *;
+
+-- name: ListIssueSpecEdits :many
+SELECT * FROM issue_spec_edits WHERE issue_id = @issue_id ORDER BY created_at, id;
+
+-- name: SetIssueSpecEditNote :exec
+UPDATE issue_spec_edits SET note = @note WHERE id = @id;

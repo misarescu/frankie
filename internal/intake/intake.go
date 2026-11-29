@@ -57,7 +57,7 @@ type Intake struct {
 	// more (zero: 10 seconds): a provider's issue list can lag its webhook, so
 	// the sync on the hint itself may not see the change yet.
 	HintRecheck time.Duration
-	Log   *slog.Logger
+	Log         *slog.Logger
 }
 
 // Run polls until ctx ends. Between polls, a hint that an issue of a project's

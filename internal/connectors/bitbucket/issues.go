@@ -87,7 +87,7 @@ func parseIssueRef(ref string) (repo string, number int, ok bool) {
 // kind, component, or "#<label>" body tag (Bitbucket Cloud has no multi-label field).
 func (c *Client) ListLabeledIssues(ctx context.Context, repo, label string) ([]domain.ExternalIssue, error) {
 	q := url.Values{
-		"q":       {`state="new" OR state="open"`},
+		"q":       {`state="new" OR state="open" OR state="on hold"`},
 		"pagelen": {"100"},
 	}
 	var resp struct {

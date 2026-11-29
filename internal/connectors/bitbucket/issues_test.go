@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/misarescu/frankie/internal/domain"
@@ -52,5 +53,72 @@ func TestIssuesLifecycle(t *testing.T) {
 	}
 	if err := c.UpdateStatus(t.Context(), issues[0].Ref, domain.IssueMerged); err != nil || updatedState != "resolved" {
 		t.Fatalf("UpdateStatus = %v, state=%q", err, updatedState)
+	}
+}
+
+func TestListLabeledIssuesIncludesOnHold(t *testing.T) {
+	all := []map[string]any{
+		{
+			"id":      10,
+			"title":   "Active issue",
+			"state":   "open",
+			"kind":    "task",
+			"content": map[string]string{"raw": "Ready #frankie"},
+			"links":   map[string]any{"html": map[string]string{"href": "https://bitbucket.org/ws/app/issues/10"}},
+		},
+		{
+			"id":      11,
+			"title":   "Paused issue",
+			"state":   "on hold",
+			"kind":    "task",
+			"content": map[string]string{"raw": "Waiting #frankie"},
+			"links":   map[string]any{"html": map[string]string{"href": "https://bitbucket.org/ws/app/issues/11"}},
+		},
+		{
+			"id":      12,
+			"title":   "Resolved issue",
+			"state":   "resolved",
+			"kind":    "task",
+			"content": map[string]string{"raw": "Done #frankie"},
+			"links":   map[string]any{"html": map[string]string{"href": "https://bitbucket.org/ws/app/issues/12"}},
+		},
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/repositories/ws/app/issues" {
+			http.NotFound(w, r)
+			return
+		}
+		q := r.URL.Query().Get("q")
+		var matched []map[string]any
+		for _, issue := range all {
+			state, _ := issue["state"].(string)
+			if strings.Contains(q, `state="`+state+`"`) {
+				matched = append(matched, issue)
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"values": matched})
+	}))
+	defer srv.Close()
+
+	c := NewClient("", "tok", "https://bitbucket.org", srv.URL)
+	issues, err := c.ListLabeledIssues(t.Context(), "ws/app", "frankie")
+	if err != nil {
+		t.Fatalf("ListLabeledIssues error: %v", err)
+	}
+	if len(issues) != 2 {
+		t.Fatalf("ListLabeledIssues returned %d issues, want 2 (open + on hold): %+v", len(issues), issues)
+	}
+	var gotOnHold bool
+	for _, iss := range issues {
+		if iss.Number == 11 {
+			gotOnHold = true
+			if !iss.Open {
+				t.Errorf("on-hold issue 11 has Open=false, want true")
+			}
+		}
+	}
+	if !gotOnHold {
+		t.Fatalf("on-hold labeled issue 11 was dropped: %+v", issues)
 	}
 }

@@ -36,6 +36,10 @@ export type Flag = {
   at_full_since?: string;
   // Why the rollout waits: a rejected or timed-out step.
   held_reason?: string;
+  // The issue that removes the flag once it stayed at full (D163): its key in
+  // Frankie, or only the provider's reference until intake synced it.
+  cleanup_issue_key?: string;
+  cleanup_issue_ref?: string;
   created_at: string;
   updated_at: string;
   steps: FlagStep[];
@@ -132,6 +136,16 @@ export async function resumeFlagRollout(fetchFn: Fetch, project: string, key: st
     credentials: "same-origin",
   });
   if (r.status !== 202) throw new Error((await r.text()).trim() || `status ${r.status}`);
+}
+
+export type CleanupIssue = { kind: "issue"; key: string } | { kind: "external"; href: string } | { kind: "none" };
+
+// cleanupIssue says where a flag's cleanup issue is: in Frankie, or only on
+// the provider (a link, when its reference is a web address), or not opened yet.
+export function cleanupIssue(f: Pick<Flag, "cleanup_issue_key" | "cleanup_issue_ref">): CleanupIssue {
+  if (f.cleanup_issue_key) return { kind: "issue", key: f.cleanup_issue_key };
+  if (f.cleanup_issue_ref && /^https?:\/\//.test(f.cleanup_issue_ref)) return { kind: "external", href: f.cleanup_issue_ref };
+  return { kind: "none" };
 }
 
 // parseCleanupDays reads the settings field: a whole number from 0 to 365.

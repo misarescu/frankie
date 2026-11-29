@@ -16,7 +16,7 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { projectCrumb } from "@/crumbs";
 import { ago, formatWhen } from "@/format";
-import { canResume, rolloutProgress, rolloutStatus, stateLabel, stateTone, type Flag, type StepProgress } from "@/flags";
+import { canResume, cleanupIssue, rolloutProgress, rolloutStatus, stateLabel, stateTone, type Flag, type StepProgress } from "@/flags";
 import { flagStepWords } from "@/inbox";
 import { paths } from "@/paths";
 
@@ -115,6 +115,15 @@ function AtFull({ flag }: { flag: Flag }) {
   );
 }
 
+// Cleanup is the issue that removes the flag, once Frankie opened it (D163).
+function Cleanup({ flag }: { flag: Flag }) {
+  const c = cleanupIssue(flag);
+  if (c.kind === "issue") return <IssueLink issueKey={c.key} title={`Remove flag ${flag.key}`} className="font-semibold [overflow-wrap:anywhere]" />;
+  if (c.kind === "external") {
+    return <a href={c.href} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">Opened, syncing</a>;
+  }
+  return <span className="text-muted-fg">none yet</span>;
+}
 function FlagsTable({ flags, project }: { flags: Flag[]; project: string }) {
   return (
     <Card className="hidden overflow-hidden md:block">
@@ -125,6 +134,7 @@ function FlagsTable({ flags, project }: { flags: Flag[]; project: string }) {
             <TableHead>Rollout</TableHead>
             <TableHead>Issue</TableHead>
             <TableHead>At everyone since</TableHead>
+            <TableHead>Cleanup</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -134,6 +144,7 @@ function FlagsTable({ flags, project }: { flags: Flag[]; project: string }) {
               <TableCell className="align-top whitespace-normal"><Rollout flag={f} project={project} /></TableCell>
               <TableCell className="align-top whitespace-normal"><IssueLink issueKey={f.issue_key} title={f.issue_title} className="font-semibold [overflow-wrap:anywhere]" /></TableCell>
               <TableCell className="align-top whitespace-nowrap"><AtFull flag={f} /></TableCell>
+              <TableCell className="align-top whitespace-normal"><Cleanup flag={f} /></TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -152,6 +163,7 @@ function FlagCard({ flag: f, project }: { flag: Flag; project: string }) {
       <Rollout flag={f} project={project} />
       <IssueLink issueKey={f.issue_key} title={f.issue_title} className="font-semibold [overflow-wrap:anywhere]" />
       <div className="text-xs text-muted-fg">At everyone since: <AtFull flag={f} /></div>
+      <div className="text-xs text-muted-fg">Cleanup: <Cleanup flag={f} /></div>
     </Card>
   );
 }

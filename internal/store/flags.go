@@ -30,6 +30,9 @@ type FlagRow struct {
 	domain.Flag
 	IssueKey   string
 	IssueTitle string
+	// CleanupIssueKey is the key of the flag's cleanup issue once intake
+	// synced it (D163), else "".
+	CleanupIssueKey string
 }
 
 // UpsertFlag records a flag as off. A flag the project already has is
@@ -167,7 +170,7 @@ func (s *Store) ListProjectFlags(ctx context.Context, projectID uuid.UUID) ([]Fl
 	}
 	out := make([]FlagRow, len(rows))
 	for i, r := range rows {
-		out[i] = FlagRow{Flag: flagFromRow(r.Flag), IssueKey: r.IssueKey, IssueTitle: r.IssueTitle}
+		out[i] = FlagRow{Flag: flagFromRow(r.Flag), IssueKey: r.IssueKey, IssueTitle: r.IssueTitle, CleanupIssueKey: r.CleanupIssueKey}
 	}
 	return out, nil
 }
@@ -175,5 +178,5 @@ func (s *Store) ListProjectFlags(ctx context.Context, projectID uuid.UUID) ([]Fl
 func flagFromRow(r db.Flag) domain.Flag {
 	return domain.Flag{ID: r.ID, ProjectID: r.ProjectID, Key: domain.FlagKey(r.Key), IssueID: r.IssueID, ReleaseID: r.ReleaseID,
 		State: domain.RolloutState(r.State), Percentage: int(r.Percentage), AtFullSince: r.AtFullSince, HeldReason: r.HeldReason,
-		CleanupIssueID: r.CleanupIssueID, Stage: json.RawMessage(r.Stage), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		CleanupIssueID: r.CleanupIssueID, CleanupIssueRef: r.CleanupIssueRef, Stage: json.RawMessage(r.Stage), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }

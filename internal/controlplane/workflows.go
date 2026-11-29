@@ -22,6 +22,7 @@ import (
 	"github.com/misarescu/frankie/internal/drivers/flagd"
 	"github.com/misarescu/frankie/internal/drivers/flux"
 	"github.com/misarescu/frankie/internal/egress"
+	"github.com/misarescu/frankie/internal/flagcleanup"
 	"github.com/misarescu/frankie/internal/gateway"
 	"github.com/misarescu/frankie/internal/gitproxy"
 	"github.com/misarescu/frankie/internal/hints"
@@ -169,7 +170,7 @@ func (t temporalStarter) StartRefinement(ctx context.Context, in activities.Issu
 // tries again on its next poll. IssueRun is no longer started; it stays
 // registered until its runs drain.
 func chooseWorkflow(ctx context.Context, files snapshot.FileReader, models Models, egressAllowed bool, ds config.StageDrivers, in activities.IssueRunInput) (any, any, error) {
-	snap, err := snapshot.ResolveFor(ctx, files, in.Repo, in.BaseBranch, in.Type, ds)
+	snap, err := snapshot.ResolveForLabels(ctx, files, in.Repo, in.BaseBranch, in.Type, in.Labels, ds)
 	switch {
 	case errors.Is(err, snapshot.ErrInvalid):
 		snap = snapshot.Snapshot{Error: err.Error()}
@@ -339,6 +340,23 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 		}
 		go in.Run(ctx)
 		log.Info("intake polling", "label", cfg.IntakeLabel, "interval", in.Interval)
+
+		// A flag at full for its project's cleanup days gets the issue that
+		// removes it, which intake syncs like any other (D154, D163).
+		fc := &flagcleanup.Poller{Store: st, Source: prov, Label: cfg.IntakeLabel, Interval: max(cfg.PollInterval, 5*time.Minute),
+			Log: log.With("component", "flagcleanup"),
+			ListProjects: func(ctx context.Context) ([]flagcleanup.Project, error) {
+				active, err := st.ListActiveProjectRepos(ctx)
+				if err != nil {
+					return nil, err
+				}
+				out := make([]flagcleanup.Project, 0, len(active))
+				for _, a := range active {
+					out = append(out, flagcleanup.Project{ID: a.ProjectID, Repo: a.FullName})
+				}
+				return out, nil
+			}}
+		go fc.Run(ctx)
 	}
 	sch := &scheduler.Scheduler{
 		Store: st,

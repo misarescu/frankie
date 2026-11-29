@@ -13,7 +13,7 @@ import (
 )
 
 const getFlag = `-- name: GetFlag :one
-SELECT id, project_id, key, issue_id, release_id, state, percentage, at_full_since, held_reason, cleanup_issue_id, stage, created_at, updated_at FROM flags WHERE project_id = $1 AND key = $2
+SELECT id, project_id, key, issue_id, release_id, state, percentage, at_full_since, held_reason, cleanup_issue_id, stage, created_at, updated_at, cleanup_issue_ref FROM flags WHERE project_id = $1 AND key = $2
 `
 
 type GetFlagParams struct {
@@ -38,12 +38,13 @@ func (q *Queries) GetFlag(ctx context.Context, arg GetFlagParams) (Flag, error) 
 		&i.Stage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CleanupIssueRef,
 	)
 	return i, err
 }
 
 const getFlagByID = `-- name: GetFlagByID :one
-SELECT id, project_id, key, issue_id, release_id, state, percentage, at_full_since, held_reason, cleanup_issue_id, stage, created_at, updated_at FROM flags WHERE id = $1
+SELECT id, project_id, key, issue_id, release_id, state, percentage, at_full_since, held_reason, cleanup_issue_id, stage, created_at, updated_at, cleanup_issue_ref FROM flags WHERE id = $1
 `
 
 func (q *Queries) GetFlagByID(ctx context.Context, id uuid.UUID) (Flag, error) {
@@ -63,12 +64,13 @@ func (q *Queries) GetFlagByID(ctx context.Context, id uuid.UUID) (Flag, error) {
 		&i.Stage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CleanupIssueRef,
 	)
 	return i, err
 }
 
 const holdFlag = `-- name: HoldFlag :one
-UPDATE flags SET held_reason = $1, updated_at = now() WHERE id = $2 RETURNING id, project_id, key, issue_id, release_id, state, percentage, at_full_since, held_reason, cleanup_issue_id, stage, created_at, updated_at
+UPDATE flags SET held_reason = $1, updated_at = now() WHERE id = $2 RETURNING id, project_id, key, issue_id, release_id, state, percentage, at_full_since, held_reason, cleanup_issue_id, stage, created_at, updated_at, cleanup_issue_ref
 `
 
 type HoldFlagParams struct {
@@ -94,6 +96,7 @@ func (q *Queries) HoldFlag(ctx context.Context, arg HoldFlagParams) (Flag, error
 		&i.Stage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CleanupIssueRef,
 	)
 	return i, err
 }
@@ -214,19 +217,22 @@ func (q *Queries) ListPendingFlagGates(ctx context.Context, projectID uuid.UUID)
 }
 
 const listProjectFlags = `-- name: ListProjectFlags :many
-SELECT f.id, f.project_id, f.key, f.issue_id, f.release_id, f.state, f.percentage, f.at_full_since, f.held_reason, f.cleanup_issue_id, f.stage, f.created_at, f.updated_at, i.key AS issue_key, i.title AS issue_title
+SELECT f.id, f.project_id, f.key, f.issue_id, f.release_id, f.state, f.percentage, f.at_full_since, f.held_reason, f.cleanup_issue_id, f.stage, f.created_at, f.updated_at, f.cleanup_issue_ref, i.key AS issue_key, i.title AS issue_title, COALESCE(ci.key, '')::text AS cleanup_issue_key
 FROM flags f JOIN issues i ON i.id = f.issue_id
+LEFT JOIN issues ci ON ci.id = f.cleanup_issue_id
 WHERE f.project_id = $1
 ORDER BY f.created_at DESC, f.key
 `
 
 type ListProjectFlagsRow struct {
-	Flag       Flag
-	IssueKey   string
-	IssueTitle string
+	Flag            Flag
+	IssueKey        string
+	IssueTitle      string
+	CleanupIssueKey string
 }
 
-// A project's flags with the key of the issue that named each, newest first.
+// A project's flags with the key of the issue that named each and the key of
+// its cleanup issue, once intake synced it, newest first.
 func (q *Queries) ListProjectFlags(ctx context.Context, projectID uuid.UUID) ([]ListProjectFlagsRow, error) {
 	rows, err := q.db.Query(ctx, listProjectFlags, projectID)
 	if err != nil {
@@ -250,8 +256,10 @@ func (q *Queries) ListProjectFlags(ctx context.Context, projectID uuid.UUID) ([]
 			&i.Flag.Stage,
 			&i.Flag.CreatedAt,
 			&i.Flag.UpdatedAt,
+			&i.Flag.CleanupIssueRef,
 			&i.IssueKey,
 			&i.IssueTitle,
+			&i.CleanupIssueKey,
 		); err != nil {
 			return nil, err
 		}
@@ -269,7 +277,7 @@ SET state = $1::text, percentage = $2::int, held_reason = '',
     at_full_since = CASE WHEN $1::text = 'full' THEN COALESCE(at_full_since, now()) END,
     updated_at = now()
 WHERE id = $3
-RETURNING id, project_id, key, issue_id, release_id, state, percentage, at_full_since, held_reason, cleanup_issue_id, stage, created_at, updated_at
+RETURNING id, project_id, key, issue_id, release_id, state, percentage, at_full_since, held_reason, cleanup_issue_id, stage, created_at, updated_at, cleanup_issue_ref
 `
 
 type SetFlagStateParams struct {
@@ -297,6 +305,7 @@ func (q *Queries) SetFlagState(ctx context.Context, arg SetFlagStateParams) (Fla
 		&i.Stage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CleanupIssueRef,
 	)
 	return i, err
 }
@@ -305,7 +314,7 @@ const upsertFlag = `-- name: UpsertFlag :one
 INSERT INTO flags (id, project_id, key, issue_id, release_id, stage)
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (project_id, key) DO UPDATE SET key = flags.key
-RETURNING id, project_id, key, issue_id, release_id, state, percentage, at_full_since, held_reason, cleanup_issue_id, stage, created_at, updated_at
+RETURNING id, project_id, key, issue_id, release_id, state, percentage, at_full_since, held_reason, cleanup_issue_id, stage, created_at, updated_at, cleanup_issue_ref
 `
 
 type UpsertFlagParams struct {
@@ -343,6 +352,7 @@ func (q *Queries) UpsertFlag(ctx context.Context, arg UpsertFlagParams) (Flag, e
 		&i.Stage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CleanupIssueRef,
 	)
 	return i, err
 }

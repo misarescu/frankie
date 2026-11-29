@@ -129,6 +129,9 @@ type Flag struct {
 	HeldReason string
 	// CleanupIssueID is the issue opened to remove the flag.
 	CleanupIssueID *uuid.UUID
+	// CleanupIssueRef is the provider's reference to that issue from the
+	// moment it is opened, before intake has synced it (D163); "" until then.
+	CleanupIssueRef string
 	// Stage is the rollout stage as it stood when the flag was introduced.
 	Stage     json.RawMessage
 	CreatedAt time.Time

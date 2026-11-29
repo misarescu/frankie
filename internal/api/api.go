@@ -5,7 +5,7 @@
 // M4: a run's steps, and steering or aborting a running agent step (docs/spec/04).
 // M5: projects, issues, scheduling and spec approval (D59, D62, D64).
 // M7: releases (D130). M7.1: the build commit, for previews (D131).
-// M12: the merge queue view (D156).
+// M12: the merge queue view (D156). M13: flags and project settings (D154, D159).
 // M10: users, sessions, SSO, roles and per-person API tokens; every API request
 // is authenticated and writes record the signed-in person (D144-D147).
 package api
@@ -160,6 +160,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/issues/{key}", s.requireRead(true, s.getIssue))
 	mux.HandleFunc("GET /api/specs", s.requireAuth(domain.RoleViewer, s.listSpecs))
 	mux.HandleFunc("GET /api/projects/{project}/merge-queue", s.requireAuth(domain.RoleViewer, s.getMergeQueue))
+	mux.HandleFunc("GET /api/projects/{project}/flags", s.requireAuth(domain.RoleViewer, s.listFlags))
+	mux.HandleFunc("GET /api/projects/{project}/settings", s.requireAuth(domain.RoleViewer, s.getProjectSettings))
 	mux.HandleFunc("GET /api/releases", s.requireAuth(domain.RoleViewer, s.listReleases))
 	mux.HandleFunc("GET /api/releases/{id}", s.requireAuth(domain.RoleViewer, s.getRelease))
 	mux.HandleFunc("GET /api/version", s.requireRead(true, s.GetVersion))
@@ -168,6 +170,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/gates/{id}/decision", s.requireAuth(domain.RoleMember, s.decideGate))
 	mux.HandleFunc("POST /api/steps/{id}/steer", s.requireAuth(domain.RoleMember, s.steerStep))
 	mux.HandleFunc("POST /api/steps/{id}/abort", s.requireAuth(domain.RoleMember, s.abortStep))
+	mux.HandleFunc("PUT /api/projects/{project}/settings", s.requireAuth(domain.RoleMember, s.putProjectSettings))
 	mux.HandleFunc("POST /api/issues/start", s.requireAuth(domain.RoleMember, s.startIssues))
 	mux.HandleFunc("POST /api/issues/{key}/retry", s.requireAuth(domain.RoleMember, s.retryIssue))
 	mux.HandleFunc("POST /api/issues/{key}/complete", s.requireAuth(domain.RoleMember, s.completeIssue))

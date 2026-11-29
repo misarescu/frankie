@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, ExternalLinkIcon, GitPullRequestIcon, PlayIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { CheckIcon, ExternalLinkIcon, FlagIcon, GitPullRequestIcon, PlayIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { useCancelIssue, useCompleteIssue, useRetryIssue, useStartIssues } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
@@ -105,6 +105,14 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
             <span className="mono">{issue.key}</span>
             <span aria-hidden="true">·</span>
             <span>{issue.type}</span>
+            {issue.flag && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1" title="the feature flag this change ships behind">
+                  <FlagIcon className="size-3 shrink-0" aria-hidden="true" />flag <span className="mono">{issue.flag}</span>
+                </span>
+              </>
+            )}
             {issue.source_ref && (
               <>
                 <span aria-hidden="true">·</span>

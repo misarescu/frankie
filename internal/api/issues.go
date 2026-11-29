@@ -208,6 +208,8 @@ type issueDetailJSON struct {
 	Overlaps     []overlapJSON `json:"overlaps"`
 	// TotalCostUSD is usage.cost_usd plus what every issue under it spent (D142).
 	TotalCostUSD float64 `json:"total_cost_usd"`
+	// Flag is the feature flag the issue's change ships behind (D159).
+	Flag string `json:"flag,omitempty"`
 }
 
 // getIssue returns one issue with its relations, runs and usage: GET /api/issues/{key}.
@@ -235,7 +237,7 @@ func (s *Server) getIssue(w http.ResponseWriter, r *http.Request) {
 func (s *Server) issueDetail(ctx context.Context, is domain.Issue) (issueDetailJSON, error) {
 	out := issueDetailJSON{Key: is.Key, Number: is.Number, Type: string(is.Type), Title: is.Title, Status: string(is.Status),
 		Priority: is.Priority, Spec: is.Spec, AcceptanceCriteria: nonNilStrings(is.AcceptanceCriteria), Labels: nonNilStrings(is.Labels),
-		SourceRef: is.SourceRef, CreatedBy: is.CreatedBy, CreatedAt: is.CreatedAt, UpdatedAt: is.UpdatedAt,
+		SourceRef: is.SourceRef, Flag: is.FlagName, CreatedBy: is.CreatedBy, CreatedAt: is.CreatedAt, UpdatedAt: is.UpdatedAt,
 		StartRequestedAt: is.StartRequestedAt, StartRequestedBy: is.StartRequestedBy,
 		SpecApprovedAt: is.SpecApprovedAt, SpecApprovedBy: is.SpecApprovedBy, SpecFeedback: is.SpecFeedback,
 		SpecRejectedAt: is.SpecRejectedAt, SpecProposal: is.SpecProposal, ClosedAt: is.ClosedAt, ClosedBy: is.ClosedBy, CloseReason: is.CloseReason}

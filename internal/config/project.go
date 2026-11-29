@@ -71,6 +71,16 @@ type Project struct {
 	E2E *E2E `json:"e2e,omitempty"`
 	// Release configures how a release is prepared (D129).
 	Release ReleaseSettings `json:"release,omitempty"`
+	// Flags opts the project in to feature flags (D159). Enable them when the
+	// project starts: issues that start while they are off have none.
+	Flags FlagSettings `json:"flags,omitempty"`
+}
+
+// FlagSettings configures a project's feature flags (D159).
+type FlagSettings struct {
+	// Enabled makes every story or task name a flag (a `Flag: <key>` line in
+	// its text) unless it is labelled no-flag; a bug has none.
+	Enabled bool `json:"enabled,omitempty"`
 }
 
 // ReleaseSettings configures the project's releases (D129).

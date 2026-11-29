@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -157,5 +158,73 @@ func TestRetryIssue(t *testing.T) {
 	}
 	if _, err := s.RetryIssue(t.Context(), mustIssue(t, s, p.ID, domain.IssueDraft).ID, "ana"); !errors.Is(err, domain.ErrInvalidTransition) && !errors.Is(err, ErrConflict) {
 		t.Fatalf("retrying a draft = %v, want a refused transition", err)
+	}
+}
+
+// D159: on a project with flags on, starting a story or task without a flag is
+// refused with why, unless it is labelled no-flag; a bug and a parent that only
+// groups its children are not refused, but the leaves under an epic are.
+func TestRequestIssueStartNeedsFlag(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	ctx := t.Context()
+	mk := func(typ domain.IssueType, parent *domain.Issue, flag string, labels ...string) domain.Issue {
+		in := NewIssue{ProjectID: p.ID, Type: typ, Title: string(typ), Status: domain.IssueReady, CreatedBy: "t", FlagName: flag, Labels: labels}
+		if parent != nil {
+			in.ParentID = &parent.ID
+		}
+		is, err := s.CreateIssue(ctx, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is
+	}
+	unflagged := mk(domain.IssueTask, nil, "")
+
+	if _, err := s.RequestIssueStart(ctx, []uuid.UUID{unflagged.ID}, "ana"); err != nil {
+		t.Fatalf("starting without a flag while the project has flags off = %v", err)
+	}
+	if err := s.SetProjectFlagsEnabled(ctx, p.ID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	later := mk(domain.IssueTask, nil, "")
+	_, err := s.RequestIssueStart(ctx, []uuid.UUID{later.ID}, "ana")
+	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), later.Key+" needs a flag") || !strings.Contains(err.Error(), "Flag: <key>") || !strings.Contains(err.Error(), "no-flag") {
+		t.Fatalf("starting a task without a flag = %v, want ErrConflict saying it needs one", err)
+	}
+	if got, _ := s.GetIssue(ctx, later.ID); got.StartRequestedAt != nil {
+		t.Error("a refused start was recorded")
+	}
+
+	for name, is := range map[string]domain.Issue{
+		"a flagged task":  mk(domain.IssueTask, nil, "new-ui"),
+		"a no-flag task":  mk(domain.IssueTask, nil, "", "no-flag"),
+		"a bug":           mk(domain.IssueBug, nil, ""),
+		"a flagged story": mk(domain.IssueStory, nil, "shelf"),
+	} {
+		if _, err := s.RequestIssueStart(ctx, []uuid.UUID{is.ID}, "ana"); err != nil {
+			t.Errorf("starting %s = %v", name, err)
+		}
+	}
+
+	epic := mk(domain.IssueEpic, nil, "")
+	story := mk(domain.IssueStory, &epic, "")
+	flagged := mk(domain.IssueTask, &story, "new-ui")
+	if _, err := s.RequestIssueStart(ctx, []uuid.UUID{epic.ID}, "ana"); err != nil {
+		t.Errorf("starting an epic whose only leaf has a flag = %v (the epic and the story only group)", err)
+	}
+	bare := mk(domain.IssueTask, &story, "")
+	if _, err := s.RequestIssueStart(ctx, []uuid.UUID{epic.ID}, "ana"); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), bare.Key) || strings.Contains(err.Error(), flagged.Key) {
+		t.Errorf("starting an epic with an unflagged task under it = %v, want ErrConflict naming only %s", err, bare.Key)
+	}
+
+	// A refused start leaves the whole request undone.
+	other := mk(domain.IssueTask, nil, "new-ui")
+	if _, err := s.RequestIssueStart(ctx, []uuid.UUID{other.ID, later.ID}, "ana"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a batch with an unflagged task = %v", err)
+	}
+	if got, _ := s.GetIssue(ctx, other.ID); got.StartRequestedAt != nil {
+		t.Error("the flagged half of a refused batch was started")
 	}
 }

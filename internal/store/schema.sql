@@ -12,6 +12,11 @@ CREATE TABLE projects (
   next_issue_number integer     NOT NULL DEFAULT 1 CHECK (next_issue_number >= 1),
   -- specApproval from the repo's .factory/config.yaml, synced by intake (D64).
   spec_approval     boolean     NOT NULL DEFAULT false,
+  -- flags.enabled from the repo's .factory/config.yaml, synced by intake (D159).
+  flags_enabled     boolean     NOT NULL DEFAULT false,
+  -- Days a flag stays at 100% before its cleanup issue opens (D154); a member
+  -- sets it in the project's settings, not the repo's config.
+  flag_cleanup_days integer     NOT NULL DEFAULT 14 CHECK (flag_cleanup_days BETWEEN 0 AND 365),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -52,6 +57,10 @@ CREATE TABLE issues (
   spec_feedback       text        NOT NULL DEFAULT '',
   -- The refiner's result (a domain.RefinedSpec) while it waits for approval (D66).
   spec_proposal       jsonb,
+  -- The feature flag the issue's change ships behind (D159): the first
+  -- `Flag: <key>` line of the provider issue's text, or the refiner's flag.
+  -- Empty for a bug and for an issue without one.
+  flag_name           text        NOT NULL DEFAULT '' CHECK (flag_name = '' OR flag_name ~ '^[a-z][a-z0-9-]{0,62}$'),
   -- Closing by a person (D70): completing a parent (-> merged) or canceling,
   -- who did it, when, and the reason a cancel gave.
   closed_at           timestamptz,
@@ -101,15 +110,17 @@ CREATE INDEX issue_dependencies_depends_on_id_idx ON issue_dependencies (depends
 
 CREATE INDEX issues_project_status_idx ON issues (project_id, status);
 
--- A Run belongs to an issue, to a release whose agent it runs (D129), or to a
--- preview check of a change request no run opened (D158); exactly one of
--- issue_id, release_id and preview_check_id is set (the foreign keys of the
--- last two are added after their tables).
+-- A Run belongs to an issue, to a release whose agent it runs (D129), to a
+-- preview check of a change request no run opened (D158), or to a flag whose
+-- rollout it gates (D159); exactly one of issue_id, release_id,
+-- preview_check_id and flag_id is set (the foreign keys of the last three are
+-- added after their tables).
 CREATE TABLE runs (
   id                   uuid        PRIMARY KEY,
   issue_id             uuid        REFERENCES issues (id),
   release_id           uuid,
   preview_check_id     uuid,
+  flag_id              uuid,
   workflow_snapshot    jsonb       NOT NULL,
   workflow_version     text        NOT NULL,
   -- Stable per issue (e.g. issue-gc-1) and reused by reruns; the Temporal run ID
@@ -123,7 +134,7 @@ CREATE TABLE runs (
   finished_at          timestamptz,
   created_at           timestamptz NOT NULL DEFAULT now(),
   updated_at           timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT runs_one_subject_check CHECK (num_nonnulls(issue_id, release_id, preview_check_id) = 1)
+  CONSTRAINT runs_one_subject_check CHECK (num_nonnulls(issue_id, release_id, preview_check_id, flag_id) = 1)
 );
 
 -- At most one active Run per Issue; a retry creates a new Run after the old one ends.
@@ -355,6 +366,52 @@ CREATE INDEX preview_checks_repo_number_idx ON preview_checks (repo, number);
 ALTER TABLE runs ADD CONSTRAINT runs_preview_check_id_fkey FOREIGN KEY (preview_check_id) REFERENCES preview_checks (id);
 
 CREATE INDEX runs_preview_check_id_idx ON runs (preview_check_id);
+
+-- A feature flag of a project (D159): the factory's index of what its flag
+-- file says, for the UI and for cleanup. The definition stays the file in the
+-- GitOps repository. A flag exists once a release introduces it.
+CREATE TABLE flags (
+  id               uuid        PRIMARY KEY,
+  project_id       uuid        NOT NULL REFERENCES projects (id),
+  key              text        NOT NULL CHECK (key ~ '^[a-z][a-z0-9-]{0,62}$'),
+  -- The issue that named the flag, and the release that introduced it.
+  issue_id         uuid        NOT NULL REFERENCES issues (id),
+  release_id       uuid        REFERENCES releases (id),
+  state            text        NOT NULL DEFAULT 'off' CHECK (state IN ('off', 'internal', 'test_pool', 'percentage', 'full')),
+  -- 1 to 99 in the percentage state, else 0.
+  percentage       integer     NOT NULL DEFAULT 0 CHECK (percentage BETWEEN 0 AND 99 AND (state = 'percentage') = (percentage > 0)),
+  -- When the flag reached full, which starts its cleanup clock (D154).
+  at_full_since    timestamptz,
+  -- Why the rollout waits: a rejected or timed-out step.
+  held_reason      text        NOT NULL DEFAULT '',
+  -- The "remove the flag" issue opened for it.
+  cleanup_issue_id uuid        REFERENCES issues (id),
+  -- The rollout stage as it stood when the flag was introduced (invariant 4).
+  stage            jsonb,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT flags_project_key_key UNIQUE (project_id, key)
+);
+
+CREATE INDEX flags_issue_id_idx ON flags (issue_id);
+
+ALTER TABLE runs ADD CONSTRAINT runs_flag_id_fkey FOREIGN KEY (flag_id) REFERENCES flags (id);
+
+CREATE INDEX runs_flag_id_idx ON runs (flag_id);
+
+-- A change to a project's settings in the UI (D154, D159), listed in the
+-- settings page with the signed-in person who made it.
+CREATE TABLE project_setting_changes (
+  id         uuid        PRIMARY KEY,
+  project_id uuid        NOT NULL REFERENCES projects (id),
+  setting    text        NOT NULL,
+  old_value  text        NOT NULL,
+  new_value  text        NOT NULL,
+  changed_by text        NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX project_setting_changes_project_idx ON project_setting_changes (project_id, created_at);
 
 -- People who sign in to Frankie (D144, M10).
 CREATE TABLE users (

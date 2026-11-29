@@ -87,6 +87,22 @@ type Event struct {
 	CreatedAt time.Time
 }
 
+type Flag struct {
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+	Key            string
+	IssueID        uuid.UUID
+	ReleaseID      *uuid.UUID
+	State          string
+	Percentage     int32
+	AtFullSince    *time.Time
+	HeldReason     string
+	CleanupIssueID *uuid.UUID
+	Stage          []byte
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
 type GateResult struct {
 	ID        uuid.UUID
 	StepRunID uuid.UUID
@@ -147,6 +163,7 @@ type Issue struct {
 	CloseReason        string
 	SourceClosedAt     *time.Time
 	SourceUpdatedAt    *time.Time
+	FlagName           string
 }
 
 type IssueDependency struct {
@@ -190,6 +207,8 @@ type Project struct {
 	KeyPrefix       string
 	NextIssueNumber int32
 	SpecApproval    bool
+	FlagsEnabled    bool
+	FlagCleanupDays int32
 }
 
 type ProjectRepository struct {
@@ -197,6 +216,16 @@ type ProjectRepository struct {
 	RepositoryID uuid.UUID
 	IsPrimary    bool
 	CreatedAt    time.Time
+}
+
+type ProjectSettingChange struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	Setting   string
+	OldValue  string
+	NewValue  string
+	ChangedBy string
+	CreatedAt time.Time
 }
 
 type ProviderHint struct {
@@ -282,6 +311,7 @@ type Run struct {
 	TemporalRunID      *string
 	ReleaseID          *uuid.UUID
 	PreviewCheckID     *uuid.UUID
+	FlagID             *uuid.UUID
 }
 
 type Session struct {

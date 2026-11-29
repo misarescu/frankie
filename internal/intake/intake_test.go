@@ -340,3 +340,37 @@ func TestRunPollsWithoutHints(t *testing.T) {
 	src.add("acme/a", 2)
 	eventually(t, "the next poll", func() bool { return hasIssue(s, p, "acme/a", 2) })
 }
+
+// D159: intake copies flags.enabled from the repo's config into the project, and
+// reads each draft's flag from the first `Flag: <key>` line of the provider's body.
+func TestPollSyncsFlags(t *testing.T) {
+	s := storetest.New(t)
+	p, _ := s.CreateProject(t.Context(), "o/r", "or")
+	issue := func(n int, body string) domain.ExternalIssue {
+		return domain.ExternalIssue{Number: n, Title: "issue " + strconv.Itoa(n), Body: body, Open: true, Author: "mi",
+			Ref: "https://github.com/o/r/issues/" + strconv.Itoa(n), Repo: "o/r", Labels: []string{"factory"}}
+	}
+	src := &fakeSource{issues: []domain.ExternalIssue{issue(1, "Flag: new-ui\n\nRedesign."), issue(2, "No flag here.")}}
+	cfg := &fakeConfig{raw: "flags:\n  enabled: true\n", found: true}
+	in := &Intake{Store: s, Source: src, Config: cfg, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Projects: []Project{{ID: p.ID, Repo: "o/r", BaseBranch: "main"}}}
+	if err := in.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetProject(t.Context(), p.ID); !got.FlagsEnabled {
+		t.Error("flags.enabled: true not synced")
+	}
+	for ref, want := range map[string]string{src.issues[0].Ref: "new-ui", src.issues[1].Ref: ""} {
+		if is, err := s.GetIssueBySourceRef(t.Context(), p.ID, ref); err != nil || is.FlagName != want {
+			t.Errorf("%s: flag = %q, %v; want %q", ref, is.FlagName, err, want)
+		}
+	}
+
+	in.Config = &fakeConfig{found: false}
+	if err := in.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetProject(t.Context(), p.ID); got.FlagsEnabled {
+		t.Error("a repo without config still has flags on")
+	}
+}

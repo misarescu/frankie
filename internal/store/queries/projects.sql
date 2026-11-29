@@ -27,3 +27,24 @@ SELECT * FROM projects WHERE id = @id;
 -- name: SetProjectSpecApproval :exec
 UPDATE projects SET spec_approval = @spec_approval, updated_at = now()
 WHERE id = @id AND spec_approval IS DISTINCT FROM @spec_approval;
+
+-- flags.enabled of the repo's config, synced by intake (D159).
+-- name: SetProjectFlagsEnabled :exec
+UPDATE projects SET flags_enabled = @flags_enabled, updated_at = now()
+WHERE id = @id AND flags_enabled IS DISTINCT FROM @flags_enabled;
+
+-- name: LockProjectRow :one
+SELECT * FROM projects WHERE id = @id FOR UPDATE;
+
+-- name: SetProjectFlagCleanupDays :exec
+UPDATE projects SET flag_cleanup_days = @flag_cleanup_days, updated_at = now() WHERE id = @id;
+
+-- name: CreateProjectSettingChange :one
+INSERT INTO project_setting_changes (id, project_id, setting, old_value, new_value, changed_by)
+VALUES (@id, @project_id, @setting, @old_value, @new_value, @changed_by)
+RETURNING *;
+
+-- A project's setting changes, newest first.
+-- name: ListProjectSettingChanges :many
+SELECT * FROM project_setting_changes WHERE project_id = @project_id
+ORDER BY created_at DESC, id DESC LIMIT @max_changes;

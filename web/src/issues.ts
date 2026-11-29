@@ -52,6 +52,8 @@ export type IssueDetail = {
   acceptance_criteria: string[];
   labels: string[];
   source_ref?: string;
+  // The feature flag the issue's change ships behind (D159).
+  flag?: string;
   created_by: string;
   created_at: string;
   updated_at: string;

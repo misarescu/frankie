@@ -88,7 +88,7 @@ func (q *Queries) ListActivePreviewChecksForChangeRequest(ctx context.Context, a
 }
 
 const listPreviewCheckRuns = `-- name: ListPreviewCheckRuns :many
-SELECT id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id FROM runs WHERE preview_check_id = $1 ORDER BY created_at DESC, id DESC
+SELECT id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id FROM runs WHERE preview_check_id = $1 ORDER BY created_at DESC, id DESC
 `
 
 // A check's runs, newest first.
@@ -116,6 +116,7 @@ func (q *Queries) ListPreviewCheckRuns(ctx context.Context, previewCheckID *uuid
 			&i.TemporalRunID,
 			&i.ReleaseID,
 			&i.PreviewCheckID,
+			&i.FlagID,
 		); err != nil {
 			return nil, err
 		}

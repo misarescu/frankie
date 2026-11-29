@@ -143,3 +143,32 @@ func TestEditSpecCopy(t *testing.T) {
 		t.Errorf("editing after the run ended: %v", err)
 	}
 }
+
+// D159: an edit of a draft's source text moves its flag with the text; an edit
+// of Frankie's copy keeps the flag unless the new text names one.
+func TestEditSpecFollowsFlagLine(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	ctx := t.Context()
+	in := src("1", domain.IssueTask, "")
+	in.UpdatedAt = time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	draft := mustSync(t, s, p, in).Issues[in.Ref]
+	got, err := s.EditDraftSource(ctx, draft.ID, "Flag: new-ui\nbody", in.UpdatedAt.Add(time.Minute), "ana")
+	if err != nil || got.FlagName != "new-ui" {
+		t.Fatalf("EditDraftSource = %q, %v; want flag new-ui", got.FlagName, err)
+	}
+	if got, err = s.EditDraftSource(ctx, draft.ID, "body without a flag", in.UpdatedAt.Add(2*time.Minute), "ana"); err != nil || got.FlagName != "" {
+		t.Fatalf("EditDraftSource without the line = %q, %v; want none", got.FlagName, err)
+	}
+
+	ready, err := s.CreateIssue(ctx, NewIssue{ProjectID: p.ID, Type: domain.IssueTask, Title: "t", Status: domain.IssueReady, CreatedBy: "t", FlagName: "kept"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err = s.EditSpecCopy(ctx, ready.ID, "reworded, no flag line", "ana"); err != nil || got.FlagName != "kept" {
+		t.Errorf("EditSpecCopy without the line = %q, %v; want the flag kept", got.FlagName, err)
+	}
+	if got, _, err = s.EditSpecCopy(ctx, ready.ID, "Flag: renamed\nreworded", "ana"); err != nil || got.FlagName != "renamed" {
+		t.Errorf("EditSpecCopy with the line = %q, %v; want renamed", got.FlagName, err)
+	}
+}

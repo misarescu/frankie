@@ -294,3 +294,18 @@ stages:
 		}
 	}
 }
+
+// D159: flags are off unless the project turns them on; the file is checked strictly.
+func TestParseProjectFlags(t *testing.T) {
+	for raw, want := range map[string]bool{"": false, "flags: {}\n": false, "flags:\n  enabled: false\n": false, "flags:\n  enabled: true\n": true} {
+		p, err := ParseProject([]byte(raw), 2)
+		if err != nil || p.Flags.Enabled != want {
+			t.Errorf("%q: enabled = %v, %v; want %v", raw, p.Flags.Enabled, err, want)
+		}
+	}
+	for _, raw := range []string{"flags:\n  enabled: sometimes\n", "flags:\n  enable: true\n", "flags: yes\n"} {
+		if _, err := ParseProject([]byte(raw), 2); err == nil {
+			t.Errorf("%q was accepted", raw)
+		}
+	}
+}

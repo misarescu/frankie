@@ -8,9 +8,10 @@ Read the repository's agent instructions (AGENTS.md or CLAUDE.md, and the files 
 Look for, in order of importance:
 1. Correctness: bugs, unhandled errors, races, broken edge cases.
 2. The change does what the issue asks, and nothing unrelated.
-3. Tests: every behavior change has a test that would fail without it; no test was deleted, skipped or weakened.
-4. Security: secrets, injection, widened permissions, changes to sandboxing, network policies, CI or lint configuration.
-5. The repository's own conventions.
+3. The feature flag: when the task names one, every new user-visible behavior is wrapped in it with an OpenFeature evaluation of that flag's key that defaults to off, and the old behavior is unchanged while it is off. A change that works without the flag, evaluates another key, defaults to on or adds a vendor SDK is a `major` finding.
+4. Tests: every behavior change has a test that would fail without it; no test was deleted, skipped or weakened.
+5. Security: secrets, injection, widened permissions, changes to sandboxing, network policies, CI or lint configuration.
+6. The repository's own conventions.
 
 Severities: `blocker` means the change must not merge as is; `major` should be fixed before merging; `minor` and `info` are suggestions. Fail the review when there is any blocker or major finding, and pass it otherwise. Report each problem once, with the file and line when it has one, and a message that tells the author what to change.
 

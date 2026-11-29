@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -156,8 +157,8 @@ func TestRefinedSpecSchemaMatchesParser(t *testing.T) {
 		t.Errorf("required = %v", s.Required)
 	}
 	keys := slices.Sorted(maps.Keys(s.Properties))
-	if !slices.Equal(keys, []string{"acceptance_criteria", "file_hints", "spec", "summary"}) {
-		t.Errorf("properties = %v, the parser knows acceptance_criteria, file_hints, spec, summary", keys)
+	if !slices.Equal(keys, []string{"acceptance_criteria", "file_hints", "flag", "spec", "summary"}) {
+		t.Errorf("properties = %v, the parser knows acceptance_criteria, file_hints, flag, spec, summary", keys)
 	}
 	p := s.Properties
 	at := func(field string, n int, extra string) []byte {
@@ -288,5 +289,45 @@ func TestReleaseAgent(t *testing.T) {
 	}
 	if _, err := WithContract("p", "release-poem"); err == nil {
 		t.Error("an unknown contract was accepted")
+	}
+}
+
+// M13 (D159): the coder wraps the issue's flag with OpenFeature, the reviewer
+// checks the wrap, the refiner may name the flag, and the schema's flag pattern
+// is the parser's.
+func TestFlagRoles(t *testing.T) {
+	for role, wants := range map[string][]string{
+		"coder":         {"Feature flag", "OpenFeature", "default of `false`"},
+		"code-reviewer": {"feature flag", "OpenFeature", "defaults to off"},
+		"refiner":       {"`flag`", "flags: {enabled: true}", "Flag: <key>"},
+	} {
+		r, err := Get(role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(r.SystemPrompt, want) {
+				t.Errorf("%s prompt lacks %q", role, want)
+			}
+		}
+	}
+
+	raw, err := ContractSchema(config.ContractRefinedSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Properties map[string]struct {
+			Pattern string `json:"pattern"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	pattern := regexp.MustCompile(s.Properties["flag"].Pattern)
+	for _, key := range []string{"new-ui", "a", "x1-2", "New UI", "1a", "-a", strings.Repeat("a", 64)} {
+		if got, want := pattern.MatchString(key), domain.ValidFlagKey(key); got != want {
+			t.Errorf("flag %q: the schema says %v, the parser %v", key, got, want)
+		}
 	}
 }

@@ -333,3 +333,31 @@ func TestSchedulerSpecApproval(t *testing.T) {
 		t.Errorf("labels = %v, type %q", starter.inputs[1].Labels, starter.inputs[1].Type)
 	}
 }
+
+// D159: the run input carries the issue's flag, which the coder and the
+// reviewer are told.
+func TestSchedulerPassesTheIssuesFlag(t *testing.T) {
+	s := storetest.New(t)
+	ctx := t.Context()
+	p, err := s.CreateProject(ctx, "o/r", "or")
+	if err != nil {
+		t.Fatal(err)
+	}
+	is, err := s.CreateIssue(ctx, store.NewIssue{ProjectID: p.ID, Type: domain.IssueTask, Title: "Redesign", Status: domain.IssueReady,
+		CreatedBy: "t", Spec: "Flag: new-ui\nRedesign the shelf."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RequestIssueStart(ctx, []uuid.UUID{is.ID}, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	starter := &fakeStarter{s: s}
+	sch := &Scheduler{Store: s, Starter: starter, Projects: map[uuid.UUID]Project{p.ID: {Repo: "o/r", BaseBranch: "main"}},
+		Limit: 1, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if err := sch.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(starter.inputs) != 1 || starter.inputs[0].Flag != "new-ui" {
+		t.Fatalf("run inputs = %+v, want the flag new-ui", starter.inputs)
+	}
+}

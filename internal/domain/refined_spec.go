@@ -17,6 +17,9 @@ type RefinedSpec struct {
 	AcceptanceCriteria []string `json:"acceptance_criteria"`
 	// FileHints are the paths the work will likely touch, for overlap warnings (D63).
 	FileHints []string `json:"file_hints,omitempty"`
+	// Flag is the feature flag the change ships behind (D159), when the
+	// project uses flags and the issue is a feature; empty otherwise.
+	Flag string `json:"flag,omitempty"`
 	// Summary tells the approver what the refiner changed or assumed, and why.
 	Summary string `json:"summary,omitempty"`
 	// EditedBy is who changed the proposal's spec in the page before approving
@@ -83,6 +86,9 @@ func (r RefinedSpec) Validate() error {
 		if h == "" || len(h) > maxRefinedFileHint || strings.HasPrefix(h, "/") || strings.Contains(h, "..") || strings.ContainsAny(h, " \t\n") {
 			errs = append(errs, fmt.Errorf("file_hints[%d]: %q is not a path relative to the repository root", i, h))
 		}
+	}
+	if r.Flag != "" && !ValidFlagKey(r.Flag) {
+		errs = append(errs, fmt.Errorf("flag: %q is not a flag key (lowercase letters, digits and dashes, at most 63 characters)", r.Flag))
 	}
 	if len(r.Summary) > maxRefinedSpecSummary {
 		errs = append(errs, fmt.Errorf("summary is longer than %d bytes", maxRefinedSpecSummary))

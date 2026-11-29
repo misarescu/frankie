@@ -150,6 +150,9 @@ func (in *Intake) syncConfig(ctx context.Context, p Project) {
 	if err := in.Store.SetProjectSpecApproval(ctx, p.ID, pc.RequiresSpecApproval()); err != nil {
 		in.Log.Warn("store project config", "project", p.Repo, "error", err)
 	}
+	if err := in.Store.SetProjectFlagsEnabled(ctx, p.ID, pc.Flags.Enabled); err != nil {
+		in.Log.Warn("store project flags", "project", p.Repo, "error", err)
+	}
 }
 
 func (in *Intake) syncProject(ctx context.Context, p Project) error {

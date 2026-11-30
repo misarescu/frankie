@@ -8,6 +8,7 @@ import { apiFetch, type APIToken, type Invite, type Role, type User } from "@/au
 import type { ConnectionAuthType, ConnectionTestResult, GitConnection, GitProviderKind, Repository, WebhookResponse } from "@/connections";
 import { putProjectSettings, resumeFlagRollout } from "@/flags";
 import { cancelIssue, completeIssue, retryIssue, startIssues } from "@/issues";
+import type { ProviderDelete, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
 import { decideSpec, type SpecDecision } from "@/specs";
 import { editSpec } from "@/spec-edit";
@@ -450,5 +451,34 @@ export function useDeleteRepository() {
       void qc.invalidateQueries({ queryKey: keys.connections });
       void qc.invalidateQueries({ queryKey: keys.projects });
     },
+  });
+}
+
+// ---- Model providers (admin only, M14, D166) ----
+// A save answers with whether the gateway serves the models now; a provider is
+// kept even when it does not, so the page shows gateway_error.
+
+export function useCreateProvider() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: ProviderRequest) => jsonRequest<ProviderWrite>(apiFetch, "/api/providers", "POST", v),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.modelProviders }),
+  });
+}
+
+export function useUpdateProvider() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: ProviderRequest & { id: string }) =>
+      jsonRequest<ProviderWrite>(apiFetch, `/api/providers/${encodeURIComponent(id)}`, "PUT", body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.modelProviders }),
+  });
+}
+
+export function useDeleteProvider() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => jsonRequest<ProviderDelete>(apiFetch, `/api/providers/${encodeURIComponent(id)}`, "DELETE"),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.modelProviders }),
   });
 }

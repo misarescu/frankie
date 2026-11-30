@@ -28,6 +28,10 @@ ginkgo = "2.34.0"
 "github:anomalyco/opencode" = "2.2.7"
 # Likewise for the pi adapter; must match PI_VERSION in the runner Dockerfile.
 "github:earendil-works/pi" = "1.5.2"
+# Likewise for the Codex adapter; must match CODEX_VERSION in the runner Dockerfile.
+# Its release tags are prefixed (rust-v0.172.0), its binary carries the target's
+# name, and mise would pick other tools' assets on Linux, so each platform names its own.
+"github:openai/codex" = { version = "0.172.0", version_prefix = "rust-v", rename_exe = "codex", platforms = { linux-x64 = { asset_pattern = "codex-x86_64-unknown-linux-musl.tar.gz" }, linux-arm64 = { asset_pattern = "codex-aarch64-unknown-linux-musl.tar.gz" }, macos-x64 = { asset_pattern = "codex-x86_64-apple-darwin.tar.gz" }, macos-arm64 = { asset_pattern = "codex-aarch64-apple-darwin.tar.gz" } } }
 
 [env]
 CGO_ENABLED = "0"
@@ -63,6 +67,10 @@ run = "go test -tags smoke -count=1 -v -timeout 10m -run '^TestSmokeRealModel$' 
 [tasks."test:smoke-pi"]
 description = "Smoke-test the pi adapter against a real model through OpenRouter (spends usage; needs OPENROUTER_API_KEY)"
 run = "go test -tags smoke -count=1 -v -timeout 10m -run '^TestSmokeRealModel$' ./internal/runner/pi/"
+
+[tasks."test:smoke-codex"]
+description = "Smoke-test the Codex adapter against a real model (spends usage; needs OPENROUTER_API_KEY, or FRANKIE_SMOKE_KEY with FRANKIE_SMOKE_GATEWAY=https://api.openai.com)"
+run = "go test -tags smoke -count=1 -v -timeout 10m -run '^TestSmokeRealModel$' ./internal/runner/codex/"
 
 [tasks."e2e:factory"]
 description = "The factory's own e2e check against a preview of it (D132): wait for its issue in frankie-dummy to end; needs E2E_BASE_URL"

@@ -1,0 +1,14 @@
+{"type":"thread.started","thread_id":"01a22ea9-85cc-72a1-83fc-039e7f6fdabf"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"`--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation."}}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Writing the file."}}
+{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"/bin/zsh -c 'echo hello > hello.txt'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"command_execution","command":"/bin/zsh -c 'echo hello > hello.txt'","aggregated_output":"","exit_code":0,"status":"completed"}}
+{"type":"item.started","item":{"id":"item_3","type":"command_execution","command":"/bin/bash -c 'cat missing.txt'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_3","type":"command_execution","command":"/bin/bash -c 'cat missing.txt'","aggregated_output":"cat: missing.txt: No such file or directory\n","exit_code":1,"status":"failed"}}
+{"type":"item.started","item":{"id":"item_4","type":"mcp_tool_call","server":"frankie","tool":"ask_human","arguments":{"question":"Which port?"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_4","type":"mcp_tool_call","server":"frankie","tool":"ask_human","arguments":{"question":"Which port?"},"result":{"content":[{"type":"text","text":"Port 8080"}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_5","type":"reasoning","text":"thinking"}}
+{"type":"error","message":"Reconnecting... 1/5 (stream closed)"}
+{"type":"item.completed","item":{"id":"item_6","type":"agent_message","text":"All done."}}
+{"type":"turn.completed","usage":{"input_tokens":300,"cached_input_tokens":100,"cache_write_input_tokens":20,"output_tokens":40,"reasoning_output_tokens":5}}

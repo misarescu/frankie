@@ -167,6 +167,7 @@ func TestParseWorkflowRejects(t *testing.T) {
 		{"bad role", head + "  - id: x\n    agent: {role: coder@latest}\n", "role name"},
 		{"unknown harness", head + "  - id: x\n    agent: {role: coder, harness: aider}\n", `unknown harness "aider"`},
 		{"opencode with a provider it reaches", head + "  - id: x\n    agent: {role: coder, harness: opencode, model: acme/x}\n", `unknown provider "acme"`},
+		{"codex with a provider it cannot reach", head + "  - id: x\n    agent: {role: coder, harness: codex, model: anthropic/claude-opus-5-5}\n", `harness codex cannot use provider "anthropic"`},
 		{"model without provider", head + "  - id: x\n    agent: {role: coder, model: opus}\n", "model ref"},
 		{"provider the harness cannot reach", head + "  - id: x\n    agent: {role: coder, model: openai/gpt-x}\n", `harness claude-code cannot use provider "openai"`},
 		{"provider with a slashed model id the harness cannot reach", head + "  - id: x\n    agent: {role: coder, model: openrouter/openai/gpt-x}\n", `harness claude-code cannot use provider "openrouter"`},

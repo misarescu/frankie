@@ -128,6 +128,7 @@ func TestResolveRolesRejects(t *testing.T) {
 		{"stale pin", head + "  - id: x\n    agent: {role: coder@1}\n", "pins version 1, the role is at version 2"},
 		{"default model the harness cannot use", head + "  - id: x\n    agent: {role: gpt-coder}\n", "defaults to openai/gpt-x, which harness claude-code cannot use"},
 		{"a tool the harness lacks", head + "  - id: x\n    agent: {role: browser, harness: pi}\n", "role browser allows web-fetch, which harness pi does not have"},
+		{"a tool codex lacks", head + "  - id: x\n    agent: {role: browser, harness: codex}\n", "role browser allows web-fetch, which harness codex does not have"},
 		{"reviewer outside a verdict group", head + "  - id: x\n    agent: {role: code-reviewer}\n", "put it in a parallel group with an agent-verdict gate"},
 		{"coder judged by an agent-verdict gate", head + checks + "  - id: r\n    parallel: [{agent: {role: coder}}]\n    gate: {type: agent-verdict}\n", "does not return a review verdict"},
 		{"refiner in a workflow", head + "  - id: x\n    agent: {role: refiner}\n", "only refinement runs it"},

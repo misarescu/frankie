@@ -34,6 +34,12 @@ type Adapter struct {
 	WriteTools []string
 	// Env adds to the pod environment, e.g. variables a harness needs to run offline.
 	Env map[string]string
+	// ShellArg is the field of the shell tool's input that holds the command
+	// (FakeModel.ShellArg); default "command".
+	ShellArg string
+	// OwnCallIDs is set when the harness reports its own tool call IDs, not
+	// the model's (Codex: its events carry item IDs).
+	OwnCallIDs bool
 	// AskTool is the runner's ask-human tool as the harness names it for
 	// the model (askhuman.ServerName and askhuman.ToolName).
 	AskTool string
@@ -213,7 +219,7 @@ func payloads[T any](events []Event) []T {
 }
 
 func conformTask(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
-	s := start(t, a, bin, api, NewFakeModel(t, a.ShellTool), nil)
+	s := start(t, a, bin, api, a.fake(t), nil)
 	s.send(t, "Create hello.txt")
 	d := s.wait(t)
 	events := s.rec.All()
@@ -232,13 +238,14 @@ func conformTask(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
 		t.Errorf("assistant messages %+v lack %q", texts, FirstAnswer)
 	}
 	calls := payloads[runner.ToolCall](events)
-	if !slices.ContainsFunc(calls, func(c runner.ToolCall) bool {
-		return c.ID == ToolCallID && c.Name == a.ShellTool && shellCommand(c.Input) == ShellCommand
-	}) {
-		t.Errorf("tool calls %+v lack the shell call", calls)
+	i := slices.IndexFunc(calls, func(c runner.ToolCall) bool {
+		return (a.OwnCallIDs || c.ID == ToolCallID) && c.Name == a.ShellTool && shellCommand(c.Input) == ShellCommand
+	})
+	if i < 0 {
+		t.Fatalf("tool calls %+v lack the shell call", calls)
 	}
 	outs := payloads[runner.CommandOutput](events)
-	if !slices.ContainsFunc(outs, func(o runner.CommandOutput) bool { return o.ToolCallID == ToolCallID && !o.IsError }) {
+	if !slices.ContainsFunc(outs, func(o runner.CommandOutput) bool { return o.ToolCallID == calls[i].ID && !o.IsError }) {
 		t.Errorf("command outputs %+v lack the shell call's", outs)
 	}
 	usage := payloads[runner.TokenUsage](events)
@@ -266,7 +273,7 @@ func conformTask(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
 }
 
 func conformSteer(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
-	f := NewFakeModel(t, a.ShellTool)
+	f := a.fake(t)
 	f.Hold = make(chan struct{})
 	s := start(t, a, bin, api, f, nil)
 	s.send(t, "Create hello.txt")
@@ -289,7 +296,7 @@ func conformSteer(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
 }
 
 func conformAbort(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
-	f := NewFakeModel(t, a.ShellTool)
+	f := a.fake(t)
 	f.Hold = make(chan struct{})
 	defer close(f.Hold)
 	s := start(t, a, bin, api, f, nil)
@@ -308,7 +315,7 @@ func conformAbort(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
 }
 
 func conformReadOnly(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
-	s := start(t, a, bin, api, NewFakeModel(t, a.ShellTool), a.ReadOnlyRole)
+	s := start(t, a, bin, api, a.fake(t), a.ReadOnlyRole)
 	s.send(t, "Create hello.txt")
 	d := s.wait(t)
 	if d.Status != runner.DoneSucceeded {
@@ -318,7 +325,7 @@ func conformReadOnly(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
 		t.Errorf("a read-only shell wrote hello.txt: %v", err)
 	}
 	outs := payloads[runner.CommandOutput](s.rec.All())
-	if !slices.ContainsFunc(outs, func(o runner.CommandOutput) bool { return o.ToolCallID == ToolCallID && o.IsError }) {
+	if !slices.ContainsFunc(outs, func(o runner.CommandOutput) bool { return (a.OwnCallIDs || o.ToolCallID == ToolCallID) && o.IsError }) {
 		t.Errorf("command outputs %+v lack a refused shell call", outs)
 	}
 	task := s.model.TaskRequests()
@@ -362,7 +369,7 @@ func conformAskHuman(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
 		}
 	}})
 	t.Cleanup(srv.Close)
-	f := NewFakeModel(t, a.ShellTool)
+	f := a.fake(t)
 	f.AskTool = a.AskTool
 	s := start(t, a, bin, api, f, a.ReadOnlyRole,
 		runner.MCPServer{Name: askhuman.ServerName, URL: srv.URL, Tools: []string{askhuman.ToolName}})
@@ -384,4 +391,12 @@ func conformAskHuman(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
 	if !slices.ContainsFunc(calls, func(c runner.ToolCall) bool { return c.Name == a.AskTool }) {
 		t.Errorf("tool calls %+v lack %s", calls, a.AskTool)
 	}
+}
+
+// fake is the scripted model for one of the adapter's sessions.
+func (a Adapter) fake(t *testing.T) *FakeModel {
+	t.Helper()
+	f := NewFakeModel(t, a.ShellTool)
+	f.ShellArg = a.ShellArg
+	return f
 }

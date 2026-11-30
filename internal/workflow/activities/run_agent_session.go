@@ -344,6 +344,8 @@ func runnerHarness(name string) (runnerv1.Harness, error) {
 		return runnerv1.Harness_HARNESS_OPENCODE, nil
 	case "pi":
 		return runnerv1.Harness_HARNESS_PI, nil
+	case "codex":
+		return runnerv1.Harness_HARNESS_CODEX, nil
 	}
 	return runnerv1.Harness_HARNESS_UNSPECIFIED, fmt.Errorf("harness %q is not supported by the runner", name)
 }

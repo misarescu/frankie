@@ -216,6 +216,7 @@ func union(builtin []string, repo map[string]bool) []string {
 // View lists the project's workflows and roles as a run started now would
 // resolve them.
 func (e *Editor) View(ctx context.Context, t Target) (View, error) {
+	e = e.reading()
 	sha, err := e.Repo.ResolveRef(ctx, t.Repo, t.BaseBranch)
 	if err != nil {
 		return View{}, fmt.Errorf("configedit: resolve %s@%s: %w", t.Repo, t.BaseBranch, err)

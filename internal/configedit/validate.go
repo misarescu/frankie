@@ -125,6 +125,7 @@ func (e *Editor) Validate(ctx context.Context, t Target, files []File) (Result, 
 }
 
 func (e *Editor) validateAt(ctx context.Context, t Target, sha string, files []File) (Result, error) {
+	e = e.reading()
 	res := Result{BaseSHA: sha, Problems: []Problem{}, Warnings: []string{}, Changes: []Change{}, Parsed: map[string]Parsed{}}
 	if res.Problems = append(res.Problems, checkPaths(files)...); len(res.Problems) > 0 {
 		return res, nil

@@ -74,13 +74,13 @@ func TestSmokeRealLiteLLM(t *testing.T) {
 		"-v", cfg + ":/etc/litellm/config.yaml:ro"}
 	docker(t, append(append([]string{"run", "--rm"}, common...), image, "--config", "/etc/litellm/config.yaml", "--skip_server_startup")...)
 	id := docker(t, append(append([]string{"run", "-d", "-p", "127.0.0.1::4000", "-e", "DISABLE_SCHEMA_UPDATE=true"}, common...), image, "--config", "/etc/litellm/config.yaml", "--port", "4000")...)
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", id).Run() })
+	t.Cleanup(func() { _ = exec.CommandContext(context.Background(), "docker", "rm", "-f", id).Run() })
 	hostPort := docker(t, "port", id, "4000/tcp")
 	base := "http://127.0.0.1:" + hostPort[strings.LastIndex(hostPort, ":")+1:]
 
 	// A provider that answers like OpenAI and records the key it was called with.
 	var upstreamKey string
-	lis, err := net.Listen("tcp", "0.0.0.0:0")
+	lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "0.0.0.0:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestSmokeRealLiteLLM(t *testing.T) {
 			"usage":   map[string]any{"prompt_tokens": 1000, "completion_tokens": 500, "total_tokens": 1500},
 		})
 	}))
-	upstream.Listener.Close()
+	_ = upstream.Listener.Close()
 	upstream.Listener = lis
 	upstream.Start()
 	t.Cleanup(upstream.Close)
@@ -104,7 +104,8 @@ func TestSmokeRealLiteLLM(t *testing.T) {
 	}
 	deadline := time.Now().Add(6 * time.Minute)
 	for {
-		resp, err := http.Get(base + "/health/liveliness")
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/health/liveliness", nil)
+		resp, err := http.DefaultClient.Do(req)
 		if err == nil {
 			ok := resp.StatusCode == http.StatusOK
 			_ = resp.Body.Close()

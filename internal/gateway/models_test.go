@@ -176,7 +176,8 @@ func TestSyncModelsReplacesAChangedModelWithoutAGap(t *testing.T) { // M14, D166
 			t.Errorf("changing the %s keeps the id", name)
 		}
 	}
-	if c.ModelID(base) != c.ModelID(base) {
+	again := ModelSpec{Name: "a", Model: "anthropic/a", APIKey: "k"}
+	if c.ModelID(base) != c.ModelID(again) {
 		t.Error("the id is not deterministic")
 	}
 }

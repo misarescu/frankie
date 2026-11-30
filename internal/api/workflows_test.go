@@ -76,7 +76,7 @@ func editorServer(t *testing.T) (*store.Store, string, *editorRepo, domain.Proje
 	st, srv, _, _ := testServerFull(t, nil, AuthConfig{}, func(s *Server) {
 		s.Editor = &configedit.Editor{Repo: repo, Issues: s.Store, Models: func(context.Context) (configedit.Models, error) {
 			return configedit.Models{Default: "anthropic/claude-sonnet-5-5",
-				Providers: config.Providers{{Name: "anthropic", Models: []string{"claude-sonnet-5-5", "claude-opus-5-5"}}}}, nil
+				Providers: config.Providers{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5", "claude-opus-5-5"}}}}, nil
 		}}
 	})
 	return st, srv.URL, repo, queueProject(t, st)

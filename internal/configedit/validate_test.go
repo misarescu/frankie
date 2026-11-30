@@ -194,7 +194,7 @@ func TestValidateReadsModelsEachTime(t *testing.T) {
 	if res, err := e.Validate(t.Context(), target, []File{haiku}); err != nil || res.OK {
 		t.Fatalf("before the provider: %+v, %v", res, err)
 	}
-	current = Models{Default: served.Default, Providers: config.Providers{{Name: "anthropic", Models: []string{"claude-sonnet-5-5", "claude-haiku-5-5"}}}}
+	current = Models{Default: served.Default, Providers: config.Providers{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5", "claude-haiku-5-5"}}}}
 	if res, err := e.Validate(t.Context(), target, []File{haiku}); err != nil || !res.OK {
 		t.Fatalf("after the provider is added: %+v, %v", res, err)
 	}

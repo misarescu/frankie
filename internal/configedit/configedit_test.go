@@ -132,7 +132,7 @@ func (f *fakeIssues) CancelIssue(_ context.Context, _ uuid.UUID, by, reason stri
 
 // served are the platform's models in these tests.
 var served = Models{
-	Providers: config.Providers{{Name: "anthropic", Models: []string{"claude-sonnet-5-5", "claude-opus-5-5"}}, {Name: "openrouter", Models: []string{"openai/gpt-5.6-luna"}}},
+	Providers: config.Providers{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5", "claude-opus-5-5"}}, {Name: "openrouter", Kind: "openrouter", Models: []string{"openai/gpt-5.6-luna"}}},
 	Default:   "anthropic/claude-sonnet-5-5",
 }
 

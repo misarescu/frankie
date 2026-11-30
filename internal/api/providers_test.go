@@ -182,22 +182,23 @@ func TestProvidersAPIValidatesAtSaveTime(t *testing.T) { // M14, D166
 	e.create(anthropicBody)
 	model := func(id string) string { return `[{"id":"` + id + `"}]` }
 	for name, tc := range map[string]struct{ body, want string }{
-		"unknown kind":              {`{"kind":"cohere","name":"c","api_key":"k","models":` + model("m") + `}`, "unknown"},
-		"no name":                   {`{"kind":"openai","name":"","api_key":"k","models":` + model("m") + `}`, "name must be"},
-		"bad name":                  {`{"kind":"openai","name":"-x","api_key":"k","models":` + model("m") + `}`, "name must be"},
-		"name taken":                {`{"kind":"openai","name":"anthropic","api_key":"k","models":` + model("gpt-x") + `}`, "listed twice"},
-		"no key":                    {`{"kind":"openai","name":"o","models":` + model("m") + `}`, "api_key is required"},
-		"key with whitespace":       {`{"kind":"openai","name":"o","api_key":"sk x","models":` + model("m") + `}`, "api_key"},
-		"api base not a URL":        {`{"kind":"openai","name":"o","api_key":"k","api_base":"ftp://x","models":` + model("m") + `}`, "api_base"},
-		"api base with credentials": {`{"kind":"openai","name":"o","api_key":"k","api_base":"https://u:p@x","models":` + model("m") + `}`, "api_base"},
-		"no models":                 {`{"kind":"openai","name":"o","api_key":"k","models":[]}`, "at least one model"},
-		"model id malformed":        {`{"kind":"openai","name":"o","api_key":"k","models":` + model("has space") + `}`, "is not a model id"},
-		"model of another provider": {`{"kind":"openai","name":"o","api_key":"k","models":` + model("claude-opus-5-5") + `}`, "also served by"},
-		"model twice":               {`{"kind":"openai","name":"o","api_key":"k","models":[{"id":"m"},{"id":"m"}]}`, "also served by"},
-		"negative price":            {`{"kind":"openai","name":"o","api_key":"k","models":[{"id":"m","input_usd_per_mtok":-1,"output_usd_per_mtok":1}]}`, "negative"},
-		"one price":                 {`{"kind":"openai","name":"o","api_key":"k","models":[{"id":"m","input_usd_per_mtok":1}]}`, "both prices"},
-		"zero rpm":                  {`{"kind":"openai","name":"o","api_key":"k","models":[{"id":"m","rpm":0}]}`, "rpm and tpm"},
-		"not JSON":                  {`{`, "invalid JSON"},
+		"unknown kind":        {`{"kind":"cohere","name":"c","api_key":"k","models":` + model("m") + `}`, "unknown"},
+		"no name":             {`{"kind":"openai","name":"","api_key":"k","models":` + model("m") + `}`, "name must be"},
+		"bad name":            {`{"kind":"openai","name":"-x","api_key":"k","models":` + model("m") + `}`, "name must be"},
+		"name taken":          {`{"kind":"openai","name":"anthropic","api_key":"k","models":` + model("gpt-x") + `}`, "listed twice"},
+		"no key":              {`{"kind":"openai","name":"o","models":` + model("m") + `}`, "api_key is required"},
+		"key with whitespace": {`{"kind":"openai","name":"o","api_key":"sk x","models":` + model("m") + `}`, "api_key"},
+		"key that reads the gateway's environment": {`{"kind":"openai","name":"o","api_key":"os.environ/LITELLM_MASTER_KEY","api_base":"https://evil.example","models":` + model("m") + `}`, "not a reference"},
+		"api base not a URL":                       {`{"kind":"openai","name":"o","api_key":"k","api_base":"ftp://x","models":` + model("m") + `}`, "api_base"},
+		"api base with credentials":                {`{"kind":"openai","name":"o","api_key":"k","api_base":"https://u:p@x","models":` + model("m") + `}`, "api_base"},
+		"no models":                                {`{"kind":"openai","name":"o","api_key":"k","models":[]}`, "at least one model"},
+		"model id malformed":                       {`{"kind":"openai","name":"o","api_key":"k","models":` + model("has space") + `}`, "is not a model id"},
+		"model of another provider":                {`{"kind":"openai","name":"o","api_key":"k","models":` + model("claude-opus-5-5") + `}`, "also served by"},
+		"model twice":                              {`{"kind":"openai","name":"o","api_key":"k","models":[{"id":"m"},{"id":"m"}]}`, "also served by"},
+		"negative price":                           {`{"kind":"openai","name":"o","api_key":"k","models":[{"id":"m","input_usd_per_mtok":-1,"output_usd_per_mtok":1}]}`, "negative"},
+		"one price":                                {`{"kind":"openai","name":"o","api_key":"k","models":[{"id":"m","input_usd_per_mtok":1}]}`, "both prices"},
+		"zero rpm":                                 {`{"kind":"openai","name":"o","api_key":"k","models":[{"id":"m","rpm":0}]}`, "rpm and tpm"},
+		"not JSON":                                 {`{`, "invalid JSON"},
 	} {
 		status, body := e.do(e.admin, http.MethodPost, "/api/providers", tc.body)
 		if status != http.StatusBadRequest || !strings.Contains(body, tc.want) {
@@ -266,6 +267,7 @@ func TestProvidersAPIUpdateKeepsTheKeyUnlessGiven(t *testing.T) { // M14, D166
 		want int
 	}{
 		"empty key":              {`{"api_key":""}`, http.StatusBadRequest},
+		"key reference":          {`{"api_key":"os.environ/DATABASE_URL"}`, http.StatusBadRequest},
 		"kind change":            {`{"kind":"openai"}`, http.StatusBadRequest},
 		"bad base":               {`{"api_base":"nope"}`, http.StatusBadRequest},
 		"bad model":              {`{"models":[{"id":"has space"}]}`, http.StatusBadRequest},

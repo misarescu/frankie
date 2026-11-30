@@ -149,10 +149,18 @@ func cleanAPIBase(raw string) (string, error) {
 	return u, nil
 }
 
+// secretRefRE matches what LiteLLM reads as a reference to a secret instead of
+// a literal (os.environ/NAME, aws_secret_manager/NAME, ...). A key written like
+// that would send the gateway's own environment to the provider's base URL.
+var secretRefRE = regexp.MustCompile(`^[a-z0-9_.]+/`)
+
 func cleanKey(raw string) (string, error) {
 	key := strings.TrimSpace(raw)
-	if strings.ContainsAny(key, " \t\r\n") {
+	switch {
+	case strings.ContainsAny(key, " \t\r\n"):
 		return "", errors.New("api_key must not contain whitespace")
+	case secretRefRE.MatchString(key):
+		return "", errors.New("api_key must be the key itself, not a reference such as os.environ/NAME")
 	}
 	return key, nil
 }
@@ -188,8 +196,11 @@ func (s *Server) createProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key, err := cleanKey(req.APIKey)
-	if err != nil || key == "" {
-		http.Error(w, "api_key is required and must not contain whitespace", http.StatusBadRequest)
+	if err == nil && key == "" {
+		err = errors.New("api_key is required")
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	models, err := storeModels(req.Models)
@@ -296,8 +307,11 @@ func (s *Server) updateProvider(w http.ResponseWriter, r *http.Request) {
 	var sealed []byte
 	if req.APIKey != nil {
 		key, err := cleanKey(*req.APIKey)
-		if err != nil || key == "" {
-			http.Error(w, "api_key, when given, must be a non-empty key without whitespace; leave it out to keep the stored one", http.StatusBadRequest)
+		if err == nil && key == "" {
+			err = errors.New("api_key, when given, must not be empty; leave it out to keep the stored one")
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		if s.Secrets == nil {

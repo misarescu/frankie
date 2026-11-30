@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Agent pod image: the runner plus Claude Code, opencode, pi and mise (docs/spec/04, docs/spec/05).
+# Agent pod image: the runner plus Claude Code, opencode, pi, Codex and mise (docs/spec/04, docs/spec/05).
 # This is the platform base image (factory-base, D30): toolchain images layer a
 # repo's mise.toml on top of it, so a new build of this image rebuilds them all.
 # A base image must contain /usr/local/bin/frankie-imagebuild, which builds them (D81).
@@ -31,6 +31,11 @@ ARG OPENCODE_SHA256_ARM64=c1682057f0815cb2abdd6e00305f1146ebaf1c167f0335cdb74ddc
 ARG PI_VERSION=1.5.2
 ARG PI_SHA256_AMD64=811c6f2c9e7aaee252b5404252e556fb713aa209c1f7f924226aa77d4ef70cb5
 ARG PI_SHA256_ARM64=42805cd5615952fcbbfc9c56b04f8feb84395134952e169a6cdc8d7676975666
+# Likewise for Codex (D167; the release asset digests, mise.lock): the static
+# musl build from GitHub, not npm, and never an OpenAI host at run time.
+ARG CODEX_VERSION=0.172.0
+ARG CODEX_SHA256_AMD64=a2342a8f7f68f088be30620ccfe9cb84162c93a6b56177855961cda3ed6be392
+ARG CODEX_SHA256_ARM64=0b99526c185a4425fe96a2214fb7b6a6a7f7c1471883b7afbebe97e15e83e79e
 # mise runs the repo's tasks and installs its pinned tools (D15). The installer
 # verifies the release checksum.
 ARG MISE_VERSION=v2026.11.7
@@ -42,8 +47,8 @@ RUN apt-get update \
  && curl -fsSL https://mise.run | MISE_VERSION="${MISE_VERSION}" MISE_INSTALL_PATH=/usr/local/bin/mise sh \
  && mise --version | grep -q "${MISE_VERSION#v}" \
  && case "${TARGETARCH}" in \
-      amd64) oc_arch=x64; oc_sum="${OPENCODE_SHA256_AMD64}"; pi_sum="${PI_SHA256_AMD64}" ;; \
-      arm64) oc_arch=arm64; oc_sum="${OPENCODE_SHA256_ARM64}"; pi_sum="${PI_SHA256_ARM64}" ;; \
+      amd64) oc_arch=x64; oc_sum="${OPENCODE_SHA256_AMD64}"; pi_sum="${PI_SHA256_AMD64}"; cx_arch=x86_64; cx_sum="${CODEX_SHA256_AMD64}" ;; \
+      arm64) oc_arch=arm64; oc_sum="${OPENCODE_SHA256_ARM64}"; pi_sum="${PI_SHA256_ARM64}"; cx_arch=aarch64; cx_sum="${CODEX_SHA256_ARM64}" ;; \
       *) echo "unsupported architecture ${TARGETARCH}" >&2; exit 1 ;; \
     esac \
  && curl -fsSL -o /tmp/opencode.tar.gz "https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-${oc_arch}.tar.gz" \
@@ -57,6 +62,12 @@ RUN apt-get update \
  && rm /tmp/pi.tar.gz \
  && ln -s /opt/pi/pi /usr/local/bin/pi \
  && /opt/pi/pi --version | grep -qx "${PI_VERSION}" \
+ && curl -fsSL -o /tmp/codex.tar.gz "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-${cx_arch}-unknown-linux-musl.tar.gz" \
+ && echo "${cx_sum}  /tmp/codex.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/codex.tar.gz -C /tmp \
+ && install -m 0755 "/tmp/codex-${cx_arch}-unknown-linux-musl" /usr/local/bin/codex \
+ && rm /tmp/codex.tar.gz "/tmp/codex-${cx_arch}-unknown-linux-musl" \
+ && codex --version | grep -qx "codex-cli ${CODEX_VERSION}" \
  && useradd --create-home --uid 10001 --user-group --shell /bin/bash agent \
  && install -d -o 10001 -g 10001 /workspace
 USER 10001:10001
@@ -72,4 +83,4 @@ COPY --from=build /out/runner /usr/local/bin/runner
 COPY --from=build /out/frankie-imagebuild /usr/local/bin/frankie-imagebuild
 WORKDIR /workspace
 EXPOSE 7070
-ENTRYPOINT ["/usr/local/bin/runner", "--listen", ":7070", "--workdir", "/workspace", "--claude-bin", "/home/agent/.local/bin/claude", "--opencode-bin", "/usr/local/bin/opencode", "--pi-bin", "/opt/pi/pi"]
+ENTRYPOINT ["/usr/local/bin/runner", "--listen", ":7070", "--workdir", "/workspace", "--claude-bin", "/home/agent/.local/bin/claude", "--opencode-bin", "/usr/local/bin/opencode", "--pi-bin", "/opt/pi/pi", "--codex-bin", "/usr/local/bin/codex"]

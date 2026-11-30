@@ -31,8 +31,8 @@ const (
 )
 
 // FakeModel is a scripted model endpoint serving OpenAI-compatible chat
-// completions (/v1/chat/completions) and Anthropic Messages (/v1/messages),
-// streamed or not. A request without a tool result in its history gets
+// completions (/v1/chat/completions) and Responses (/v1/responses), and
+// Anthropic Messages (/v1/messages), streamed or not. A request without a tool result in its history gets
 // FirstAnswer and a call to the shell tool running ShellCommand; one with a
 // tool result gets FinalPrefix followed by the user messages it saw. Every
 // answer reports 100 input and 20 output tokens.
@@ -42,6 +42,11 @@ type FakeModel struct {
 	// AskTool, when set, is the tool the first answer calls instead of the
 	// shell, with AskQuestion as its question (the ask-human tool).
 	AskTool string
+	// ShellArg is the field of the shell tool's input that holds the command;
+	// default "command".
+	ShellArg string
+	// Command, when set, is what the shell call runs instead of ShellCommand.
+	Command string
 	// Hold, when set before the first request, blocks the first scripted
 	// answer until it is closed, so a test can act while the agent loop is
 	// mid-turn.
@@ -111,6 +116,8 @@ func (f *FakeModel) serve(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/v1/chat/completions":
 		req, stream, err = decodeOpenAI(r)
+	case "/v1/responses":
+		req, stream, err = decodeResponses(r)
 	case "/v1/messages":
 		req, stream, err = decodeAnthropic(r)
 	default:
@@ -137,7 +144,7 @@ func (f *FakeModel) serve(w http.ResponseWriter, r *http.Request) {
 		<-f.Hold
 	}
 
-	a := answer{text: FirstAnswer, toolCall: !req.ToolResult, tool: f.shellTool, args: shellArguments()}
+	a := answer{text: FirstAnswer, toolCall: !req.ToolResult, tool: f.shellTool, args: shellArguments(f.ShellArg, f.Command)}
 	if f.AskTool != "" {
 		a.tool, a.args = f.AskTool, askArguments()
 	}
@@ -150,9 +157,12 @@ func (f *FakeModel) serve(w http.ResponseWriter, r *http.Request) {
 	if len(req.Tools) == 0 {
 		a.toolCall = false
 	}
-	if req.API == "anthropic" {
+	switch {
+	case req.API == "anthropic":
 		a.anthropic(w, stream)
-	} else {
+	case r.URL.Path == "/v1/responses":
+		a.responses(w, stream)
+	default:
 		a.openAI(w, stream)
 	}
 }
@@ -185,6 +195,64 @@ func decodeOpenAI(r *http.Request) (Request, bool, error) {
 		case "tool":
 			req.ToolResult = true
 			req.ToolResults = append(req.ToolResults, contentText(m.Content))
+		}
+	}
+	return req, body.Stream, nil
+}
+
+// decodeResponses reads an OpenAI Responses request. Function and custom
+// tools are listed by name, those grouped in a namespace (Codex groups an MCP
+// server's tools) as namespace__name; tool results are function_call_output
+// items.
+func decodeResponses(r *http.Request) (Request, bool, error) {
+	type tool struct {
+		Type  string `json:"type"`
+		Name  string `json:"name"`
+		Tools []tool `json:"tools"`
+	}
+	var body struct {
+		Model  string          `json:"model"`
+		Stream bool            `json:"stream"`
+		Input  json.RawMessage `json:"input"`
+		Tools  []tool          `json:"tools"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return Request{}, false, err
+	}
+	req := Request{API: "openai", Model: body.Model}
+	var names func(prefix string, ts []tool)
+	names = func(prefix string, ts []tool) {
+		for _, t := range ts {
+			switch {
+			case t.Type == "namespace":
+				names(prefix+t.Name+"__", t.Tools)
+			case t.Name != "":
+				req.Tools = append(req.Tools, prefix+t.Name)
+			}
+		}
+	}
+	names("", body.Tools)
+	var text string
+	if json.Unmarshal(body.Input, &text) == nil {
+		req.Users = append(req.Users, text)
+		return req, body.Stream, nil
+	}
+	var items []struct {
+		Type    string          `json:"type"`
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+		Output  json.RawMessage `json:"output"`
+	}
+	if err := json.Unmarshal(body.Input, &items); err != nil {
+		return Request{}, false, err
+	}
+	for _, it := range items {
+		switch {
+		case it.Type == "function_call_output" || it.Type == "custom_tool_call_output":
+			req.ToolResult = true
+			req.ToolResults = append(req.ToolResults, contentText(it.Output))
+		case (it.Type == "message" || it.Type == "") && it.Role == "user":
+			req.Users = append(req.Users, contentText(it.Content))
 		}
 	}
 	return req, body.Stream, nil
@@ -249,8 +317,14 @@ type answer struct {
 	args     string // its arguments, JSON
 }
 
-func shellArguments() string {
-	b, _ := json.Marshal(map[string]string{"command": ShellCommand, "description": "Write hello.txt"})
+func shellArguments(arg, command string) string {
+	if arg == "" {
+		arg = "command"
+	}
+	if command == "" {
+		command = ShellCommand
+	}
+	b, _ := json.Marshal(map[string]string{arg: command})
 	return string(b)
 }
 
@@ -288,6 +362,47 @@ func (a answer) openAI(w http.ResponseWriter, stream bool) {
 	send("", choice(map[string]any{}, finish))
 	send("", map[string]any{"id": "c1", "object": "chat.completion.chunk", "choices": []any{}, "usage": usage})
 	_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+}
+
+// responses writes the answer as an OpenAI Responses response: an assistant
+// message and, for a tool call, a function_call item.
+func (a answer) responses(w http.ResponseWriter, stream bool) {
+	usage := map[string]any{"input_tokens": 100, "output_tokens": 20, "total_tokens": 120,
+		"input_tokens_details": map[string]any{"cached_tokens": 0}, "output_tokens_details": map[string]any{"reasoning_tokens": 0}}
+	message := func(status string, content []any) map[string]any {
+		return map[string]any{"type": "message", "id": "msg_1", "role": "assistant", "status": status, "content": content}
+	}
+	text := []any{map[string]any{"type": "output_text", "text": a.text, "annotations": []any{}}}
+	output := []any{message("completed", text)}
+	call := map[string]any{"type": "function_call", "id": "fc_1", "call_id": ToolCallID, "name": a.tool, "arguments": a.args, "status": "completed"}
+	if i := strings.LastIndex(a.tool, "__"); i > 0 && strings.HasPrefix(a.tool, "mcp__") {
+		// An MCP server's tool is a function of the namespace of its server.
+		call["namespace"], call["name"] = a.tool[:i], a.tool[i+2:]
+	}
+	if a.toolCall {
+		output = append(output, call)
+	}
+	response := func(status string, out []any) map[string]any {
+		r := map[string]any{"id": "resp_1", "object": "response", "status": status, "model": "fake", "output": out}
+		if status == "completed" {
+			r["usage"] = usage
+		}
+		return r
+	}
+	if !stream {
+		writeJSON(w, response("completed", output))
+		return
+	}
+	send := sse(w, true)
+	send("response.created", map[string]any{"type": "response.created", "response": response("in_progress", []any{})})
+	send("response.output_item.added", map[string]any{"type": "response.output_item.added", "output_index": 0, "item": message("in_progress", []any{})})
+	send("response.output_text.delta", map[string]any{"type": "response.output_text.delta", "item_id": "msg_1", "output_index": 0, "content_index": 0, "delta": a.text})
+	send("response.output_item.done", map[string]any{"type": "response.output_item.done", "output_index": 0, "item": output[0]})
+	if a.toolCall {
+		send("response.output_item.added", map[string]any{"type": "response.output_item.added", "output_index": 1, "item": call})
+		send("response.output_item.done", map[string]any{"type": "response.output_item.done", "output_index": 1, "item": call})
+	}
+	send("response.completed", map[string]any{"type": "response.completed", "response": response("completed", output)})
 }
 
 func (a answer) anthropic(w http.ResponseWriter, stream bool) {
@@ -356,7 +471,7 @@ func contentText(raw json.RawMessage) string {
 	}
 	texts := make([]string, 0, len(parts))
 	for _, p := range parts {
-		if p.Type == "text" {
+		if p.Type == "text" || p.Type == "input_text" || p.Type == "output_text" {
 			texts = append(texts, p.Text)
 		}
 	}

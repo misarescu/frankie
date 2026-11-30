@@ -18,7 +18,7 @@ Getting started: install [mise](https://mise.jdx.dev), then `mise install` and `
 
 ## Design principles
 
-- **Control plane is separate from the agent loop.** We do not write an agent loop. We wrap existing harnesses (Claude Code, opencode, pi) behind one runner interface.
+- **Control plane is separate from the agent loop.** We do not write an agent loop. We wrap existing harnesses (Claude Code, opencode, pi, Codex) behind one runner interface.
 - **The workflow is data.** One generic interpreter runs a YAML workflow definition; "factory flavors" are configuration.
 - **Never trust the agent.** Deterministic gates re-run everything in a fresh pod from the pushed commit.
 - **Agents never get `kubectl`, real API keys, or host access.** Deployment is executed by the control plane through release drivers, behind gates.

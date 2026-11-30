@@ -6,6 +6,7 @@ import "testing"
 // or spend usage by accident.
 func TestRunSmokeSkipsWithoutKey(t *testing.T) {
 	t.Setenv("OPENROUTER_API_KEY", "")
+	t.Setenv("FRANKIE_SMOKE_KEY", "")
 	var skipped bool
 	t.Run("smoke", func(t *testing.T) {
 		defer func() { skipped = t.Skipped() }()

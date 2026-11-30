@@ -108,7 +108,7 @@ type AgentStep struct {
 	SystemPrompt string
 	// Model is the gateway's model name; empty means the platform's.
 	Model string
-	// Harness runs the step (claude-code, opencode); empty means claude-code,
+	// Harness runs the step (claude-code, opencode, pi, codex); empty means claude-code,
 	// as for steps recorded before the field existed.
 	Harness   string  `json:",omitempty"`
 	BudgetUSD float64 // 0: the platform's

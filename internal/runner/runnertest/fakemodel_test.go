@@ -3,9 +3,53 @@ package runnertest
 import (
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
+
+// The Responses API (Codex): input items instead of messages, tools that may
+// sit in a namespace, function calls instead of tool_calls.
+func TestFakeModelResponses(t *testing.T) {
+	f := NewFakeModel(t, "exec_command")
+	f.ShellArg = "cmd"
+	f.AskTool = "mcp__frankie__ask_human"
+	post := func(body string) string {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.URL()+"/v1/responses", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer sk")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	tools := `"tools":[{"type":"function","name":"exec_command"},{"type":"namespace","name":"mcp__frankie","tools":[{"type":"function","name":"ask_human"}]}]`
+	got := post(`{"model":"m","stream":true,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"go"}]}],` + tools + `}`)
+	for _, want := range []string{"event: response.created", `"type":"function_call"`, `"namespace":"mcp__frankie"`, `"name":"ask_human"`, "event: response.completed", `"input_tokens":100`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("streamed answer lacks %q:\n%s", want, got)
+		}
+	}
+	got = post(`{"model":"m","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"go"}]},` +
+		`{"type":"function_call_output","call_id":"call_1","output":"ok"}],` + tools + `}`)
+	if !strings.Contains(got, FinalPrefix+"go") || strings.Contains(got, `"function_call"`) || !strings.Contains(got, `"output_text"`) {
+		t.Errorf("answer after a tool result = %s", got)
+	}
+	reqs := f.Requests()
+	if len(reqs) != 2 || reqs[0].API != "openai" || reqs[0].Auth != "Bearer sk" || !slices.Equal(reqs[0].Tools, []string{"exec_command", "mcp__frankie__ask_human"}) ||
+		!reqs[0].SawUser("go") || reqs[0].ToolResult || !reqs[1].ToolResult || !slices.Equal(reqs[1].ToolResults, []string{"ok"}) {
+		t.Errorf("requests = %+v", reqs)
+	}
+}
 
 func TestFakeModelScript(t *testing.T) {
 	f := NewFakeModel(t, "bash")

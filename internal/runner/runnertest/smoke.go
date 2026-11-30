@@ -17,6 +17,8 @@ import (
 // gateway (both serve the OpenAI-compatible API). They spend real usage, so
 // adapters run them only under the smoke build tag (mise run
 // test:smoke-<harness>), and they skip without OPENROUTER_API_KEY.
+// FRANKIE_SMOKE_KEY and FRANKIE_SMOKE_GATEWAY (an API root, without /v1)
+// point them at another OpenAI-compatible endpoint, such as OpenAI itself.
 const (
 	// SmokeGateway is OpenRouter's API root; adapters append /v1 as for the gateway.
 	SmokeGateway = "https://openrouter.ai/api"
@@ -30,10 +32,11 @@ const (
 // does (docs/spec/10, M4: "a steer message changes the behavior of a running
 // session in each").
 func RunSmoke(t *testing.T, a Adapter) {
-	key := os.Getenv("OPENROUTER_API_KEY")
+	key := cmp.Or(os.Getenv("FRANKIE_SMOKE_KEY"), os.Getenv("OPENROUTER_API_KEY"))
 	if key == "" {
-		t.Skip("OPENROUTER_API_KEY not set")
+		t.Skip("neither OPENROUTER_API_KEY nor FRANKIE_SMOKE_KEY is set")
 	}
+	gateway := cmp.Or(os.Getenv("FRANKIE_SMOKE_GATEWAY"), SmokeGateway)
 	bin := Binary(t, a.Binary)
 	model := cmp.Or(os.Getenv("FRANKIE_SMOKE_MODEL"), SmokeModel)
 	start := func(t *testing.T) (*session, string) {
@@ -47,7 +50,7 @@ func RunSmoke(t *testing.T, a Adapter) {
 		s, err := a.New(t, bin).Start(t.Context(), runner.SessionConfig{
 			Workdir: work, Model: model, Env: env,
 			SystemPrompt: "You are a test agent. Do exactly what you are asked, using your shell tool for commands. Be brief.",
-			Gateway:      runner.Gateway{BaseURL: SmokeGateway, APIKey: key, API: runner.ModelAPIOpenAI},
+			Gateway:      runner.Gateway{BaseURL: gateway, APIKey: key, API: runner.ModelAPIOpenAI},
 		}, rec.Emit)
 		if err != nil {
 			t.Fatal(err)

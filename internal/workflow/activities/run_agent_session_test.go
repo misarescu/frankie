@@ -136,6 +136,9 @@ func TestStartRequestCarriesHarnessAndGateway(t *testing.T) {
 	if h, err := runnerHarness("pi"); err != nil || h != runnerv1.Harness_HARNESS_PI {
 		t.Errorf("pi = %v, %v", h, err)
 	}
+	if h, err := runnerHarness("codex"); err != nil || h != runnerv1.Harness_HARNESS_CODEX {
+		t.Errorf("codex = %v, %v", h, err)
+	}
 	if _, err := runnerHarness("aider"); err == nil {
 		t.Error("an unknown harness was accepted")
 	}

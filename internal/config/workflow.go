@@ -259,6 +259,7 @@ var harnesses = map[string]struct {
 	"claude-code": {available: true, apis: []API{APIAnthropic}},
 	"opencode":    {available: true, apis: []API{APIAnthropic, APIOpenAI}},
 	"pi":          {available: true, apis: []API{APIAnthropic, APIOpenAI}, lacks: []string{"web-fetch"}},
+	"codex":       {available: true, apis: []API{APIOpenAI}, lacks: []string{"web-fetch"}},
 }
 
 // Actions the merge queue's steps depend on.

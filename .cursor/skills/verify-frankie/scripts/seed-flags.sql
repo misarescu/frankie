@@ -23,6 +23,10 @@ JOIN (VALUES
 JOIN issues i ON i.project_id = p.id AND i.key = v.issue_key
 WHERE p.key_prefix = 'vfy';
 
+-- shelf-v2 stayed at full past the cleanup days: its "Remove flag shelf-v2"
+-- issue is opened on the provider and not yet synced (D163).
+UPDATE flags SET cleanup_issue_ref = 'https://github.com/verify/demo/issues/104' WHERE id = '00000000-0000-7000-8000-000000000f02';
+
 -- The rollout of new-search waits for a person to approve the step to 25% of users.
 INSERT INTO runs (id, flag_id, workflow_snapshot, workflow_version, temporal_workflow_id, temporal_run_id, status, started_at)
 VALUES ('00000000-0000-7000-8000-000000000f51', '00000000-0000-7000-8000-000000000f01', '{}', 'flag-rollout', 'flag/vfy/new-search', 'verify-flag-new-search', 'running', now() - interval '2 hours');

@@ -203,23 +203,6 @@ func (s *session) terminate() {
 	}()
 }
 
-// reapGroup waits for the helpers agy leaves behind (its language server) to
-// follow it, and kills those that do not within the grace period. They write
-// to the home directory, so the session is not over while they run.
-func (s *session) reapGroup() {
-	deadline := time.Now().Add(s.killGrace)
-	for runner.GroupAlive(s.cmd) {
-		if time.Now().After(deadline) {
-			runner.KillGroup(s.cmd)
-			deadline = time.Now().Add(s.killGrace)
-			if !runner.GroupAlive(s.cmd) {
-				return
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
 func (s *session) Abort(status runner.DoneStatus, reason string) {
 	s.mu.Lock()
 	select {
@@ -264,7 +247,6 @@ func (s *session) read(stdout io.Reader, readDone chan<- struct{}) {
 func (s *session) wait(readDone <-chan struct{}) {
 	<-readDone
 	waitErr := s.cmd.Wait()
-	s.reapGroup()
 
 	s.mu.Lock()
 	s.inputClosed = true

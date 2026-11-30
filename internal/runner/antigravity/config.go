@@ -116,7 +116,7 @@ func environment(cfg runner.SessionConfig) (map[string]string, error) {
 	return map[string]string{
 		"GOOGLE_GEMINI_BASE_URL":      strings.TrimSuffix(g.BaseURL, "/"),
 		"GEMINI_API_KEY":              g.APIKey,
-		"AGY_CLI_DISABLE_AUTO_UPDATE": "1",
+		"AGY_CLI_DISABLE_AUTO_UPDATE": "true",
 	}, nil
 }
 

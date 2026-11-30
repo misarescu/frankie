@@ -91,7 +91,7 @@ RUN curl -fsSL https://claude.ai/install.sh | bash -s "${CLAUDE_CODE_VERSION}" \
  && /home/agent/.local/bin/claude --version | grep -q "^${CLAUDE_CODE_VERSION} "
 ENV PATH=/home/agent/.local/bin:$PATH \
     DISABLE_AUTOUPDATER=1 \
-    AGY_CLI_DISABLE_AUTO_UPDATE=1 \
+    AGY_CLI_DISABLE_AUTO_UPDATE=true \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 COPY --from=build /out/runner /usr/local/bin/runner
 # Builds toolchain and dependency images on this one by appending a layer

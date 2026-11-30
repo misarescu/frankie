@@ -109,7 +109,7 @@ func TestEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The CLI appends /v1beta itself, so the base URL has no path and no trailing slash.
-	if env["GOOGLE_GEMINI_BASE_URL"] != "http://frankie-llm-gateway:4000" || env["GEMINI_API_KEY"] != "sk-virtual" || env["AGY_CLI_DISABLE_AUTO_UPDATE"] != "1" {
+	if env["GOOGLE_GEMINI_BASE_URL"] != "http://frankie-llm-gateway:4000" || env["GEMINI_API_KEY"] != "sk-virtual" || env["AGY_CLI_DISABLE_AUTO_UPDATE"] != "true" {
 		t.Errorf("env = %v", env)
 	}
 	if _, err := environment(runner.SessionConfig{Gateway: runner.Gateway{API: runner.ModelAPIGemini}}); err == nil || !strings.Contains(err.Error(), "gateway") {

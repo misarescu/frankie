@@ -191,7 +191,7 @@ func TestProvidersKindAndName(t *testing.T) {
 // D168: Antigravity speaks only the Gemini API, which only the gemini
 // provider serves; no other harness reaches that provider.
 func TestGeminiProviderAndAntigravity(t *testing.T) {
-	ps := Providers{{Name: "gemini", Models: []string{"gemini-3.8-flash"}}, {Name: "anthropic", Models: []string{"claude-sonnet-5-5"}}}
+	ps := Providers{{Name: "gemini", Kind: "gemini", Models: []string{"gemini-3.8-flash"}}, {Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}
 	if err := ps.Validate(); err != nil {
 		t.Fatal(err)
 	}

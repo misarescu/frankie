@@ -44,6 +44,36 @@ func Names() []string {
 	return names
 }
 
+// Source is a built-in role as its files are written: the role file and the
+// system prompt it names, by their path relative to the roles directory.
+type Source struct {
+	YAML       []byte
+	PromptPath string
+	Prompt     []byte
+}
+
+// Raw returns the built-in role called name as written, for the editor that
+// starts a project's own copy from it (D169): the copy needs the prompt beside
+// it, since a role file reads its prompt from the directory it is in.
+func Raw(name string) (Source, error) {
+	raw, err := files.ReadFile(name + ".yaml")
+	if err != nil {
+		return Source{}, fmt.Errorf("roles: %q: %w", name, ErrNotFound)
+	}
+	src := Source{YAML: raw}
+	_, err = Parse(raw, func(p string) ([]byte, error) {
+		b, err := files.ReadFile(p)
+		if err == nil {
+			src.PromptPath, src.Prompt = p, b
+		}
+		return b, err
+	})
+	if err != nil {
+		return Source{}, fmt.Errorf("roles: built-in %q: %w", name, err)
+	}
+	return src, nil
+}
+
 // Get parses the built-in role called name.
 func Get(name string) (config.Role, error) {
 	raw, err := files.ReadFile(name + ".yaml")

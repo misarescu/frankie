@@ -3,6 +3,7 @@ package controlplane
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/providers"
 	"github.com/misarescu/frankie/internal/store/storetest"
 )
@@ -334,5 +336,35 @@ func TestSeedReposRejectsNonHTTPUpstream(t *testing.T) {
 	err := Run(t.Context(), cfg, Listeners{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err == nil {
 		t.Fatal("Run accepted non-http(s) Helm seed upstream")
+	}
+}
+
+// M14, D166, D169: the editor checks models against the providers as they are
+// when it validates, so one added in the UI validates with no restart.
+func TestEditorModelsReadsProvidersEachTime(t *testing.T) {
+	src := &laterProviders{}
+	models := editorModels(Models{Default: "anthropic/claude-sonnet-5-5", Providers: src})
+
+	got, err := models(t.Context())
+	if err != nil || len(got.Providers) != 0 || got.Default != "anthropic/claude-sonnet-5-5" {
+		t.Fatalf("no provider: %+v, %v", got, err)
+	}
+	src.ps = config.Providers{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}
+	if got, err = models(t.Context()); err != nil || !got.Providers.Serves("anthropic/claude-sonnet-5-5") {
+		t.Fatalf("after a provider is added: %+v, %v", got, err)
+	}
+	src.ps = nil
+	if got, _ = models(t.Context()); len(got.Providers) != 0 {
+		t.Errorf("a removed provider is still served: %+v", got.Providers)
+	}
+	src.err = errors.New("database down")
+	if _, err = models(t.Context()); err == nil || !strings.Contains(err.Error(), "model providers") {
+		t.Errorf("err = %v", err)
+	}
+
+	// Without a source, the editor warns and leaves the model checks out.
+	got, err = editorModels(Models{Default: "anthropic/claude-sonnet-5-5"})(t.Context())
+	if err != nil || len(got.Providers) != 0 {
+		t.Errorf("no source: %+v, %v", got, err)
 	}
 }

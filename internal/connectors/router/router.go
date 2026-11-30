@@ -338,6 +338,14 @@ func (r *Router) WriteFile(ctx context.Context, repo, path, branch string, conte
 	return p.WriteFile(ctx, repo, path, branch, content, blobSHA, message)
 }
 
+func (r *Router) CommitFiles(ctx context.Context, repo, branch, base string, files []domain.FileChange, message string) (string, error) {
+	p, err := r.ProviderForRepo(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	return p.CommitFiles(ctx, repo, branch, base, files, message)
+}
+
 func (r *Router) FileCommits(ctx context.Context, repo, path, branch string, limit int) ([]domain.Commit, error) {
 	p, err := r.ProviderForRepo(ctx, repo)
 	if err != nil {

@@ -123,6 +123,8 @@ type interpretFixture struct {
 	// unchanged, when set, says which sessions push nothing; they end with a
 	// report naming their step run.
 	unchanged func(run activities.StartRunResult) bool
+	// adopted records the branches AdoptBranch took (D169).
+	adopted []string
 }
 
 func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpretFixture {
@@ -220,6 +222,13 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 		return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true, Summary: "code-reviewer: pass"}, nil
 	})
 	f.env.OnActivity(a.DeleteAgentPod, mock.Anything, mock.Anything).Return(nil)
+	f.env.OnActivity(a.AdoptBranch, mock.Anything, testInput, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, run activities.StartRunResult) (activities.SessionResult, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.adopted = append(f.adopted, run.Branch)
+		f.head = "cfg1"
+		return activities.SessionResult{Status: "succeeded", Branch: run.Branch, CommitSHA: "cfg1", Pushed: true}, nil
+	})
 	f.env.OnActivity(a.RunGate, mock.Anything, testInput, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, req activities.GateRequest) (activities.GateOutcome, error) {
 		f.gates = append(f.gates, req)
 		if f.gate != nil {
@@ -520,6 +529,7 @@ var interpretHistories = []struct{ file, what string }{
 	{"testdata/interpret_concurrent_writers.json", "M7: concurrent-writers version, two writers at once, the side branch merged, a loop back to the coder"},
 	{"testdata/interpret_preview_gate.json", "M7: preview-gate version, a head fails its suite in a preview, the next passes and merges"},
 	{"testdata/interpret_disputed_tests.json", "M7: disputed-changes version, the coder sent back changes nothing, the test writer fixes its tests"},
+	{"testdata/interpret_config_change.json", "M14: config-change version, a branch the control plane wrote is checked, approved as a protected change and merged"},
 }
 
 func TestInterpretReplaysRecordedHistories(t *testing.T) {
@@ -1049,4 +1059,70 @@ func TestInterpretBuiltInBuildE2E(t *testing.T) {
 	if len(f.previews) != 1 || f.previews[0].SHA != "merged-1" || f.previews[0].URL != "http://p/pr-9" {
 		t.Errorf("previews = %+v", f.previews)
 	}
+}
+
+func configChangeSnapshot(t *testing.T) snapshot.Snapshot {
+	t.Helper()
+	w, err := workflows.Get("config-change")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snapshot.Snapshot{Workflow: w, Roles: map[string]config.Role{}, Source: "built-in", BaseSHA: "base"}
+}
+
+// M14 (D169) done-when: a config change, written to a branch by the control
+// plane, is checked by the project's gates, approved by a person as the
+// protected change it is, and merged through the queue, with no agent.
+func TestInterpretConfigChange(t *testing.T) {
+	report := guard.Report{Protected: []guard.ProtectedChange{{Path: ".factory/roles/coder.yaml", Pattern: ".factory/**"}}}
+	t.Run("checked, approved and merged", func(t *testing.T) {
+		f := newInterpretFixture(t)
+		f.protect = func(activities.GuardRequest) guard.Report { return report }
+		f.decide(t, time.Minute, 0, true, "the new model is intended")
+		out := f.run(t, configChangeSnapshot(t))
+		if !out.Succeeded || !out.Merged || out.ChangeRequestURL != "https://github.com/acme/app/pull/9" {
+			t.Fatalf("result = %+v", out)
+		}
+		if got := f.stepIDs(); got != "adopt/1 checks/1 open-change-request/1 protected-changes/1 merge/1" {
+			t.Errorf("steps = %s", got)
+		}
+		if len(f.sessions) != 0 {
+			t.Errorf("a config change ran %d agent sessions", len(f.sessions))
+		}
+		if len(f.adopted) != 1 || f.adopted[0] != testRun.Branch {
+			t.Errorf("adopted = %v, want the run's branch", f.adopted)
+		}
+		// Every later step judges the commit the control plane wrote.
+		if len(f.gates) != 1 || f.gates[0].CommitSHA != "cfg1" || f.gates[0].Branch != testRun.Branch {
+			t.Errorf("gates = %+v", f.gates)
+		}
+		if len(f.guarded) != 1 || f.guarded[0].HeadSHA != "cfg1" || f.guarded[0].BaseSHA != "base" {
+			t.Errorf("guard = %+v", f.guarded)
+		}
+		if len(f.opened) != 1 || f.opened[0].StepID != "protected-changes" || f.opened[0].CommitSHA != "cfg1" {
+			t.Errorf("the human gate = %+v", f.opened)
+		}
+		if len(f.enqueued) != 1 || f.enqueued[0].HeadSHA != "cfg1" || f.enqueued[0].Branch != testRun.Branch || len(f.enqueued[0].Gates) != 1 {
+			t.Errorf("enqueued = %+v", f.enqueued)
+		}
+	})
+	t.Run("a person rejects it", func(t *testing.T) {
+		f := newInterpretFixture(t)
+		f.protect = func(activities.GuardRequest) guard.Report { return report }
+		f.decide(t, time.Minute, 0, false, "not this model")
+		out := f.run(t, configChangeSnapshot(t))
+		if out.Succeeded || out.Merged || len(f.enqueued) != 0 || len(f.closedCR) != 1 {
+			t.Fatalf("result = %+v, enqueued %d, closed %v", out, len(f.enqueued), f.closedCR)
+		}
+	})
+	t.Run("failing checks end the run before a change request opens", func(t *testing.T) {
+		f := newInterpretFixture(t)
+		f.gate = func(req activities.GateRequest) activities.GateOutcome {
+			return activities.GateOutcome{StepRunID: req.StepRunID, Summary: "mise run lint exited 1"}
+		}
+		out := f.run(t, configChangeSnapshot(t))
+		if out.Succeeded || out.Reason != "step checks: gate failed: mise run lint exited 1" || f.stepIDs() != "adopt/1 checks/1" {
+			t.Fatalf("result = %+v, steps %s", out, f.stepIDs())
+		}
+	})
 }

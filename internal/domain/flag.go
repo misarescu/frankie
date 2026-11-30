@@ -23,6 +23,11 @@ const LabelNoFlag = "no-flag"
 // at full (D163). Issues carrying it run the built-in flag-cleanup workflow.
 const LabelFlagCleanup = "flag-cleanup"
 
+// LabelConfigChange marks the issue Frankie opens when a person saves a
+// change to a project's workflows or roles in the UI (D169). Issues carrying
+// it run the built-in config-change workflow.
+const LabelConfigChange = "config-change"
+
 // Days a flag stays at full before its cleanup issue opens (D154).
 const (
 	DefaultFlagCleanupDays = 14

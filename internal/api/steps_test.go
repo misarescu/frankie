@@ -118,8 +118,9 @@ steps:
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := json.Marshal(snapshot.Snapshot{Workflow: w, Roles: map[string]config.Role{
-		"coder": {Name: "coder", DefaultModel: "anthropic/claude-sonnet-5-5"}, "code-reviewer": {Name: "code-reviewer"}}})
+	roles := map[string]config.Role{"coder": {Name: "coder", DefaultModel: "anthropic/claude-sonnet-5-5"}, "code-reviewer": {Name: "code-reviewer"}}
+	// A run's snapshot holds the harness its role or the platform chose (D169).
+	raw, err := json.Marshal(snapshot.Snapshot{Workflow: config.ApplyRoleDefaults(w, roles), Roles: roles})
 	if err != nil {
 		t.Fatal(err)
 	}

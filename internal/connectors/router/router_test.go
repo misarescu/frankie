@@ -2,8 +2,10 @@ package router
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/misarescu/frankie/internal/connectors"
@@ -160,5 +162,46 @@ func TestRouterDispatchesPreviewCheckCalls(t *testing.T) {
 	}
 	if _, err := r.ListOpenChangeRequests(ctx, "not/registered"); err == nil {
 		t.Error("an unregistered repository was listed")
+	}
+}
+
+// M14 (D169): a config change's commit reaches the repository's own
+// connection: GitLab's for a GitLab project.
+func TestRouterDispatchesCommitFiles(t *testing.T) {
+	ctx := t.Context()
+	st := storetest.New(t)
+	box, err := secrets.NewBox([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body string
+	glSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.EscapedPath() == "/projects/grp%2Fsvc/repository/commits":
+			b, _ := io.ReadAll(r.Body)
+			body = string(b)
+			_, _ = w.Write([]byte(`{"id":"c9"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer glSrv.Close()
+	enc, _ := box.Encrypt([]byte("gl-tok"))
+	conn, err := st.CreateGitConnection(ctx, store.NewGitConnection{Name: "GL", Provider: domain.GitProviderGitLab, AuthType: domain.AuthTypeToken,
+		BaseURL: "https://gitlab.example.com", APIURL: glSrv.URL, EncryptedCredential: enc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateRepositoryWithProject(ctx, store.NewRepository{ConnectionID: conn.ID, FullName: "grp/svc", BaseBranch: "main", ProjectKeyPrefix: "svc"}); err != nil {
+		t.Fatal(err)
+	}
+	r := New(st, box, nil)
+	files := []domain.FileChange{{Path: ".factory/workflows/old.yaml", Delete: true}}
+	sha, err := r.CommitFiles(ctx, "grp/svc", "agent/svc-1/x", "main", files, "Remove old")
+	if err != nil || sha != "c9" || !strings.Contains(body, `"agent/svc-1/x"`) {
+		t.Fatalf("CommitFiles = %q, %v (body %s)", sha, err, body)
+	}
+	if _, err := r.CommitFiles(ctx, "not/registered", "b", "main", files, "x"); err == nil {
+		t.Error("an unregistered repository was written")
 	}
 }

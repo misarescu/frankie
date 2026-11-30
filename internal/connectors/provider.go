@@ -47,6 +47,9 @@ type Provider interface {
 	FileAt(ctx context.Context, repo, path, ref string) (content []byte, found bool, err error)
 	ReadFile(ctx context.Context, repo, path, ref string) (domain.RepoFile, bool, error)
 	WriteFile(ctx context.Context, repo, path, branch string, content []byte, blobSHA, message string) (string, error)
+	// CommitFiles writes files as one commit on a new branch cut from base and
+	// returns the commit; a branch that exists is domain.ErrBranchExists (D169).
+	CommitFiles(ctx context.Context, repo, branch, base string, files []domain.FileChange, message string) (string, error)
 	FileCommits(ctx context.Context, repo, path, branch string, limit int) ([]domain.Commit, error)
 	Compare(ctx context.Context, repo, base, head string) (files []domain.ChangedFile, complete bool, err error)
 	ListFiles(ctx context.Context, repo, sha string) (paths []string, complete bool, err error)

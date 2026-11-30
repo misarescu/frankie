@@ -37,7 +37,7 @@ func DefaultFor(issueType string) string {
 // byLabel are the built-in definitions an issue labelled so runs, whatever its
 // type or its project names (D163). A repo's own `.factory/workflows/<name>.yaml`
 // of the same name still replaces the built-in one.
-var byLabel = []struct{ label, workflow string }{{domain.LabelFlagCleanup, "flag-cleanup"}}
+var byLabel = []struct{ label, workflow string }{{domain.LabelFlagCleanup, "flag-cleanup"}, {domain.LabelConfigChange, "config-change"}}
 
 // ForLabels is the built-in definition an issue's labels select, or "" when
 // none does.
@@ -62,6 +62,16 @@ func Names() []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// Raw is the built-in definition called name as written, for the editor that
+// starts a project's own copy from it (D169).
+func Raw(name string) ([]byte, error) {
+	raw, err := files.ReadFile(name + ".yaml")
+	if err != nil {
+		return nil, fmt.Errorf("workflows: %q: %w", name, ErrNotFound)
+	}
+	return raw, nil
 }
 
 // Get parses and validates the built-in definition called name.

@@ -126,28 +126,11 @@ func ResolveForLabels(ctx context.Context, r FileReader, repo, baseBranch, issue
 		}
 	}
 	s.ProtectedPaths = config.ProtectedPatterns(repoProtected)
-	defPath := path.Join(WorkflowsDir, project.Workflow+".yaml")
-	raw, found, err = rd.read(defPath)
-	switch {
-	case err != nil:
-		return Snapshot{}, fmt.Errorf("snapshot: %w", err)
-	case found:
-		s.Source = defPath
-		if s.Workflow, err = config.ParseWorkflow(raw); err != nil {
-			return Snapshot{}, fmt.Errorf("snapshot: %w: %s: %w", ErrInvalid, defPath, err)
-		}
-		if s.Workflow.Name != project.Workflow {
-			return Snapshot{}, fmt.Errorf("snapshot: %w: %s is named %q", ErrInvalid, defPath, s.Workflow.Name)
-		}
-	default:
-		s.Source = "built-in"
-		if s.Workflow, err = workflows.Get(project.Workflow); err != nil {
-			return Snapshot{}, fmt.Errorf("snapshot: %w: workflow %q is neither in %s nor built in: %w", ErrInvalid, project.Workflow, WorkflowsDir, err)
-		}
-	}
-	if s.Roles, err = rolesResult(config.ResolveRoles(s.Workflow, rd.roleLookup())); err != nil {
+	def, err := rd.definition(project.Workflow)
+	if err != nil {
 		return Snapshot{}, err
 	}
+	s.Workflow, s.Roles, s.Source = def.Workflow, def.Roles, def.Source
 	// The e2e test writer writes the project's end-to-end suite (D122), so
 	// the project must say which suite that is.
 	if _, writes := s.Roles[E2ETestWriterRole]; writes && project.E2E == nil {

@@ -43,5 +43,6 @@ func ResolveRefinement(ctx context.Context, r FileReader, repo, baseBranch strin
 	if s.Roles, err = rolesResult(config.ResolveRefinementRoles(w, rd.roleLookup())); err != nil {
 		return Snapshot{}, err
 	}
+	s.Workflow = config.ApplyRoleDefaults(s.Workflow, s.Roles)
 	return s, nil
 }

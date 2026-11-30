@@ -131,7 +131,7 @@ cmd_launch() {
 		-ldflags "-X github.com/misarescu/frankie/internal/buildinfo.commit=$COMMIT" \
 		-o "$RUN_DIR/controlplane" ./cmd/controlplane)
 	cat >"$RUN_DIR/config.json" <<EOF
-{"maxConcurrentIssues":5,"repos":[
+{"maxConcurrentIssues":5,"agent":{"model":"anthropic/claude-sonnet-4-5"},"repos":[
   {"name":"verify/demo","upstream":"https://example.invalid/verify/demo.git","keyPrefix":"vfy"},
   {"name":"verify/other","upstream":"https://example.invalid/verify/other.git","keyPrefix":"oth"}]}
 EOF

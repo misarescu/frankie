@@ -31,4 +31,5 @@ export const paths = {
   account: () => `/settings/account`,
   users: () => `/settings/users`,
   connections: () => `/settings/connections`,
+  providers: () => `/settings/providers`,
 };

@@ -17,6 +17,7 @@ import { InvitePage } from "@/pages/InvitePage";
 import { IssuePage } from "@/pages/IssuePage";
 import { LoginPage } from "@/pages/LoginPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
+import { ProvidersPage } from "@/pages/ProvidersPage";
 import { ProjectSettingsPage } from "@/pages/ProjectSettingsPage";
 import { ReleasePage } from "@/pages/ReleasePage";
 import { MergeQueuePage } from "@/pages/MergeQueuePage";
@@ -96,6 +97,7 @@ const approvalsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/ap
 
 const accountRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/account", validateSearch: accountSearch, component: AccountPage });
 const connectionsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/connections", component: ConnectionsPage });
+const providersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/providers", component: ProvidersPage });
 const usersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/users", component: UsersPage });
 
 const routeTree = rootRoute.addChildren([
@@ -109,6 +111,7 @@ const routeTree = rootRoute.addChildren([
   approvalsRoute,
   accountRoute,
   connectionsRoute,
+  providersRoute,
   usersRoute,
 ]);
 

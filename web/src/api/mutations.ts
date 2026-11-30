@@ -13,9 +13,10 @@ import { answer } from "@/questions";
 import { decideSpec, type SpecDecision } from "@/specs";
 import { editSpec } from "@/spec-edit";
 import { abort, steer } from "@/steps";
+import { saveChange, type ChangeFile } from "@/workflows";
 import { keys } from "./queries";
 
-export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag";
+export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -40,6 +41,8 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
       return [["project-settings"], ["flags"]];
     case "resume-flag":
       return [["flags"], keys.approvals, keys.runs];
+    case "save-workflows":
+      return [["workflows"], ["issues"], keys.runs];
   }
 }
 
@@ -323,6 +326,17 @@ export function useResumeFlagRollout() {
   });
 }
 
+// useSaveWorkflows saves a change to a project's workflows and roles (M14,
+// D169): the control plane writes it to a branch, opens its change request and
+// starts the issue that carries it, which the board and the runs list then show.
+export function useSaveWorkflows() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; files: ChangeFile[]; base: string; message: string }) => saveChange(apiFetch, v.project, v.files, v.base, v.message),
+    onSuccess: () => refresh(qc, staleAfter("save-workflows")),
+  });
+}
+
 // ---- Git connections & repositories (admin only, M11) ----
 
 export function useCreateConnection() {
@@ -458,11 +472,15 @@ export function useDeleteRepository() {
 // A save answers with whether the gateway serves the models now; a provider is
 // kept even when it does not, so the page shows gateway_error.
 
+// What a provider's change makes stale: its own list, and the model pickers
+// that list what the providers serve.
+export const providersStale: QueryKey[] = [keys.modelProviders, keys.models];
+
 export function useCreateProvider() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: ProviderRequest) => jsonRequest<ProviderWrite>(apiFetch, "/api/providers", "POST", v),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.modelProviders }),
+    onSuccess: () => refresh(qc, providersStale),
   });
 }
 
@@ -471,7 +489,7 @@ export function useUpdateProvider() {
   return useMutation({
     mutationFn: ({ id, ...body }: ProviderRequest & { id: string }) =>
       jsonRequest<ProviderWrite>(apiFetch, `/api/providers/${encodeURIComponent(id)}`, "PUT", body),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.modelProviders }),
+    onSuccess: () => refresh(qc, providersStale),
   });
 }
 
@@ -479,6 +497,6 @@ export function useDeleteProvider() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => jsonRequest<ProviderDelete>(apiFetch, `/api/providers/${encodeURIComponent(id)}`, "DELETE"),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.modelProviders }),
+    onSuccess: () => refresh(qc, providersStale),
   });
 }

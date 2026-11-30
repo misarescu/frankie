@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { staleAfter } from "./mutations";
+import { providersStale, staleAfter } from "./mutations";
 
 // What each write invalidates: what it changed must show without a reload.
 test("starting, retrying, completing and canceling refresh the board, the issues and the runs", () => {
@@ -41,7 +41,17 @@ test("M13 D161: resuming a flag's rollout refreshes the flags, the inbox and the
   for (const prefix of [["flags"], ["approvals"], ["runs"]]) expect(k).toContainEqual(prefix);
 });
 
+test("M14 D169: saving a workflow change refreshes the editor, the board and the runs", () => {
+  const k = staleAfter("save-workflows");
+  for (const prefix of [["workflows"], ["issues"], ["runs"]]) expect(k).toContainEqual(prefix);
+});
+
 test("steer and abort refresh the run", () => {
   expect(staleAfter("steer")).toContainEqual(["run"]);
   expect(staleAfter("abort")).toContainEqual(["run"]);
+});
+
+test("M14 D166: a provider change refreshes the providers and the workflow editor's model pickers", () => {
+  expect(providersStale).toContainEqual(["model-providers"]);
+  expect(providersStale).toContainEqual(["models"]);
 });

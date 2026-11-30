@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { approvalsSearch, boardSearch, issueSearch, runSearch, runsSearch } from "./search";
+import { approvalsSearch, boardSearch, issueSearch, runSearch, runsSearch, workflowsSearch } from "./search";
 
 test("board search", () => {
   expect(boardSearch({})).toEqual({ view: undefined, finished: undefined });
@@ -22,4 +22,12 @@ test("run search keeps the selected step", () => {
   expect(runSearch({ step: 12 }).step).toBe("12"); // the router parses a numeric-looking value as a number
   expect(runSearch({ step: "" }).step).toBeUndefined();
   expect(runSearch({}).step).toBeUndefined();
+});
+
+test("M14 D169: the editor's search names one workflow or one role", () => {
+  expect(workflowsSearch({ workflow: "default-build" })).toEqual({ workflow: "default-build" });
+  expect(workflowsSearch({ role: "coder" })).toEqual({ role: "coder" });
+  expect(workflowsSearch({ role: "coder", workflow: "x" })).toEqual({ role: "coder" });
+  expect(workflowsSearch({ workflow: "../../etc", role: 3 }).workflow).toBeUndefined();
+  expect(workflowsSearch({})).toEqual({ workflow: undefined });
 });

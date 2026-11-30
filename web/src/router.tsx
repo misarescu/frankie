@@ -25,9 +25,10 @@ import { ReleasesPage } from "@/pages/ReleasesPage";
 import { RunPage } from "@/pages/RunPage";
 import { RunsPage } from "@/pages/RunsPage";
 import { UsersPage } from "@/pages/UsersPage";
+import { WorkflowsPage } from "@/pages/WorkflowsPage";
 import { loadLastProject, startProject } from "@/prefs";
 import { legacyPath } from "@/routes";
-import { accountSearch, approvalsSearch, boardSearch, issueSearch, loginSearch, runSearch, runsSearch } from "@/search";
+import { accountSearch, approvalsSearch, boardSearch, issueSearch, loginSearch, runSearch, runsSearch, workflowsSearch } from "@/search";
 
 export type RouterContext = { queryClient: QueryClient };
 
@@ -88,6 +89,7 @@ const runsRoute = createRoute({ getParentRoute: () => projectRoute, path: "/runs
 const queueRoute = createRoute({ getParentRoute: () => projectRoute, path: "/queue", component: MergeQueuePage });
 const releasesRoute = createRoute({ getParentRoute: () => projectRoute, path: "/releases", component: ReleasesPage });
 const flagsRoute = createRoute({ getParentRoute: () => projectRoute, path: "/flags", component: FlagsPage });
+const workflowsRoute = createRoute({ getParentRoute: () => projectRoute, path: "/workflows", validateSearch: workflowsSearch, component: WorkflowsPage });
 const projectSettingsRoute = createRoute({ getParentRoute: () => projectRoute, path: "/settings", component: ProjectSettingsPage });
 
 const issueRoute = createRoute({ getParentRoute: () => rootRoute, path: "/issues/$key", validateSearch: issueSearch, component: IssuePage });
@@ -104,7 +106,7 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   inviteRoute,
   homeRoute,
-  projectRoute.addChildren([boardRoute, runsRoute, queueRoute, releasesRoute, flagsRoute, projectSettingsRoute]),
+  projectRoute.addChildren([boardRoute, runsRoute, queueRoute, releasesRoute, flagsRoute, workflowsRoute, projectSettingsRoute]),
   issueRoute,
   runRoute,
   releaseRoute,

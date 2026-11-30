@@ -21,6 +21,14 @@ export const runsSearch = (s: Raw): RunsSearch => ({ status: oneOf(s.status, ["a
 export type IssueSearch = { tab?: IssueTab };
 export const issueSearch = (s: Raw): IssueSearch => ({ tab: oneOf(s.tab, ["overview", "runs", "issues", "activity"] as const) });
 
+// The workflow or role the editor shows (M14, D169); a role wins when both are named.
+export type WorkflowsSearch = { workflow?: string; role?: string };
+const name = (v: unknown): string | undefined => (typeof v === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(v) ? v : undefined);
+export const workflowsSearch = (s: Raw): WorkflowsSearch => {
+  const role = name(s.role);
+  return role ? { role } : { workflow: name(s.workflow) };
+};
+
 export type RunSearch = { step?: string };
 export const runSearch = (s: Raw): RunSearch => ({
   step: typeof s.step === "string" && s.step !== "" ? s.step : typeof s.step === "number" ? String(s.step) : undefined,

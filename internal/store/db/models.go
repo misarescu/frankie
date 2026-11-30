@@ -183,6 +183,27 @@ type IssueSpecEdit struct {
 	CreatedAt time.Time
 }
 
+type ModelProvider struct {
+	ID           uuid.UUID
+	Kind         string
+	Name         string
+	ApiBase      *string
+	ApiKeySealed []byte
+	CreatedBy    string
+	UpdatedBy    string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+type ModelProviderModel struct {
+	ProviderID       uuid.UUID
+	ModelID          string
+	InputUsdPerMtok  *float64
+	OutputUsdPerMtok *float64
+	Rpm              *int32
+	Tpm              *int32
+}
+
 type PreviewCheck struct {
 	ID                 uuid.UUID
 	Repo               string

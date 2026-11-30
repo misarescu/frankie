@@ -575,6 +575,34 @@ CREATE TABLE repository_webhooks (
   checked_at    timestamptz NOT NULL DEFAULT now()
 );
 
+-- Model providers (M14, D166): the LLM gateway's providers and the models each
+-- serves, set from the UI. An API key is sealed with the deployment key
+-- (internal/secrets) and never returned. A model id is unique across providers
+-- because the gateway serves a model under its id alone (D48). A provider
+-- without a key (seeded from a Helm Secret that is not there yet) serves
+-- nothing until one is set.
+CREATE TABLE model_providers (
+  id             uuid        PRIMARY KEY,
+  kind           text        NOT NULL CHECK (kind IN ('anthropic', 'openai', 'openrouter', 'gemini')),
+  name           text        NOT NULL UNIQUE,
+  api_base       text,
+  api_key_sealed bytea,
+  created_by     text        NOT NULL DEFAULT '',
+  updated_by     text        NOT NULL DEFAULT '',
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE model_provider_models (
+  provider_id        uuid             NOT NULL REFERENCES model_providers (id) ON DELETE CASCADE,
+  model_id           text             NOT NULL UNIQUE,
+  input_usd_per_mtok double precision CHECK (input_usd_per_mtok >= 0),
+  output_usd_per_mtok double precision CHECK (output_usd_per_mtok >= 0),
+  rpm                integer          CHECK (rpm > 0),
+  tpm                integer          CHECK (tpm > 0),
+  PRIMARY KEY (provider_id, model_id)
+);
+
 -- One-time startup seeds (e.g. migrating Helm controlPlane.repos once in M11).
 CREATE TABLE bootstrap_markers (
   key        text        PRIMARY KEY,

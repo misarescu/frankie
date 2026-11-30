@@ -60,6 +60,10 @@ func TestFakeModelScript(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("x-api-key", "sk")
+		if strings.HasPrefix(path, "/v1beta/") {
+			req.Header.Del("x-api-key")
+			req.Header.Set("x-goog-api-key", "gk")
+		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -87,6 +91,12 @@ func TestFakeModelScript(t *testing.T) {
 		{"anthropic, steer injected as a system entry", "/v1/messages",
 			`{"model":"m","messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":"ok"}]},{"role":"system","content":[{"type":"text","text":"also bananas"}]}],"tools":[{"name":"bash"}]}`,
 			[]string{FinalPrefix + "also bananas", `"stop_reason":"end_turn"`}},
+		{"gemini, streamed, calls the shell", "/v1beta/models/fake:streamGenerateContent?alt=sse",
+			`{"contents":[{"role":"user","parts":[{"text":"<USER_REQUEST>\ngo\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>"}]}],"tools":[{"functionDeclarations":[{"name":"bash"}]}]}`,
+			[]string{"data: ", `"functionCall"`, `"name":"bash"`, FirstAnswer, `"promptTokenCount":100`}},
+		{"gemini, after a tool result in a model turn", "/v1beta/models/fake:generateContent",
+			`{"contents":[{"role":"user","parts":[{"text":"go"}]},{"role":"model","parts":[{"functionResponse":{"name":"bash","response":{"output":"ok"}}}]},{"role":"user","parts":[{"text":"<USER_REQUEST>\nalso bananas\n</USER_REQUEST>"}]}],"tools":[{"functionDeclarations":[{"name":"bash"}]}]}`,
+			[]string{FinalPrefix + "go | also bananas", `"finishReason":"STOP"`, `ok`}},
 		{"no tools: no tool call", "/v1/messages",
 			`{"model":"m","messages":[{"role":"user","content":"name this"}]}`,
 			[]string{FirstAnswer, `"stop_reason":"end_turn"`}},
@@ -101,7 +111,9 @@ func TestFakeModelScript(t *testing.T) {
 	}
 	reqs := f.Requests()
 	if len(reqs) != len(tests) || reqs[0].API != "openai" || reqs[2].API != "anthropic" || reqs[0].Auth != "sk" ||
-		!reqs[1].ToolResult || !reqs[3].SawUser("bananas") || len(f.TaskRequests()) != 4 {
+		!reqs[1].ToolResult || !reqs[3].SawUser("bananas") || len(f.TaskRequests()) != 6 ||
+		reqs[4].API != "gemini" || reqs[4].Model != "fake" || reqs[4].Auth != "gk" || !reqs[4].SawUser("go") || reqs[4].SawUser("ADDITIONAL_METADATA") ||
+		!reqs[5].ToolResult || !reqs[5].SawUser("bananas") {
 		t.Errorf("requests = %+v", reqs)
 	}
 	if got := post("/v1/embeddings", `{}`); !strings.Contains(got, "404") {

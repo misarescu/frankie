@@ -1,6 +1,7 @@
 package runnertest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -38,11 +39,38 @@ type Adapter struct {
 	// (FakeModel.ShellArg); default "command".
 	ShellArg string
 	// OwnCallIDs is set when the harness reports its own tool call IDs, not
-	// the model's (Codex: its events carry item IDs).
+	// the model's (Codex and Antigravity: their events carry item and step IDs).
 	OwnCallIDs bool
 	// AskTool is the runner's ask-human tool as the harness names it for
 	// the model (askhuman.ServerName and askhuman.ToolName).
 	AskTool string
+	// ShellInput makes the arguments of the shell tool call from a command,
+	// for a harness whose shell tool does not take a single string field
+	// (it wins over ShellArg).
+	ShellInput func(command string) map[string]any
+	// AskInput likewise makes the arguments of the ask-human tool call from the question.
+	AskInput func(question string) map[string]any
+	// Smoke is the real model the smoke test calls; nil means OpenRouter.
+	Smoke *SmokeTarget
+	// RefusalEndsSession is set for a harness that ends the session at an
+	// action no rule approves, instead of telling the model: the read-only
+	// shell's refused write then fails the session, naming the refusal.
+	RefusalEndsSession bool
+}
+
+// shellCallID is the ID the harness reports for the shell call: the model's,
+// or for a harness that makes its own, the ID of the announced call that ran
+// the scripted command.
+func (a Adapter) shellCallID(events []Event) string {
+	if !a.OwnCallIDs {
+		return ToolCallID
+	}
+	for _, c := range payloads[runner.ToolCall](events) {
+		if c.Name == a.ShellTool && shellCommand(c.Input) == ShellCommand {
+			return c.ID
+		}
+	}
+	return ""
 }
 
 // Conformance timeouts.
@@ -237,15 +265,15 @@ func conformTask(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
 	if !slices.ContainsFunc(texts, func(m runner.AssistantMessage) bool { return m.Text == FirstAnswer }) {
 		t.Errorf("assistant messages %+v lack %q", texts, FirstAnswer)
 	}
+	callID := a.shellCallID(events)
 	calls := payloads[runner.ToolCall](events)
-	i := slices.IndexFunc(calls, func(c runner.ToolCall) bool {
-		return (a.OwnCallIDs || c.ID == ToolCallID) && c.Name == a.ShellTool && shellCommand(c.Input) == ShellCommand
-	})
-	if i < 0 {
-		t.Fatalf("tool calls %+v lack the shell call", calls)
+	if !slices.ContainsFunc(calls, func(c runner.ToolCall) bool {
+		return c.ID == callID && c.Name == a.ShellTool && shellCommand(c.Input) == ShellCommand
+	}) {
+		t.Errorf("tool calls %+v lack the shell call", calls)
 	}
 	outs := payloads[runner.CommandOutput](events)
-	if !slices.ContainsFunc(outs, func(o runner.CommandOutput) bool { return o.ToolCallID == calls[i].ID && !o.IsError }) {
+	if !slices.ContainsFunc(outs, func(o runner.CommandOutput) bool { return o.ToolCallID == callID && !o.IsError }) {
 		t.Errorf("command outputs %+v lack the shell call's", outs)
 	}
 	usage := payloads[runner.TokenUsage](events)
@@ -318,14 +346,19 @@ func conformReadOnly(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
 	s := start(t, a, bin, api, a.fake(t), a.ReadOnlyRole)
 	s.send(t, "Create hello.txt")
 	d := s.wait(t)
-	if d.Status != runner.DoneSucceeded {
+	if a.RefusalEndsSession {
+		if d.Status != runner.DoneFailed || !strings.Contains(d.Reason, "refused") {
+			t.Fatalf("done = %+v, want failed with the refusal as its reason", d)
+		}
+	} else if d.Status != runner.DoneSucceeded {
 		t.Fatalf("done = %+v", d)
 	}
 	if _, err := os.Stat(filepath.Join(s.work, "hello.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a read-only shell wrote hello.txt: %v", err)
 	}
 	outs := payloads[runner.CommandOutput](s.rec.All())
-	if !slices.ContainsFunc(outs, func(o runner.CommandOutput) bool { return (a.OwnCallIDs || o.ToolCallID == ToolCallID) && o.IsError }) {
+	callID := a.shellCallID(s.rec.All())
+	if !slices.ContainsFunc(outs, func(o runner.CommandOutput) bool { return o.ToolCallID == callID && o.IsError }) {
 		t.Errorf("command outputs %+v lack a refused shell call", outs)
 	}
 	task := s.model.TaskRequests()
@@ -346,10 +379,11 @@ func shellCommand(input any) string {
 		return ""
 	}
 	var in struct {
-		Command string `json:"command"`
+		Command     string `json:"command"`
+		CommandLine string `json:"CommandLine"` // Antigravity
 	}
 	_ = json.Unmarshal(b, &in)
-	return in.Command
+	return cmp.Or(in.Command, in.CommandLine)
 }
 
 // conformAskHuman: the model calls the runner's ask-human tool (served by
@@ -398,5 +432,6 @@ func (a Adapter) fake(t *testing.T) *FakeModel {
 	t.Helper()
 	f := NewFakeModel(t, a.ShellTool)
 	f.ShellArg = a.ShellArg
+	f.ShellInput, f.AskInput = a.ShellInput, a.AskInput
 	return f
 }

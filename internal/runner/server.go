@@ -345,6 +345,8 @@ func gatewayConfig(g *runnerv1.Gateway) Gateway {
 		out.API = ModelAPIAnthropic
 	case runnerv1.ModelAPI_MODEL_API_OPENAI:
 		out.API = ModelAPIOpenAI
+	case runnerv1.ModelAPI_MODEL_API_GEMINI:
+		out.API = ModelAPIGemini
 	}
 	return out
 }

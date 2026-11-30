@@ -32,6 +32,7 @@ const (
 	Harness_HARNESS_OPENCODE    Harness = 2
 	Harness_HARNESS_PI          Harness = 3
 	Harness_HARNESS_CODEX       Harness = 4
+	Harness_HARNESS_ANTIGRAVITY Harness = 5
 )
 
 // Enum value maps for Harness.
@@ -42,6 +43,7 @@ var (
 		2: "HARNESS_OPENCODE",
 		3: "HARNESS_PI",
 		4: "HARNESS_CODEX",
+		5: "HARNESS_ANTIGRAVITY",
 	}
 	Harness_value = map[string]int32{
 		"HARNESS_UNSPECIFIED": 0,
@@ -49,6 +51,7 @@ var (
 		"HARNESS_OPENCODE":    2,
 		"HARNESS_PI":          3,
 		"HARNESS_CODEX":       4,
+		"HARNESS_ANTIGRAVITY": 5,
 	}
 )
 
@@ -87,6 +90,7 @@ const (
 	ModelAPI_MODEL_API_UNSPECIFIED ModelAPI = 0
 	ModelAPI_MODEL_API_ANTHROPIC   ModelAPI = 1 // Anthropic Messages
 	ModelAPI_MODEL_API_OPENAI      ModelAPI = 2 // OpenAI-compatible: chat completions, and Responses for Codex
+	ModelAPI_MODEL_API_GEMINI      ModelAPI = 3 // Gemini generateContent (the gateway's /v1beta route)
 )
 
 // Enum value maps for ModelAPI.
@@ -95,11 +99,13 @@ var (
 		0: "MODEL_API_UNSPECIFIED",
 		1: "MODEL_API_ANTHROPIC",
 		2: "MODEL_API_OPENAI",
+		3: "MODEL_API_GEMINI",
 	}
 	ModelAPI_value = map[string]int32{
 		"MODEL_API_UNSPECIFIED": 0,
 		"MODEL_API_ANTHROPIC":   1,
 		"MODEL_API_OPENAI":      2,
+		"MODEL_API_GEMINI":      3,
 	}
 )
 
@@ -1161,18 +1167,20 @@ const file_frankie_runner_v1_runner_proto_rawDesc = "" +
 	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12.\n" +
 	"\x04time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x120\n" +
 	"\x04type\x18\x03 \x01(\x0e2\x1c.frankie.runner.v1.EventTypeR\x04type\x12\x18\n" +
-	"\apayload\x18\x04 \x01(\fR\apayload*t\n" +
+	"\apayload\x18\x04 \x01(\fR\apayload*\x8d\x01\n" +
 	"\aHarness\x12\x17\n" +
 	"\x13HARNESS_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13HARNESS_CLAUDE_CODE\x10\x01\x12\x14\n" +
 	"\x10HARNESS_OPENCODE\x10\x02\x12\x0e\n" +
 	"\n" +
 	"HARNESS_PI\x10\x03\x12\x11\n" +
-	"\rHARNESS_CODEX\x10\x04*T\n" +
+	"\rHARNESS_CODEX\x10\x04\x12\x17\n" +
+	"\x13HARNESS_ANTIGRAVITY\x10\x05*j\n" +
 	"\bModelAPI\x12\x19\n" +
 	"\x15MODEL_API_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13MODEL_API_ANTHROPIC\x10\x01\x12\x14\n" +
-	"\x10MODEL_API_OPENAI\x10\x02*\x98\x02\n" +
+	"\x10MODEL_API_OPENAI\x10\x02\x12\x14\n" +
+	"\x10MODEL_API_GEMINI\x10\x03*\x98\x02\n" +
 	"\tEventType\x12\x1a\n" +
 	"\x16EVENT_TYPE_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cEVENT_TYPE_ASSISTANT_MESSAGE\x10\x01\x12\x18\n" +

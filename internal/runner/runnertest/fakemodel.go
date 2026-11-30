@@ -31,8 +31,10 @@ const (
 )
 
 // FakeModel is a scripted model endpoint serving OpenAI-compatible chat
-// completions (/v1/chat/completions) and Responses (/v1/responses), and
-// Anthropic Messages (/v1/messages), streamed or not. A request without a tool result in its history gets
+// completions (/v1/chat/completions), Responses (/v1/responses), Anthropic
+// Messages (/v1/messages) and Gemini generateContent
+// (/v1beta/models/<model>:generateContent and :streamGenerateContent),
+// streamed or not. A request without a tool result in its history gets
 // FirstAnswer and a call to the shell tool running ShellCommand; one with a
 // tool result gets FinalPrefix followed by the user messages it saw. Every
 // answer reports 100 input and 20 output tokens.
@@ -47,6 +49,12 @@ type FakeModel struct {
 	ShellArg string
 	// Command, when set, is what the shell call runs instead of ShellCommand.
 	Command string
+	// ShellInput, when set, makes the arguments of the shell call from the
+	// command, for a harness whose shell tool does not take a single string
+	// field; it wins over ShellArg.
+	ShellInput func(command string) map[string]any
+	// AskInput likewise makes the arguments of the ask-human call.
+	AskInput func(question string) map[string]any
 	// Hold, when set before the first request, blocks the first scripted
 	// answer until it is closed, so a test can act while the agent loop is
 	// mid-turn.
@@ -59,8 +67,8 @@ type FakeModel struct {
 
 // Request is what the fake model saw of one request.
 type Request struct {
-	API   string // "openai" or "anthropic"
-	Auth  string // Authorization header, else x-api-key
+	API   string // "openai", "anthropic" or "gemini"
+	Auth  string // Authorization header, else x-api-key, else x-goog-api-key
 	Model string
 	Tools []string
 	// Users are the texts of user messages, and of messages a harness
@@ -113,13 +121,16 @@ func (f *FakeModel) serve(w http.ResponseWriter, r *http.Request) {
 	var req Request
 	var stream bool
 	var err error
-	switch r.URL.Path {
-	case "/v1/chat/completions":
+	switch model, method, isGemini := geminiPath(r.URL.Path); {
+	case r.URL.Path == "/v1/chat/completions":
 		req, stream, err = decodeOpenAI(r)
-	case "/v1/responses":
+	case r.URL.Path == "/v1/responses":
 		req, stream, err = decodeResponses(r)
-	case "/v1/messages":
+	case r.URL.Path == "/v1/messages":
 		req, stream, err = decodeAnthropic(r)
+	case isGemini:
+		req, err = decodeGemini(r, model)
+		stream = method == "streamGenerateContent"
 	default:
 		http.NotFound(w, r)
 		return
@@ -128,8 +139,10 @@ func (f *FakeModel) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if req.Auth = r.Header.Get("Authorization"); req.Auth == "" {
-		req.Auth = r.Header.Get("x-api-key")
+	for _, h := range []string{"Authorization", "x-api-key", "x-goog-api-key"} {
+		if req.Auth = r.Header.Get(h); req.Auth != "" {
+			break
+		}
 	}
 	f.mu.Lock()
 	f.requests = append(f.requests, req)
@@ -144,9 +157,9 @@ func (f *FakeModel) serve(w http.ResponseWriter, r *http.Request) {
 		<-f.Hold
 	}
 
-	a := answer{text: FirstAnswer, toolCall: !req.ToolResult, tool: f.shellTool, args: shellArguments(f.ShellArg, f.Command)}
+	a := answer{text: FirstAnswer, toolCall: !req.ToolResult, tool: f.shellTool, args: shellArguments(f.ShellArg, f.Command, f.ShellInput)}
 	if f.AskTool != "" {
-		a.tool, a.args = f.AskTool, askArguments()
+		a.tool, a.args = f.AskTool, askArguments(f.AskInput)
 	}
 	if req.ToolResult {
 		a.text = FinalPrefix + strings.Join(req.Users, " | ")
@@ -160,11 +173,83 @@ func (f *FakeModel) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case req.API == "anthropic":
 		a.anthropic(w, stream)
+	case req.API == "gemini":
+		a.gemini(w, stream)
 	case r.URL.Path == "/v1/responses":
 		a.responses(w, stream)
 	default:
 		a.openAI(w, stream)
 	}
+}
+
+// geminiPath splits /v1beta/models/<model>:<method> of a Gemini generateContent call.
+func geminiPath(path string) (model, method string, ok bool) {
+	rest, found := strings.CutPrefix(path, "/v1beta/models/")
+	if !found {
+		return "", "", false
+	}
+	model, method, found = strings.Cut(rest, ":")
+	return model, method, found && (method == "generateContent" || method == "streamGenerateContent")
+}
+
+// decodeGemini reads a generateContent request. Antigravity answers a tool
+// call with a functionResponse in a "model" turn, so a tool result is any
+// functionResponse, whoever sent it; user text is what a user turn holds,
+// without the CLI's <USER_REQUEST> wrapper.
+func decodeGemini(r *http.Request, model string) (Request, error) {
+	var body struct {
+		Contents []struct {
+			Role  string `json:"role"`
+			Parts []struct {
+				Text             string          `json:"text"`
+				FunctionResponse json.RawMessage `json:"functionResponse"`
+			} `json:"parts"`
+		} `json:"contents"`
+		Tools []struct {
+			FunctionDeclarations []struct {
+				Name string `json:"name"`
+			} `json:"functionDeclarations"`
+		} `json:"tools"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return Request{}, err
+	}
+	req := Request{API: "gemini", Model: model}
+	for _, t := range body.Tools {
+		for _, d := range t.FunctionDeclarations {
+			req.Tools = append(req.Tools, d.Name)
+		}
+	}
+	for _, c := range body.Contents {
+		var texts []string
+		for _, p := range c.Parts {
+			if len(p.FunctionResponse) > 0 {
+				req.ToolResult = true
+				var fr struct {
+					Response json.RawMessage `json:"response"`
+				}
+				_ = json.Unmarshal(p.FunctionResponse, &fr)
+				req.ToolResults = append(req.ToolResults, string(fr.Response))
+			}
+			if c.Role == "user" && p.Text != "" {
+				texts = append(texts, userRequest(p.Text))
+			}
+		}
+		if len(texts) > 0 {
+			req.Users = append(req.Users, strings.Join(texts, "\n"))
+		}
+	}
+	return req, nil
+}
+
+// userRequest is the text inside the <USER_REQUEST> tags Antigravity wraps a message in.
+func userRequest(text string) string {
+	_, rest, found := strings.Cut(text, "<USER_REQUEST>\n")
+	if !found {
+		return text
+	}
+	inner, _, _ := strings.Cut(rest, "\n</USER_REQUEST>")
+	return inner
 }
 
 func decodeOpenAI(r *http.Request) (Request, bool, error) {
@@ -317,18 +402,26 @@ type answer struct {
 	args     string // its arguments, JSON
 }
 
-func shellArguments(arg, command string) string {
-	if arg == "" {
-		arg = "command"
-	}
+func shellArguments(arg, command string, input func(command string) map[string]any) string {
 	if command == "" {
 		command = ShellCommand
+	}
+	if input != nil {
+		b, _ := json.Marshal(input(command))
+		return string(b)
+	}
+	if arg == "" {
+		arg = "command"
 	}
 	b, _ := json.Marshal(map[string]string{arg: command})
 	return string(b)
 }
 
-func askArguments() string {
+func askArguments(input func(question string) map[string]any) string {
+	if input != nil {
+		b, _ := json.Marshal(input(AskQuestion))
+		return string(b)
+	}
 	b, _ := json.Marshal(map[string]string{"question": AskQuestion})
 	return string(b)
 }
@@ -436,6 +529,27 @@ func (a answer) anthropic(w http.ResponseWriter, stream bool) {
 	send("message_delta", map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": stop, "stop_sequence": nil},
 		"usage": map[string]any{"output_tokens": 20}})
 	send("message_stop", map[string]any{"type": "message_stop"})
+}
+
+// gemini answers a generateContent call; a streamed answer is one server-sent
+// chunk, as the Gemini API streams a short answer.
+func (a answer) gemini(w http.ResponseWriter, stream bool) {
+	parts := []any{map[string]any{"text": a.text}}
+	if a.toolCall {
+		var args map[string]any
+		_ = json.Unmarshal([]byte(a.args), &args)
+		parts = append(parts, map[string]any{"functionCall": map[string]any{"id": ToolCallID, "name": a.tool, "args": args}})
+	}
+	body := map[string]any{
+		"candidates":    []any{map[string]any{"index": 0, "finishReason": "STOP", "content": map[string]any{"role": "model", "parts": parts}}},
+		"usageMetadata": map[string]any{"promptTokenCount": 100, "candidatesTokenCount": 20, "totalTokenCount": 120},
+		"modelVersion":  "fake",
+	}
+	if !stream {
+		writeJSON(w, body)
+		return
+	}
+	sse(w, false)("", body)
 }
 
 // sse starts an event stream; named events carry an event: line.

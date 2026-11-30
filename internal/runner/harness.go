@@ -72,6 +72,7 @@ type ModelAPI string
 const (
 	ModelAPIAnthropic ModelAPI = "anthropic"
 	ModelAPIOpenAI    ModelAPI = "openai"
+	ModelAPIGemini    ModelAPI = "gemini"
 )
 
 // Gateway is how a session reaches its model.

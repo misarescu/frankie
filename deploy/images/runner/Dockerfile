@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Agent pod image: the runner plus Claude Code, opencode, pi, Codex and mise (docs/spec/04, docs/spec/05).
+# Agent pod image: the runner plus Claude Code, opencode, pi, Codex, the Antigravity CLI and mise (docs/spec/04, docs/spec/05).
 # This is the platform base image (factory-base, D30): toolchain images layer a
 # repo's mise.toml on top of it, so a new build of this image rebuilds them all.
 # A base image must contain /usr/local/bin/frankie-imagebuild, which builds them (D81).
@@ -36,6 +36,15 @@ ARG PI_SHA256_ARM64=42805cd5615952fcbbfc9c56b04f8feb84395134952e169a6cdc8d767697
 ARG CODEX_VERSION=0.172.0
 ARG CODEX_SHA256_AMD64=a2342a8f7f68f088be30620ccfe9cb84162c93a6b56177855961cda3ed6be392
 ARG CODEX_SHA256_ARM64=0b99526c185a4425fe96a2214fb7b6a6a7f7c1471883b7afbebe97e15e83e79e
+# The Antigravity CLI (D168), pinned to the version the adapter's tests run
+# (mise.toml). Google's release folders carry a build number, so the URL pins it
+# too; the checksums are of the archives (sha256 of the files whose sha512 the
+# release manifest lists, mise.lock). The CLI updates itself unless told not to:
+# AGY_CLI_DISABLE_AUTO_UPDATE below.
+ARG AGY_VERSION=1.5.20
+ARG AGY_BUILD=6722198040346624
+ARG AGY_SHA256_AMD64=7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb
+ARG AGY_SHA256_ARM64=561694715657ff8d3e790fd723de0a5e8be624e95f8b839f171cbafdf334ab9b
 # mise runs the repo's tasks and installs its pinned tools (D15). The installer
 # verifies the release checksum.
 ARG MISE_VERSION=v2026.11.7
@@ -47,8 +56,8 @@ RUN apt-get update \
  && curl -fsSL https://mise.run | MISE_VERSION="${MISE_VERSION}" MISE_INSTALL_PATH=/usr/local/bin/mise sh \
  && mise --version | grep -q "${MISE_VERSION#v}" \
  && case "${TARGETARCH}" in \
-      amd64) oc_arch=x64; oc_sum="${OPENCODE_SHA256_AMD64}"; pi_sum="${PI_SHA256_AMD64}"; cx_arch=x86_64; cx_sum="${CODEX_SHA256_AMD64}" ;; \
-      arm64) oc_arch=arm64; oc_sum="${OPENCODE_SHA256_ARM64}"; pi_sum="${PI_SHA256_ARM64}"; cx_arch=aarch64; cx_sum="${CODEX_SHA256_ARM64}" ;; \
+      amd64) oc_arch=x64; oc_sum="${OPENCODE_SHA256_AMD64}"; pi_sum="${PI_SHA256_AMD64}"; cx_arch=x86_64; cx_sum="${CODEX_SHA256_AMD64}"; agy_sum="${AGY_SHA256_AMD64}"; agy_path=linux-x64/cli_linux_x64 ;; \
+      arm64) oc_arch=arm64; oc_sum="${OPENCODE_SHA256_ARM64}"; pi_sum="${PI_SHA256_ARM64}"; cx_arch=aarch64; cx_sum="${CODEX_SHA256_ARM64}"; agy_sum="${AGY_SHA256_ARM64}"; agy_path=linux-arm/cli_linux_arm64 ;; \
       *) echo "unsupported architecture ${TARGETARCH}" >&2; exit 1 ;; \
     esac \
  && curl -fsSL -o /tmp/opencode.tar.gz "https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-${oc_arch}.tar.gz" \
@@ -68,6 +77,12 @@ RUN apt-get update \
  && install -m 0755 "/tmp/codex-${cx_arch}-unknown-linux-musl" /usr/local/bin/codex \
  && rm /tmp/codex.tar.gz "/tmp/codex-${cx_arch}-unknown-linux-musl" \
  && codex --version | grep -qx "codex-cli ${CODEX_VERSION}" \
+ && curl -fsSL -o /tmp/agy.tar.gz "https://storage.googleapis.com/antigravity-public/antigravity-cli/${AGY_VERSION}-${AGY_BUILD}/${agy_path}.tar.gz" \
+ && echo "${agy_sum}  /tmp/agy.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/agy.tar.gz -C /tmp antigravity \
+ && install -m 0755 /tmp/antigravity /usr/local/bin/agy \
+ && rm /tmp/agy.tar.gz /tmp/antigravity \
+ && agy --version | grep -qx "${AGY_VERSION}" \
  && useradd --create-home --uid 10001 --user-group --shell /bin/bash agent \
  && install -d -o 10001 -g 10001 /workspace
 USER 10001:10001
@@ -76,6 +91,7 @@ RUN curl -fsSL https://claude.ai/install.sh | bash -s "${CLAUDE_CODE_VERSION}" \
  && /home/agent/.local/bin/claude --version | grep -q "^${CLAUDE_CODE_VERSION} "
 ENV PATH=/home/agent/.local/bin:$PATH \
     DISABLE_AUTOUPDATER=1 \
+    AGY_CLI_DISABLE_AUTO_UPDATE=1 \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 COPY --from=build /out/runner /usr/local/bin/runner
 # Builds toolchain and dependency images on this one by appending a layer
@@ -83,4 +99,4 @@ COPY --from=build /out/runner /usr/local/bin/runner
 COPY --from=build /out/frankie-imagebuild /usr/local/bin/frankie-imagebuild
 WORKDIR /workspace
 EXPOSE 7070
-ENTRYPOINT ["/usr/local/bin/runner", "--listen", ":7070", "--workdir", "/workspace", "--claude-bin", "/home/agent/.local/bin/claude", "--opencode-bin", "/usr/local/bin/opencode", "--pi-bin", "/opt/pi/pi", "--codex-bin", "/usr/local/bin/codex"]
+ENTRYPOINT ["/usr/local/bin/runner", "--listen", ":7070", "--workdir", "/workspace", "--claude-bin", "/home/agent/.local/bin/claude", "--opencode-bin", "/usr/local/bin/opencode", "--pi-bin", "/opt/pi/pi", "--codex-bin", "/usr/local/bin/codex", "--agy-bin", "/usr/local/bin/agy"]

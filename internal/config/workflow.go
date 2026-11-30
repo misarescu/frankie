@@ -260,6 +260,8 @@ var harnesses = map[string]struct {
 	"opencode":    {available: true, apis: []API{APIAnthropic, APIOpenAI}},
 	"pi":          {available: true, apis: []API{APIAnthropic, APIOpenAI}, lacks: []string{"web-fetch"}},
 	"codex":       {available: true, apis: []API{APIOpenAI}, lacks: []string{"web-fetch"}},
+	// Antigravity speaks only the Gemini API (D168).
+	"antigravity": {available: true, apis: []API{APIGemini}},
 }
 
 // Actions the merge queue's steps depend on.

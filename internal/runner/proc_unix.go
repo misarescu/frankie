@@ -19,6 +19,12 @@ func TerminateGroup(cmd *exec.Cmd) { signalGroup(cmd, syscall.SIGTERM) }
 // KillGroup kills the harness's process group (SIGKILL).
 func KillGroup(cmd *exec.Cmd) { signalGroup(cmd, syscall.SIGKILL) }
 
+// GroupAlive reports whether any process of the harness's process group is
+// left, such as a helper the harness started and did not wait for.
+func GroupAlive(cmd *exec.Cmd) bool {
+	return cmd.Process != nil && syscall.Kill(-cmd.Process.Pid, 0) == nil
+}
+
 func signalGroup(cmd *exec.Cmd, sig syscall.Signal) {
 	if cmd.Process != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, sig)

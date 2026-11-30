@@ -21,3 +21,6 @@ func KillGroup(cmd *exec.Cmd) {
 		_ = cmd.Process.Signal(os.Kill)
 	}
 }
+
+// GroupAlive reports false outside unix: there is no process group to look at.
+func GroupAlive(*exec.Cmd) bool { return false }

@@ -100,6 +100,7 @@ func TestStartRequestCarriesHarnessAndGateway(t *testing.T) {
 		Providers: config.StaticProviders{
 			{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}},
 			{Name: "openrouter", Kind: "openrouter", Models: []string{"openai/gpt-5.6-terra"}},
+			{Name: "gemini", Kind: "gemini", Models: []string{"gemini-3.8-flash"}},
 		}}
 	start := StartPoint{CloneRef: "main"}
 	tests := []struct {
@@ -114,6 +115,8 @@ func TestStartRequestCarriesHarnessAndGateway(t *testing.T) {
 			runnerv1.Harness_HARNESS_OPENCODE, runnerv1.ModelAPI_MODEL_API_OPENAI, false},
 		{"opencode on Anthropic", AgentStep{StepID: "implement", Harness: "opencode"},
 			runnerv1.Harness_HARNESS_OPENCODE, runnerv1.ModelAPI_MODEL_API_ANTHROPIC, false},
+		{"antigravity on Gemini", AgentStep{StepID: "implement", Harness: "antigravity", Model: "gemini-3.8-flash"},
+			runnerv1.Harness_HARNESS_ANTIGRAVITY, runnerv1.ModelAPI_MODEL_API_GEMINI, false},
 		{"unknown model", AgentStep{StepID: "implement", Harness: "opencode", Model: "gone"},
 			runnerv1.Harness_HARNESS_OPENCODE, runnerv1.ModelAPI_MODEL_API_UNSPECIFIED, false},
 	}

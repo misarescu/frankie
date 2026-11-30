@@ -179,11 +179,37 @@ func TestProvidersKindAndName(t *testing.T) {
 			t.Errorf("%s: Validate accepted it", name)
 		}
 	}
-	// No harness speaks the Gemini API yet, so a step using a Gemini model is refused.
+	// Only Antigravity speaks the Gemini API (D168), so Claude Code is refused.
 	if err := harnessCanUse("claude-code", "gemini/gemini-3-pro"); err == nil || !strings.Contains(err.Error(), "cannot use provider") {
 		t.Errorf("harnessCanUse(claude-code, gemini) = %v, want a refusal", err)
 	}
 	if api, ok := ProviderAPI("gemini"); !ok || api != APIGemini {
 		t.Errorf("ProviderAPI(gemini) = %q, %v", api, ok)
+	}
+}
+
+// D168: Antigravity speaks only the Gemini API, which only the gemini
+// provider serves; no other harness reaches that provider.
+func TestGeminiProviderAndAntigravity(t *testing.T) {
+	ps := Providers{{Name: "gemini", Models: []string{"gemini-3.8-flash"}}, {Name: "anthropic", Models: []string{"claude-sonnet-5-5"}}}
+	if err := ps.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := ps.GatewayAPIs()["gemini-3.8-flash"]; got != APIGemini {
+		t.Errorf("gemini-3.8-flash is served with the %q API", got)
+	}
+	const head = "name: w\nversion: 1\nsteps:\n"
+	ok, err := ParseWorkflow([]byte(head + "  - id: a\n    agent: {role: coder, harness: antigravity, model: gemini/gemini-3.8-flash}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckModels(ok, nil, "anthropic/claude-sonnet-5-5", ps); err != nil {
+		t.Errorf("antigravity on gemini: %v", err)
+	}
+	for _, harness := range []string{"claude-code", "opencode", "pi"} {
+		_, err := ParseWorkflow([]byte(head + "  - id: a\n    agent: {role: coder, harness: " + harness + ", model: gemini/gemini-3.8-flash}\n"))
+		if err == nil || !strings.Contains(err.Error(), "cannot use provider \"gemini\"") {
+			t.Errorf("%s on gemini: err = %v", harness, err)
+		}
 	}
 }

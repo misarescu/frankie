@@ -36,6 +36,7 @@ enum Harness {
   HARNESS_OPENCODE = 2;
   HARNESS_PI = 3;
   HARNESS_CODEX = 4;
+  HARNESS_ANTIGRAVITY = 5;
 }
 
 // ModelAPI is the wire protocol the gateway serves a model with natively: the
@@ -44,6 +45,7 @@ enum ModelAPI {
   MODEL_API_UNSPECIFIED = 0;
   MODEL_API_ANTHROPIC = 1; // Anthropic Messages
   MODEL_API_OPENAI = 2; // OpenAI-compatible: chat completions, and Responses for Codex
+  MODEL_API_GEMINI = 3; // Gemini generateContent (the gateway's /v1beta route)
 }
 
 // Gateway is how the session reaches its model: the LLM gateway and the run's

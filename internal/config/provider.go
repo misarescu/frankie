@@ -16,7 +16,7 @@ type API string
 const (
 	APIAnthropic API = "anthropic" // Anthropic Messages
 	APIOpenAI    API = "openai"    // OpenAI-compatible chat completions
-	APIGemini    API = "gemini"    // Gemini generateContent (no harness speaks it yet, D166)
+	APIGemini    API = "gemini"    // Gemini generateContent (Antigravity, D168)
 )
 
 // providerAPIs are the provider kinds a model ref may name, by their LiteLLM

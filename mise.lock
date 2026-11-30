@@ -738,6 +738,50 @@ url = "https://get.helm.sh/helm-v4.3.1-windows-amd64.tar.gz"
 checksum = "sha256:5735a2bd59071b814546c6d0a76f29a8fd3ebe06e3a4791dd2784804ae895f34"
 url = "https://get.helm.sh/helm-v4.3.1-windows-amd64.tar.gz"
 
+[[tools."http:agy"]]
+version = "1.5.20"
+backend = "http:agy"
+specifiers = ["1.5.20"]
+
+[tools."http:agy".options]
+rename_exe = "agy"
+
+[tools."http:agy"."platforms.linux-arm64"]
+checksum = "sha256:561694715657ff8d3e790fd723de0a5e8be624e95f8b839f171cbafdf334ab9b"
+url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/linux-arm/cli_linux_arm64.tar.gz"
+
+[tools."http:agy"."platforms.linux-arm64-musl"]
+checksum = "sha256:561694715657ff8d3e790fd723de0a5e8be624e95f8b839f171cbafdf334ab9b"
+url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/linux-arm/cli_linux_arm64.tar.gz"
+
+[tools."http:agy"."platforms.linux-x64"]
+checksum = "sha256:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb"
+url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/linux-x64/cli_linux_x64.tar.gz"
+
+[tools."http:agy"."platforms.linux-x64-baseline"]
+checksum = "sha256:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb"
+url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/linux-x64/cli_linux_x64.tar.gz"
+
+[tools."http:agy"."platforms.linux-x64-musl"]
+checksum = "sha256:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb"
+url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/linux-x64/cli_linux_x64.tar.gz"
+
+[tools."http:agy"."platforms.linux-x64-musl-baseline"]
+checksum = "sha256:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb"
+url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/linux-x64/cli_linux_x64.tar.gz"
+
+[tools."http:agy"."platforms.macos-arm64"]
+checksum = "sha256:361b26b1425890022e53d38c8ad5744fe769ead87cc1ec81c722f2c8d1ee7d2e"
+url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/darwin-arm/cli_mac_arm64.tar.gz"
+
+[tools."http:agy"."platforms.macos-x64"]
+checksum = "sha256:57f24d7068cf49f023759a3f930cd9aabc40e973b754d300d2a7191bbec1e13a"
+url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/darwin-x64/cli_mac_x64.tar.gz"
+
+[tools."http:agy"."platforms.macos-x64-baseline"]
+checksum = "sha256:57f24d7068cf49f023759a3f930cd9aabc40e973b754d300d2a7191bbec1e13a"
+url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/darwin-x64/cli_mac_x64.tar.gz"
+
 [[tools.kubeconform]]
 version = "0.8.0"
 backend = "aqua:yannh/kubeconform"

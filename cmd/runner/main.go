@@ -17,6 +17,7 @@ import (
 
 	runnerv1 "github.com/misarescu/frankie/gen/frankie/runner/v1"
 	"github.com/misarescu/frankie/internal/runner"
+	"github.com/misarescu/frankie/internal/runner/antigravity"
 	"github.com/misarescu/frankie/internal/runner/claudecode"
 	"github.com/misarescu/frankie/internal/runner/codex"
 	"github.com/misarescu/frankie/internal/runner/keepalive"
@@ -38,6 +39,7 @@ func run() error {
 	opencodeBin := flag.String("opencode-bin", "opencode", "opencode executable")
 	piBin := flag.String("pi-bin", "pi", "pi executable")
 	codexBin := flag.String("codex-bin", "codex", "Codex executable")
+	agyBin := flag.String("agy-bin", "agy", "Antigravity CLI executable")
 	flag.Parse()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -56,6 +58,7 @@ func run() error {
 		runnerv1.Harness_HARNESS_OPENCODE:    &opencode.Harness{Binary: *opencodeBin},
 		runnerv1.Harness_HARNESS_PI:          &pi.Harness{Binary: *piBin},
 		runnerv1.Harness_HARNESS_CODEX:       &codex.Harness{Binary: *codexBin},
+		runnerv1.Harness_HARNESS_ANTIGRAVITY: &antigravity.Harness{Binary: *agyBin},
 	}))
 
 	go func() {

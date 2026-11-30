@@ -350,6 +350,8 @@ func runnerHarness(name string) (runnerv1.Harness, error) {
 		return runnerv1.Harness_HARNESS_PI, nil
 	case "codex":
 		return runnerv1.Harness_HARNESS_CODEX, nil
+	case "antigravity":
+		return runnerv1.Harness_HARNESS_ANTIGRAVITY, nil
 	}
 	return runnerv1.Harness_HARNESS_UNSPECIFIED, fmt.Errorf("harness %q is not supported by the runner", name)
 }
@@ -375,6 +377,8 @@ func modelAPI(api config.API) runnerv1.ModelAPI {
 		return runnerv1.ModelAPI_MODEL_API_ANTHROPIC
 	case config.APIOpenAI:
 		return runnerv1.ModelAPI_MODEL_API_OPENAI
+	case config.APIGemini:
+		return runnerv1.ModelAPI_MODEL_API_GEMINI
 	}
 	return runnerv1.ModelAPI_MODEL_API_UNSPECIFIED
 }

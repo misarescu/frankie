@@ -14,11 +14,12 @@ import (
 )
 
 // Smoke tests against a real model, through OpenRouter in place of the LLM
-// gateway (both serve the OpenAI-compatible API). They spend real usage, so
-// adapters run them only under the smoke build tag (mise run
-// test:smoke-<harness>), and they skip without OPENROUTER_API_KEY.
-// FRANKIE_SMOKE_KEY and FRANKIE_SMOKE_GATEWAY (an API root, without /v1)
-// point them at another OpenAI-compatible endpoint, such as OpenAI itself.
+// gateway (both serve the OpenAI-compatible API), or the provider's own API for
+// a harness that speaks only another one (Adapter.Smoke). They spend real
+// usage, so adapters run them only under the smoke build tag (mise run
+// test:smoke-<harness>), and they skip without the key. For the OpenRouter
+// default, FRANKIE_SMOKE_KEY and FRANKIE_SMOKE_GATEWAY (an API root, without
+// /v1) point them at another OpenAI-compatible endpoint, such as OpenAI itself.
 const (
 	// SmokeGateway is OpenRouter's API root; adapters append /v1 as for the gateway.
 	SmokeGateway = "https://openrouter.ai/api"
@@ -27,18 +28,36 @@ const (
 	smokeWait  = 4 * time.Minute
 )
 
+// SmokeTarget is the real model a smoke test calls, for a harness that cannot
+// use OpenRouter: the API it speaks, the endpoint serving it, the environment
+// variable with the key and the model.
+type SmokeTarget struct {
+	KeyEnv  string
+	Gateway string
+	API     runner.ModelAPI
+	Model   string // FRANKIE_SMOKE_MODEL overrides it
+}
+
+// openRouterTarget is the smoke test's default model.
+var openRouterTarget = SmokeTarget{KeyEnv: "OPENROUTER_API_KEY", Gateway: SmokeGateway, API: runner.ModelAPIOpenAI, Model: SmokeModel}
+
 // RunSmoke checks an adapter against a real model: the model calls the shell
 // tool, and a message sent while a command runs changes what the session
 // does (docs/spec/10, M4: "a steer message changes the behavior of a running
 // session in each").
 func RunSmoke(t *testing.T, a Adapter) {
-	key := cmp.Or(os.Getenv("FRANKIE_SMOKE_KEY"), os.Getenv("OPENROUTER_API_KEY"))
-	if key == "" {
-		t.Skip("neither OPENROUTER_API_KEY nor FRANKIE_SMOKE_KEY is set")
+	target := cmp.Or(a.Smoke, &openRouterTarget)
+	key := os.Getenv(target.KeyEnv)
+	gateway := target.Gateway
+	if a.Smoke == nil {
+		key = cmp.Or(os.Getenv("FRANKIE_SMOKE_KEY"), key)
+		gateway = cmp.Or(os.Getenv("FRANKIE_SMOKE_GATEWAY"), gateway)
 	}
-	gateway := cmp.Or(os.Getenv("FRANKIE_SMOKE_GATEWAY"), SmokeGateway)
+	if key == "" {
+		t.Skip(target.KeyEnv + " not set")
+	}
 	bin := Binary(t, a.Binary)
-	model := cmp.Or(os.Getenv("FRANKIE_SMOKE_MODEL"), SmokeModel)
+	model := cmp.Or(os.Getenv("FRANKIE_SMOKE_MODEL"), target.Model)
 	start := func(t *testing.T) (*session, string) {
 		t.Helper()
 		env := HomeEnv(t)
@@ -50,7 +69,7 @@ func RunSmoke(t *testing.T, a Adapter) {
 		s, err := a.New(t, bin).Start(t.Context(), runner.SessionConfig{
 			Workdir: work, Model: model, Env: env,
 			SystemPrompt: "You are a test agent. Do exactly what you are asked, using your shell tool for commands. Be brief.",
-			Gateway:      runner.Gateway{BaseURL: gateway, APIKey: key, API: runner.ModelAPIOpenAI},
+			Gateway:      runner.Gateway{BaseURL: gateway, APIKey: key, API: target.API},
 		}, rec.Emit)
 		if err != nil {
 			t.Fatal(err)

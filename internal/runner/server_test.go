@@ -472,6 +472,7 @@ func TestGatewayConfig(t *testing.T) {
 		{nil, Gateway{}},
 		{&runnerv1.Gateway{BaseUrl: "http://gw:4000", ApiKey: "sk", Api: runnerv1.ModelAPI_MODEL_API_ANTHROPIC}, Gateway{BaseURL: "http://gw:4000", APIKey: "sk", API: ModelAPIAnthropic}},
 		{&runnerv1.Gateway{BaseUrl: "http://gw", Api: runnerv1.ModelAPI_MODEL_API_OPENAI}, Gateway{BaseURL: "http://gw", API: ModelAPIOpenAI}},
+		{&runnerv1.Gateway{BaseUrl: "http://gw", Api: runnerv1.ModelAPI_MODEL_API_GEMINI}, Gateway{BaseURL: "http://gw", API: ModelAPIGemini}},
 		{&runnerv1.Gateway{BaseUrl: "http://gw"}, Gateway{BaseURL: "http://gw"}},
 	}
 	for _, tt := range tests {

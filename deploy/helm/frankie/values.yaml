@@ -234,13 +234,22 @@ postgres:
 llmGateway:
   port: 4000
   image: ghcr.io/berriai/litellm-non_root:v1.106.6
-  # Provider profiles (docs/spec/04, D48). A step's model ref <name>/<model>
-  # is routed to the LiteLLM provider <name>, which must be one the control
-  # plane knows (anthropic, openai, openrouter), for one of its models. The
-  # gateway serves each model under its id without the provider, so ids are
-  # unique across providers. secret: a Secret with key "api-key" holding the
-  # provider's key; optional until created, never mounted in agent pods.
-  # Optional per provider: apiBase (base URL), rpm and tpm (limits per model).
+  # Provider SEEDS (docs/spec/04, D48, D166). Model providers and their API
+  # keys are set in the web UI (Settings > Providers) and live in Postgres, the
+  # keys sealed with FRANKIE_CREDENTIALS_KEY; the control plane registers their
+  # models with the gateway, which stores them in its own database. This list
+  # only seeds an empty deployment: the control plane inserts each provider once
+  # (bootstrap marker "helm_providers"), so one removed or edited in the UI never
+  # comes back, and a deployment that lists none boots with none. Nothing here
+  # reaches the gateway's config, and the gateway mounts no provider key.
+  # name: the provider kind, as a model ref <name>/<model> spells it (anthropic,
+  # openai, openrouter, gemini). The gateway serves each model under its id
+  # without the provider, so ids are unique across providers. secret: a Secret
+  # with key "api-key" whose value seeds the provider's key; optional, read by
+  # the control plane only, never mounted in agent pods. Add the key in the UI
+  # instead and the Secret can stay absent.
+  # Optional per provider: apiBase (base URL; a preview sets the production
+  # gateway, D131, D133), rpm and tpm (limits per model).
   # A model is its id, or {id, inputUSDPerMTok, outputUSDPerMTok} giving the
   # prices LiteLLM needs for models its own table lacks: without a price a
   # model's spend is zero and budgets never apply to it (D53).

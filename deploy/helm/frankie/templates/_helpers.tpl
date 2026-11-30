@@ -42,13 +42,29 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- range .Values.controlPlane.repos -}}
 {{- $repos = append $repos (dict "name" (required "controlPlane.repos[].name is required" .name) "upstream" (required "controlPlane.repos[].upstream is required" .upstream) "keyPrefix" (required "controlPlane.repos[].keyPrefix is required" .keyPrefix) "baseBranch" (default "main" .baseBranch)) -}}
 {{- end -}}
+{{- /* llmGateway.providers seed the model providers once (D166): the control plane
+       inserts them, with the key from each provider's Secret when it exists,
+       and the web UI owns them afterwards. Model ids are unique across providers. */ -}}
 {{- $providers := list -}}
-{{- range .Values.llmGateway.providers -}}
-{{- $ids := list -}}
-{{- range .models -}}
-{{- if kindIs "map" . }}{{ $ids = append $ids .id }}{{ else }}{{ $ids = append $ids . }}{{ end -}}
+{{- $served := dict -}}
+{{- range $p := .Values.llmGateway.providers -}}
+{{- $models := list -}}
+{{- range $m := $p.models -}}
+{{- $id := $m -}}
+{{- $entry := dict -}}
+{{- if kindIs "map" $m -}}
+{{- $id = required "llmGateway.providers[].models[].id is required" $m.id -}}
+{{- $_ := set $entry "inputUSDPerMTok" (required "llmGateway.providers[].models[].inputUSDPerMTok is required" $m.inputUSDPerMTok) -}}
+{{- $_ := set $entry "outputUSDPerMTok" (required "llmGateway.providers[].models[].outputUSDPerMTok is required" $m.outputUSDPerMTok) -}}
 {{- end -}}
-{{- $providers = append $providers (dict "name" .name "models" $ids) -}}
+{{- if hasKey $served $id -}}
+{{- fail (printf "llmGateway.providers: model %q is served by both %s and %s; model ids must be unique" $id (get $served $id) $p.name) -}}
+{{- end -}}
+{{- $_ := set $served $id $p.name -}}
+{{- $_ := set $entry "id" $id -}}
+{{- $models = append $models $entry -}}
+{{- end -}}
+{{- $providers = append $providers (dict "name" $p.name "kind" $p.name "apiBase" (toString (default "" $p.apiBase)) "rpm" $p.rpm "tpm" $p.tpm "keyEnv" (include "frankie.providerSeedKeyEnv" $p.name) "models" $models) -}}
 {{- end -}}
 {{- $tc := .Values.toolchains -}}
 {{- $gate := .Values.controlPlane.gate -}}
@@ -131,9 +147,9 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- toPrettyJson $cfg -}}
 {{- end -}}
 
-{{/* Environment variable holding a provider's API key in the LLM gateway, e.g. OPENROUTER_API_KEY. */}}
-{{- define "frankie.providerKeyEnv" -}}
-{{- printf "%s_API_KEY" (. | replace "-" "_" | upper) -}}
+{{/* Environment variable of the control plane holding a seeded provider's API key, e.g. FRANKIE_PROVIDER_KEY_OPENROUTER. */}}
+{{- define "frankie.providerSeedKeyEnv" -}}
+{{- printf "FRANKIE_PROVIDER_KEY_%s" (. | replace "-" "_" | upper) -}}
 {{- end -}}
 
 {{/* Prisma settings for LiteLLM: no update check, a writable home for its cache. */}}

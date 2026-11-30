@@ -1,5 +1,6 @@
-# LLM gateway (LiteLLM): holds the real provider key; agents get per-run virtual
-# keys with budgets (invariant 1, FR-SB-4).
+# LLM gateway (LiteLLM): holds the real provider keys, in its own database, put
+# there by the control plane from the providers set in the web UI (D166); agents
+# get per-run virtual keys with budgets (invariant 1, FR-SB-4).
 {{- $name := printf "%s-llm-gateway" (include "frankie.fullname" .) }}
 {{- $pg := printf "%s-postgres" (include "frankie.fullname" .) }}
 {{- $master := printf "sk-%s" (randAlphaNum 40) }}
@@ -26,42 +27,13 @@ metadata:
   labels:
     {{- include "frankie.labels" . | nindent 4 }}
 data:
+  # No model_list: the models live in the gateway's own database, which the
+  # control plane keeps equal to the providers set in the web UI (D166).
   config.yaml: |
-    model_list:
-    {{- $served := dict }}
-    {{- range $p := .Values.llmGateway.providers }}
-    {{- range $m := $p.models }}
-    {{- $id := $m }}
-    {{- if kindIs "map" $m }}{{ $id = required "llmGateway.providers[].models[].id is required" $m.id }}{{ end }}
-    {{- if hasKey $served $id }}
-    {{- fail (printf "llmGateway.providers: model %q is served by both %s and %s; model ids must be unique" $id (get $served $id) $p.name) }}
-    {{- end }}
-    {{- $_ := set $served $id $p.name }}
-      - model_name: {{ $id | quote }}
-        litellm_params:
-          model: {{ printf "%s/%s" $p.name $id | quote }}
-          api_key: os.environ/{{ include "frankie.providerKeyEnv" $p.name }}
-          {{- with $p.apiBase }}
-          api_base: {{ . | quote }}
-          {{- end }}
-          {{- with $p.rpm }}
-          rpm: {{ . }}
-          {{- end }}
-          {{- with $p.tpm }}
-          tpm: {{ . }}
-          {{- end }}
-        {{- if kindIs "map" $m }}
-        # Prices for a model LiteLLM's own table does not know; without them
-        # its spend is zero and budgets never apply (D53).
-        model_info:
-          input_cost_per_token: {{ divf (required "llmGateway.providers[].models[].inputUSDPerMTok is required" $m.inputUSDPerMTok) 1000000 }}
-          output_cost_per_token: {{ divf (required "llmGateway.providers[].models[].outputUSDPerMTok is required" $m.outputUSDPerMTok) 1000000 }}
-        {{- end }}
-    {{- end }}
-    {{- end }}
     general_settings:
       master_key: os.environ/LITELLM_MASTER_KEY
       database_url: os.environ/DATABASE_URL
+      store_model_in_db: true
       # Spend reaches the database within seconds, for the control plane's
       # per-step cost records (D53).
       proxy_batch_write_at: {{ .Values.llmGateway.spendWriteSeconds }}
@@ -86,7 +58,7 @@ spec:
       labels:
         {{- include "frankie.componentLabels" (list . "llm-gateway") | nindent 8 }}
       annotations:
-        checksum/config: {{ .Values.llmGateway.providers | toJson | sha256sum }}
+        checksum/config: {{ .Values.llmGateway.spendWriteSeconds | toString | sha256sum }}
         {{- with .Values.platform.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -111,11 +83,6 @@ spec:
             - name: LITELLM_MASTER_KEY
               valueFrom:
                 secretKeyRef: { name: {{ $name }}, key: master-key }
-            {{- range .Values.llmGateway.providers }}
-            - name: {{ include "frankie.providerKeyEnv" .name }}
-              valueFrom:
-                secretKeyRef: { name: {{ required "llmGateway.providers[].secret is required" .secret }}, key: api-key, optional: true }
-            {{- end }}
             {{- include "frankie.llmGatewayPrismaEnv" . | nindent 12 }}
             # Migrations run in the migration Job, never at boot (slow, CPU-heavy).
             - name: DISABLE_SCHEMA_UPDATE

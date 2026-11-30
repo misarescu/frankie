@@ -98,7 +98,7 @@ What differs per preview comes from the GitOps repository's ResourceSet:
 - the registry's NodePort;
 - the repo and intake label (D132);
 - scheduling on the agent pool;
-- the provider, which is the production gateway (`llmGateway.providers[].apiBase`, with `llmGateway.egressTo` to reach it);
+- the provider, which is the production gateway (`llmGateway.providers[].apiBase`, which seeds the preview's provider table once, D166, with `llmGateway.egressTo` to reach it);
 - the secrets.
 
 The production factory admits the previews' gateways with `llmGateway.ingressFrom` (D133), and its verification pods reach the previews' APIs through an `agents.verify.stageEgress` entry with `namespaceLabels` (D136). `deploy/helm/chart_test.go` renders a preview beside production and checks that the two share no object or NodePort, and that the preview creates nothing cluster-scoped but its own namespaces.

@@ -203,6 +203,12 @@ spec:
             - name: FRANKIE_GITHUB_TOKEN
               valueFrom:
                 secretKeyRef: { name: {{ .Values.controlPlane.githubSecret }}, key: token, optional: true }
+            {{- /* Seeds only (D166): each provider's key, once its Secret exists. */}}
+            {{- range .Values.llmGateway.providers }}
+            - name: {{ include "frankie.providerSeedKeyEnv" .name }}
+              valueFrom:
+                secretKeyRef: { name: {{ required "llmGateway.providers[].secret is required" .secret }}, key: api-key, optional: true }
+            {{- end }}
             - name: FRANKIE_GATEWAY_MASTER_KEY
               valueFrom:
                 secretKeyRef: { name: {{ printf "%s-llm-gateway" (include "frankie.fullname" .) }}, key: master-key }

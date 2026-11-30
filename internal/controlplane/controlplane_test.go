@@ -2,16 +2,21 @@ package controlplane
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/misarescu/frankie/internal/providers"
 	"github.com/misarescu/frankie/internal/store/storetest"
 )
 
@@ -214,6 +219,105 @@ func TestRunSeedsHelmReposOnceAndSurvivesRestart(t *testing.T) {
 	if err := conn.QueryRow(t.Context(), `SELECT count(*) FROM repositories WHERE full_name = 'misarescu/frankie'`).Scan(&repoCount); err != nil || repoCount != 1 {
 		t.Fatalf("repo count after removing Helm repos = %d, %v; want 1", repoCount, err)
 	}
+}
+
+// liteLLMModels is a gateway that keeps the models posted to it, as LiteLLM
+// does with store_model_in_db.
+type liteLLMModels struct {
+	mu     sync.Mutex
+	models map[string]map[string]any
+}
+
+func (g *liteLLMModels) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var body map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	id := ""
+	if mi, ok := body["model_info"].(map[string]any); ok {
+		id, _ = mi["id"].(string)
+	}
+	switch r.URL.Path {
+	case "/model/info":
+		data := []map[string]any{}
+		for id, m := range g.models {
+			data = append(data, map[string]any{"model_name": m["model_name"], "model_info": map[string]any{"id": id}})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	case "/model/new":
+		g.models[id] = body
+		_, _ = w.Write([]byte(`{}`))
+	default:
+		_, _ = w.Write([]byte(`{}`))
+	}
+}
+
+func (g *liteLLMModels) names() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var out []string
+	for _, m := range g.models {
+		out = append(out, m["model_name"].(string)+"="+m["litellm_params"].(map[string]any)["api_key"].(string))
+	}
+	slices.Sort(out)
+	return out
+}
+
+// M14, D166: llmGateway.providers seed the table once with the key their Secret
+// holds; the control plane registers the models with the gateway at boot, and
+// again with a gateway that lost its database, with no provider in the config.
+func TestRunSeedsProvidersOnceAndRegistersThem(t *testing.T) {
+	dbURL := storetest.DatabaseURL(t)
+	gw := &liteLLMModels{models: map[string]map[string]any{}}
+	gwSrv := httptest.NewServer(gw)
+	defer gwSrv.Close()
+	cfg := Config{
+		DatabaseURL:      dbURL,
+		GitProxyKey:      []byte("0123456789abcdef0123456789abcdef"),
+		CredentialsKey:   []byte("fedcba9876543210fedcba9876543210"),
+		GatewayAdminURL:  gwSrv.URL,
+		GatewayMasterKey: "sk-master",
+		ProviderSeeds: []providers.Seed{{Name: "anthropic", Kind: "anthropic", Key: "sk-ant-seed",
+			Models: []providers.SeedModel{{ID: "claude-sonnet-5-5"}}}},
+	}
+	boot := func(c Config) (stop func()) {
+		apiLis, gitLis := listen(t), listen(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			done <- Run(ctx, c, Listeners{API: apiLis, GitProxy: gitLis}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		}()
+		return func() {
+			cancel()
+			if err := <-done; err != nil {
+				t.Errorf("Run after cancel: %v", err)
+			}
+		}
+	}
+	waitFor := func(want []string) {
+		t.Helper()
+		deadline := time.Now().Add(30 * time.Second)
+		for !slices.Equal(gw.names(), want) {
+			if time.Now().After(deadline) {
+				t.Fatalf("gateway models = %v, want %v", gw.names(), want)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+
+	stop := boot(cfg)
+	waitFor([]string{"claude-sonnet-5-5=sk-ant-seed"})
+	stop()
+
+	// The gateway's database is lost and the Helm values no longer list the
+	// provider: the table still has it, and the next boot registers it again.
+	gw.mu.Lock()
+	gw.models = map[string]map[string]any{}
+	gw.mu.Unlock()
+	cfg.ProviderSeeds = nil
+	stop = boot(cfg)
+	waitFor([]string{"claude-sonnet-5-5=sk-ant-seed"})
+	stop()
 }
 
 func TestSeedReposRejectsNonHTTPUpstream(t *testing.T) {

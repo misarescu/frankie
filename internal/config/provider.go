@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -15,41 +16,58 @@ type API string
 const (
 	APIAnthropic API = "anthropic" // Anthropic Messages
 	APIOpenAI    API = "openai"    // OpenAI-compatible chat completions
+	APIGemini    API = "gemini"    // Gemini generateContent (no harness speaks it yet, D166)
 )
 
-// providerAPIs are the providers a model ref may name, by their LiteLLM
+// providerAPIs are the provider kinds a model ref may name, by their LiteLLM
 // provider name, and the API each natively serves. A harness may use a
 // provider only if it speaks that API, so the gateway never translates.
 var providerAPIs = map[string]API{
 	"anthropic":  APIAnthropic,
 	"openai":     APIOpenAI,
 	"openrouter": APIOpenAI,
+	"gemini":     APIGemini,
 }
 
-// Provider is a provider profile (docs/spec/04): a provider the platform's LLM
-// gateway routes to, and the model ids it serves there. The credentials,
-// base URL and limits live in the gateway's configuration, never here.
+// ProviderKinds are the kinds of provider an administrator can add, sorted.
+func ProviderKinds() []string { return knownProviders() }
+
+// ProviderAPI is the API a provider kind serves; false for an unknown kind.
+func ProviderAPI(kind string) (API, bool) {
+	api, ok := providerAPIs[kind]
+	return api, ok
+}
+
+// Provider is a provider profile (docs/spec/04, D166): a provider the
+// platform's LLM gateway routes to, and the model ids it serves there. The
+// credentials, base URL and limits live in Postgres and the gateway, never
+// here. A model ref names the provider's Kind, which model ids make
+// unambiguous because they are unique across providers (D48).
 type Provider struct {
-	Name   string   `json:"name"`
+	Name   string   `json:"name"` // unique in the deployment
+	Kind   string   `json:"kind"` // a key of providerAPIs
 	Models []string `json:"models"`
 }
 
 // Providers are the provider profiles of a deployment.
 type Providers []Provider
 
-// Validate checks every provider is known and unique and serves at least one
-// model, and that no model id is served twice: the gateway serves a model
-// under its id without the provider, so ids must be unique across providers.
+// Validate checks every provider has a known kind and a unique name and serves
+// at least one model, and that no model id is served twice: the gateway serves
+// a model under its id without the provider, so ids must be unique across
+// providers.
 func (ps Providers) Validate() error {
 	var errs []error
 	seenProvider := map[string]bool{}
 	seenModel := map[string]string{}
 	for i, p := range ps {
 		path := fmt.Sprintf("providers[%d]", i)
-		if _, ok := providerAPIs[p.Name]; !ok {
-			errs = append(errs, fmt.Errorf("%s.name: unknown provider %q (known: %s)", path, p.Name, strings.Join(knownProviders(), ", ")))
+		if _, ok := providerAPIs[p.Kind]; !ok {
+			errs = append(errs, fmt.Errorf("%s.kind: unknown provider %q (known: %s)", path, p.Kind, strings.Join(knownProviders(), ", ")))
 		}
-		if seenProvider[p.Name] {
+		if strings.TrimSpace(p.Name) == "" {
+			errs = append(errs, fmt.Errorf("%s.name: a provider needs a name", path))
+		} else if seenProvider[p.Name] {
 			errs = append(errs, fmt.Errorf("%s.name: provider %q listed twice", path, p.Name))
 		}
 		seenProvider[p.Name] = true
@@ -57,7 +75,7 @@ func (ps Providers) Validate() error {
 			errs = append(errs, fmt.Errorf("%s.models: a provider serves at least one model", path))
 		}
 		for j, m := range p.Models {
-			if !modelRefRE.MatchString(p.Name + "/" + m) {
+			if !modelRefRE.MatchString(p.Kind + "/" + m) {
 				errs = append(errs, fmt.Errorf("%s.models[%d]: %q is not a model id", path, j, m))
 			}
 			if other, dup := seenModel[m]; dup {
@@ -71,12 +89,11 @@ func (ps Providers) Validate() error {
 
 // Serves reports whether a provider profile serves the model ref.
 func (ps Providers) Serves(ref string) bool {
-	provider, model, ok := strings.Cut(ref, "/")
+	kind, model, ok := strings.Cut(ref, "/")
 	if !ok {
 		return false
 	}
-	i := slices.IndexFunc(ps, func(p Provider) bool { return p.Name == provider })
-	return i >= 0 && slices.Contains(ps[i].Models, model)
+	return slices.ContainsFunc(ps, func(p Provider) bool { return p.Kind == kind && slices.Contains(p.Models, model) })
 }
 
 // GatewayAPIs maps every served model, by the name the gateway serves it
@@ -85,7 +102,46 @@ func (ps Providers) GatewayAPIs() map[string]API {
 	out := map[string]API{}
 	for _, p := range ps {
 		for _, m := range p.Models {
-			out[m] = providerAPIs[p.Name]
+			out[m] = providerAPIs[p.Kind]
+		}
+	}
+	return out
+}
+
+// ValidModelRef reports whether ref is <kind>/<model id> of a known provider kind.
+func ValidModelRef(ref string) bool {
+	kind, _, _ := strings.Cut(ref, "/")
+	_, known := providerAPIs[kind]
+	return known && modelRefRE.MatchString(ref)
+}
+
+// ProviderSource yields the providers a run may use at the moment it starts.
+// They come from Postgres (D166), so one added in the UI serves the next step.
+type ProviderSource interface {
+	Providers(ctx context.Context) (Providers, error)
+}
+
+// StaticProviders is a fixed set of providers, for tests.
+type StaticProviders Providers
+
+// Providers implements ProviderSource.
+func (s StaticProviders) Providers(context.Context) (Providers, error) { return Providers(s), nil }
+
+// ServedModel is one model a deployment serves.
+type ServedModel struct {
+	Ref      string `json:"ref"`      // <kind>/<model id>, what a workflow or role names
+	Model    string `json:"model"`    // the id the gateway serves it under
+	Provider string `json:"provider"` // the serving provider's name
+	Kind     string `json:"kind"`
+	API      API    `json:"api"` // what the provider serves, so what a harness must speak
+}
+
+// Models lists every served model, in provider then model order.
+func (ps Providers) Models() []ServedModel {
+	var out []ServedModel
+	for _, p := range ps {
+		for _, m := range p.Models {
+			out = append(out, ServedModel{Ref: p.Kind + "/" + m, Model: m, Provider: p.Name, Kind: p.Kind, API: providerAPIs[p.Kind]})
 		}
 	}
 	return out
@@ -157,7 +213,7 @@ func (ps Providers) describe() string {
 	}
 	parts := make([]string, len(ps))
 	for i, p := range ps {
-		parts[i] = p.Name + ": " + strings.Join(p.Models, ", ")
+		parts[i] = p.Kind + ": " + strings.Join(p.Models, ", ")
 	}
 	return strings.Join(parts, "; ")
 }

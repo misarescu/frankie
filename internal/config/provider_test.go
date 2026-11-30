@@ -6,8 +6,8 @@ import (
 )
 
 var testProviders = Providers{
-	{Name: "anthropic", Models: []string{"claude-sonnet-5-5", "claude-opus-5-5"}},
-	{Name: "openrouter", Models: []string{"openai/gpt-5.6-terra", "moonshotai/kimi-k2.7-code"}},
+	{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5", "claude-opus-5-5"}},
+	{Name: "openrouter", Kind: "openrouter", Models: []string{"openai/gpt-5.6-terra", "moonshotai/kimi-k2.7-code"}},
 }
 
 func TestProvidersValidate(t *testing.T) {
@@ -22,12 +22,12 @@ func TestProvidersValidate(t *testing.T) {
 		ps   Providers
 		want string
 	}{
-		{"unknown provider", Providers{{Name: "acme", Models: []string{"fast"}}}, `unknown provider "acme"`},
-		{"provider twice", Providers{{Name: "anthropic", Models: []string{"a"}}, {Name: "anthropic", Models: []string{"b"}}}, `"anthropic" listed twice`},
+		{"unknown provider", Providers{{Name: "acme", Kind: "acme", Models: []string{"fast"}}}, `unknown provider "acme"`},
+		{"provider twice", Providers{{Name: "anthropic", Kind: "anthropic", Models: []string{"a"}}, {Name: "anthropic", Kind: "anthropic", Models: []string{"b"}}}, `"anthropic" listed twice`},
 		{"no models", Providers{{Name: "anthropic"}}, "at least one model"},
-		{"bad model id", Providers{{Name: "openrouter", Models: []string{"openai/"}}}, `"openai/" is not a model id`},
-		{"model id with a space", Providers{{Name: "anthropic", Models: []string{"claude sonnet"}}}, "is not a model id"},
-		{"same id from two providers", Providers{{Name: "openai", Models: []string{"gpt-x"}}, {Name: "openrouter", Models: []string{"gpt-x"}}}, `model "gpt-x" is also served by openai`},
+		{"bad model id", Providers{{Name: "openrouter", Kind: "openrouter", Models: []string{"openai/"}}}, `"openai/" is not a model id`},
+		{"model id with a space", Providers{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude sonnet"}}}, "is not a model id"},
+		{"same id from two providers", Providers{{Name: "openai", Kind: "openai", Models: []string{"gpt-x"}}, {Name: "openrouter", Kind: "openrouter", Models: []string{"gpt-x"}}}, `model "gpt-x" is also served by openai`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -137,4 +137,53 @@ func TestCheckModels(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	})
+}
+
+// D166: a provider has a name apart from its kind, so two Anthropic accounts
+// can coexist; a model ref names the kind and model ids stay unique.
+func TestProvidersKindAndName(t *testing.T) {
+	ps := Providers{
+		{Name: "anthropic-work", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}},
+		{Name: "anthropic-home", Kind: "anthropic", Models: []string{"claude-opus-5-5"}},
+		{Name: "google", Kind: "gemini", Models: []string{"gemini-3-pro"}},
+	}
+	if err := ps.Validate(); err != nil {
+		t.Fatalf("two providers of one kind: %v", err)
+	}
+	if !ps.Serves("anthropic/claude-opus-5-5") || !ps.Serves("gemini/gemini-3-pro") || ps.Serves("gemini/claude-opus-5-5") {
+		t.Errorf("Serves by kind is wrong")
+	}
+	if got := ps.GatewayAPIs()["gemini-3-pro"]; got != APIGemini {
+		t.Errorf("gemini model API = %q, want %q", got, APIGemini)
+	}
+	want := []ServedModel{
+		{Ref: "anthropic/claude-sonnet-5-5", Model: "claude-sonnet-5-5", Provider: "anthropic-work", Kind: "anthropic", API: APIAnthropic},
+		{Ref: "anthropic/claude-opus-5-5", Model: "claude-opus-5-5", Provider: "anthropic-home", Kind: "anthropic", API: APIAnthropic},
+		{Ref: "gemini/gemini-3-pro", Model: "gemini-3-pro", Provider: "google", Kind: "gemini", API: APIGemini},
+	}
+	got := ps.Models()
+	if len(got) != len(want) {
+		t.Fatalf("Models() = %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("Models()[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	for name, bad := range map[string]Providers{
+		"same name twice": {{Name: "a", Kind: "anthropic", Models: []string{"x"}}, {Name: "a", Kind: "openai", Models: []string{"y"}}},
+		"no name":         {{Kind: "anthropic", Models: []string{"x"}}},
+		"unknown kind":    {{Name: "a", Kind: "cohere", Models: []string{"x"}}},
+	} {
+		if err := bad.Validate(); err == nil {
+			t.Errorf("%s: Validate accepted it", name)
+		}
+	}
+	// No harness speaks the Gemini API yet, so a step using a Gemini model is refused.
+	if err := harnessCanUse("claude-code", "gemini/gemini-3-pro"); err == nil || !strings.Contains(err.Error(), "cannot use provider") {
+		t.Errorf("harnessCanUse(claude-code, gemini) = %v, want a refusal", err)
+	}
+	if api, ok := ProviderAPI("gemini"); !ok || api != APIGemini {
+		t.Errorf("ProviderAPI(gemini) = %q, %v", api, ok)
+	}
 }

@@ -48,8 +48,9 @@ egressProxy:
     # D80), not here: Goodreads-Clone declares nodejs.org for Node from mise.
 
 llmGateway:
-  # Anthropic plus OpenRouter (M4: one workflow uses two providers). Create
-  # Secret frankie-openrouter with key api-key to enable OpenRouter.
+  # Anthropic plus OpenRouter (M4: one workflow uses two providers). These seed
+  # the provider table once (D166); add or change providers and keys in the web
+  # UI. Secret frankie-openrouter with key api-key seeds OpenRouter's key.
   providers:
     - name: anthropic
       secret: frankie-anthropic

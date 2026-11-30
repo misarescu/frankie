@@ -112,7 +112,11 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 		if err != nil {
 			return SessionResult{}, err
 		}
-		_, err = runner.Start(rctx, a.startRequest(in, run, set, harness, start, token, vkey))
+		api, err := a.apiOfModel(ctx, set.model)
+		if err != nil {
+			return SessionResult{}, err
+		}
+		_, err = runner.Start(rctx, a.startRequest(in, run, set, harness, api, start, token, vkey))
 		if ended := podEndedCause(rctx); ended != nil {
 			return lostRunner(ended), nil
 		}
@@ -278,7 +282,7 @@ func (a *Activities) sessionGrant(in IssueRunInput, run StartRunResult, set sess
 
 // startRequest is the runner's Start for the session. Credentials travel only
 // here, over gRPC, never in the pod spec or the workflow history.
-func (a *Activities) startRequest(in IssueRunInput, run StartRunResult, set sessionSettings, harness runnerv1.Harness, start StartPoint, token, vkey string) *runnerv1.StartRequest {
+func (a *Activities) startRequest(in IssueRunInput, run StartRunResult, set sessionSettings, harness runnerv1.Harness, api config.API, start StartPoint, token, vkey string) *runnerv1.StartRequest {
 	var env map[string]string
 	if harness == runnerv1.Harness_HARNESS_CLAUDE_CODE {
 		// Runners older than StartRequest.gateway read these; drop them once
@@ -295,7 +299,7 @@ func (a *Activities) startRequest(in IssueRunInput, run StartRunResult, set sess
 		StepRunId: run.StepRunID, Harness: harness, Model: set.model,
 		SystemPrompt: set.systemPrompt,
 		Env:          env,
-		Gateway:      &runnerv1.Gateway{BaseUrl: a.Agent.GatewayURL, ApiKey: vkey, Api: modelAPI(a.Agent.ModelAPIs[set.model])},
+		Gateway:      &runnerv1.Gateway{BaseUrl: a.Agent.GatewayURL, ApiKey: vkey, Api: modelAPI(api)},
 		Timeout:      durationpb.New(set.timeout),
 		IdleTimeout:  durationpb.New(a.Agent.IdleTimeout),
 		Workspace: &runnerv1.Workspace{
@@ -348,6 +352,20 @@ func runnerHarness(name string) (runnerv1.Harness, error) {
 		return runnerv1.Harness_HARNESS_CODEX, nil
 	}
 	return runnerv1.Harness_HARNESS_UNSPECIFIED, fmt.Errorf("harness %q is not supported by the runner", name)
+}
+
+// apiOfModel is the API the gateway serves a model with, from the providers as
+// they are now (D166, D48): a provider added in the UI serves the next step. A
+// model no provider serves has none, which leaves the choice to the harness.
+func (a *Activities) apiOfModel(ctx context.Context, model string) (config.API, error) {
+	if a.Providers == nil {
+		return "", nil
+	}
+	ps, err := a.Providers.Providers(ctx)
+	if err != nil {
+		return "", fmt.Errorf("read model providers: %w", err)
+	}
+	return ps.GatewayAPIs()[model], nil
 }
 
 // modelAPI is the runner's model API; unknown models leave it to the harness's default.

@@ -11,13 +11,16 @@ import (
 )
 
 func TestLoadConfigFile(t *testing.T) {
+	t.Setenv("FRANKIE_TEST_ANTHROPIC_KEY", "sk-ant-seed")
 	path := filepath.Join(t.TempDir(), "c.json")
 	err := os.WriteFile(path, []byte(`{
 	  "repos": [{"name": "misarescu/Goodreads-Clone", "upstream": "https://github.com/misarescu/Goodreads-Clone.git", "keyPrefix": "gc"}],
 	  "intakeLabel": "factory", "pollInterval": "30s", "maxConcurrentIssues": 2,
 	  "temporal": {"address": "frankie-temporal:7233", "namespace": "frankie"},
 	  "gatewayAdminURL": "http://frankie-llm-gateway:4000",
-	  "providers": [{"name": "anthropic", "models": ["claude-sonnet-5-5"]}, {"name": "openrouter", "models": ["openai/gpt-5.6-terra"]}],
+	  "providers": [{"name": "anthropic", "kind": "anthropic", "keyEnv": "FRANKIE_TEST_ANTHROPIC_KEY", "models": [{"id": "claude-sonnet-5-5"}]},
+	                {"name": "openrouter", "kind": "openrouter", "apiBase": "https://openrouter.ai/api/v1", "rpm": 60, "keyEnv": "FRANKIE_TEST_NO_SUCH_KEY",
+	                 "models": [{"id": "openai/gpt-5.6-terra", "inputUSDPerMTok": 2, "outputUSDPerMTok": 12}]}],
 	  "agent": {"namespace": "frankie-agents", "runnerImage": "img", "cpu": "2", "memory": "3Gi", "workspaceSize": "10Gi",
 	            "podDeadline": "2h", "sessionTimeout": "2h", "idleTimeout": "20m", "model": "anthropic/claude-sonnet-5-5", "budgetUSD": 2}
 	}`), 0o600)
@@ -43,9 +46,38 @@ func TestLoadConfigFile(t *testing.T) {
 		t.Errorf("cfg = %+v", cfg)
 	}
 	// The agent's key is granted the model under its gateway name; runs are
-	// checked against the ref and the providers.
-	if a.Model != "claude-sonnet-5-5" || cfg.Models.Default != "anthropic/claude-sonnet-5-5" || !cfg.Models.Providers.Serves("openrouter/openai/gpt-5.6-terra") {
+	// checked against the ref and the providers read when they start.
+	if a.Model != "claude-sonnet-5-5" || cfg.Models.Default != "anthropic/claude-sonnet-5-5" {
 		t.Errorf("model = %q, models = %+v", a.Model, cfg.Models)
+	}
+	// M14, D166: llmGateway.providers only seed the table. A key comes from the
+	// variable the chart names when its Secret exists, and is empty when not.
+	if len(cfg.ProviderSeeds) != 2 {
+		t.Fatalf("seeds = %+v", cfg.ProviderSeeds)
+	}
+	anth, or := cfg.ProviderSeeds[0], cfg.ProviderSeeds[1]
+	if anth.Key != "sk-ant-seed" || anth.Kind != "anthropic" || or.Key != "" || or.APIBase != "https://openrouter.ai/api/v1" || *or.RPM != 60 ||
+		or.Models[0].ID != "openai/gpt-5.6-terra" || *or.Models[0].InputUSDPerMTok != 2 || *or.Models[0].OutputUSDPerMTok != 12 {
+		t.Errorf("seeds = %+v", cfg.ProviderSeeds)
+	}
+}
+
+// M14, D166: a deployment with no providers boots, and so does one whose
+// default model no provider serves yet: that is checked when a run starts.
+func TestLoadConfigFileBootsWithoutProviders(t *testing.T) {
+	for name, body := range map[string]string{
+		"nothing":                        `{}`,
+		"default model, no providers":    `{"agent": {"model": "anthropic/claude-sonnet-5-5"}}`,
+		"default model, other providers": `{"providers": [{"name": "openai", "kind": "openai", "models": [{"id": "gpt-x"}]}], "agent": {"model": "anthropic/claude-sonnet-5-5"}}`,
+	} {
+		path := filepath.Join(t.TempDir(), "c.json")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var cfg Config
+		if err := LoadConfigFile(path, &cfg); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -55,10 +87,11 @@ func TestLoadConfigFileErrors(t *testing.T) {
 		"bad duration":                `{"pollInterval": "soon"}`,
 		"negative concurrency":        `{"maxConcurrentIssues": -1}`,
 		"bad quantity":                `{"agent": {"cpu": "lots", "memory": "1Gi"}}`,
-		"unknown provider":            `{"providers": [{"name": "acme", "models": ["fast"]}]}`,
-		"default model not a ref":     `{"providers": [{"name": "anthropic", "models": ["claude-sonnet-5-5"]}], "agent": {"model": "claude-sonnet-5-5"}}`,
-		"default model not served":    `{"providers": [{"name": "anthropic", "models": ["claude-sonnet-5-5"]}], "agent": {"model": "anthropic/claude-opus-5-5"}}`,
-		"default model, no providers": `{"agent": {"model": "anthropic/claude-sonnet-5-5"}}`,
+		"unknown provider":            `{"providers": [{"name": "acme", "kind": "acme", "models": [{"id": "fast"}]}]}`,
+		"provider without a kind":     `{"providers": [{"name": "anthropic", "models": [{"id": "claude-sonnet-5-5"}]}]}`,
+		"model served twice":          `{"providers": [{"name": "a", "kind": "openai", "models": [{"id": "x"}]}, {"name": "b", "kind": "openrouter", "models": [{"id": "x"}]}]}`,
+		"default model not a ref":     `{"agent": {"model": "claude-sonnet-5-5"}}`,
+		"default model, unknown kind": `{"agent": {"model": "acme/claude-sonnet-5-5"}}`,
 	} {
 		path := filepath.Join(t.TempDir(), "c.json")
 		_ = os.WriteFile(path, []byte(body), 0o600)

@@ -152,7 +152,8 @@ func (c *Client) do(req *http.Request, path string, out any) error {
 		return fmt.Errorf("gateway: %s: %w", path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	// /model/info answers about 7 KB per model, so the cap is generous.
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if resp.StatusCode/100 != 2 {
 		return &StatusError{Code: resp.StatusCode, Body: strings.TrimSpace(string(data))}
 	}

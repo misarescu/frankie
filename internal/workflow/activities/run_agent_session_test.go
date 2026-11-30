@@ -69,7 +69,7 @@ func TestReviewerSessionIsReadOnly(t *testing.T) {
 	if g := a.sessionGrant(testInput, reviewer, set); !g.ReadOnly || g.IssueKey != "gc-1" {
 		t.Errorf("reviewer grant = %+v", g)
 	}
-	req := a.startRequest(testInput, reviewer, set, runnerv1.Harness_HARNESS_CLAUDE_CODE, start, "tok", "vkey")
+	req := a.startRequest(testInput, reviewer, set, runnerv1.Harness_HARNESS_CLAUDE_CODE, "", start, "tok", "vkey")
 	w := req.GetWorkspace()
 	if !w.GetReadOnly() || w.GetCompareRef() != "main" || w.GetBaseRef() != "agent/gc-1/add-search" ||
 		!slices.Equal(req.GetAllowedTools(), []string{"read", "bash:readonly"}) || req.GetModel() != "claude-opus-5-5" || req.GetSystemPrompt() != "review" {
@@ -82,7 +82,7 @@ func TestReviewerSessionIsReadOnly(t *testing.T) {
 	if g := a.sessionGrant(testInput, coder, set); g.ReadOnly {
 		t.Errorf("coder grant = %+v", g)
 	}
-	req = a.startRequest(testInput, coder, set, runnerv1.Harness_HARNESS_CLAUDE_CODE, start, "tok", "vkey")
+	req = a.startRequest(testInput, coder, set, runnerv1.Harness_HARNESS_CLAUDE_CODE, "", start, "tok", "vkey")
 	if req.GetWorkspace().GetReadOnly() || len(req.GetAllowedTools()) != 0 || req.GetModel() != "claude-sonnet-5-5" {
 		t.Errorf("coder start = %+v", req)
 	}
@@ -96,8 +96,11 @@ func TestReviewerSessionIsReadOnly(t *testing.T) {
 // A step's harness and model reach the runner with the gateway and the API
 // the model is served with; only Claude Code still gets its legacy variables.
 func TestStartRequestCarriesHarnessAndGateway(t *testing.T) {
-	a := &Activities{Agent: AgentConfig{Model: "claude-sonnet-5-5", SessionTimeout: time.Hour, GatewayURL: "http://gw:4000",
-		ModelAPIs: map[string]config.API{"claude-sonnet-5-5": config.APIAnthropic, "openai/gpt-5.6-terra": config.APIOpenAI}}}
+	a := &Activities{Agent: AgentConfig{Model: "claude-sonnet-5-5", SessionTimeout: time.Hour, GatewayURL: "http://gw:4000"},
+		Providers: config.StaticProviders{
+			{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}},
+			{Name: "openrouter", Kind: "openrouter", Models: []string{"openai/gpt-5.6-terra"}},
+		}}
 	start := StartPoint{CloneRef: "main"}
 	tests := []struct {
 		name       string
@@ -123,7 +126,11 @@ func TestStartRequestCarriesHarnessAndGateway(t *testing.T) {
 			if err != nil || h != tt.harness {
 				t.Fatalf("harness = %v, %v", h, err)
 			}
-			req := a.startRequest(testInput, run, set, h, start, "tok", "vkey")
+			api, err := a.apiOfModel(t.Context(), set.model)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := a.startRequest(testInput, run, set, h, api, start, "tok", "vkey")
 			g := req.GetGateway()
 			if req.GetHarness() != tt.harness || g.GetBaseUrl() != "http://gw:4000" || g.GetApiKey() != "vkey" || g.GetApi() != tt.api {
 				t.Errorf("start = %+v", req)
@@ -144,6 +151,35 @@ func TestStartRequestCarriesHarnessAndGateway(t *testing.T) {
 	}
 }
 
+// M14, D166: the API of a model is read from the providers when a session
+// starts, so a provider added meanwhile serves the next step, and a failing
+// read fails the activity so it retries.
+func TestAPIOfModelReadsTheCurrentProviders(t *testing.T) {
+	src := &changingProviders{}
+	a := &Activities{Providers: src}
+	if api, err := a.apiOfModel(t.Context(), "gemini-3-pro"); err != nil || api != "" {
+		t.Fatalf("before the provider exists: %q, %v", api, err)
+	}
+	src.ps = config.Providers{{Name: "google", Kind: "gemini", Models: []string{"gemini-3-pro"}}}
+	if api, err := a.apiOfModel(t.Context(), "gemini-3-pro"); err != nil || api != config.APIGemini {
+		t.Fatalf("after: %q, %v", api, err)
+	}
+	src.err = errors.New("database down")
+	if _, err := a.apiOfModel(t.Context(), "gemini-3-pro"); err == nil {
+		t.Error("a failing provider read was hidden")
+	}
+	if api, err := (&Activities{}).apiOfModel(t.Context(), "m"); err != nil || api != "" {
+		t.Errorf("no source: %q, %v", api, err)
+	}
+}
+
+type changingProviders struct {
+	ps  config.Providers
+	err error
+}
+
+func (c *changingProviders) Providers(context.Context) (config.Providers, error) { return c.ps, c.err }
+
 // D55: the ask-human tool is offered exactly when the workflow says it relays
 // answers.
 func TestStartRequestOffersAskHuman(t *testing.T) {
@@ -152,7 +188,7 @@ func TestStartRequestOffersAskHuman(t *testing.T) {
 		run := testRun
 		run.Step = &AgentStep{StepID: "implement", AskHuman: ask}
 		set := a.sessionSettings(run)
-		if got := a.startRequest(testInput, run, set, runnerv1.Harness_HARNESS_CLAUDE_CODE, StartPoint{CloneRef: "main"}, "tok", "vkey").GetAskHuman(); got != ask {
+		if got := a.startRequest(testInput, run, set, runnerv1.Harness_HARNESS_CLAUDE_CODE, "", StartPoint{CloneRef: "main"}, "tok", "vkey").GetAskHuman(); got != ask {
 			t.Errorf("AskHuman %v: start request asks %v", ask, got)
 		}
 	}

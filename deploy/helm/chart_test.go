@@ -2,6 +2,7 @@ package helm
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -411,6 +412,96 @@ func TestWebhooksChart(t *testing.T) {
 			"--set", "webhooks.publicURL=https://hooks.example.com")
 		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "webhooks.enabled") {
 			t.Errorf("expected helm failure for publicURL without enabled, got %v:\n%s", err, out)
+		}
+	}
+}
+
+// M14, D166: the gateway's config lists no models and stores them in its
+// database; llmGateway.providers only seed the control plane, which gets each
+// key from the provider's Secret as an optional variable; the gateway holds no
+// provider key from the chart.
+func TestProviderSeedChart(t *testing.T) {
+	cp := func(objs []object) (config map[string]any, env string) {
+		for _, o := range objs {
+			switch {
+			case o.Kind == "ConfigMap" && strings.HasSuffix(o.Name, "-controlplane-config"):
+				raw, _ := o.Doc["data"].(map[string]any)["config.json"].(string)
+				if err := json.Unmarshal([]byte(raw), &config); err != nil {
+					t.Fatal(err)
+				}
+			case o.Kind == "Deployment" && strings.HasSuffix(o.Name, "-controlplane"):
+				b, _ := yaml.Marshal(o.Doc["spec"])
+				env = string(b)
+			}
+		}
+		return config, env
+	}
+	gatewayConfig := func(objs []object) string {
+		for _, o := range objs {
+			if o.Kind == "ConfigMap" && o.Name == "frankie-llm-gateway" {
+				return fmt.Sprint(o.Doc["data"].(map[string]any)["config.yaml"])
+			}
+		}
+		return ""
+	}
+	gatewaySpec := func(objs []object) string {
+		for _, o := range objs {
+			if o.Kind == "Deployment" && o.Name == "frankie-llm-gateway" {
+				b, _ := yaml.Marshal(o.Doc["spec"])
+				return string(b)
+			}
+		}
+		return ""
+	}
+
+	prod := production(t)
+	if gw := gatewayConfig(prod); strings.Contains(gw, "model_list") || strings.Contains(gw, "api_key") || !strings.Contains(gw, "store_model_in_db: true") {
+		t.Errorf("the gateway config should store models in its database and list none:\n%s", gw)
+	}
+	if spec := gatewaySpec(prod); strings.Contains(spec, "_API_KEY") || strings.Contains(spec, "frankie-anthropic") {
+		t.Errorf("the gateway still takes provider keys from Secrets:\n%s", spec)
+	}
+	config, env := cp(prod)
+	seeds, _ := config["providers"].([]any)
+	if len(seeds) != 2 {
+		t.Fatalf("providers = %v, want the two the concrete profile lists", config["providers"])
+	}
+	or := seeds[1].(map[string]any)
+	models := or["models"].([]any)
+	if or["name"] != "openrouter" || or["kind"] != "openrouter" || or["keyEnv"] != "FRANKIE_PROVIDER_KEY_OPENROUTER" || len(models) != 4 ||
+		models[0].(map[string]any)["id"] != "openai/gpt-5.6-terra" || models[0].(map[string]any)["inputUSDPerMTok"] != float64(2) || models[0].(map[string]any)["outputUSDPerMTok"] != float64(12) {
+		t.Errorf("openrouter seed = %v", or)
+	}
+	if plain := seeds[0].(map[string]any)["models"].([]any)[0].(map[string]any); plain["id"] != "claude-opus-5-5" || plain["inputUSDPerMTok"] != nil {
+		t.Errorf("a model without prices = %v", plain)
+	}
+	for _, want := range []string{"name: FRANKIE_PROVIDER_KEY_ANTHROPIC", "name: frankie-anthropic", "name: FRANKIE_PROVIDER_KEY_OPENROUTER", "name: frankie-openrouter", "optional: true"} {
+		if !strings.Contains(env, want) {
+			t.Errorf("the control plane lacks %q:\n%s", want, env)
+		}
+	}
+
+	// A deployment with no providers renders, and seeds nothing.
+	none := render(t, "frankie", "frankie", "--set-json", "llmGateway.providers=[]")
+	if config, _ := cp(none); len(config["providers"].([]any)) != 0 {
+		t.Errorf("providers = %v, want none", config["providers"])
+	}
+
+	// A preview (D131, D133) seeds a provider whose base URL is the production
+	// gateway, and its key from the Secret holding the shared virtual key.
+	pre := preview(t, "--set-json", `llmGateway.providers=[{"name":"anthropic","secret":"frankie-prod-gateway-key","apiBase":"http://frankie-llm-gateway.frankie.svc:4000","models":["claude-sonnet-5-5"]}]`)
+	config, env = cp(pre)
+	seed := config["providers"].([]any)[0].(map[string]any)
+	if seed["apiBase"] != "http://frankie-llm-gateway.frankie.svc:4000" || seed["kind"] != "anthropic" || !strings.Contains(env, "name: frankie-prod-gateway-key") {
+		t.Errorf("preview seed = %v\n%s", seed, env)
+	}
+
+	// Two providers cannot serve one model id (D48).
+	if _, err := exec.LookPath("helm"); err == nil {
+		cmd := exec.CommandContext(t.Context(), "helm", "template", "frankie", "frankie", "--set", "images.tag=sha-test", "--set-json",
+			`llmGateway.providers=[{"name":"openai","secret":"a","models":["gpt-x"]},{"name":"openrouter","secret":"b","models":["gpt-x"]}]`)
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "model ids must be unique") {
+			t.Errorf("expected helm failure for a model served twice, got %v:\n%s", err, out)
 		}
 	}
 }

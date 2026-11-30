@@ -17,6 +17,7 @@ import (
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/images"
+	"github.com/misarescu/frankie/internal/providers"
 	"github.com/misarescu/frankie/internal/sandbox"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
@@ -31,16 +32,19 @@ type RepoConfig struct {
 
 // Models are what the LLM gateway serves (docs/spec/04).
 type Models struct {
-	Providers config.Providers
+	// Providers are read when a run starts, from Postgres (D166).
+	Providers config.ProviderSource
 	// Default is the model ref of steps whose definition and role name none.
+	// Some provider must serve it when a run starts, not when this boots.
 	Default string
 }
 
 // fileConfig is the non-secret configuration, rendered by the Helm chart.
 type fileConfig struct {
 	Repos []RepoConfig `json:"repos"`
-	// Providers are the LLM gateway's provider profiles (llmGateway.providers).
-	Providers    config.Providers `json:"providers"`
+	// Providers seed the model providers table once (llmGateway.providers,
+	// D166); the UI owns them afterwards.
+	Providers    []providers.Seed `json:"providers"`
 	IntakeLabel  string           `json:"intakeLabel"`
 	PollInterval string           `json:"pollInterval"`
 	// MaxConcurrentIssues is scheduler.maxConcurrentIssues (D62); 0 means 1.
@@ -66,7 +70,7 @@ type fileConfig struct {
 		PodDeadline    string   `json:"podDeadline"`
 		GitProxyURL    string   `json:"gitProxyURL"`
 		GatewayURL     string   `json:"gatewayURL"`
-		Model          string   `json:"model"` // model ref, served by Providers
+		Model          string   `json:"model"` // model ref, served by some provider at run start
 		BudgetUSD      float64  `json:"budgetUSD"`
 		IssueBudgetUSD float64  `json:"issueBudgetUSD"`
 		SessionTimeout string   `json:"sessionTimeout"`
@@ -484,7 +488,9 @@ func LoadConfigFile(path string, cfg *Config) error {
 	if cfg.Models, err = fc.models(); err != nil {
 		return err
 	}
-	cfg.Agent.ModelAPIs = cfg.Models.Providers.GatewayAPIs()
+	if cfg.ProviderSeeds, err = fc.providerSeeds(); err != nil {
+		return err
+	}
 	if err := fc.loadAuth(&cfg.Auth); err != nil {
 		return err
 	}
@@ -524,15 +530,30 @@ func (fc fileConfig) loadAuth(out *AuthConfig) error {
 	return nil
 }
 
-// models validates the provider profiles and the default model, which they
-// must serve: a default nobody serves would fail every run's key.
+// models validates the default model's form. Whether a provider serves it is
+// checked when a run starts (config.CheckModels), since providers are set in
+// the UI after this boots (D166).
 func (fc fileConfig) models() (Models, error) {
-	if err := fc.Providers.Validate(); err != nil {
-		return Models{}, fmt.Errorf("controlplane: config: %w", err)
-	}
-	m := Models{Providers: fc.Providers, Default: fc.Agent.Model}
-	if m.Default != "" && !m.Providers.Serves(m.Default) {
-		return Models{}, fmt.Errorf("controlplane: config: agent.model %q must be a model ref <provider>/<model> served by providers", m.Default)
+	m := Models{Default: fc.Agent.Model}
+	if m.Default != "" && !config.ValidModelRef(m.Default) {
+		return Models{}, fmt.Errorf("controlplane: config: agent.model %q must be a model ref <provider>/<model> of a known provider (%s)",
+			m.Default, strings.Join(config.ProviderKinds(), ", "))
 	}
 	return m, nil
+}
+
+// providerSeeds validates llmGateway.providers and reads each one's key from
+// the environment variable the chart names, which exists once its Secret does.
+func (fc fileConfig) providerSeeds() ([]providers.Seed, error) {
+	seeds := make([]providers.Seed, len(fc.Providers))
+	copy(seeds, fc.Providers)
+	if err := providers.ValidateSeeds(seeds); err != nil {
+		return nil, fmt.Errorf("controlplane: config: providers: %w", err)
+	}
+	for i := range seeds {
+		if seeds[i].KeyEnv != "" {
+			seeds[i].Key = os.Getenv(seeds[i].KeyEnv)
+		}
+	}
+	return seeds, nil
 }

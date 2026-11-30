@@ -37,7 +37,7 @@ steps:
 
 func TestChooseWorkflow(t *testing.T) {
 	in := activities.IssueRunInput{IssueKey: "gc-9", Repo: "acme/app", BaseBranch: "main"}
-	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.Providers{{Name: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
+	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.StaticProviders{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
 	tests := []struct {
 		name      string
 		files     map[string]string
@@ -80,11 +80,60 @@ func TestChooseWorkflow(t *testing.T) {
 	})
 }
 
+// laterProviders is a ProviderSource whose providers change between run starts.
+type laterProviders struct {
+	ps  config.Providers
+	err error
+}
+
+func (l *laterProviders) Providers(context.Context) (config.Providers, error) { return l.ps, l.err }
+
+// M14, D166: the providers are read as each run starts, so one added in the UI
+// serves the next run with no restart, and the platform default model is
+// checked then, not when the control plane boots.
+func TestChooseWorkflowReadsProvidersAtStart(t *testing.T) {
+	in := activities.IssueRunInput{IssueKey: "gc-9", Repo: "acme/app", BaseBranch: "main"}
+	src := &laterProviders{}
+	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: src}
+	files := repoFiles{files: map[string]string{}}
+	snapshotError := func() string {
+		t.Helper()
+		_, arg, err := chooseWorkflow(t.Context(), files, models, false, nil, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return arg.(workflow.InterpretInput).Snapshot.Error
+	}
+
+	if got := snapshotError(); !strings.Contains(got, "platform default model anthropic/claude-sonnet-5-5 is not served") || !strings.Contains(got, "none configured") {
+		t.Errorf("no provider: snapshot error = %q", got)
+	}
+	src.ps = config.Providers{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}
+	if got := snapshotError(); got != "" {
+		t.Errorf("after a provider is added: snapshot error = %q", got)
+	}
+	src.ps = nil
+	if got := snapshotError(); got == "" {
+		t.Error("a removed provider still serves the next run")
+	}
+
+	// A failing read is retried by the next poll, not recorded as the run's error.
+	src.err = errors.New("database down")
+	if _, _, err := chooseWorkflow(t.Context(), files, models, false, nil, in); err == nil || !strings.Contains(err.Error(), "model providers") {
+		t.Errorf("err = %v", err)
+	}
+	// Without a source nothing is checked against it.
+	if _, arg, err := chooseWorkflow(t.Context(), files, Models{Default: models.Default}, false, nil, in); err != nil ||
+		!strings.Contains(arg.(workflow.InterpretInput).Snapshot.Error, "not served") {
+		t.Errorf("no source: %v, %+v", err, arg)
+	}
+}
+
 // M5.2 (D80): the hosts a project adds reach the run's activities, read at
 // start; a deployment that does not allow them fails the run with the reason.
 func TestChooseWorkflowEgress(t *testing.T) {
 	in := activities.IssueRunInput{IssueKey: "gc-1", Repo: "acme/app", BaseBranch: "main"}
-	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.Providers{{Name: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
+	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.StaticProviders{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
 	files := repoFiles{files: map[string]string{".factory/config.yaml": "egress: {allow: [nodejs.org]}\n"}}
 
 	_, arg, err := chooseWorkflow(t.Context(), files, models, true, nil, in)
@@ -114,7 +163,7 @@ func TestChooseWorkflowEgress(t *testing.T) {
 // M6 (D92): the project's merge approval, overridden by the issue's labels,
 // is fixed in the snapshot when the run starts.
 func TestChooseWorkflowMergeApproval(t *testing.T) {
-	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.Providers{{Name: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
+	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.StaticProviders{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
 	required := repoFiles{files: map[string]string{".factory/config.yaml": "mergeApproval: required\n"}}
 	tests := []struct {
 		name   string
@@ -142,7 +191,7 @@ func TestChooseWorkflowMergeApproval(t *testing.T) {
 // M13 (D163): an issue labelled flag-cleanup runs the flag-cleanup workflow,
 // as the run input's labels say.
 func TestChooseWorkflowForFlagCleanup(t *testing.T) {
-	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.Providers{{Name: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
+	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.StaticProviders{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
 	for labels, want := range map[string]string{"factory": "default-build", "factory flag-cleanup": "flag-cleanup"} {
 		in := activities.IssueRunInput{IssueKey: "gc-31", Repo: "acme/app", BaseBranch: "main", Type: "task", Labels: strings.Fields(labels)}
 		_, arg, err := chooseWorkflow(t.Context(), repoFiles{files: map[string]string{}}, models, false, nil, in)
@@ -157,7 +206,7 @@ func TestChooseWorkflowForFlagCleanup(t *testing.T) {
 
 // M6 (D96): a bug runs bug-fix without any project setting; a task does not.
 func TestChooseWorkflowForBugs(t *testing.T) {
-	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.Providers{{Name: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
+	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.StaticProviders{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
 	for typ, want := range map[string]string{"bug": "bug-fix", "task": "default-build"} {
 		in := activities.IssueRunInput{IssueKey: "gc-79", Repo: "acme/app", BaseBranch: "main", Type: typ}
 		_, arg, err := chooseWorkflow(t.Context(), repoFiles{files: map[string]string{}}, models, false, nil, in)

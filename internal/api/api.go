@@ -85,6 +85,12 @@ type Server struct {
 	// Rollouts starts a flag's rollout when a member resumes it (D161); nil
 	// without Temporal.
 	Rollouts activities.RolloutStarter
+	// Providers registers saved model providers' models with the gateway
+	// (D166); nil leaves a save unregistered, which it reports.
+	Providers ProviderSync
+	// DefaultModel is the platform default model ref (agent.model). Its
+	// provider cannot be deleted or lose it.
+	DefaultModel string
 	// hashPasswordFn overrides auth.HashPassword in unit tests.
 	hashPasswordFn func(string) (string, error)
 }
@@ -135,6 +141,14 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/invites", s.requireAuth(domain.RoleAdmin, s.listInvites))
 	mux.HandleFunc("POST /api/invites", s.requireAuth(domain.RoleAdmin, s.createInvite))
 	mux.HandleFunc("DELETE /api/invites/{id}", s.requireAuth(domain.RoleAdmin, s.deleteInvite))
+
+	// Model providers (D166): anyone signed in reads, an administrator writes
+	// (D146); the API key is write-only.
+	mux.HandleFunc("GET /api/providers", s.requireAuth(domain.RoleViewer, s.listProviders))
+	mux.HandleFunc("POST /api/providers", s.requireAuth(domain.RoleAdmin, s.createProvider))
+	mux.HandleFunc("PUT /api/providers/{id}", s.requireAuth(domain.RoleAdmin, s.updateProvider))
+	mux.HandleFunc("DELETE /api/providers/{id}", s.requireAuth(domain.RoleAdmin, s.deleteProvider))
+	mux.HandleFunc("GET /api/models", s.requireAuth(domain.RoleViewer, s.listModels))
 
 	// Administrator git connections & repositories (admin only, M11).
 	mux.HandleFunc("GET /api/connections", s.requireAuth(domain.RoleAdmin, s.listConnections))

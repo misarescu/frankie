@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -106,6 +107,25 @@ func (ps Providers) GatewayAPIs() map[string]API {
 	}
 	return out
 }
+
+// ValidModelRef reports whether ref is <kind>/<model id> of a known provider kind.
+func ValidModelRef(ref string) bool {
+	kind, _, _ := strings.Cut(ref, "/")
+	_, known := providerAPIs[kind]
+	return known && modelRefRE.MatchString(ref)
+}
+
+// ProviderSource yields the providers a run may use at the moment it starts.
+// They come from Postgres (D166), so one added in the UI serves the next step.
+type ProviderSource interface {
+	Providers(ctx context.Context) (Providers, error)
+}
+
+// StaticProviders is a fixed set of providers, for tests.
+type StaticProviders Providers
+
+// Providers implements ProviderSource.
+func (s StaticProviders) Providers(context.Context) (Providers, error) { return Providers(s), nil }
 
 // ServedModel is one model a deployment serves.
 type ServedModel struct {

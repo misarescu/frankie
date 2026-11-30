@@ -171,6 +171,13 @@ func (t temporalStarter) StartRefinement(ctx context.Context, in activities.Issu
 // registered until its runs drain.
 func chooseWorkflow(ctx context.Context, files snapshot.FileReader, models Models, egressAllowed bool, ds config.StageDrivers, in activities.IssueRunInput) (any, any, error) {
 	snap, err := snapshot.ResolveForLabels(ctx, files, in.Repo, in.BaseBranch, in.Type, in.Labels, ds)
+	var served config.Providers
+	if models.Providers != nil && err == nil {
+		// Read as the run starts, so a provider added in the UI serves it (D166).
+		if served, err = models.Providers.Providers(ctx); err != nil {
+			return nil, nil, fmt.Errorf("read model providers: %w", err)
+		}
+	}
 	switch {
 	case errors.Is(err, snapshot.ErrInvalid):
 		snap = snapshot.Snapshot{Error: err.Error()}
@@ -180,7 +187,7 @@ func chooseWorkflow(ctx context.Context, files snapshot.FileReader, models Model
 		snap.MergeApproval = config.MergeApprovalWithLabels(snap.MergeApproval, in.Labels)
 		if err := workflow.CheckSupported(snap.Workflow); err != nil {
 			snap = snapshot.Snapshot{Error: "the interpreter cannot run this yet: " + err.Error()}
-		} else if err := config.CheckModels(snap.Workflow, snap.Roles, models.Default, models.Providers); err != nil {
+		} else if err := config.CheckModels(snap.Workflow, snap.Roles, models.Default, served); err != nil {
 			snap = snapshot.Snapshot{Error: "the platform does not serve this workflow's models: " + err.Error()}
 		}
 	}
@@ -272,7 +279,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 			return nil, nil, fmt.Errorf("controlplane: egress key: %w", err)
 		}
 	}
-	acts := &activities.Activities{Store: st, Kube: cfg.Kube, Gateway: gw, Signer: signer, GitHub: prov, Toolchain: toolchain, Agent: cfg.Agent, Gate: cfg.Gate, Services: cfg.Services,
+	acts := &activities.Activities{Store: st, Kube: cfg.Kube, Gateway: gw, Signer: signer, GitHub: prov, Toolchain: toolchain, Agent: cfg.Agent, Gate: cfg.Gate, Services: cfg.Services, Providers: cfg.Models.Providers,
 		Egress: egressSigner, Queue: c, Rollouts: flagRolloutStarter{c: c}, TaskQueue: workflow.TaskQueue, IntakeLabel: cfg.IntakeLabel, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
 	// Stages that verify with e2e-suite run the project's suite in a gate pod (D116).
 	acts.Verifier = activities.SuiteVerifier{A: acts}

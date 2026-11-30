@@ -21,8 +21,10 @@ import (
 	"github.com/misarescu/frankie/internal/connectors/github"
 	"github.com/misarescu/frankie/internal/connectors/router"
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/gateway"
 	"github.com/misarescu/frankie/internal/gitproxy"
 	"github.com/misarescu/frankie/internal/hints"
+	"github.com/misarescu/frankie/internal/providers"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/webhookreg"
@@ -72,15 +74,20 @@ type Config struct {
 	GatewayAdminURL   string
 	GatewayMasterKey  string
 	Agent             activities.AgentConfig
-	// Models are the gateway's provider profiles and the platform's default
-	// model ref; runs are checked against them when they start.
-	Models       Models
-	Gate         activities.GateConfig
-	Services     activities.ServicesConfig
-	Toolchain    ToolchainConfig
-	Kube         kubernetes.Interface // where agent pods are launched
-	IntakeLabel  string
-	PollInterval time.Duration
+	// Models are the platform's default model ref and where the provider
+	// profiles come from; runs are checked against them when they start.
+	Models Models
+	// ProviderSeeds are the Helm values' providers, imported once (D166).
+	ProviderSeeds []providers.Seed
+	// ProviderSyncInterval is how often the models registered at the gateway
+	// are made equal to the providers again; default 5 minutes.
+	ProviderSyncInterval time.Duration
+	Gate                 activities.GateConfig
+	Services             activities.ServicesConfig
+	Toolchain            ToolchainConfig
+	Kube                 kubernetes.Interface // where agent pods are launched
+	IntakeLabel          string
+	PollInterval         time.Duration
 	// MaxConcurrentIssues is how many issues may hold a run at once (D62); at least 1.
 	MaxConcurrentIssues int
 }
@@ -149,6 +156,10 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	if err := seedRepos(ctx, st, credBox, cfg, log); err != nil {
 		return err
 	}
+	provSvc, err := startProviders(ctx, st, credBox, &cfg, log)
+	if err != nil {
+		return err
+	}
 	go pruneSessionsLoop(ctx, st, log)
 
 	connRouter := router.New(st, credBox, fallbackGH)
@@ -197,6 +208,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		Store: st, Hub: hub, Log: log, Signaler: signaler, Auth: authCfg,
 		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
 		Router: connRouter, Secrets: credBox, Webhooks: registrar, Queries: queries, Checks: connRouter, Rollouts: rollouts,
+		Providers: provSvc, DefaultModel: cfg.Models.Default,
 	}
 	apiSrv.Register(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -235,6 +247,32 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		_ = srv.Shutdown(shutdownCtx)
 	}
 	return nil
+}
+
+// startProviders seeds the model providers from the Helm values once, starts
+// keeping the gateway's models equal to the providers (D166), and makes the
+// service where runs read the providers they may use. A control plane without
+// a gateway address or a credentials key serves the table but registers
+// nothing.
+func startProviders(ctx context.Context, st *store.Store, credBox *secrets.Box, cfg *Config, log *slog.Logger) (*providers.Service, error) {
+	svc := &providers.Service{Store: st, Box: credBox, Log: log.With("component", "providers")}
+	if cfg.GatewayAdminURL != "" && cfg.GatewayMasterKey != "" {
+		gw, err := gateway.New(cfg.GatewayAdminURL, cfg.GatewayMasterKey)
+		if err != nil {
+			return nil, err
+		}
+		svc.Gateway = gw
+	}
+	if err := svc.SeedOnce(ctx, cfg.ProviderSeeds); err != nil {
+		return nil, err
+	}
+	interval := cfg.ProviderSyncInterval
+	if interval <= 0 {
+		interval = 5 * time.Minute
+	}
+	go svc.Run(ctx, interval)
+	cfg.Models.Providers = svc
+	return svc, nil
 }
 
 // seedRepos migrates legacy Helm-configured GitHub repositories into Postgres

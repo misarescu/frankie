@@ -239,9 +239,6 @@ type AgentConfig struct {
 	// IssueBudgetUSD is the default cap on all of an issue's sessions
 	// together; projects may set their own (D53).
 	IssueBudgetUSD float64
-	// ModelAPIs maps the gateway's model names to the API each is served with
-	// (D48), so the runner can configure a harness to speak it.
-	ModelAPIs      map[string]config.API
 	BudgetUSD      float64
 	SessionTimeout time.Duration
 	IdleTimeout    time.Duration
@@ -331,6 +328,10 @@ type Activities struct {
 	// agent pods run in the platform base image.
 	Toolchain *images.Ensurer
 	Agent     AgentConfig
+	// Providers are the model providers as they are when a session starts, so
+	// the runner can configure a harness to speak the API a model is served
+	// with (D48, D166). Nil leaves the API to the harness.
+	Providers config.ProviderSource
 	Gate      GateConfig
 	Services  ServicesConfig
 	Log       *slog.Logger

@@ -24,6 +24,7 @@ test("paths", () => {
   expect(paths.run("0198f2a4-2222-7000-8000-000000000002")).toBe("/runs/0198f2a4-2222-7000-8000-000000000002");
   expect(paths.run("r1", "s 1")).toBe("/runs/r1?step=s%201");
   expect(paths.release("rel-1")).toBe("/releases/rel-1");
+  expect(paths.projects()).toBe("/settings/projects");
   expect(paths.approvals()).toBe("/approvals");
   expect(paths.approvals("spec")).toBe("/approvals?kind=spec");
   expect(paths.approvals("plan")).toBe("/approvals?kind=plan");

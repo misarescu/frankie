@@ -173,19 +173,20 @@ const (
 // cannot be read is said to be missing.
 func (b KubeBuilder) failureLog(ctx context.Context, job *batchv1.Job) string {
 	pods := b.Kube.CoreV1().Pods(b.Config.Namespace)
-	newest, ok := b.newestPod(ctx, job)
+	list, err := pods.List(ctx, metav1.ListOptions{LabelSelector: jobLabel(job)})
+	if err != nil {
+		return "\n(no build log: list the build pods: " + err.Error() + ")"
+	}
+	newest, ok := newestOf(list.Items)
 	if !ok {
 		return "\n(no build log: the build pod is gone)"
 	}
-	container := pushContainer
-	if !succeeded(newest.Status.InitContainerStatuses, installContainer) {
-		container = installContainer
-	}
+	container := failedContainer(newest)
 	raw, err := pods.GetLogs(newest.Name, &corev1.PodLogOptions{
 		Container: container, TailLines: ptrTo(int64(buildLogTailLines)), LimitBytes: ptrTo(int64(buildLogTailBytes)),
 	}).Do(ctx).Raw()
 	if err != nil {
-		return "\n(no build log: " + err.Error() + ")"
+		return "\n(no build log: read the " + container + " container's log of pod " + newest.Name + ": " + err.Error() + ")"
 	}
 	tail := strings.TrimRight(string(raw), "\n")
 	if tail == "" {
@@ -242,12 +243,22 @@ func (b KubeBuilder) streamLog(ctx context.Context, job *batchv1.Job, c *logCurs
 
 // newestPod is the Job's most recently created pod.
 func (b KubeBuilder) newestPod(ctx context.Context, job *batchv1.Job) (corev1.Pod, bool) {
-	list, err := b.Kube.CoreV1().Pods(b.Config.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "batch.kubernetes.io/job-name=" + job.Name})
-	if err != nil || len(list.Items) == 0 {
+	list, err := b.Kube.CoreV1().Pods(b.Config.Namespace).List(ctx, metav1.ListOptions{LabelSelector: jobLabel(job)})
+	if err != nil {
 		return corev1.Pod{}, false
 	}
-	newest := list.Items[0]
-	for _, p := range list.Items[1:] {
+	return newestOf(list.Items)
+}
+
+func jobLabel(job *batchv1.Job) string { return "batch.kubernetes.io/job-name=" + job.Name }
+
+// newestOf is the most recently created of pods.
+func newestOf(pods []corev1.Pod) (corev1.Pod, bool) {
+	if len(pods) == 0 {
+		return corev1.Pod{}, false
+	}
+	newest := pods[0]
+	for _, p := range pods[1:] {
 		if p.CreationTimestamp.After(newest.CreationTimestamp.Time) {
 			newest = p
 		}
@@ -255,14 +266,20 @@ func (b KubeBuilder) newestPod(ctx context.Context, job *batchv1.Job) (corev1.Po
 	return newest, true
 }
 
-// succeeded reports whether the named container exited with status 0.
-func succeeded(statuses []corev1.ContainerStatus, name string) bool {
-	for _, s := range statuses {
-		if s.Name == name {
-			return s.State.Terminated != nil && s.State.Terminated.ExitCode == 0
+// failedContainer names the container whose log says why the pod failed. Init
+// containers run in order and the push container never starts when one fails,
+// so it is the first init container that did not succeed (the install when no
+// status is known yet); when all succeeded, the push.
+func failedContainer(pod corev1.Pod) string {
+	for _, s := range pod.Status.InitContainerStatuses {
+		if s.State.Terminated == nil || s.State.Terminated.ExitCode != 0 {
+			return s.Name
 		}
 	}
-	return false
+	if len(pod.Status.InitContainerStatuses) == 0 {
+		return installContainer
+	}
+	return pushContainer
 }
 
 // reportedDigest reads containerimage.digest from the termination message of

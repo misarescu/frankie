@@ -158,7 +158,10 @@ SELECT
   p.id AS project_id,
   p.name AS project_name,
   p.key_prefix AS project_key_prefix,
-  pr.is_primary AS project_primary
+  pr.is_primary AS project_primary,
+  (SELECT count(*) FROM issues i WHERE i.project_id = p.id)::bigint AS project_issue_count,
+  (SELECT count(*) FROM releases rel WHERE rel.project_id = p.id)::bigint AS project_release_count,
+  (SELECT count(*) FROM project_repositories x WHERE x.project_id = p.id)::bigint AS project_repository_count
 FROM repositories r
 JOIN git_connections c ON c.id = r.connection_id
 LEFT JOIN project_repositories pr ON pr.repository_id = r.id

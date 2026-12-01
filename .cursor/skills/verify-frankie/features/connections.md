@@ -46,10 +46,15 @@ $S/frankie-verify sql "SELECT name, provider, credential_hint FROM git_connectio
 curl -fsS -H "Authorization: Bearer $API_TOKEN" "$API/api/connections" | grep -qv "glpat-verify-demo-token"
 curl -fsS -H "Authorization: Bearer $API_TOKEN" "$API/api/projects" | grep -q "acme/gitlab-demo"
 
-# 4. Remove the added repository and connection
-node $S/browser.mjs click --role button --name "Remove acme/gitlab-demo" --accept-dialog
+# 4. Remove the added repository and connection: each opens a confirmation (D181) that names what is affected;
+#    a repository whose project has issues also asks for its full name
+node $S/browser.mjs click --role button --name "Remove acme/gitlab-demo"
+node $S/browser.mjs expect --role alertdialog --name "Delete acme/gitlab-demo?"
+node $S/browser.mjs click --role button --name "Delete repository"
 node $S/browser.mjs expect --text "acme/gitlab-demo" --absent
-node $S/browser.mjs click --role button --name "Delete GitLab Demo" --accept-dialog
+node $S/browser.mjs click --role button --name "Delete GitLab Demo"
+node $S/browser.mjs click --role button --name "Delete connection"
+node $S/browser.mjs expect --text "deleted repository acme/gitlab-demo"   # under Recent changes
 node $S/browser.mjs expect --text "GitLab Demo" --absent
 ```
 

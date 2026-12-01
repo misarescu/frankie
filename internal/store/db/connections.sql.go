@@ -714,7 +714,10 @@ SELECT
   p.id AS project_id,
   p.name AS project_name,
   p.key_prefix AS project_key_prefix,
-  pr.is_primary AS project_primary
+  pr.is_primary AS project_primary,
+  (SELECT count(*) FROM issues i WHERE i.project_id = p.id)::bigint AS project_issue_count,
+  (SELECT count(*) FROM releases rel WHERE rel.project_id = p.id)::bigint AS project_release_count,
+  (SELECT count(*) FROM project_repositories x WHERE x.project_id = p.id)::bigint AS project_repository_count
 FROM repositories r
 JOIN git_connections c ON c.id = r.connection_id
 LEFT JOIN project_repositories pr ON pr.repository_id = r.id
@@ -723,19 +726,22 @@ ORDER BY r.full_name ASC
 `
 
 type ListRepositoriesWithDetailsRow struct {
-	ID                 uuid.UUID
-	ConnectionID       uuid.UUID
-	FullName           string
-	CloneUrl           string
-	BaseBranch         string
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	ConnectionName     string
-	ConnectionProvider string
-	ProjectID          *uuid.UUID
-	ProjectName        *string
-	ProjectKeyPrefix   *string
-	ProjectPrimary     *bool
+	ID                     uuid.UUID
+	ConnectionID           uuid.UUID
+	FullName               string
+	CloneUrl               string
+	BaseBranch             string
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+	ConnectionName         string
+	ConnectionProvider     string
+	ProjectID              *uuid.UUID
+	ProjectName            *string
+	ProjectKeyPrefix       *string
+	ProjectPrimary         *bool
+	ProjectIssueCount      int64
+	ProjectReleaseCount    int64
+	ProjectRepositoryCount int64
 }
 
 func (q *Queries) ListRepositoriesWithDetails(ctx context.Context) ([]ListRepositoriesWithDetailsRow, error) {
@@ -761,6 +767,9 @@ func (q *Queries) ListRepositoriesWithDetails(ctx context.Context) ([]ListReposi
 			&i.ProjectName,
 			&i.ProjectKeyPrefix,
 			&i.ProjectPrimary,
+			&i.ProjectIssueCount,
+			&i.ProjectReleaseCount,
+			&i.ProjectRepositoryCount,
 		); err != nil {
 			return nil, err
 		}

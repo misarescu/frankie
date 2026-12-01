@@ -64,7 +64,7 @@ func (s *Server) rotateWebhookSecret(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "rotate webhook secret failed", http.StatusInternalServerError)
 		return
 	}
-	s.Log.Info("webhook secret rotated", "connection", rec.Name, "by", actorName(r))
+	s.recordChange(r, "webhook_secret.rotated", rec.Name, nil)
 	writeWebhookResponse(w, webhookResponse{DeliveryURL: s.Webhooks.DeliveryURL(rec.ID), Secret: rot.Secret,
 		Repositories: rot.Repositories, RegisterError: rot.RegisterError})
 }

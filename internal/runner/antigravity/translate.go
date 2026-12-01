@@ -195,6 +195,14 @@ func (t *translator) tool(s *stepUpdate) {
 			output = strings.TrimSpace(e.Message + "\n" + output)
 		}
 	}
+	if name == shellTool && s.State == "DONE" && output == "" {
+		// A command that ran always reports an output ("Command exited with
+		// code 0." at least). agy sometimes reports a refused one as DONE with
+		// neither output nor error (7 of 50 runs on linux-arm64, none on
+		// macOS); the refusal is then only in the result's denied_actions.
+		isError = true
+		output = "the harness ended the step without running the command"
+	}
 	output = truncate(output, maxOutputBytes)
 	if name == shellTool {
 		t.emit(domain.EventCommandOutput, runner.CommandOutput{ToolCallID: id, Output: output, IsError: isError})

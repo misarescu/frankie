@@ -157,6 +157,7 @@ EOF
 	echo "== seed"
 	psql_in <"$SKILL_DIR/scripts/seed.sql"
 	psql_in <"$SKILL_DIR/scripts/seed-spec-edit.sql"
+	psql_in <"$SKILL_DIR/scripts/seed-plan.sql"
 	psql_in <"$SKILL_DIR/scripts/seed-flags.sql"
 	psql_in <"$SKILL_DIR/scripts/seed-flag-states.sql"
 

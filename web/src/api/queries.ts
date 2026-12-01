@@ -11,6 +11,7 @@ import type { RunEvent, RunSummary } from "@/events";
 import type { Flags, ProjectSettings } from "@/flags";
 import type { ProjectMember } from "@/members";
 import { detailWithTotal, summaryWithTotal, type IssueDetail, type IssueSummary, type Project } from "@/issues";
+import type { PlanInbox } from "@/plan";
 import type { Question } from "@/questions";
 import type { MergeQueue } from "@/mergequeue";
 import { isLive, type ReleaseDetail, type ReleaseSummary } from "@/releases";
@@ -41,6 +42,7 @@ export const keys = {
   approvals: ["approvals"] as const,
   questions: ["questions"] as const,
   specs: ["specs"] as const,
+  plans: ["plans"] as const,
   mergeQueue: (project: string) => ["merge-queue", project] as const,
   flags: (project: string) => ["flags", project] as const,
   projectSettings: (project: string) => ["project-settings", project] as const,
@@ -212,6 +214,13 @@ export const questionsQuery = () => queryOptions({
 export const specsQuery = () => queryOptions({
   queryKey: keys.specs,
   queryFn: () => getJSON<Spec[]>("/api/specs"),
+  refetchInterval: 5_000,
+});
+
+// The planner's breakdowns waiting for a person or being written (D178).
+export const plansQuery = () => queryOptions({
+  queryKey: keys.plans,
+  queryFn: () => getJSON<PlanInbox[]>("/api/plans"),
   refetchInterval: 5_000,
 });
 

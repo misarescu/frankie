@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, ExternalLinkIcon, FlagIcon, GitPullRequestIcon, PlayIcon, PlusIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { CheckIcon, ExternalLinkIcon, FlagIcon, GitPullRequestIcon, ListTreeIcon, PlayIcon, PlusIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useState } from "react";
-import { useCancelIssue, useCompleteIssue, useRetryIssue, useStartIssues } from "@/api/mutations";
+import { useCancelIssue, useCompleteIssue, useRetryIssue, useStartIssues, useStartPlan } from "@/api/mutations";
 import { issuesQuery, meQuery, projectsQuery } from "@/api/queries";
 import { canOperate, effectiveRole, issueProject } from "@/auth";
 import { sourceLabel } from "@/activity";
@@ -22,6 +22,7 @@ import { formatWhen } from "@/format";
 import { toast } from "@/components/ui/toast";
 import { canWriteIssues, relationsSupported } from "@/issue-write";
 import { isFinished, issueActions, type CloseReply, type IssueDetail, type StartReply } from "@/issues";
+import { planBlocker } from "@/plan";
 
 // CancelDialog cancels the issue and everything unfinished under it, with a
 // reason that is also posted on the provider issues (D70, D71).
@@ -103,6 +104,14 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
   const project = projects.data?.find((p) => p.name === issue.project);
   const canAddChild = writable && !!project && canWriteIssues(project) && relationsSupported(project) && !!issue.source_ref &&
     (issue.type === "epic" || issue.type === "story") && !isFinished(issue.status);
+  // "Plan" asks the planner to break an epic into stories and tasks (D178).
+  const plan = useStartPlan();
+  const planBlock = issue.type === "epic" && !isFinished(issue.status) ? planBlocker(issue, project) : null;
+  const canPlan = writable && issue.type === "epic" && !isFinished(issue.status) && !!project && planBlock === null;
+  const planned = issue.plan?.state === "rejected" || issue.runs.some((r) => r.workflow.startsWith("plan@"));
+  const planNote = writable && issue.type === "epic" && project && !relationsSupported(project) && !isFinished(issue.status)
+    ? "Planning is unavailable here: this git host cannot keep a parent or blockers on an issue, which a plan is made of."
+    : null;
   const busy = start.isPending || retry.isPending;
   return (
     <div className="space-y-3">
@@ -149,6 +158,13 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
           {canAddChild && (
             <Button variant="outline" onClick={() => setDialog("sub-issue")}><PlusIcon className="size-3.5" />Add sub-issue</Button>
           )}
+          {canPlan && (
+            <Button variant="outline" disabled={plan.isPending}
+              title="The planner proposes stories and tasks with their blockers; you edit and approve them in Approvals"
+              onClick={() => plan.mutate(issue.key, { onSuccess: () => toast(`The planner is breaking ${issue.key} down.`) })}>
+              <ListTreeIcon className="size-3.5" />{planned ? "Plan again" : "Plan"}
+            </Button>
+          )}
           {actions.changeRequest && (
             <Button asChild variant="outline">
               <a href={actions.changeRequest} target="_blank" rel="noreferrer"><GitPullRequestIcon className="size-3.5" />Review change request</a>
@@ -158,7 +174,8 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
         </div>
       </div>
       {actions.note && <p className="text-[13px] text-muted-fg">{actions.note}.</p>}
-      <WriteError error={start.error ?? retry.error} />
+      {planNote && <p className="text-[13px] text-muted-fg">{planNote}</p>}
+      <WriteError error={start.error ?? retry.error ?? plan.error} />
       {reply && <StartReplyPanel reply={reply} onDismiss={() => setReply(null)} />}
       {closed && closed.closed.length > 1 && (
         <Alert tone="ok" className="items-center justify-between">

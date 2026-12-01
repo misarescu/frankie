@@ -28,6 +28,7 @@ The maintained source for verifying what an operator sees in Frankie's web UI. R
   | vfy-17 | task, queued | | first in the merge queue: succeeded run `…2117` ending in `merge-queue.enqueue`, open change request #17, `enqueue-update` and `enqueue-checks` done, `enqueue-ci` running |
   | vfy-18 | task, draft | | waits for vfy-11 |
   | vfy-19, vfy-20 | task, queued | | behind vfy-17 in the merge queue: runs `…2119`, `…2120`, open change requests #19 and #20 |
+  | vfy-27, vfy-28, vfy-29 | epic, draft | | the planner (`planner.md`): vfy-27 and vfy-29 have a breakdown waiting in the inbox (vfy-27 with a succeeded planning run `…2227`), vfy-28 has none |
   | oth-1..3 | epic, task ready, task merged | | the second project: oth-2 waits for oth-3; oth-3 has run `…2403` ($0.18) |
 
   Runs worth opening (`/runs/<id>`):
@@ -49,7 +50,7 @@ The maintained source for verifying what an operator sees in Frankie's web UI. R
   | `b0b0b0b` | `…0603` | rolled back: `staging` verification 12 of 14 with two failed tests (one naming vfy-15), bug issue ref, release agent cost $0.19 |
   | `v0.1.0` | `…0601` | succeeded: `staging` passed, `production` pending |
 
-  The inbox (`/approvals`) lists three gates (`vfy-6`, `release-fedcba9` and `flag-new-search`), one question (vfy-12) and one spec (vfy-5).
+  The inbox (`/approvals`) lists three gates (`vfy-6`, `release-fedcba9` and `flag-new-search`), one question (vfy-12), one spec (vfy-5) and two plans (vfy-27, vfy-29).
 
 - Fixed ids: run `…02NN` belongs to `vfy-NN` for NN = 04, 06, 07 and `…21NN` for NN = 11 to 17; `…22NN` is vfy-NN's refinement; `…0208`, `…2303` and `…2304` are release runs. A step run id ends in `3` + issue number + step number + attempt: `00000000-0000-7000-8000-000000311032` is vfy-11's step 03 (`implement`), attempt 2.
 - `frankie-verify api stop` and `api start` take the control plane down and back for the API-error states (see `../SKILL.md`).
@@ -90,6 +91,7 @@ Each feature file starts with an H1 and one paragraph of user-visible behavior, 
 - [Issue page](./issue-page.md): `/issues/<key>`, one issue's header and actions, what waits for a person on it, its live run, and the Overview, Runs, Issues and Activity tabs; start, cancel, retry and spec decisions.
 - [Approvals inbox](./approvals-inbox.md): `/approvals`, pending human gates (on issues and before release stages), agent questions and refined specs waiting for a person.
 - [Runs and transcripts](./runs.md): `/projects/<prefix>/runs` and `/runs/<id>`, a project's runs with filters, and a run's steps beside the selected step's live transcript, with steer, abort and gate decisions in place.
+- [Planner](./planner.md): the planner's breakdown of an epic in the approvals inbox (`/approvals?kind=plan`), edited inline and approved or sent back, `Plan` on an epic's page and `Plan from idea` on the board (M15, D178). Starting the planner needs Temporal, so only what follows it is walked: `scripts/run-flows.sh flows/planner-view.json flows/planner-approve.json flows/planner-reject.json`.
 - [Merge queue](./merge-queue.md): `/projects/<prefix>/queue`, a project's change requests waiting to merge in order, each with what the queue is doing with it and since when (M12, D156).
 - [Flags and project settings](./flags.md): `/projects/<prefix>/flags` and `/projects/<prefix>/settings`, a project's feature flags with who sees each and each one's cleanup issue, and the cleanup days a member sets (M13, D154, D159, D163).
 - [Workflows and roles editor](./workflows.md): `/projects/<prefix>/workflows`, a project's workflows and roles as runs resolve them, a step graph next to the YAML, a role's harness, model and budget, and saving a change as a change request (M14, D169, D171). Walked by scripted flows: `scripts/run-flows.sh --workflows`.

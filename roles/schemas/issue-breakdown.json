@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://frankie.dev/schemas/issue-breakdown.json",
+  "title": "Issue breakdown",
+  "description": "What the planner role returns: an epic broken into stories and tasks with their blockers, which a person edits and approves before any issue is written.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "properties": {
+    "summary": { "type": "string", "maxLength": 4000, "description": "For the approver: how the epic was read, and every assumption." },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 60,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type", "title", "body"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,23}$", "description": "Your own short name for the item, unique in the breakdown; parent and blocked_by use it." },
+          "type": { "enum": ["story", "task", "bug"] },
+          "title": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "body": { "type": "string", "maxLength": 20000, "description": "Markdown." },
+          "parent": { "type": "string", "description": "The id of the story this item sits under; omit it to put the item directly under the epic. A story sits under the epic only; a task or bug sits under the epic or a story." },
+          "blocked_by": {
+            "type": "array",
+            "maxItems": 20,
+            "items": { "type": "string", "description": "The id of an item that must be merged first." }
+          },
+          "flag": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "The feature flag the change ships behind, when the project uses flags; omit it for a bug." }
+        }
+      }
+    }
+  }
+}

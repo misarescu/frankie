@@ -294,6 +294,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	w.RegisterWorkflow(workflow.IssueRun)
 	w.RegisterWorkflow(workflow.Interpret)
 	w.RegisterWorkflow(workflow.Refine)
+	w.RegisterWorkflow(workflow.Plan)
 	w.RegisterWorkflow(workflow.MergeQueue)
 	w.RegisterWorkflow(workflow.Release)
 	w.RegisterWorkflow(workflow.PreviewCheck)

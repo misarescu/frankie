@@ -5,7 +5,7 @@
 export type IssueTab = "overview" | "runs" | "issues" | "activity";
 export type BoardView = "list" | "graph";
 export type RunsFilter = "active" | "failed";
-export type ApprovalKind = "gate" | "question" | "spec";
+export type ApprovalKind = "gate" | "question" | "spec" | "plan";
 
 const enc = encodeURIComponent;
 

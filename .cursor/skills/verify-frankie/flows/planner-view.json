@@ -1,0 +1,56 @@
+{
+  "name": "planner-view",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "expect": [
+    {"url": "/api/issues/vfy-28/plan", "status": 503},
+    {"url": "/api/projects/vfy/ideas", "status": 503}
+  ],
+  "steps": [
+    {"goto": "/approvals"},
+    {"click": {"role": "radio", "name": "Plans"}},
+    {"expectUrl": "kind=plan"},
+    {"expectPresent": {"role": "heading", "name": "Approve the plan of vfy-27"}},
+    {"expectPresent": {"role": "heading", "name": "Approve the plan of vfy-29"}},
+    {"expectPresent": {"text": "1 story, 4 tasks, 3 blockers"}, "note": "the card says what the breakdown holds"},
+    {"expectPresent": {"role": "button", "name": "Approve and write 5 issues"}, "enabled": true},
+    {"screenshot": "inbox-plans", "full": true},
+
+    {"fill": {"label": "Title of t3"}, "value": "Invite dialog on the list page, with errors"},
+    {"expectPresent": {"role": "button", "name": "Save changes"}, "note": "an edit offers saving before any decision"},
+    {"expectPresent": {"text": "approving saves your changes first"}},
+    {"click": {"role": "button", "name": "Edit description, blockers and flag", "nth": 3}},
+    {"expectPresent": {"role": "checkbox", "name": "t3 waits for t2"}, "checked": true},
+    {"expectAbsent": {"role": "checkbox", "name": "t1 waits for t2"}, "note": "t2 waits for t1, so t1 cannot wait for t2: the editor does not offer a cycle"},
+    {"expectAbsent": {"role": "checkbox", "name": "t3 waits for s1"}, "note": "a task cannot wait for the story it sits in"},
+    {"check": {"role": "checkbox", "name": "t3 waits for t1"}},
+    {"expectPresent": {"role": "button", "name": "Remove s1 and the 3 under it"}, "note": "removing a story takes its tasks"},
+    {"click": {"role": "button", "name": "Remove t4"}},
+    {"expectAbsent": {"label": "Title of t4"}},
+    {"expectPresent": {"role": "button", "name": "Approve and write 4 issues"}},
+    {"screenshot": "inbox-plan-edited", "full": true},
+
+    {"goto": "/issues/vfy-27"},
+    {"expectPresent": {"role": "region", "name": "A plan waits for approval"}},
+    {"expectPresent": {"text": "1 story, 4 tasks, 3 blockers."}, "note": "the unsaved edit above is gone; the proposal is as the planner wrote it"},
+    {"expectPresent": {"role": "link", "name": "Open in Approvals"}},
+    {"expectAbsent": {"role": "button", "name": "Plan", "exact": true}, "note": "a plan waits: no second one is started"},
+    {"screenshot": "epic-plan-waits", "full": true},
+
+    {"goto": "/issues/vfy-28"},
+    {"expectPresent": {"role": "button", "name": "Plan", "exact": true}},
+    {"click": {"role": "button", "name": "Plan", "exact": true}},
+    {"expectPresent": {"text": "planning needs Temporal"}, "note": "this instance runs no workflows: the refusal is shown, nothing is written"},
+    {"screenshot": "epic-plan-refused", "full": true},
+    {"request": {"method": "GET", "url": "${FAKE_GH}/_control/state", "status": 200, "bodyIncludes": ["\"number\":151"]}},
+
+    {"goto": "/projects/vfy/board"},
+    {"click": {"role": "button", "name": "Plan from idea"}},
+    {"expectPresent": {"role": "dialog", "name": "Plan from an idea"}},
+    {"expectPresent": {"role": "button", "name": "Write the epic and plan it"}, "enabled": false, "note": "an empty idea cannot be sent"},
+    {"fill": {"role": "textbox", "name": "The idea"}, "value": "Readers can search their shelves\n\nA search box on the shelf page, by title and author."},
+    {"screenshot": "idea-dialog"},
+    {"click": {"role": "button", "name": "Write the epic and plan it"}},
+    {"expectPresent": {"text": "planning needs Temporal"}, "note": "refused before the epic is written"}
+  ]
+}

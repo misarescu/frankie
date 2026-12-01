@@ -130,6 +130,9 @@ type Issue struct {
 	// SpecProposal is the refiner's result waiting for approval while the issue
 	// is refining (D66); approving applies it.
 	SpecProposal *RefinedSpec
+	// PlanProposal is the planner's breakdown of an epic while it waits for a
+	// person, is being written to the git host, or was sent back (D178).
+	PlanProposal *PlanProposal
 	// Closing by a person (D70): when and by whom a parent was completed or an
 	// issue canceled, and why it was canceled.
 	ClosedAt    *time.Time

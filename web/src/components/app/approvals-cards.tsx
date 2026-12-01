@@ -20,7 +20,7 @@ const link = "inline-flex items-center gap-1 text-xs text-primary hover:underlin
 // it is and how long it waited, what it asks, where it comes from, why, and
 // the decision beneath. Each is a section named by its key, so it can be
 // found by what it is about.
-function InboxCard({ label, icon, tone = "warn", kind, meta, title, links, children, footer }: {
+export function InboxCard({ label, icon, tone = "warn", kind, meta, title, links, children, footer }: {
   label: string; icon: ReactNode; tone?: "warn" | "bad"; kind: string; meta: ReactNode[]; title: string;
   links: ReactNode; children?: ReactNode; footer: ReactNode;
 }) {

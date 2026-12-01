@@ -5,6 +5,7 @@ import type { RunSummary } from "./events";
 import type { IssueSummary, Project } from "./issues";
 import type { Question } from "./questions";
 import type { ReleaseSummary } from "./releases";
+import type { PlanInbox } from "./plan";
 import type { Spec } from "./specs";
 
 const issue = (key: string, over: Partial<IssueSummary> = {}): IssueSummary => ({
@@ -57,6 +58,15 @@ test("waitsFor names a person for what waits in the inbox, linked to its kind", 
   ]);
   expect(waitsFor(issue("gc-8", { status: "refining" }), byKey, inbox({ specs: [{ key: "gc-8" } as Spec] })))
     .toEqual([{ kind: "person", text: "spec approval", href: "/approvals?kind=spec" }]);
+});
+
+// D178: an epic whose plan waits in the inbox waits for a person, and counts for its project.
+test("an epic with a plan waiting waits for plan approval, and the project's summary counts it", () => {
+  const plans = [{ key: "gc-1", project: "acme/shop" } as PlanInbox, { key: "oth-1", project: "acme/other" } as PlanInbox];
+  expect(waitsFor(issue("gc-1", { type: "epic" }), byKey, inbox({ plans })))
+    .toEqual([{ kind: "person", text: "plan approval", href: "/approvals?kind=plan" }]);
+  expect(waitsFor(issue("gc-1", { type: "epic" }), byKey, inbox())).toEqual([]);
+  expect(boardSummary(project, [], inbox({ plans }), { runs: [], releases: [] }).waiting).toBe(1);
 });
 
 test("waitsFor points an issue left to a person at its open change request", () => {

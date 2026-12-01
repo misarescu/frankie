@@ -28,6 +28,15 @@ type WrittenIssue struct {
 	// Origin is the agent request the issue was written for (D177), recorded in
 	// the same transaction, so a request is never answered by two issues.
 	Origin *AgentOrigin
+	// Plan names the item of an epic's plan this issue is, when the planner's
+	// breakdown wrote it (D178); recorded with the issue in one transaction.
+	Plan *PlanTag
+}
+
+// PlanTag says which item of which epic's plan an issue was written for.
+type PlanTag struct {
+	EpicID uuid.UUID
+	ItemID string
 }
 
 // CheckNewIssue reports whether an issue of type typ could be added under parentID
@@ -82,6 +91,9 @@ func (s *Store) RecordWrittenIssue(ctx context.Context, in WrittenIssue) (is dom
 		ref := in.SourceRef
 		if row, err := q.GetIssueBySourceRef(ctx, db.GetIssueBySourceRefParams{ProjectID: in.ProjectID, SourceRef: &ref}); err == nil {
 			is = issueFromRow(row)
+			if in.Plan != nil {
+				return tagPlanItem(ctx, q, in.Plan, is)
+			}
 			if in.Origin != nil { // a sync read the issue first; the request still owns it
 				return addAgentIssue(ctx, q, *in.Origin, is.ID)
 			}
@@ -113,6 +125,9 @@ func (s *Store) RecordWrittenIssue(ctx context.Context, in WrittenIssue) (is dom
 			}
 		}
 		is, created = issueFromRow(row), true
+		if in.Plan != nil {
+			return tagPlanItem(ctx, q, in.Plan, is)
+		}
 		if in.Origin != nil {
 			return addAgentIssue(ctx, q, *in.Origin, is.ID)
 		}

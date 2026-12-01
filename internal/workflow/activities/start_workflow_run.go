@@ -23,7 +23,8 @@ func (a *Activities) StartWorkflowRun(ctx context.Context, in IssueRunInput, sna
 }
 
 // startSnapshotRun creates the run of this Temporal execution with its snapshot,
-// once, and moves the issue from one status to the next.
+// once, and moves the issue from one status to the next; with no from status
+// the issue keeps its own (planning leaves an epic as it is, D178).
 func (a *Activities) startSnapshotRun(ctx context.Context, in IssueRunInput, snap snapshot.Snapshot, from, to domain.IssueStatus) (StartRunResult, error) {
 	issueID, err := uuid.Parse(in.IssueID)
 	if err != nil {
@@ -42,8 +43,10 @@ func (a *Activities) startSnapshotRun(ctx context.Context, in IssueRunInput, sna
 	if err != nil {
 		return StartRunResult{}, fmt.Errorf("start run: %w", err)
 	}
-	if _, err := a.Store.TransitionIssue(ctx, issueID, from, to); err != nil {
-		return StartRunResult{}, err
+	if from != "" {
+		if _, err := a.Store.TransitionIssue(ctx, issueID, from, to); err != nil {
+			return StartRunResult{}, err
+		}
 	}
 	if _, err := a.Store.TransitionRun(ctx, run.ID, domain.ExecPending, domain.ExecRunning); err != nil {
 		return StartRunResult{}, err

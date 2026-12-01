@@ -7,6 +7,7 @@ import { isFinished, keyPrefix, tree, type IssueSummary, type Project } from "./
 import { paths } from "./paths";
 import type { Question } from "./questions";
 import type { ReleaseSummary } from "./releases";
+import type { PlanInbox } from "./plan";
 import type { Spec } from "./specs";
 
 // BoardRow is one row of the board: an issue at its depth, and how many of
@@ -31,7 +32,7 @@ export function boardRows(issues: IssueSummary[], opts: { finished: boolean; col
 }
 
 // Inbox is what waits for a person across projects: the approvals inbox.
-export type Inbox = { approvals: Approval[]; questions: Question[]; specs: Spec[] };
+export type Inbox = { approvals: Approval[]; questions: Question[]; specs: Spec[]; plans?: PlanInbox[] };
 
 // WaitPart is one thing an issue waits for: an issue that must finish first,
 // or a person, linked to where they act.
@@ -48,6 +49,7 @@ export function waitsFor(i: IssueSummary, byKey: ReadonlyMap<string, IssueSummar
   if (inbox?.approvals.some((a) => a.issue_key === i.key)) out.push({ kind: "person", text: "a gate decision", href: paths.approvals("gate") });
   if (inbox?.questions.some((q) => q.issue_key === i.key)) out.push({ kind: "person", text: "an answer", href: paths.approvals("question") });
   if (inbox?.specs.some((s) => s.key === i.key)) out.push({ kind: "person", text: "spec approval", href: paths.approvals("spec") });
+  if (inbox?.plans?.some((p) => p.key === i.key)) out.push({ kind: "person", text: "plan approval", href: paths.approvals("plan") });
   const waiting = out.some((p) => p.kind === "person");
   if (!waiting && i.status === "awaiting_human" && i.change_request?.status === "open") {
     out.push({ kind: "person", text: `review of #${i.change_request.number}`, href: i.change_request.url, external: true });
@@ -72,7 +74,8 @@ export function boardSummary(project: Project, issues: IssueSummary[], inbox: In
   const waiting = inbox && releaseRuns
     ? inbox.approvals.filter((a) => mine(a.issue_key) || releaseRunIDs.has(a.run_id)).length +
       inbox.questions.filter((q) => mine(q.issue_key)).length +
-      inbox.specs.filter((s) => s.project === project.name).length
+      inbox.specs.filter((s) => s.project === project.name).length +
+      (inbox.plans ?? []).filter((p) => p.project === project.name).length
     : undefined;
   return {
     running: issues.filter((i) => i.status === "running" && !parents.has(i.key)).length,

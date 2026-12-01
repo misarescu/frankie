@@ -82,6 +82,12 @@ func Profiles(rows []store.ModelProvider, withKeyOnly bool) config.Providers {
 				}
 				prof.Windows[m.ID] = window
 			}
+			if m.Priced() {
+				if prof.Prices == nil {
+					prof.Prices = map[string]config.Price{}
+				}
+				prof.Prices[m.ID] = config.Price{Input: *m.InputUSDPerMTok, Output: *m.OutputUSDPerMTok}
+			}
 			if label := modelcatalog.VariantLabel(m.DisplayName, m.Upstream(), m.ReasoningEffort, window); label != m.ID {
 				if prof.Labels == nil {
 					prof.Labels = map[string]string{}

@@ -88,8 +88,8 @@ export type WorkflowsView = {
   default_harness: string;
 };
 
-// A file of a proposed change.
-export type ChangeFile = { path: string; content: string };
+// A file of a proposed change: what it should read, or that it goes.
+export type ChangeFile = { path: string; content: string; delete?: boolean };
 
 export type Problem = { path?: string; message: string };
 
@@ -163,7 +163,18 @@ export async function saveChange(fetchFn: Fetch, project: string, files: ChangeF
 // One model the platform serves (GET /api/models, D166): the ref a definition
 // names, the id the gateway serves it under, its provider's name and kind, and
 // the API that provider speaks, which decides the harnesses that can use it (D48).
-export type ModelOption = { ref: string; model: string; label?: string; provider: string; kind: string; api: string };
+export type ModelOption = {
+  ref: string; model: string; label?: string; provider: string; kind: string; api: string;
+  // What a catalog charges per million tokens, when it has a price (D170).
+  input_usd_per_mtok?: number; output_usd_per_mtok?: number;
+};
+
+// priceLabel is a model's price as a picker shows it, "$3 / $15" per million tokens.
+export function priceLabel(m: ModelOption): string {
+  if (m.input_usd_per_mtok === undefined || m.output_usd_per_mtok === undefined) return "";
+  const usd = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2).replace(/0$/, "")}`;
+  return `${usd(m.input_usd_per_mtok)} / ${usd(m.output_usd_per_mtok)}`;
+}
 
 // What GET /api/models answers: the served models and the platform default ref.
 export type ModelCatalog = { models: ModelOption[]; default: string };
@@ -205,54 +216,6 @@ export function setRoleSetting(yaml: string, key: RoleSetting, value: string): s
   return (yaml.endsWith("\n") ? yaml : yaml + "\n") + entry;
 }
 
-// ---- The step graph ----
-
-export type GraphNode = {
-  id: string;
-  kind: "agent" | "gate" | "action" | "parallel";
-  // What the node is: the role of an agent step, the type of a gate, the action.
-  title: string;
-  // Lines under the title: harness and model, the gate's commands, its policy.
-  detail: string[];
-  // Where a failure goes back to, and how many times.
-  loop?: { to: string; max: number };
-  // A parallel group's branches, with its trailing gate as the node's own gate.
-  branches?: GraphNode[];
-  gate?: GraphNode;
-  // The step runs only when an earlier step's result says so.
-  when?: string;
-};
-
-function loopOf(o?: { action?: string; goto?: string; maxLoops?: number }): GraphNode["loop"] {
-  return o?.action === "goto" && o.goto ? { to: o.goto, max: o.maxLoops ?? 0 } : undefined;
-}
-
-function nodeOf(s: Step, i: number): GraphNode {
-  const id = s.id ?? `step-${i + 1}`;
-  const when = s.when ? `when ${s.when.step}.${s.when.field} is ${String(s.when.equals)}` : undefined;
-  if (s.agent) {
-    const detail = [[s.agent.harness, s.agent.model].filter(Boolean).join(" · ")].filter(Boolean);
-    if (s.budgetUSD) detail.push(`budget $${s.budgetUSD}`);
-    return { id, kind: "agent", title: s.agent.role, detail, when };
-  }
-  if (s.parallel) {
-    const node: GraphNode = { id, kind: "parallel", title: "in parallel", detail: [], branches: s.parallel.map((b, j) => nodeOf(b, j)), when };
-    if (s.gate) node.gate = nodeOf({ ...s, parallel: undefined, id: `${id}-gate` }, i);
-    return node;
-  }
-  if (s.gate) {
-    const g = s.gate;
-    const detail = [g.policy && g.policy !== "blocking" ? g.policy : "", g.run?.join(" · ") ?? "", g.require ? `require ${g.require}` : "", g.step ? `keeps ${g.step}` : ""].filter(Boolean);
-    return { id, kind: "gate", title: `${g.type} gate`, detail, loop: loopOf(g.onFail), when };
-  }
-  return { id, kind: "action", title: s.action ?? "action", detail: [], loop: loopOf(s.onFail), when };
-}
-
-// graphOf turns a parsed definition into the nodes the page draws, in order.
-export function graphOf(w: ParsedWorkflow): GraphNode[] {
-  return w.steps.map(nodeOf);
-}
-
 // ---- A draft change ----
 
 // Where a role's prompt is in the repo: beside the role file, by the path the
@@ -261,15 +224,20 @@ export function promptRepoPath(promptPath: string): string {
   return `.factory/roles/${promptPath}`;
 }
 
-// A draft is the files a person edited, by path.
-export type Drafts = Record<string, string>;
+// A draft is the files a person edited, by path: the text a file should read,
+// or null when it should go.
+export type Drafts = Record<string, string | null>;
 
-// changedFiles lists the draft's files that differ from what the repo has.
+// changedFiles lists what the draft changes against the repo: files whose text
+// differs, and files that go (removing a file the repo does not have is no
+// change).
 export function changedFiles(drafts: Drafts, current: Record<string, string | undefined>): ChangeFile[] {
   return Object.entries(drafts)
-    .filter(([path, content]) => current[path] !== content)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([path, content]) => ({ path, content }));
+    .flatMap(([path, content]): ChangeFile[] => {
+      if (content === null) return current[path] === undefined ? [] : [{ path, content: "", delete: true }];
+      return current[path] === content ? [] : [{ path, content }];
+    })
+    .sort((a, b) => a.path.localeCompare(b.path));
 }
 
 // currentFiles maps the paths the page edits to what runs resolve now: a repo

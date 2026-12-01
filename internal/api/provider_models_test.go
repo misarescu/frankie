@@ -242,10 +242,20 @@ func TestModelsAPILabelsVariants(t *testing.T) { // M14, D170
 		t.Fatalf("GET /api/models = %d %s", status, body)
 	}
 	var got struct {
-		Models []struct{ Ref, Model, Label string } `json:"models"`
+		Models []struct {
+			Ref, Model, Label string
+			In                *float64 `json:"input_usd_per_mtok"`
+			Out               *float64 `json:"output_usd_per_mtok"`
+		} `json:"models"`
 	}
 	if err := json.Unmarshal([]byte(body), &got); err != nil || len(got.Models) != 2 {
 		t.Fatalf("models = %s, %v", body, err)
+	}
+	// The picker shows what a catalog charges, so every model carries its price.
+	for _, m := range got.Models {
+		if m.In == nil || m.Out == nil {
+			t.Errorf("%s has no price in %s", m.Ref, body)
+		}
 	}
 	if m := got.Models[1]; m.Ref != "anthropic/claude-sonnet-5-5-medium" || m.Model != "claude-sonnet-5-5-medium" || m.Label != "Claude Sonnet 5.5 - Medium" {
 		t.Errorf("variant = %+v", m)

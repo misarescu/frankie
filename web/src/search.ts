@@ -21,12 +21,22 @@ export const runsSearch = (s: Raw): RunsSearch => ({ status: oneOf(s.status, ["a
 export type IssueSearch = { tab?: IssueTab };
 export const issueSearch = (s: Raw): IssueSearch => ({ tab: oneOf(s.tab, ["overview", "runs", "issues", "activity"] as const) });
 
-// The workflow or role the editor shows (M14, D169); a role wins when both are named.
-export type WorkflowsSearch = { workflow?: string; role?: string };
+// The workflow or role the editor shows (M14, D169); a role wins when both are
+// named. The visual view is the default; `view=code` is the code view, with the
+// `.factory/` file it has open, and `step` is the step selected in the flow (D171).
+export type WorkflowsSearch = { workflow?: string; role?: string; view?: "code"; step?: string; file?: string };
 const name = (v: unknown): string | undefined => (typeof v === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(v) ? v : undefined);
+const factoryFile = (v: unknown): string | undefined =>
+  typeof v === "string" && v.length <= 200 && /^\.factory\/(workflows|roles)\/[A-Za-z0-9._/-]+$/.test(v) && !v.includes("..") ? v : undefined;
 export const workflowsSearch = (s: Raw): WorkflowsSearch => {
   const role = name(s.role);
-  return role ? { role } : { workflow: name(s.workflow) };
+  const code = s.view === "code";
+  return {
+    ...(role ? { role } : { workflow: name(s.workflow) }),
+    view: code ? "code" : undefined,
+    step: code ? undefined : name(s.step),
+    file: code ? factoryFile(s.file) : undefined,
+  };
 };
 
 export type RunSearch = { step?: string };

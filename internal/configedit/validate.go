@@ -266,6 +266,27 @@ func (e *Editor) validateAt(ctx context.Context, t Target, sha string, files []F
 			problem(wfPath, err)
 		}
 	}
+	// A workflow the change removes must not be one the project still names: a
+	// run of it would find nothing. A repo copy of a built-in is no such case,
+	// since removing it brings the platform's definition back.
+	project := e.project(ctx, t.Repo, sha)
+	for _, f := range files {
+		name, ok := nameIn(f.Path, WorkflowsDir)
+		if !ok || !f.Delete {
+			continue
+		}
+		if _, builtin := builtinWorkflow(name); builtin {
+			continue
+		}
+		if _, found, err := e.Repo.FileAt(ctx, t.Repo, f.Path, sha); err != nil {
+			return Result{}, fmt.Errorf("configedit: read %s: %w", f.Path, err)
+		} else if !found {
+			continue
+		}
+		if used := usedFor(project, name); len(used) > 0 {
+			problem(f.Path, fmt.Errorf("cannot be removed: %s still runs it, as .factory/config.yaml says; change that file first", strings.Join(used, " and ")))
+		}
+	}
 	res.OK = len(res.Problems) == 0
 	return res, nil
 }

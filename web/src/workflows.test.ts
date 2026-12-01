@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  changedFiles, currentFiles, editPrompt, editRole, graphOf, modelsFor, otherProblems, problemsAt, promptRepoPath, roleSetting, saveChange, SaveRefused,
+  changedFiles, currentFiles, editPrompt, editRole, modelsFor, otherProblems, priceLabel, problemsAt, promptRepoPath, roleSetting, saveChange, SaveRefused,
   setRoleSetting, validateChange, type Harness, type RoleItem, type Validation, type WorkflowsView,
 } from "./workflows";
 
@@ -71,39 +71,20 @@ test("M14 D169: a role's fields are read from and written to its YAML, nothing e
   expect(roleSetting("output_contract:\n  default_model: x\n", "default_model")).toBe("");
 });
 
-const workflow = {
-  name: "default-build",
-  version: 2,
-  steps: [
-    { id: "implement", agent: { role: "coder", harness: "claude-code" }, budgetUSD: 4 },
-    { id: "checks", gate: { type: "command", policy: "blocking", run: ["mise run lint", "mise run test"], onFail: { action: "goto", goto: "implement", maxLoops: 3 } } },
-    {
-      id: "review",
-      parallel: [{ id: "code-reviewer", agent: { role: "code-reviewer", harness: "pi", model: "openrouter/openai/gpt-5.6-terra" } }],
-      gate: { type: "agent-verdict", policy: "blocking", require: "all", onFail: { action: "goto", goto: "implement", maxLoops: 2 } },
-    },
-    { id: "check-bug", agent: { role: "coder" }, when: { step: "investigate", field: "testable", equals: true } },
-    { id: "open-change-request", action: "change-request.open" },
-    { id: "merge", action: "merge-queue.enqueue", onFail: { action: "goto", goto: "implement", maxLoops: 2 } },
-    { id: "approve", gate: { type: "human", policy: "advisory" } },
-  ],
-};
-
-test("M14 D169: a definition becomes the nodes the page draws, with where a failure goes back to", () => {
-  const nodes = graphOf(workflow);
-  expect(nodes.map((n) => [n.id, n.kind])).toEqual([
-    ["implement", "agent"], ["checks", "gate"], ["review", "parallel"], ["check-bug", "agent"], ["open-change-request", "action"], ["merge", "action"], ["approve", "gate"],
+test("M14 D171: a file the draft removes is part of the change only when the repo has it", () => {
+  const current = { ".factory/roles/a.yaml": "x", ".factory/roles/prompts/a.md": "p", ".factory/roles/b.yaml": undefined };
+  expect(changedFiles({ ".factory/roles/a.yaml": null, ".factory/roles/prompts/a.md": null, ".factory/roles/b.yaml": null }, current)).toEqual([
+    { path: ".factory/roles/a.yaml", content: "", delete: true },
+    { path: ".factory/roles/prompts/a.md", content: "", delete: true },
   ]);
-  expect(nodes[0]).toMatchObject({ title: "coder", detail: ["claude-code", "budget $4"] });
-  expect(nodes[1]).toMatchObject({ title: "command gate", detail: ["mise run lint · mise run test"], loop: { to: "implement", max: 3 } });
-  const group = nodes[2]!;
-  expect(group.branches?.[0]).toMatchObject({ title: "code-reviewer", detail: ["pi · openrouter/openai/gpt-5.6-terra"] });
-  expect(group.gate).toMatchObject({ title: "agent-verdict gate", detail: ["require all"], loop: { to: "implement", max: 2 } });
-  expect(nodes[3]?.when).toBe("when investigate.testable is true");
-  expect(nodes[5]).toMatchObject({ title: "merge-queue.enqueue", loop: { to: "implement", max: 2 } });
-  expect(nodes[6]?.detail).toEqual(["advisory"]);
-  expect(nodes[6]?.loop).toBeUndefined();
-  expect(graphOf({ name: "x", version: 1, steps: [{ action: "change-request.open" }] })[0]?.id).toBe("step-1");
+});
+
+test("M14 D171: a price is shown per million tokens, or not at all", () => {
+  const m = { ref: "a/b", model: "b", provider: "a", kind: "a", api: "anthropic" };
+  expect(priceLabel({ ...m, input_usd_per_mtok: 3, output_usd_per_mtok: 15 })).toBe("$3 / $15");
+  expect(priceLabel({ ...m, input_usd_per_mtok: 0.75, output_usd_per_mtok: 3.75 })).toBe("$0.75 / $3.75");
+  expect(priceLabel({ ...m, input_usd_per_mtok: 0.5, output_usd_per_mtok: 1.25 })).toBe("$0.5 / $1.25");
+  expect(priceLabel(m)).toBe("");
 });
 
 const builtinCoder: RoleItem = {

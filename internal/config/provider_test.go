@@ -244,3 +244,15 @@ func TestGeminiProviderAndAntigravity(t *testing.T) {
 		}
 	}
 }
+
+// The model picker shows a catalog's price; a model without one has none.
+func TestModelsCarryTheirPrice(t *testing.T) { // M14, D170
+	ps := Providers{{Name: "a", Kind: "anthropic", Models: []string{"priced", "unpriced"}, Prices: map[string]Price{"priced": {Input: 3, Output: 15}}}}
+	got := ps.Models()
+	if got[0].InputUSDPerMTok == nil || *got[0].InputUSDPerMTok != 3 || *got[0].OutputUSDPerMTok != 15 {
+		t.Errorf("priced = %+v", got[0])
+	}
+	if got[1].InputUSDPerMTok != nil || got[1].OutputUSDPerMTok != nil {
+		t.Errorf("unpriced = %+v", got[1])
+	}
+}

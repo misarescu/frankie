@@ -3,7 +3,7 @@
 
 export type QueueCheck = { name: string; state: string; url?: string };
 
-export type QueueState = "waiting" | "starting" | "updating" | "gates" | "ci" | "merging";
+export type QueueState = "waiting" | "starting" | "updating" | "gates" | "ci" | "merging" | "held";
 
 export type QueueEntry = {
   position: number;
@@ -21,6 +21,23 @@ export type QueueEntry = {
   since?: string;
   tries?: number;
   checks?: QueueCheck[];
+  // The repository whose queue the entry is in.
+  repo?: string;
+  // A change set (M15, D179): change requests of one run in several repositories,
+  // which merge together in the project's order. set_repos are the repositories of
+  // its members in the queues; waiting_for, on a held entry, those not green yet.
+  set_id?: string;
+  set_repos?: string[];
+  waiting_for?: string[];
+  // The change request that takes a merged member back out.
+  revert?: boolean;
+};
+
+export type RepoQueue = {
+  repo: string;
+  base_branch?: string;
+  primary: boolean;
+  entries: QueueEntry[];
 };
 
 export type MergeQueue = {
@@ -30,11 +47,14 @@ export type MergeQueue = {
   // Postgres when the control plane runs without Temporal.
   source: "workflow" | "database";
   entries: QueueEntry[];
+  // Every repository's queue, in the project's declared order; entries are the primary's.
+  queues?: RepoQueue[];
 };
 
 // queueAction says what the queue is doing with an entry, or waiting on.
-export function queueAction(e: Pick<QueueEntry, "state" | "step" | "tries">, base = "the base branch"): string {
+export function queueAction(e: Pick<QueueEntry, "state" | "step" | "tries" | "waiting_for">, base = "the base branch"): string {
   switch (e.state) {
+    case "held": return `Green, holding the head of the queue${e.waiting_for?.length ? ` until ${e.waiting_for.map(shortRepo).join(" and ")} ${e.waiting_for.length === 1 ? "is" : "are"} green` : ""}`;
     case "waiting": return "Waiting for the entries ahead";
     case "starting": return "Checking the change request";
     case "updating": return `Updating the branch with ${base}${(e.tries ?? 0) > 1 ? ` (try ${e.tries})` : ""}`;
@@ -42,6 +62,17 @@ export function queueAction(e: Pick<QueueEntry, "state" | "step" | "tries">, bas
     case "ci": return "Waiting for the repo's CI";
     case "merging": return "Merging";
   }
+}
+
+// shortRepo is a repository's name without its owner.
+export const shortRepo = (repo: string): string => repo.slice(repo.lastIndexOf("/") + 1);
+
+// setNote says what a change set's member merges with, or what a revert is.
+export function setNote(e: Pick<QueueEntry, "set_id" | "set_repos" | "repo" | "revert">): string | undefined {
+  if (e.revert) return "Takes a merged change request back out";
+  const others = (e.set_repos ?? []).filter((r) => r !== e.repo);
+  if (!e.set_id || others.length === 0) return undefined;
+  return `Merges with ${others.map(shortRepo).join(" and ")}, in the project's order`;
 }
 
 // queueSince says what the time beside an action means.

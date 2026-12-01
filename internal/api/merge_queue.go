@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/misarescu/frankie/internal/domain"
-	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/workflow"
 )
 
@@ -36,6 +34,7 @@ const (
 	queueGates    = "gates"    // re-running a command gate on the updated commit
 	queueCI       = "ci"       // waiting for the repo's own CI
 	queueMerging  = "merging"  // asking the provider to merge
+	queueHeld     = "held"     // green, holding the head until the rest of its change set is (D179)
 )
 
 // liveChecksTimeout bounds the provider read of a running CI wait's checks.
@@ -68,6 +67,25 @@ type queueEntryJSON struct {
 	// Checks are the repo's CI checks on the commit while the entry waits
 	// for them, or as they ended.
 	Checks []queueCheckJSON `json:"checks,omitempty"`
+	// Repo is the repository whose queue the entry is in.
+	Repo string `json:"repo,omitempty"`
+	// SetID names the change set the entry belongs to (M15, D179): its change
+	// requests merge together, in the project's repository order. SetRepos are the
+	// repositories of the set's members in the queues, WaitingFor, for a held
+	// entry, those that are not green yet. Revert marks the change request that
+	// takes a merged member back out.
+	SetID      string   `json:"set_id,omitempty"`
+	SetRepos   []string `json:"set_repos,omitempty"`
+	WaitingFor []string `json:"waiting_for,omitempty"`
+	Revert     bool     `json:"revert,omitempty"`
+}
+
+// mergeQueueRepoJSON is one repository's queue of a project.
+type mergeQueueRepoJSON struct {
+	Repo       string           `json:"repo"`
+	BaseBranch string           `json:"base_branch,omitempty"`
+	Primary    bool             `json:"primary"`
+	Entries    []queueEntryJSON `json:"entries"`
 }
 
 type queueCheckJSON struct {
@@ -84,6 +102,10 @@ type mergeQueueJSON struct {
 	// from the change requests Postgres records, oldest first.
 	Source  string           `json:"source"`
 	Entries []queueEntryJSON `json:"entries"`
+	// Queues are the queues of every repository the project links, in its
+	// declared order, the primary's included (M15, D179); Entries are the
+	// primary's.
+	Queues []mergeQueueRepoJSON `json:"queues"`
 }
 
 // getMergeQueue returns a project's merge queue:
@@ -99,38 +121,77 @@ func (s *Server) getMergeQueue(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such project", http.StatusNotFound)
 		return
 	}
-	out := mergeQueueJSON{Source: "workflow", Entries: []queueEntryJSON{}}
-	repo, err := s.Store.GetPrimaryRepoForProject(ctx, p.ID)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		writeJSON(w, out)
-		return
-	case err != nil:
+	out := mergeQueueJSON{Source: "workflow", Entries: []queueEntryJSON{}, Queues: []mergeQueueRepoJSON{}}
+	repos, err := s.Store.ListProjectRepos(ctx, p.ID)
+	if err != nil {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
-	out.Repo, out.BaseBranch = repo.FullName, repo.BaseBranch
-
-	var view workflow.QueueView
-	if s.Queries != nil {
-		view, err = workflow.ReadMergeQueue(ctx, s.Queries, repo.FullName)
-		if err != nil {
-			s.Log.Error("read the merge queue", "repo", repo.FullName, "error", err)
-			http.Error(w, "the merge queue could not be read", http.StatusBadGateway)
-			return
-		}
-	} else {
+	if s.Queries == nil {
 		out.Source = "database"
-		view, err = s.queueFromDatabase(ctx, p.ID, repo.FullName)
-		if err != nil {
+	}
+	for _, repo := range repos {
+		var view workflow.QueueView
+		if s.Queries != nil {
+			view, err = workflow.ReadMergeQueue(ctx, s.Queries, repo.FullName)
+			if err != nil {
+				s.Log.Error("read the merge queue", "repo", repo.FullName, "error", err)
+				http.Error(w, "the merge queue could not be read", http.StatusBadGateway)
+				return
+			}
+		} else if view, err = s.queueFromDatabase(ctx, p.ID, repo.FullName); err != nil {
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
 		}
+		q := mergeQueueRepoJSON{Repo: repo.FullName, BaseBranch: repo.BaseBranch, Primary: repo.Primary, Entries: []queueEntryJSON{}}
+		for i, e := range view.Entries() {
+			q.Entries = append(q.Entries, s.queueEntry(ctx, repo.FullName, e, i+1, view.Current != nil))
+		}
+		if repo.Primary {
+			out.Repo, out.BaseBranch, out.Entries = repo.FullName, repo.BaseBranch, q.Entries
+		}
+		out.Queues = append(out.Queues, q)
 	}
-	for i, e := range view.Entries() {
-		out.Entries = append(out.Entries, s.queueEntry(ctx, repo.FullName, e, i+1, view.Current != nil))
-	}
+	groupChangeSets(out.Queues)
 	writeJSON(w, out)
+}
+
+// groupChangeSets says, for each entry of a change set, which repositories hold
+// the set's other members and, for a held one, which of them it waits for: the
+// ones whose members are not green yet (D179). The set's members are read from
+// the queues, in the project's repository order.
+func groupChangeSets(queues []mergeQueueRepoJSON) {
+	members := map[string][]string{} // set ID -> repositories of its members, in order
+	held := map[string]map[string]bool{}
+	for _, q := range queues {
+		for _, e := range q.Entries {
+			if e.SetID == "" || e.Revert {
+				continue
+			}
+			members[e.SetID] = append(members[e.SetID], q.Repo)
+			if held[e.SetID] == nil {
+				held[e.SetID] = map[string]bool{}
+			}
+			held[e.SetID][q.Repo] = e.State == queueHeld
+		}
+	}
+	for qi := range queues {
+		for ei := range queues[qi].Entries {
+			e := &queues[qi].Entries[ei]
+			if e.SetID == "" || e.Revert {
+				continue
+			}
+			e.SetRepos = members[e.SetID]
+			if e.State != queueHeld {
+				continue
+			}
+			for _, repo := range members[e.SetID] {
+				if repo != e.Repo && !held[e.SetID][repo] {
+					e.WaitingFor = append(e.WaitingFor, repo)
+				}
+			}
+		}
+	}
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -223,6 +284,16 @@ const (
 // runs. A part that cannot be read leaves its fields out: the entry still
 // shows.
 func (s *Server) queueEntry(ctx context.Context, repo string, e workflow.QueueViewEntry, position int, working bool) queueEntryJSON {
+	out := s.queueEntryState(ctx, repo, e, position, working)
+	out.Repo, out.SetID, out.Revert = repo, e.SetID, e.Revert
+	if e.Held {
+		out.State = queueHeld
+	}
+	return out
+}
+
+// queueEntryState is queueEntry before what a change set adds.
+func (s *Server) queueEntryState(ctx context.Context, repo string, e workflow.QueueViewEntry, position int, working bool) queueEntryJSON {
 	out := queueEntryJSON{Position: position, IssueKey: e.IssueKey, ChangeRequestNumber: e.Number, Branch: e.Branch, HeadSHA: e.HeadSHA,
 		RunID: e.RunID, State: queueWaiting}
 	if position == 1 && working {
@@ -236,7 +307,7 @@ func (s *Server) queueEntry(ctx context.Context, repo string, e workflow.QueueVi
 	if issueID != uuid.Nil {
 		if crs, err := s.Store.ListChangeRequestsForIssue(ctx, issueID); err == nil {
 			for _, cr := range crs {
-				if cr.Number == e.Number {
+				if cr.Number == e.Number && cr.Repo == repo {
 					out.ChangeRequestURL, joined = cr.ProviderRef, cr.CreatedAt
 				}
 			}

@@ -31,9 +31,9 @@ func (q *Queries) ChangeRequestRecorded(ctx context.Context, arg ChangeRequestRe
 const countRepositoriesLeftToMerge = `-- name: CountRepositoriesLeftToMerge :one
 SELECT count(DISTINCT c.repo)::int AS remaining
 FROM change_requests c
-WHERE c.run_id = $1 AND c.id <> $2
+WHERE c.run_id = $1 AND c.id <> $2 AND c.revert_of IS NULL
   AND NOT EXISTS (
-    SELECT 1 FROM change_requests m WHERE m.run_id = c.run_id AND m.repo = c.repo AND m.status = 'merged')
+    SELECT 1 FROM change_requests m WHERE m.run_id = c.run_id AND m.repo = c.repo AND m.status = 'merged' AND m.revert_of IS NULL)
 `
 
 type CountRepositoriesLeftToMergeParams struct {
@@ -60,7 +60,7 @@ SET status     = $1::text,
     merged_at  = CASE WHEN $1::text = 'merged' THEN now() ELSE merged_at END,
     updated_at = now()
 WHERE id = $3 AND status = 'open'
-RETURNING id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at
+RETURNING id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at, change_set_id, revert_of
 `
 
 type FinishChangeRequestParams struct {
@@ -88,12 +88,14 @@ func (q *Queries) FinishChangeRequest(ctx context.Context, arg FinishChangeReque
 		&i.UpdatedAt,
 		&i.MergeSha,
 		&i.MergedAt,
+		&i.ChangeSetID,
+		&i.RevertOf,
 	)
 	return i, err
 }
 
 const getChangeRequest = `-- name: GetChangeRequest :one
-SELECT id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at FROM change_requests WHERE id = $1
+SELECT id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at, change_set_id, revert_of FROM change_requests WHERE id = $1
 `
 
 func (q *Queries) GetChangeRequest(ctx context.Context, id uuid.UUID) (ChangeRequest, error) {
@@ -113,12 +115,14 @@ func (q *Queries) GetChangeRequest(ctx context.Context, id uuid.UUID) (ChangeReq
 		&i.UpdatedAt,
 		&i.MergeSha,
 		&i.MergedAt,
+		&i.ChangeSetID,
+		&i.RevertOf,
 	)
 	return i, err
 }
 
 const listChangeRequestsAwaitingMerge = `-- name: ListChangeRequestsAwaitingMerge :many
-SELECT id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at FROM change_requests
+SELECT id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at, change_set_id, revert_of FROM change_requests
 WHERE status = 'open' AND issue_id IN (SELECT id FROM issues WHERE status = 'awaiting_human')
   -- An issue whose run is still going waits inside it (D91); its run, or the
   -- merge queue, sees a merge made by hand.
@@ -151,6 +155,8 @@ func (q *Queries) ListChangeRequestsAwaitingMerge(ctx context.Context) ([]Change
 			&i.UpdatedAt,
 			&i.MergeSha,
 			&i.MergedAt,
+			&i.ChangeSetID,
+			&i.RevertOf,
 		); err != nil {
 			return nil, err
 		}
@@ -163,7 +169,7 @@ func (q *Queries) ListChangeRequestsAwaitingMerge(ctx context.Context) ([]Change
 }
 
 const listChangeRequestsForIssue = `-- name: ListChangeRequestsForIssue :many
-SELECT id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at FROM change_requests WHERE issue_id = $1 ORDER BY created_at
+SELECT id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at, change_set_id, revert_of FROM change_requests WHERE issue_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListChangeRequestsForIssue(ctx context.Context, issueID uuid.UUID) ([]ChangeRequest, error) {
@@ -189,6 +195,8 @@ func (q *Queries) ListChangeRequestsForIssue(ctx context.Context, issueID uuid.U
 			&i.UpdatedAt,
 			&i.MergeSha,
 			&i.MergedAt,
+			&i.ChangeSetID,
+			&i.RevertOf,
 		); err != nil {
 			return nil, err
 		}
@@ -200,12 +208,73 @@ func (q *Queries) ListChangeRequestsForIssue(ctx context.Context, issueID uuid.U
 	return items, nil
 }
 
+const markChangeRequestReverted = `-- name: MarkChangeRequestReverted :one
+UPDATE change_requests SET status = 'reverted', updated_at = now() WHERE id = $1 AND status = 'merged' RETURNING id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at, change_set_id, revert_of
+`
+
+// Compare-and-set from merged to reverted: a revert change request took the
+// merge back out (M15, D179).
+func (q *Queries) MarkChangeRequestReverted(ctx context.Context, id uuid.UUID) (ChangeRequest, error) {
+	row := q.db.QueryRow(ctx, markChangeRequestReverted, id)
+	var i ChangeRequest
+	err := row.Scan(
+		&i.ID,
+		&i.IssueID,
+		&i.RunID,
+		&i.Repo,
+		&i.Number,
+		&i.ProviderRef,
+		&i.Branch,
+		&i.HeadSha,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MergeSha,
+		&i.MergedAt,
+		&i.ChangeSetID,
+		&i.RevertOf,
+	)
+	return i, err
+}
+
+const setChangeRequestChangeSet = `-- name: SetChangeRequestChangeSet :one
+UPDATE change_requests SET change_set_id = $1, updated_at = now() WHERE id = $2 RETURNING id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at, change_set_id, revert_of
+`
+
+type SetChangeRequestChangeSetParams struct {
+	ChangeSetID *uuid.UUID
+	ID          uuid.UUID
+}
+
+func (q *Queries) SetChangeRequestChangeSet(ctx context.Context, arg SetChangeRequestChangeSetParams) (ChangeRequest, error) {
+	row := q.db.QueryRow(ctx, setChangeRequestChangeSet, arg.ChangeSetID, arg.ID)
+	var i ChangeRequest
+	err := row.Scan(
+		&i.ID,
+		&i.IssueID,
+		&i.RunID,
+		&i.Repo,
+		&i.Number,
+		&i.ProviderRef,
+		&i.Branch,
+		&i.HeadSha,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MergeSha,
+		&i.MergedAt,
+		&i.ChangeSetID,
+		&i.RevertOf,
+	)
+	return i, err
+}
+
 const upsertChangeRequest = `-- name: UpsertChangeRequest :one
 INSERT INTO change_requests (id, issue_id, run_id, repo, number, provider_ref, branch, head_sha)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (repo, number) DO UPDATE
 SET head_sha = EXCLUDED.head_sha, run_id = EXCLUDED.run_id, updated_at = now()
-RETURNING id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at
+RETURNING id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at, change_set_id, revert_of
 `
 
 type UpsertChangeRequestParams struct {
@@ -246,6 +315,65 @@ func (q *Queries) UpsertChangeRequest(ctx context.Context, arg UpsertChangeReque
 		&i.UpdatedAt,
 		&i.MergeSha,
 		&i.MergedAt,
+		&i.ChangeSetID,
+		&i.RevertOf,
+	)
+	return i, err
+}
+
+const upsertRevertChangeRequest = `-- name: UpsertRevertChangeRequest :one
+INSERT INTO change_requests (id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, change_set_id, revert_of)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+ON CONFLICT (repo, number) DO UPDATE
+SET head_sha = EXCLUDED.head_sha, updated_at = now()
+RETURNING id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at, change_set_id, revert_of
+`
+
+type UpsertRevertChangeRequestParams struct {
+	ID          uuid.UUID
+	IssueID     uuid.UUID
+	RunID       uuid.UUID
+	Repo        string
+	Number      int32
+	ProviderRef string
+	Branch      string
+	HeadSha     string
+	ChangeSetID *uuid.UUID
+	RevertOf    *uuid.UUID
+}
+
+// A change request of a revert (M15, D179): the change request it reverts is the
+// one its change set merged, and it belongs to the same set.
+func (q *Queries) UpsertRevertChangeRequest(ctx context.Context, arg UpsertRevertChangeRequestParams) (ChangeRequest, error) {
+	row := q.db.QueryRow(ctx, upsertRevertChangeRequest,
+		arg.ID,
+		arg.IssueID,
+		arg.RunID,
+		arg.Repo,
+		arg.Number,
+		arg.ProviderRef,
+		arg.Branch,
+		arg.HeadSha,
+		arg.ChangeSetID,
+		arg.RevertOf,
+	)
+	var i ChangeRequest
+	err := row.Scan(
+		&i.ID,
+		&i.IssueID,
+		&i.RunID,
+		&i.Repo,
+		&i.Number,
+		&i.ProviderRef,
+		&i.Branch,
+		&i.HeadSha,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MergeSha,
+		&i.MergedAt,
+		&i.ChangeSetID,
+		&i.RevertOf,
 	)
 	return i, err
 }

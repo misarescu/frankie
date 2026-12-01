@@ -27,6 +27,13 @@ type QueueViewEntry struct {
 	Number  int
 	Branch  string
 	HeadSHA string
+	// SetID names the change set the entry belongs to, when it does (M15,
+	// D179): it merges only when every member is green, and a revert carries
+	// the set's ID too. Held is set while a green member holds the head of the
+	// queue waiting for the others.
+	SetID  string `json:",omitempty"`
+	Revert bool   `json:",omitempty"`
+	Held   bool   `json:",omitempty"`
 }
 
 // QueueView is a repo's queue: the entry it works on and those behind it, in
@@ -37,10 +44,11 @@ type QueueView struct {
 	Pending []QueueViewEntry
 }
 
-func newQueueView(repo string, current *QueueEntry, pending []QueueEntry) QueueView {
+func newQueueView(repo string, current *QueueEntry, pending []QueueEntry, held bool) QueueView {
 	v := QueueView{Repo: repo, Pending: make([]QueueViewEntry, 0, len(pending))}
 	if current != nil {
 		e := viewEntry(*current)
+		e.Held = held
 		v.Current = &e
 	}
 	for _, p := range pending {
@@ -51,7 +59,7 @@ func newQueueView(repo string, current *QueueEntry, pending []QueueEntry) QueueV
 
 func viewEntry(e QueueEntry) QueueViewEntry {
 	return QueueViewEntry{IssueKey: e.Issue.IssueKey, WorkflowID: e.WorkflowID, RunID: e.RunID, StepID: e.StepID,
-		Attempt: e.Attempt, Number: e.Number, Branch: e.Branch, HeadSHA: e.HeadSHA}
+		Attempt: e.Attempt, Number: e.Number, Branch: e.Branch, HeadSHA: e.HeadSHA, SetID: e.SetID, Revert: e.Revert}
 }
 
 // Entries are the current entry first, then the pending ones.

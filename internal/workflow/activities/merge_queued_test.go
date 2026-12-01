@@ -32,6 +32,8 @@ type fakeProvider struct {
 	// onComment sees each comment on #9; closed counts the PATCHes that close it.
 	onComment func(body string)
 	closed    int
+	// opened are the pull requests opened (POST pulls), answered as #10.
+	opened []map[string]any
 }
 
 func (p *fakeProvider) client(t *testing.T) *github.Client {
@@ -49,6 +51,12 @@ func (p *fakeProvider) client(t *testing.T) *github.Client {
 				return
 			}
 			_, _ = fmt.Fprintf(w, `{"object":{"sha":%q}}`, sha)
+		case path == "pulls" && r.Method == http.MethodPost:
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			p.opened = append(p.opened, body)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = fmt.Fprintf(w, `{"number":10,"html_url":"https://github.com/misarescu/Goodreads-Clone/pull/10","head":{"sha":%q}}`, p.branches[fmt.Sprint(body["head"])])
 		case path == "pulls/9" && r.Method == http.MethodGet:
 			_, _ = io.WriteString(w, p.pr)
 		case path == "issues/9/comments" && r.Method == http.MethodPost:
@@ -184,5 +192,24 @@ func TestMergeQueuedDoesNotMerge(t *testing.T) {
 				t.Errorf("change request %s after a refused merge", crs[0].Status)
 			}
 		})
+	}
+}
+
+// M15 (D179): the merge of a change set's member, or of a revert, asks for no
+// release: the set's completion does, and a revert is not a change to release.
+func TestMergeQueuedNoRelease(t *testing.T) {
+	f := newQueueActivityFixture(t)
+	starter := &fakeStarter{}
+	f.a.Queue, f.a.TaskQueue = starter, "frankie"
+	id := f.step(t, "enqueue-merge", domain.StepAction)
+	v, err := activityEnv(f.a).ExecuteActivity(f.a.MergeQueued, QueueMergeRequest{Issue: f.in, StepRunID: id, ChangeRequestID: f.cr.ID.String(),
+		Number: 9, HeadSHA: queuedHead, BaseSHA: queuedBase, Method: domain.MergeSquash, Title: "gc-1: Add search (#9)", NoRelease: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out QueueMergeResult
+	_ = v.Get(&out)
+	if out.Outcome != QueueMerged || len(starter.calls) != 0 {
+		t.Fatalf("merge = %+v, release calls %+v", out, starter.calls)
 	}
 }

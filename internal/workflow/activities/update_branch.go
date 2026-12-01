@@ -90,14 +90,8 @@ func (a *Activities) UpdateBranch(ctx context.Context, req BranchUpdateRequest) 
 		mode = sandbox.UpdateRebase
 	}
 	pod, err := sandbox.BranchUpdatePod(sandbox.BranchUpdatePodSpec{
-		Name: stepPodName(req.Issue.IssueKey, req.StepID, req.StepRunID), Namespace: a.Agent.Namespace, Image: a.Agent.RunnerImage,
-		RuntimeClassName: a.Agent.RuntimeClass, ServiceAccountName: a.Agent.ServiceAccount,
-		RunID: req.RunID, StepRunID: req.StepRunID, IssueKey: req.Issue.IssueKey,
-		Limits: updateLimits, CPURequest: updateCPU, WorkspaceSize: a.Gate.WorkspaceSize, Deadline: updateDeadline,
-		EgressProxyURL: a.Agent.EgressProxyURL, NoProxy: a.Agent.NoProxy, NodeSelector: a.Agent.NodeSelector, Tolerations: a.Agent.Tolerations, GuestMemoryHeadroom: a.Agent.GuestMemoryHeadroom,
-		CloneURL: strings.TrimSuffix(a.Agent.GitProxyURL, "/") + "/git/" + req.Issue.Repo + ".git", Token: token,
-		Branch: req.Branch, HeadSHA: req.HeadSHA, BaseBranch: cmp.Or(req.From, req.Issue.BaseBranch), Mode: mode,
-		AuthorName: a.Agent.AuthorName, AuthorEmail: a.Agent.AuthorEmail,
+		GitPodSpec: a.gitPodSpec(stepPodName(req.Issue.IssueKey, req.StepID, req.StepRunID), req.Issue, req.RunID, req.StepRunID, token),
+		Branch:     req.Branch, HeadSHA: req.HeadSHA, BaseBranch: cmp.Or(req.From, req.Issue.BaseBranch), Mode: mode,
 	})
 	if err != nil {
 		return BranchUpdateResult{}, temporal.NewNonRetryableApplicationError("invalid branch update pod spec", "config", err)
@@ -162,4 +156,19 @@ func (a *Activities) branchUpdate(ctx context.Context, p *corev1.Pod) (BranchUpd
 		return BranchUpdateResult{}, fmt.Errorf("branch update pod %s exceeded its deadline", p.Name)
 	}
 	return BranchUpdateResult{}, fmt.Errorf("branch update pod %s ended without a result", p.Name)
+}
+
+// gitPodSpec is the part of a git-only pod (a branch update or a revert) that
+// does not depend on what it does: the issue's repository through the git
+// proxy with token, in the agents' namespace and pool.
+func (a *Activities) gitPodSpec(name string, issue IssueRunInput, runID, stepRunID, token string) sandbox.GitPodSpec {
+	return sandbox.GitPodSpec{
+		Name: name, Namespace: a.Agent.Namespace, Image: a.Agent.RunnerImage,
+		RuntimeClassName: a.Agent.RuntimeClass, ServiceAccountName: a.Agent.ServiceAccount,
+		RunID: runID, StepRunID: stepRunID, IssueKey: issue.IssueKey,
+		Limits: updateLimits, CPURequest: updateCPU, WorkspaceSize: a.Gate.WorkspaceSize, Deadline: updateDeadline,
+		EgressProxyURL: a.Agent.EgressProxyURL, NoProxy: a.Agent.NoProxy, NodeSelector: a.Agent.NodeSelector, Tolerations: a.Agent.Tolerations, GuestMemoryHeadroom: a.Agent.GuestMemoryHeadroom,
+		CloneURL: strings.TrimSuffix(a.Agent.GitProxyURL, "/") + "/git/" + issue.Repo + ".git", Token: token,
+		AuthorName: a.Agent.AuthorName, AuthorEmail: a.Agent.AuthorEmail,
+	}
 }

@@ -180,6 +180,31 @@ CREATE TABLE events (
 
 CREATE INDEX events_run_seq_idx ON events (run_id, seq);
 
+-- The change requests of one run in several repositories that merge as one
+-- (M15, D165, D179): each waits in its repository's merge queue until every one is
+-- green, then they merge in the project's declared order, or are reverted.
+-- pending: submitted, waiting for the project's coordinator to admit it (one set
+-- at a time); admitted: its members are in their queues; ready: every member is
+-- green and holds its queue's head; merging: members merge back to back; merged:
+-- every member merged; released: a member went red or failed before any merged,
+-- so the run goes back to the coder; reverted: a merge failed after earlier ones
+-- merged and a revert change request merged for each of them; broken: a revert
+-- failed too, so a person acts. Past pending the status is a progress record the
+-- coordinator writes as it goes; a run that cannot hand its set over ends it itself.
+CREATE TABLE change_sets (
+  id         uuid        PRIMARY KEY,
+  project_id uuid        NOT NULL REFERENCES projects (id),
+  issue_id   uuid        NOT NULL REFERENCES issues (id),
+  run_id     uuid        NOT NULL REFERENCES runs (id),
+  status     text        NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'admitted', 'ready', 'merging', 'merged', 'released', 'reverted', 'broken')),
+  reason     text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX change_sets_issue_id_idx ON change_sets (issue_id);
+CREATE INDEX change_sets_run_id_idx ON change_sets (run_id);
+
 -- A change request (PR/MR) opened for an issue's branch; neutral across providers (D12).
 CREATE TABLE change_requests (
   id           uuid        PRIMARY KEY,
@@ -190,7 +215,12 @@ CREATE TABLE change_requests (
   provider_ref text        NOT NULL,
   branch       text        NOT NULL,
   head_sha     text        NOT NULL,
-  status       text        NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'merged', 'closed')),
+  status       text        NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'merged', 'closed', 'reverted')),
+  -- The change set the change request merges with, when its run changed several
+  -- repositories (M15, D179). reverted: it merged, and a revert change request
+  -- (revert_of) took it back out after a later member of its set failed.
+  change_set_id uuid       REFERENCES change_sets (id),
+  revert_of    uuid        REFERENCES change_requests (id),
   -- The commit the merge made on the base branch, when the merge queue made it
   -- (a merge made by a person on the provider records none), and when the
   -- control plane recorded the merge: the order releases include issues in (D110).

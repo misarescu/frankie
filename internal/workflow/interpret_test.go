@@ -88,7 +88,17 @@ type interpretFixture struct {
 	enqueued []activities.EnqueueRequest
 	queue    func(req activities.EnqueueRequest) QueueOutcome
 	stale    *QueueOutcome
-	left     int // LeaveQueue calls
+	// submitted records the change sets handed to the coordinator (D179); set
+	// decides a set's outcome (nil: from queue, member by member).
+	submitted []activities.SubmitSetRequest
+	set       func(req activities.SubmitSetRequest) ChangeSetOutcome
+	// submitErr fails handing a set over; releasedSets are the sets the run
+	// then ended itself; staleSet, when set, is a set outcome of an earlier run
+	// of the issue, signaled first, for the same step and attempt.
+	submitErr    error
+	releasedSets []activities.ReleaseSetRequest
+	staleSet     *ChangeSetOutcome
+	left         int // LeaveQueue calls
 	// closedCR records CloseChangeRequest comments.
 	closedCR []string
 	// findings is what an investigating session answers; findingsFor, when
@@ -318,6 +328,53 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 		}
 		f.env.RegisterDelayedCallback(func() { f.env.SignalWorkflow(MergeQueueOutcomeSignal, out) }, time.Hour)
 		return nil
+	})
+	// A change set (D179): each member is answered as an enqueue request is, and
+	// the set as the coordinator would answer it: every member merged, or the
+	// first that did not leaves the others unmerged. set, when given, decides.
+	f.env.OnActivity(a.ReleaseChangeSet, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.ReleaseSetRequest) error {
+		f.releasedSets = append(f.releasedSets, req)
+		return nil
+	})
+	f.env.OnActivity(a.SubmitChangeSet, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.SubmitSetRequest) (string, error) {
+		f.submitted = append(f.submitted, req)
+		if f.submitErr != nil {
+			return "", f.submitErr
+		}
+		first := req.Members[0]
+		setID := fmt.Sprintf("set-%d", len(f.submitted))
+		out := activities.ChangeSetOutcome{SetID: setID, StepID: first.StepID, Attempt: first.Attempt, Kind: activities.SetOutcomeMerged}
+		var failed *QueueOutcome
+		for _, m := range req.Members {
+			er := activities.EnqueueRequest{Issue: m.Issue, RunID: req.RunID, StepRunID: m.StepRunID, WorkflowID: req.WorkflowID, StepID: m.StepID,
+				Attempt: m.Attempt, Branch: m.Branch, HeadSHA: m.HeadSHA, Gates: req.Gates, Method: req.Method, CILogs: req.CILogs}
+			f.enqueued = append(f.enqueued, er)
+			q := QueueOutcome{Kind: QueueOutcomeMerged, MergeSHA: "m3rge"}
+			if f.queue != nil {
+				q = f.queue(er)
+			}
+			if !q.Merged() && failed == nil {
+				failed = &q
+				out.Repo = m.Issue.Repo
+			}
+			out.Members = append(out.Members, activities.MemberResult{Repo: m.Issue.Repo, Dir: m.Dir, Merged: q.Merged(), MergeSHA: q.MergeSHA})
+		}
+		if failed != nil {
+			out.Kind, out.Reason, out.Feedback, out.Conflicts, out.HeadSHA = failed.Kind, failed.Reason, failed.Feedback, failed.Conflicts, failed.HeadSHA
+			for i := range out.Members {
+				out.Members[i].Merged = false
+			}
+		}
+		if f.set != nil {
+			out = f.set(req)
+			out.SetID, out.StepID, out.Attempt = setID, first.StepID, first.Attempt
+		}
+		if f.staleSet != nil {
+			stale := *f.staleSet
+			f.env.RegisterDelayedCallback(func() { f.env.SignalWorkflow(activities.ChangeSetOutcomeSignal, stale) }, 30*time.Minute)
+		}
+		f.env.RegisterDelayedCallback(func() { f.env.SignalWorkflow(activities.ChangeSetOutcomeSignal, out) }, time.Hour)
+		return setID, nil
 	})
 	f.env.OnActivity(a.RecordFindings, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.FindingsRequest) (activities.FindingsResult, error) {
 		found, err := domain.ParseBugFindings([]byte(req.Result))
@@ -579,6 +636,8 @@ var interpretHistories = []struct{ file, what string }{
 	{"testdata/interpret_preview_gate.json", "M7: preview-gate version, a head fails its suite in a preview, the next passes and merges"},
 	{"testdata/interpret_disputed_tests.json", "M7: disputed-changes version, the coder sent back changes nothing, the test writer fixes its tests"},
 	{"testdata/interpret_multi_repo.json", "M15: multi-repo version, a change in both repositories of a project, each gated in its own image, approved as protected and merged through each repository's queue"},
+	{"testdata/interpret_multi_repo_change_set.json", "M15: change-sets version, the two change requests handed to the project's coordinator as one set and merged together"},
+	{"testdata/interpret_multi_repo_change_set_reverted.json", "M15: change-sets version, a set whose merge failed after the first member merged was reverted, sent back to the coder, and merged the second time"},
 	{"testdata/interpret_config_change.json", "M14: config-change version, a branch the control plane wrote is checked, approved as a protected change and merged"},
 	{"testdata/interpret_open_issue.json", "M15: open-issue version, a coder whose role opens follow-up issues runs with the tool"},
 }

@@ -66,6 +66,19 @@ type ChangeRequest struct {
 	UpdatedAt   time.Time
 	MergeSha    *string
 	MergedAt    *time.Time
+	ChangeSetID *uuid.UUID
+	RevertOf    *uuid.UUID
+}
+
+type ChangeSet struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	IssueID   uuid.UUID
+	RunID     uuid.UUID
+	Status    string
+	Reason    *string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type Deployment struct {

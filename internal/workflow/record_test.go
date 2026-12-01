@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -60,6 +61,11 @@ type stubActivities struct {
 	ciFails bool
 	// multi makes the coder's sessions report each repository of multiInput (M15, D175).
 	multi bool
+	// submits receives each change set the run hands over (M15, D179), for the
+	// recording to answer; revertFirst answers the first with a reverted set.
+	submits     chan activities.SubmitSetRequest
+	sets        int // the change sets handed over so far, which name their IDs
+	revertFirst bool
 	// unchanged, when set, says which agent sessions push nothing (D128).
 	unchanged func(run activities.StartRunResult) bool
 }
@@ -72,6 +78,18 @@ func (s *stubActivities) AwaitProviderChecks(_ context.Context, req activities.P
 }
 
 func (s *stubActivities) LeaveQueue(context.Context, string) error { return nil }
+
+// stubSetID is the ID the n-th change set of a recording is given.
+func stubSetID(n int) string { return fmt.Sprintf("0198f2a4-4444-7000-8000-%012d", n) }
+
+func (s *stubActivities) SubmitChangeSet(_ context.Context, req activities.SubmitSetRequest) (string, error) {
+	s.mu.Lock()
+	s.sets++
+	n := s.sets
+	s.mu.Unlock()
+	s.submits <- req
+	return stubSetID(n), nil
+}
 
 // The preview gate's Activities (D126): the first pushed head fails its
 // suite in the preview, later heads pass.
@@ -432,11 +450,23 @@ func TestRecordInterpretHistories(t *testing.T) {
 		// so the session is started with it; the control plane writes what the
 		// agent opens, so the workflow only records the version.
 		{"interpret_open_issue.json", loopSnapshot(t, loopDefinition), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
+		// change-sets version (M15, D179): the same run, whose two change requests are
+		// handed to the project's coordinator as one set and merge together.
+		{"interpret_multi_repo_change_set.json", multiSnapshot(t), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, false, false, false},
+		// ... and a set whose merge failed after the first member merged, which the
+		// coordinator reverted: the run goes back to the coder and the second set merges.
+		{"interpret_multi_repo_change_set_reverted.json", multiSnapshot(t), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, false, false, false},
 	}
 	// setup adjusts the stub Activities of the scenarios that need more.
 	setup := map[string]func(*stubActivities){
 		"interpret_disputed_tests.json": func(s *stubActivities) { s.unchanged = nthSession("implement", 2) },
 		"interpret_multi_repo.json":     func(s *stubActivities) { s.multi = true },
+		"interpret_multi_repo_change_set.json": func(s *stubActivities) {
+			s.multi, s.submits = true, make(chan activities.SubmitSetRequest, 2)
+		},
+		"interpret_multi_repo_change_set_reverted.json": func(s *stubActivities) {
+			s.multi, s.submits, s.revertFirst = true, make(chan activities.SubmitSetRequest, 2), true
+		},
 	}
 	for i, sc := range scenarios {
 		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != sc.file {
@@ -490,6 +520,26 @@ func TestRecordInterpretHistories(t *testing.T) {
 								Conflicts: []string{"web/App.jsx"}, Feedback: "### web/App.jsx\n+import Shelves", HeadSHA: req.HeadSHA}
 						}
 						_ = c.SignalWorkflow(t.Context(), run.GetID(), run.GetRunID(), MergeQueueOutcomeSignal, out)
+					}
+				}()
+			}
+			if stub.submits != nil {
+				go func() { // the coordinator answers each set
+					for n := 1; ; n++ {
+						req, ok := <-stub.submits
+						if !ok {
+							return
+						}
+						first := req.Members[0]
+						out := ChangeSetOutcome{SetID: stubSetID(n), StepID: first.StepID, Attempt: first.Attempt, Kind: activities.SetOutcomeMerged}
+						for _, m := range req.Members {
+							out.Members = append(out.Members, activities.MemberResult{Repo: m.Issue.Repo, Dir: m.Dir, Merged: true, MergeSHA: "m3rge"})
+						}
+						if stub.revertFirst && n == 1 {
+							out.Kind, out.Repo, out.FailedKind, out.Reason = activities.SetOutcomeReverted, req.Members[1].Issue.Repo, QueueOutcomeRefused, "branch protection"
+							out.Members[0].Merged, out.Members[0].Reverted, out.Members[1].Merged = false, true, false
+						}
+						_ = c.SignalWorkflow(t.Context(), run.GetID(), run.GetRunID(), activities.ChangeSetOutcomeSignal, out)
 					}
 				}()
 			}
@@ -1104,7 +1154,7 @@ func TestRecordPreviewCheckHistories(t *testing.T) {
 // recordedIssue is the issue a scenario runs: one repository's, but for the
 // multi-repository recording.
 func recordedIssue(file string) activities.IssueRunInput {
-	if file == "interpret_multi_repo.json" {
+	if strings.HasPrefix(file, "interpret_multi_repo") {
 		return multiInput()
 	}
 	return testInput

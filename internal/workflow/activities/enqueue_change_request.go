@@ -54,6 +54,28 @@ type QueueEntry struct {
 	Title  string // the merge commit's
 	// CILogs bound what is read of the repo's failed CI checks' logs (D120).
 	CILogs domain.CILogLimits `json:",omitzero"`
+	// SetID names the change set the entry belongs to (M15, D179): a member
+	// that is green holds the head of its queue, and a revert change request
+	// carries it too, so the queue view groups them. Empty: an issue of one
+	// repository.
+	SetID string `json:",omitempty"`
+	// Hold makes the queue wait, once the entry is green, for the change set's
+	// coordinator to say merge or release (D179). A revert does not hold.
+	Hold bool `json:",omitempty"`
+	// Revert marks the change request that takes a merged member back out
+	// (D179): it takes the queue like any other, and asks for no release.
+	Revert bool `json:",omitempty"`
+	// ReportTo is the workflow that gets the entry's outcome, and its ready
+	// signal, when it is not the issue's: a change set's coordinator.
+	ReportTo string `json:",omitempty"`
+}
+
+// OutcomeTarget is the workflow the queue signals when the entry leaves.
+func (e QueueEntry) OutcomeTarget() string {
+	if e.ReportTo != "" {
+		return e.ReportTo
+	}
+	return e.WorkflowID
 }
 
 // QueueGate is a command gate the queue re-runs.
@@ -74,12 +96,22 @@ const (
 	QueueOutcomeDequeued = "dequeued" // its issue left the queue, e.g. canceled
 	QueueOutcomeBusy     = "busy"     // the base branch kept moving
 	QueueOutcomeError    = "error"    // the queue could not check or merge it
+	// QueueOutcomeReleased: a member of a change set left the queue because the
+	// set did not merge as one (D179), whatever state it was in.
+	QueueOutcomeReleased = "released"
+	// QueueOutcomeTimedOut: a change set did not decide or did not turn green
+	// within its bounds (D179), which says nothing of the change itself.
+	QueueOutcomeTimedOut = "timed-out"
 )
 
 // QueueOutcome tells the issue's workflow how its change request left the queue.
 type QueueOutcome struct {
-	StepID   string
-	Attempt  int
+	StepID  string
+	Attempt int
+	// SetID is the change set the entry belonged to, when it did (D179): two
+	// sets of different issues have the same step IDs, and the coordinator
+	// tells their outcomes apart by it.
+	SetID    string `json:",omitempty"`
 	Kind     string
 	MergeSHA string `json:",omitempty"`
 	Reason   string `json:",omitempty"`
@@ -88,6 +120,9 @@ type QueueOutcome struct {
 	Conflicts []string `json:",omitempty"`
 	// HeadSHA is the commit the queue last checked.
 	HeadSHA string `json:",omitempty"`
+	// BaseSHA is the base commit a merged entry was merged onto, which a revert
+	// of the merge needs (D179).
+	BaseSHA string `json:",omitempty"`
 }
 
 // Merged reports whether the change request reached the base branch.
@@ -167,9 +202,15 @@ func (a *Activities) EnqueueChangeRequest(ctx context.Context, req EnqueueReques
 		Gates: req.Gates, Method: req.Method, CILogs: req.CILogs,
 		Title: fmt.Sprintf("%s: %s (#%d)", req.Issue.IssueKey, req.Issue.Title, cr.Number),
 	}
-	id := MergeQueueWorkflowID(req.Issue.Repo)
-	_, err = a.Queue.SignalWithStartWorkflow(ctx, id, MergeQueueEnqueueSignal, entry,
-		client.StartWorkflowOptions{ID: id, TaskQueue: a.TaskQueue}, mergeQueueWorkflow, MergeQueueInput{Repo: req.Issue.Repo})
+	return a.signalQueue(ctx, entry)
+}
+
+// signalQueue puts the entry on its repo's queue, starting the queue workflow
+// if none is running.
+func (a *Activities) signalQueue(ctx context.Context, entry QueueEntry) error {
+	id := MergeQueueWorkflowID(entry.Issue.Repo)
+	_, err := a.Queue.SignalWithStartWorkflow(ctx, id, MergeQueueEnqueueSignal, entry,
+		client.StartWorkflowOptions{ID: id, TaskQueue: a.TaskQueue}, mergeQueueWorkflow, MergeQueueInput{Repo: entry.Issue.Repo})
 	if err != nil {
 		return fmt.Errorf("enqueue on %s: %w", id, err)
 	}

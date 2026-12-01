@@ -17,9 +17,26 @@ SELECT * FROM change_requests WHERE issue_id = @issue_id ORDER BY created_at;
 -- name: CountRepositoriesLeftToMerge :one
 SELECT count(DISTINCT c.repo)::int AS remaining
 FROM change_requests c
-WHERE c.run_id = @run_id AND c.id <> @id
+WHERE c.run_id = @run_id AND c.id <> @id AND c.revert_of IS NULL
   AND NOT EXISTS (
-    SELECT 1 FROM change_requests m WHERE m.run_id = c.run_id AND m.repo = c.repo AND m.status = 'merged');
+    SELECT 1 FROM change_requests m WHERE m.run_id = c.run_id AND m.repo = c.repo AND m.status = 'merged' AND m.revert_of IS NULL);
+
+-- A change request of a revert (M15, D179): the change request it reverts is the
+-- one its change set merged, and it belongs to the same set.
+-- name: UpsertRevertChangeRequest :one
+INSERT INTO change_requests (id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, change_set_id, revert_of)
+VALUES (@id, @issue_id, @run_id, @repo, @number, @provider_ref, @branch, @head_sha, @change_set_id, @revert_of)
+ON CONFLICT (repo, number) DO UPDATE
+SET head_sha = EXCLUDED.head_sha, updated_at = now()
+RETURNING *;
+
+-- name: SetChangeRequestChangeSet :one
+UPDATE change_requests SET change_set_id = @change_set_id, updated_at = now() WHERE id = @id RETURNING *;
+
+-- Compare-and-set from merged to reverted: a revert change request took the
+-- merge back out (M15, D179).
+-- name: MarkChangeRequestReverted :one
+UPDATE change_requests SET status = 'reverted', updated_at = now() WHERE id = @id AND status = 'merged' RETURNING *;
 
 -- Whether a run of an issue opened the change request, in any state (D158).
 -- name: ChangeRequestRecorded :one

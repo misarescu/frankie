@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/mock"
 	"go.temporal.io/sdk/temporal"
@@ -37,6 +38,21 @@ type queueFixture struct {
 	merge     func(n int, req activities.QueueMergeRequest) activities.QueueMergeResult
 	ci        func(req activities.ProviderChecksRequest) activities.GateOutcome
 	cis       []activities.ProviderChecksRequest
+	// readies records the change set members that reported green (D179);
+	// blockUpdate makes the branch update of the issues it names wait until the
+	// Activity is canceled.
+	readies     []activities.SetReady
+	blockUpdate func(issueKey string) bool
+	// readyErr, when set, answers the signal that a member is green: it fails it
+	// (the coordinator's release stops the signal, which then reports it canceled).
+	readyErr func() error
+	// sent are all the outcomes, in order, as target: outcome.
+	sent []sentOutcome
+}
+
+type sentOutcome struct {
+	target string
+	out    QueueOutcome
 }
 
 const (
@@ -77,8 +93,12 @@ func newQueueFixture(t *testing.T, opts ...func(*queueFixture)) *queueFixture {
 		f.ended[in.StepRunID] = in.Succeeded
 		return nil
 	})
-	f.env.OnActivity(a.UpdateBranch, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.BranchUpdateRequest) (activities.BranchUpdateResult, error) {
+	f.env.OnActivity(a.UpdateBranch, mock.Anything, mock.Anything).Return(func(ctx context.Context, req activities.BranchUpdateRequest) (activities.BranchUpdateResult, error) {
 		f.updates = append(f.updates, req)
+		if f.blockUpdate != nil && f.blockUpdate(req.Issue.IssueKey) {
+			<-ctx.Done()
+			return activities.BranchUpdateResult{}, ctx.Err()
+		}
 		if f.updateErr != nil {
 			if err := f.updateErr(req); err != nil {
 				return activities.BranchUpdateResult{}, err
@@ -113,9 +133,18 @@ func newQueueFixture(t *testing.T, opts ...func(*queueFixture)) *queueFixture {
 	f.env.OnActivity(a.ConflictContext, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.ConflictRequest) (string, error) {
 		return "### " + strings.Join(req.Files, ", ") + " at " + req.BaseSHA, nil
 	})
+	f.env.OnSignalExternalWorkflow(mock.Anything, mock.Anything, "", activities.ChangeSetReadySignal, mock.Anything).Return(
+		func(_, _, _, _ string, arg any) error {
+			f.readies = append(f.readies, arg.(activities.SetReady))
+			if f.readyErr != nil {
+				return f.readyErr()
+			}
+			return nil
+		})
 	f.env.OnSignalExternalWorkflow(mock.Anything, mock.Anything, "", MergeQueueOutcomeSignal, mock.Anything).Return(
 		func(_, workflowID, _, _ string, arg any) error {
 			out := arg.(QueueOutcome)
+			f.sent = append(f.sent, sentOutcome{workflowID, out})
 			f.outcomes[workflowID] = out
 			f.order = append(f.order, workflowID)
 			return nil
@@ -366,9 +395,247 @@ func TestMergeQueueContinuesAsNew(t *testing.T) {
 func TestMergeQueueReplaysRecordedHistories(t *testing.T) {
 	r := worker.NewWorkflowReplayer()
 	r.RegisterWorkflow(MergeQueue)
-	for _, f := range []string{"merge_queue_base_moved_then_merged.json", "merge_queue_conflict.json", "merge_queue_ci_failed.json"} {
+	for _, f := range []string{"merge_queue_base_moved_then_merged.json", "merge_queue_conflict.json", "merge_queue_ci_failed.json", "merge_queue_set_member_merged.json", "merge_queue_set_member_released.json"} {
 		if err := r.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/"+f); err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}
+	}
+}
+
+// setEntry is a change set member (D179): it holds the queue's head once it is
+// green, and reports to the project's coordinator.
+func setEntry(key string, attempt int) QueueEntry {
+	e := queueEntry(key, attempt)
+	e.SetID, e.Hold, e.ReportTo = "set-1", true, "change-sets/gc"
+	return e
+}
+
+// M15 (D179): a member that is green tells its coordinator and holds the head
+// of the queue until it is told to merge; the entries behind it wait. Its
+// merge asks for no release, as the set's completion does, and reports the base
+// commit it merged onto for a revert.
+func TestMergeQueueHoldsAGreenMemberUntilTheSetMerges(t *testing.T) {
+	f := newQueueFixture(t)
+	f.env.RegisterDelayedCallback(func() {
+		f.env.SignalWorkflow(MergeQueueDecisionSignal, activities.SetDecision{SetID: "set-1", Kind: activities.DecisionMerge})
+	}, 30*time.Minute)
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{setEntry("gc-1", 1), queueEntry("gc-2", 1)}})
+
+	if len(f.readies) != 1 || f.readies[0].SetID != "set-1" || f.readies[0].Repo != "misarescu/Goodreads-Clone" || f.readies[0].HeadSHA != shaA ||
+		f.readies[0].BaseSHA != shaM || f.readies[0].StepID != "enqueue" || f.readies[0].Attempt != 1 {
+		t.Fatalf("readies = %+v", f.readies)
+	}
+	if len(f.sent) != 2 || f.sent[0].target != "change-sets/gc" || f.sent[1].target != "issue-gc-2" {
+		t.Fatalf("outcomes = %+v: the member answers its coordinator, then the next entry is worked on", f.sent)
+	}
+	if o := f.sent[0].out; !o.Merged() || o.MergeSHA != "merge-gc-1" || o.BaseSHA != shaM {
+		t.Errorf("member outcome = %+v", o)
+	}
+	if len(f.merges) != 2 || !f.merges[0].NoRelease || f.merges[1].NoRelease {
+		t.Errorf("merges = %+v: only a set's member leaves its release to the set", f.merges)
+	}
+}
+
+// A release for the held member lets the head go: it leaves the queue without
+// merging, whatever it has checked, and the next entry is worked on.
+func TestMergeQueueReleaseLetsAHeldHeadGo(t *testing.T) {
+	f := newQueueFixture(t)
+	f.env.RegisterDelayedCallback(func() {
+		f.env.SignalWorkflow(MergeQueueDecisionSignal, activities.SetDecision{SetID: "set-1", Kind: activities.DecisionRelease, Reason: "web went red"})
+	}, 30*time.Minute)
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{setEntry("gc-1", 1), queueEntry("gc-2", 1)}})
+	if len(f.sent) != 2 || f.sent[0].out.Kind != QueueOutcomeReleased || f.sent[0].out.Reason != "web went red" || !f.sent[1].out.Merged() {
+		t.Fatalf("outcomes = %+v", f.sent)
+	}
+	if len(f.merges) != 1 || f.merges[0].Issue.IssueKey != "gc-2" {
+		t.Errorf("merges = %+v: the released member must not merge", f.merges)
+	}
+}
+
+// A coordinator that never answers does not stall the repository: the hold is
+// bounded, and what ends it says the change set did not decide, not that the
+// change failed.
+func TestMergeQueueHoldIsBounded(t *testing.T) {
+	f := newQueueFixture(t)
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{setEntry("gc-1", 1), queueEntry("gc-2", 1)}})
+	if len(f.sent) != 2 || f.sent[0].out.Kind != QueueOutcomeTimedOut || !strings.Contains(f.sent[0].out.Reason, "did not decide") || !f.sent[1].out.Merged() {
+		t.Fatalf("outcomes = %+v", f.sent)
+	}
+}
+
+// A member that turned green first waits for the others for as long as the
+// coordinator does (8 hours), and the merges after it: its hold must not end
+// earlier, or a set whose last member turns green at 7 hours is released by
+// the queue's timer and reported as a timeout nobody asked for.
+func TestMergeQueueHoldOutlastsTheTimeTheSetHasToTurnGreen(t *testing.T) {
+	f := newQueueFixture(t)
+	f.env.RegisterDelayedCallback(func() {
+		f.env.SignalWorkflow(MergeQueueDecisionSignal, activities.SetDecision{SetID: "set-1", Kind: activities.DecisionMerge})
+	}, 7*time.Hour)
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{setEntry("gc-1", 1)}})
+	if len(f.sent) != 1 || !f.sent[0].out.Merged() || len(f.merges) != 1 {
+		t.Fatalf("outcomes = %+v, merges %d: the member was let go before the set could decide", f.sent, len(f.merges))
+	}
+}
+
+// A release for a member still waiting behind another entry takes it out of the
+// queue, so it never becomes the head.
+func TestMergeQueueReleaseTakesAWaitingMemberOut(t *testing.T) {
+	f := newQueueFixture(t)
+	other := queueEntry("gc-2", 1)
+	f.env.RegisterDelayedCallback(func() {
+		f.env.SignalWorkflow(MergeQueueDecisionSignal, activities.SetDecision{SetID: "set-1", Kind: activities.DecisionRelease, Reason: "red"})
+	}, 0)
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{other, setEntry("gc-1", 1)}})
+	if len(f.sent) != 2 || f.sent[0].out.Kind != QueueOutcomeReleased || f.sent[0].target != "change-sets/gc" || f.sent[1].target != "issue-gc-2" {
+		t.Fatalf("outcomes = %+v", f.sent)
+	}
+	if len(f.merges) != 1 || len(f.readies) != 0 {
+		t.Errorf("merges %d, readies %d: the released member was never checked", len(f.merges), len(f.readies))
+	}
+}
+
+// A release that comes while the member is still being checked stops the checks.
+func TestMergeQueueReleaseStopsTheChecks(t *testing.T) {
+	f := newQueueFixture(t, func(f *queueFixture) { f.blockUpdate = func(key string) bool { return key == "gc-1" } })
+	f.env.SetTestTimeout(30 * time.Second)
+	f.env.RegisterDelayedCallback(func() {
+		f.env.SignalWorkflow(MergeQueueDecisionSignal, activities.SetDecision{SetID: "set-1", Kind: activities.DecisionRelease, Reason: "red"})
+	}, 0)
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{setEntry("gc-1", 1), queueEntry("gc-2", 1)}})
+	if len(f.sent) != 2 || f.sent[0].out.Kind != QueueOutcomeReleased || f.sent[0].out.Reason != "red" || !f.sent[1].out.Merged() {
+		t.Fatalf("outcomes = %+v", f.sent)
+	}
+	if len(f.readies) != 0 {
+		t.Errorf("readies = %+v: a stopped member is not green", f.readies)
+	}
+}
+
+// A member that fails its checks leaves with the outcome a single entry would
+// have, and never holds the head.
+func TestMergeQueueRedMemberDoesNotHold(t *testing.T) {
+	f := newQueueFixture(t, func(f *queueFixture) {
+		f.ci = func(req activities.ProviderChecksRequest) activities.GateOutcome {
+			return activities.GateOutcome{StepRunID: req.StepRunID, Summary: "the repo's CI failed", Feedback: "tests failed"}
+		}
+	})
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{setEntry("gc-1", 1)}})
+	if len(f.sent) != 1 || f.sent[0].target != "change-sets/gc" || f.sent[0].out.Kind != QueueOutcomeRed || len(f.readies) != 0 {
+		t.Fatalf("outcomes = %+v, readies %+v", f.sent, f.readies)
+	}
+}
+
+// A base branch that moved while the set waited is not taken in again: the set
+// turned green on a commit it can no longer merge, and its coordinator decides.
+func TestMergeQueueHeldMemberReportsABaseThatMoved(t *testing.T) {
+	f := newQueueFixture(t, func(f *queueFixture) {
+		f.merge = func(int, activities.QueueMergeRequest) activities.QueueMergeResult {
+			return activities.QueueMergeResult{Outcome: activities.QueueBaseMoved, Reason: "main moved"}
+		}
+	})
+	f.env.RegisterDelayedCallback(func() {
+		f.env.SignalWorkflow(MergeQueueDecisionSignal, activities.SetDecision{SetID: "set-1", Kind: activities.DecisionMerge})
+	}, 30*time.Minute)
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{setEntry("gc-1", 1)}})
+	if len(f.merges) != 1 || len(f.sent) != 1 || f.sent[0].out.Kind != QueueOutcomeBusy || f.sent[0].out.Reason != "main moved" {
+		t.Fatalf("merges %d, outcomes %+v", len(f.merges), f.sent)
+	}
+}
+
+// A revert change request takes the queue like any other and answers its
+// coordinator, without holding.
+func TestMergeQueueRevertIsAnOrdinaryEntry(t *testing.T) {
+	f := newQueueFixture(t)
+	e := queueEntry("gc-1", 1)
+	e.SetID, e.Revert, e.ReportTo = "set-1", true, "change-sets/gc"
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{e}})
+	if len(f.sent) != 1 || f.sent[0].target != "change-sets/gc" || !f.sent[0].out.Merged() || len(f.readies) != 0 {
+		t.Fatalf("outcomes = %+v, readies %+v", f.sent, f.readies)
+	}
+	if len(f.merges) != 1 || !f.merges[0].NoRelease {
+		t.Errorf("merges = %+v: a revert asks for no release", f.merges)
+	}
+}
+
+// A revert change request sits on the base tip, so its update changes nothing,
+// yet nothing of Frankie's has checked it: its command gates run on its head
+// before it merges (invariant 2), and a red one does not merge.
+func TestMergeQueueRevertRunsTheGatesOnItsHead(t *testing.T) {
+	e := queueEntry("gc-1", 1)
+	e.SetID, e.Revert, e.ReportTo = "set-1", true, "change-sets/gc"
+
+	f := newQueueFixture(t)
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{e}})
+	if len(f.gates) != 1 || f.gates[0].CommitSHA != shaA || f.gates[0].Branch != e.Branch {
+		t.Fatalf("gates = %+v: an up to date revert is checked on its head", f.gates)
+	}
+	if len(f.merges) != 1 {
+		t.Fatalf("merges = %+v", f.merges)
+	}
+
+	red := newQueueFixture(t, func(f *queueFixture) {
+		f.gate = func(req activities.GateRequest) activities.GateOutcome {
+			return activities.GateOutcome{StepRunID: req.StepRunID, Summary: "tests failed", Feedback: "tests failed"}
+		}
+	})
+	red.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{e}})
+	if len(red.merges) != 0 || len(red.sent) != 1 || red.sent[0].out.Kind != QueueOutcomeRed {
+		t.Fatalf("merges %d, outcomes %+v: a revert that fails the gates must not merge", len(red.merges), red.sent)
+	}
+}
+
+// A change set whose issue was canceled while its reverts were queued must still
+// be taken back out: the status of the issue is not asked about a revert.
+func TestMergeQueueRevertIgnoresTheIssueStatus(t *testing.T) {
+	e := queueEntry("gc-1", 1)
+	e.SetID, e.Revert, e.ReportTo = "set-1", true, "change-sets/gc"
+	f := newQueueFixture(t, func(f *queueFixture) {
+		f.state = func(activities.IssueRunInput) activities.QueueEntryState {
+			return activities.QueueEntryState{Queued: false, ChangeRequest: domain.ChangeRequestOpen}
+		}
+	})
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{e}})
+	if len(f.sent) != 1 || !f.sent[0].out.Merged() || len(f.merges) != 1 {
+		t.Fatalf("outcomes %+v, merges %d: the revert of a canceled issue merges", f.sent, len(f.merges))
+	}
+
+	// A member of a set, and any other entry, still leaves when its issue did.
+	m := setEntry("gc-2", 1)
+	g := newQueueFixture(t, func(f *queueFixture) {
+		f.state = func(activities.IssueRunInput) activities.QueueEntryState {
+			return activities.QueueEntryState{Queued: false, ChangeRequest: domain.ChangeRequestOpen}
+		}
+	})
+	g.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{m}})
+	if len(g.sent) != 1 || g.sent[0].out.Kind != QueueOutcomeDequeued {
+		t.Fatalf("outcomes = %+v", g.sent)
+	}
+}
+
+// An Activity that retried can signal the same member twice: the copy of the
+// entry being worked on is dropped, not queued behind it.
+func TestMergeQueueDropsADuplicateOfTheEntryInProgress(t *testing.T) {
+	f := newQueueFixture(t)
+	f.env.RegisterDelayedCallback(func() { f.env.SignalWorkflow(MergeQueueEnqueueSignal, setEntry("gc-1", 1)) }, 10*time.Minute)
+	f.env.RegisterDelayedCallback(func() {
+		f.env.SignalWorkflow(MergeQueueDecisionSignal, activities.SetDecision{SetID: "set-1", Kind: activities.DecisionMerge})
+	}, 30*time.Minute)
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{setEntry("gc-1", 1)}})
+	if len(f.sent) != 1 || len(f.merges) != 1 || len(f.readies) != 1 {
+		t.Fatalf("outcomes %+v, merges %d, readies %d: the duplicate was worked on again", f.sent, len(f.merges), len(f.readies))
+	}
+}
+
+// A release that stops the signal telling the coordinator the member is green is
+// the reason the member left, not the cancellation the signal reports.
+func TestMergeQueueReleaseWhileReportingGreenKeepsTheReleaseReason(t *testing.T) {
+	f := newQueueFixture(t)
+	f.readyErr = func() error {
+		f.env.SignalWorkflow(MergeQueueDecisionSignal, activities.SetDecision{SetID: "set-1", Kind: activities.DecisionRelease, Reason: "web went red"})
+		return errors.New("canceled")
+	}
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{setEntry("gc-1", 1)}})
+	if len(f.sent) != 1 || f.sent[0].out.Kind != QueueOutcomeReleased || f.sent[0].out.Reason != "web went red" {
+		t.Fatalf("outcomes = %+v", f.sent)
 	}
 }

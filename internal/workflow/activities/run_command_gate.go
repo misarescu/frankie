@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -66,28 +67,107 @@ func (a *Activities) RunGate(ctx context.Context, in IssueRunInput, req GateRequ
 // verdict. The verdict comes from the exit codes the kubelet recorded for each
 // command's container, never from the pod's output. Idempotent: the pod and
 // result are keyed by the step run, and a retry adopts what exists.
+//
+// A gate across several repositories (req.Repos, M15, D175) runs each
+// repository in a pod of its own, in that repository's own toolchain image,
+// all at the same time, and records one verdict over all of them.
 func (a *Activities) commandGate(ctx context.Context, in IssueRunInput, step domain.StepRun, req GateRequest) (GateOutcome, error) {
 	out := GateOutcome{StepRunID: step.ID.String()}
 	if step.Status.Terminal() {
 		// An earlier attempt finished the gate; report what it recorded.
 		return a.recordedOutcome(ctx, step.RunID, step)
 	}
-	if _, err := a.Store.SetStepRunCommit(ctx, step.ID, req.CommitSHA); err != nil {
+	repos := req.Repos
+	if len(repos) == 0 {
+		repos = []GateRepo{{Repo: in.Repo, BaseBranch: in.BaseBranch, Branch: req.Branch, CommitSHA: req.CommitSHA}}
+	}
+	if _, err := a.Store.SetStepRunCommit(ctx, step.ID, a.recordedCommit(in, repos)); err != nil {
 		return out, err
 	}
 	if _, err := a.Store.TransitionStepRun(ctx, step.ID, domain.ExecPending, domain.ExecRunning); err != nil && step.Status != domain.ExecRunning {
 		return out, err
 	}
 
+	runs := make([]repoGate, len(repos))
+	errs := make([]error, len(repos))
+	var wg sync.WaitGroup
+	for i, r := range repos {
+		rin := in
+		suffix := ""
+		if len(req.Repos) > 0 {
+			rin = in.ForRepo(RepoRef{FullName: r.Repo, BaseBranch: r.BaseBranch})
+			suffix = fmt.Sprintf("-r%d", i) // a pod name is lowercase; the repository is in its labels and the step run
+		}
+		rreq := req
+		rreq.Branch, rreq.CommitSHA, rreq.Repos = r.Branch, r.CommitSHA, nil
+		// Services are the primary's: a member contributes only its toolchain (D175).
+		services := len(req.Repos) == 0 || r.Repo == in.Repos[primaryRepo(in)].FullName
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			runs[i], errs[i] = a.gateInRepo(ctx, rin, step, rreq, suffix, services, i == 0)
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return out, err
+	}
+
+	details := runs[0].details
+	if len(req.Repos) > 0 {
+		details = joinGateDetails(repos, runs)
+	}
+	details.ExpectFail = req.ExpectFail
+	out, err := a.finishGate(ctx, step, details)
+	if err != nil {
+		return out, err
+	}
+	pods := a.Kube.CoreV1().Pods(a.Agent.Namespace)
+	for _, r := range runs {
+		if r.pod == "" {
+			continue
+		}
+		if err := pods.Delete(context.WithoutCancel(ctx), r.pod, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			a.Log.Warn("gate pod not deleted", "pod", r.pod, "error", err)
+		}
+	}
+	return out, nil
+}
+
+// recordedCommit is the commit the gate's StepRun records: the primary's, else
+// the first repository's.
+func (a *Activities) recordedCommit(in IssueRunInput, repos []GateRepo) string {
+	if len(in.Repos) > 1 {
+		for _, r := range repos {
+			if r.Repo == in.Repos[primaryRepo(in)].FullName {
+				return r.CommitSHA
+			}
+		}
+	}
+	return repos[0].CommitSHA
+}
+
+// repoGate is what one repository's pod of a command gate found, and the pod
+// to delete once the verdict is recorded.
+type repoGate struct {
+	details domain.CommandGateDetails
+	pod     string
+}
+
+// gateInRepo runs the gate's commands in one repository at req.CommitSHA, in
+// the toolchain image that commit declares. A commit that breaks its own
+// declarations fails the gate, in details; only what the gate cannot judge is
+// an error, which the Activity's retry runs again.
+func (a *Activities) gateInRepo(ctx context.Context, in IssueRunInput, step domain.StepRun, req GateRequest, podSuffix string, withServices, recordPod bool) (repoGate, error) {
 	// The gate runs in the toolchain the commit itself declares.
 	image, err := a.toolchainImage(ctx, in, req.CommitSHA, a.progressFor(ctx, step.RunID, step.ID))
 	if errors.Is(err, errInvalidProjectConfig) {
 		// The commit under test broke its own toolchain or dependency
 		// declaration: the gate fails, and a loop back can fix it.
-		return a.finishGate(ctx, step, domain.CommandGateDetails{Error: err.Error()})
+		return repoGate{details: domain.CommandGateDetails{Error: err.Error()}}, nil
 	}
 	if err != nil {
-		return out, fmt.Errorf("toolchain image for %s: %w", req.CommitSHA, err)
+		return repoGate{}, fmt.Errorf("toolchain image for %s: %w", req.CommitSHA, err)
 	}
 	image = cmp.Or(image, a.Agent.RunnerImage)
 	commands := req.Commands
@@ -100,26 +180,29 @@ func (a *Activities) commandGate(ctx context.Context, in IssueRunInput, step dom
 	deadline := cmp.Or(req.Timeout, a.Gate.Deadline)
 	// Services also come from the commit under test; a broken declaration
 	// there fails the gate, it is the agent's change.
-	services, err := a.projectServices(ctx, in.Repo, req.CommitSHA)
-	if errors.Is(err, errInvalidProjectConfig) {
-		return a.finishGate(ctx, step, domain.CommandGateDetails{Image: image, Error: err.Error()})
-	}
-	if err != nil {
-		return out, err
+	var services []sandbox.Service
+	if withServices {
+		services, err = a.projectServices(ctx, in.Repo, req.CommitSHA)
+		if errors.Is(err, errInvalidProjectConfig) {
+			return repoGate{details: domain.CommandGateDetails{Image: image, Error: err.Error()}}, nil
+		}
+		if err != nil {
+			return repoGate{}, err
+		}
 	}
 	token, err := a.Signer.Issue(gitproxy.Grant{Repo: in.Repo, IssueKey: in.IssueKey, StepRunID: step.ID.String(), ReadOnly: true},
 		deadline+10*time.Minute)
 	if err != nil {
-		return out, err
+		return repoGate{}, err
 	}
 	// Egress comes from the base branch's config, as the run started, not
 	// from the commit under test (D80).
 	proxy, err := a.egressProxyURL(in, deadline+10*time.Minute)
 	if err != nil {
-		return out, err
+		return repoGate{}, err
 	}
 	pod, err := sandbox.GatePod(sandbox.GatePodSpec{
-		Name: stepPodName(in.IssueKey, req.StepID, step.ID.String()), Namespace: a.Agent.Namespace, Image: image,
+		Name: repoStepPodName(in.IssueKey, req.StepID, podSuffix, step.ID.String()), Namespace: a.Agent.Namespace, Image: image,
 		RuntimeClassName: a.Agent.RuntimeClass, ServiceAccountName: a.Agent.ServiceAccount,
 		RunID: req.RunID, StepRunID: step.ID.String(), IssueKey: in.IssueKey,
 		Limits: a.Gate.Limits, CPURequest: a.Gate.CPURequest, WorkspaceSize: a.Gate.WorkspaceSize, Deadline: deadline,
@@ -128,31 +211,46 @@ func (a *Activities) commandGate(ctx context.Context, in IssueRunInput, step dom
 		Branch: req.Branch, CommitSHA: req.CommitSHA, Commands: commands, Services: services, Env: a.Agent.Env,
 	})
 	if err != nil {
-		return out, temporal.NewNonRetryableApplicationError("invalid gate pod spec", "config", err)
+		return repoGate{}, temporal.NewNonRetryableApplicationError("invalid gate pod spec", "config", err)
 	}
 
 	pods := a.Kube.CoreV1().Pods(a.Agent.Namespace)
 	if _, err := pods.Create(ctx, pod, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
-		return out, fmt.Errorf("create gate pod: %w", err)
+		return repoGate{}, fmt.Errorf("create gate pod: %w", err)
 	}
-	if _, err := a.Store.SetStepRunPod(ctx, step.ID, pod.Name); err != nil {
-		return out, err
+	if recordPod {
+		if _, err := a.Store.SetStepRunPod(ctx, step.ID, pod.Name); err != nil {
+			return repoGate{}, err
+		}
 	}
 	finished, err := a.waitForGatePod(ctx, pod.Name)
 	if err != nil {
-		return out, err
+		return repoGate{}, err
 	}
+	return repoGate{details: a.gateDetails(ctx, finished, image, commands), pod: pod.Name}, nil
+}
 
-	details := a.gateDetails(ctx, finished, image, commands)
-	details.ExpectFail = req.ExpectFail
-	out, err = a.finishGate(ctx, step, details)
-	if err != nil {
-		return out, err
+// joinGateDetails is the one result of a gate across several repositories:
+// every repository's commands, each naming its repository, and why any could
+// not run.
+func joinGateDetails(repos []GateRepo, runs []repoGate) domain.CommandGateDetails {
+	var d domain.CommandGateDetails
+	for i, r := range repos {
+		g := runs[i].details
+		if i == 0 {
+			d.Image = g.Image
+		}
+		d.Images = append(d.Images, domain.RepoImage{Repo: r.Repo, Image: g.Image})
+		if g.Error != "" {
+			d.Error += r.Repo + ": " + g.Error + "\n"
+		}
+		for _, c := range g.Commands {
+			c.Repo = r.Repo
+			d.Commands = append(d.Commands, c)
+		}
 	}
-	if err := pods.Delete(context.WithoutCancel(ctx), pod.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-		a.Log.Warn("gate pod not deleted", "pod", pod.Name, "error", err)
-	}
-	return out, nil
+	d.Error = strings.TrimRight(d.Error, "\n")
+	return d
 }
 
 // finishGate records the verdict and ends the gate's StepRun.
@@ -272,9 +370,9 @@ func summarize(d domain.CommandGateDetails) string {
 	for _, c := range d.Commands {
 		switch {
 		case c.ExitCode == nil:
-			failed = append(failed, c.Command+" did not run")
+			failed = append(failed, inRepo(c.Repo, c.Command+" did not run"))
 		case *c.ExitCode != 0:
-			failed = append(failed, fmt.Sprintf("%s exited %d", c.Command, *c.ExitCode))
+			failed = append(failed, inRepo(c.Repo, fmt.Sprintf("%s exited %d", c.Command, *c.ExitCode)))
 		}
 	}
 	if len(failed) == 0 {
@@ -317,7 +415,11 @@ func feedback(d domain.CommandGateDetails) string {
 		if c.ExitCode == nil || *c.ExitCode == 0 {
 			continue
 		}
-		fmt.Fprintf(&b, "`%s` exited %d. The end of its output:\n```\n%s\n```\n", c.Command, *c.ExitCode, strings.TrimRight(tail(c.LogTail, feedbackTailBytes), "\n"))
+		where := ""
+		if c.Repo != "" {
+			where = "In " + c.Repo + ", "
+		}
+		fmt.Fprintf(&b, "%s`%s` exited %d. The end of its output:\n```\n%s\n```\n", where, c.Command, *c.ExitCode, strings.TrimRight(tail(c.LogTail, feedbackTailBytes), "\n"))
 	}
 	return b.String()
 }
@@ -335,3 +437,12 @@ func tail(s string, n int) string {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// inRepo prefixes text with the repository a command of a gate across several
+// repositories ran in; a single-repository gate's commands name none.
+func inRepo(repo, text string) string {
+	if repo == "" {
+		return text
+	}
+	return repo + ": " + text
+}

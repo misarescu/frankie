@@ -67,7 +67,7 @@ const protectedGateID = "protected-changes"
 // and the person can read the diff there. Runs recorded before it existed end
 // without it.
 func (it *interpreter) guardChanges(ctx workflow.Context) string {
-	if workflow.GetVersion(ctx, "protected-changes", workflow.DefaultVersion, 1) < 1 || it.session.CommitSHA == "" {
+	if workflow.GetVersion(ctx, "protected-changes", workflow.DefaultVersion, 1) < 1 || it.session.CommitSHA == "" || (it.multi() && !it.anyPending()) {
 		return ""
 	}
 	report, why := it.inspectChanges(ctx)
@@ -77,7 +77,7 @@ func (it *interpreter) guardChanges(ctx workflow.Context) string {
 	case report.Clean():
 		return ""
 	}
-	if why := it.awaitHuman(ctx, protectedGateID, report.Reason(), time.Duration(config.DefaultHumanTimeout), config.OnTimeoutFail); why != "" {
+	if why := it.awaitHuman(ctx, protectedGateID, it.protectedReason(report), time.Duration(config.DefaultHumanTimeout), config.OnTimeoutFail); why != "" {
 		return fmt.Sprintf("step %s: %s", protectedGateID, why)
 	}
 	return ""
@@ -90,10 +90,15 @@ func (it *interpreter) inspectChanges(ctx workflow.Context) (guard.Report, strin
 	if len(patterns) == 0 { // a snapshot taken before protected paths were
 		patterns = config.DefaultProtectedPaths
 	}
-	var report guard.Report
-	err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), it.a.DetectProtectedChanges, it.in.Issue, activities.GuardRequest{
+	req := activities.GuardRequest{
 		BaseSHA: cmp.Or(it.in.Snapshot.BaseSHA, it.in.Issue.BaseBranch), HeadSHA: it.session.CommitSHA, Patterns: patterns,
-	}).Get(ctx, &report)
+	}
+	if it.multi() {
+		// Each changed repository is judged by its own protected paths (invariant 6).
+		req = activities.GuardRequest{Repos: it.guardRepos()}
+	}
+	var report guard.Report
+	err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), it.a.DetectProtectedChanges, it.in.Issue, req).Get(ctx, &report)
 	if err != nil {
 		return guard.Report{}, fmt.Sprintf("step %s: inspecting the change failed: %s", protectedGateID, err)
 	}
@@ -106,7 +111,7 @@ func (it *interpreter) inspectChanges(ctx workflow.Context) (guard.Report, strin
 // run enqueue (proceed); requesting changes loops back to the coder like the
 // queue does (next); rejecting closes the change request and fails the run.
 func (it *interpreter) beforeMerge(ctx workflow.Context, pc int, s config.Step) (next int, reason string, proceed bool) {
-	if it.session.CommitSHA == "" {
+	if it.session.CommitSHA == "" || (it.multi() && !it.anyPending()) {
 		return pc, "", true
 	}
 	report, why := it.inspectChanges(ctx)
@@ -116,10 +121,10 @@ func (it *interpreter) beforeMerge(ctx workflow.Context, pc int, s config.Step) 
 	var gate, ask string
 	switch {
 	case !report.Clean():
-		gate, ask = protectedGateID, report.Reason()
+		gate, ask = protectedGateID, it.protectedReason(report)
 	case it.in.Snapshot.MergeApproval:
-		gate, ask = mergeApprovalGateID, "The project asks a person to approve each change before it merges. Approve to merge it through the merge queue, "+
-			"request changes to send it back to the coder with your comment, or reject to close the change request."
+		gate, ask = mergeApprovalGateID, it.withChangeRequests("The project asks a person to approve each change before it merges. Approve to merge it through the merge queue, "+
+			"request changes to send it back to the coder with your comment, or reject to close the change request.")
 	default:
 		return pc, "", true
 	}
@@ -226,7 +231,7 @@ func (it *interpreter) awaitDecision(ctx workflow.Context, id, reason string, ti
 	short := workflow.WithActivityOptions(ctx, shortOptions)
 	err = workflow.ExecuteActivity(short, it.a.OpenHumanGate, activities.HumanGateRequest{
 		RunID: it.run.RunID, StepRunID: stepRunID, StepID: id, Reason: reason, CommitSHA: it.session.CommitSHA,
-		ChangeRequestURL: it.changeRequest, ExpiresAt: workflow.Now(ctx).Add(timeout), CanRequestChanges: canRequestChanges,
+		ChangeRequestURL: it.pendingURL(), ExpiresAt: workflow.Now(ctx).Add(timeout), CanRequestChanges: canRequestChanges,
 	}).Get(ctx, nil)
 	if err != nil {
 		it.finishStep(ctx, stepRunID, false)

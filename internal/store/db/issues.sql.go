@@ -1152,27 +1152,32 @@ SELECT i.id, i.project_id, i.type, i.title, i.spec, i.acceptance_criteria, i.sta
        -- The latest change request (M5.1); an issue without one gets number 0.
        coalesce(lcr.number, 0)::int AS latest_cr_number,
        coalesce(lcr.provider_ref, '')::text AS latest_cr_url,
-       coalesce(lcr.status, '')::text AS latest_cr_status
+       coalesce(lcr.status, '')::text AS latest_cr_status,
+       -- How many change requests the latest one's run opened: an issue across
+       -- several repositories (M15, D175) has one in each.
+       coalesce(lcr.run_count, 0)::int AS latest_cr_run_count
 FROM issues i
 LEFT JOIN LATERAL (
   SELECT r.id, r.status FROM runs r WHERE r.issue_id = i.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1
 ) lr ON true
 LEFT JOIN LATERAL (
-  SELECT c.number, c.provider_ref, c.status FROM change_requests c WHERE c.issue_id = i.id ORDER BY c.created_at DESC, c.id DESC LIMIT 1
+  SELECT c.number, c.provider_ref, c.status, (SELECT count(*) FROM change_requests o WHERE o.run_id = c.run_id) AS run_count
+  FROM change_requests c WHERE c.issue_id = i.id ORDER BY c.created_at DESC, c.id DESC LIMIT 1
 ) lcr ON true
 WHERE i.project_id = $1
 ORDER BY i.priority DESC, i.number
 `
 
 type ListProjectIssuesRow struct {
-	Issue           Issue
-	CostUsd         float64
-	TotalCostUsd    float64
-	LatestRunID     uuid.UUID
-	LatestRunStatus string
-	LatestCrNumber  int32
-	LatestCrUrl     string
-	LatestCrStatus  string
+	Issue            Issue
+	CostUsd          float64
+	TotalCostUsd     float64
+	LatestRunID      uuid.UUID
+	LatestRunStatus  string
+	LatestCrNumber   int32
+	LatestCrUrl      string
+	LatestCrStatus   string
+	LatestCrRunCount int32
 }
 
 // A project's issues for the board: model spend across all runs, the total
@@ -1228,6 +1233,7 @@ func (q *Queries) ListProjectIssues(ctx context.Context, projectID uuid.UUID) ([
 			&i.LatestCrNumber,
 			&i.LatestCrUrl,
 			&i.LatestCrStatus,
+			&i.LatestCrRunCount,
 		); err != nil {
 			return nil, err
 		}

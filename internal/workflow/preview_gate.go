@@ -42,6 +42,12 @@ func (it *interpreter) previewGate(ctx workflow.Context, pc int, s config.Step) 
 	if workflow.GetVersion(ctx, "preview-gate", workflow.DefaultVersion, 1) < 1 {
 		return 0, "this run cannot check its change request in a preview"
 	}
+	if it.multi() && it.anyChanged() && !it.repos[it.in.Issue.PrimaryIndex()].pending() {
+		// The preview runs the primary's code; a change only to other
+		// repositories, or one whose primary already merged, has nothing to
+		// preview (D175).
+		return pc + 1, ""
+	}
 	if it.changeRequest == "" {
 		return 0, "no change request was opened to check in a preview"
 	}

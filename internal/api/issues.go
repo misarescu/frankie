@@ -43,6 +43,9 @@ type crRefJSON struct {
 	Number int    `json:"number"`
 	URL    string `json:"url"`
 	Status string `json:"status"`
+	// Count is how many change requests the latest one's run opened; more than
+	// one for an issue across several repositories (M15, D175).
+	Count int `json:"count,omitempty"`
 }
 
 type runRefJSON struct {
@@ -101,7 +104,7 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 			js.LatestRun = &runRefJSON{ID: is.LatestRunID, Status: string(is.LatestRunStatus)}
 		}
 		if cr := is.LatestChangeRequest; cr.Number > 0 {
-			js.ChangeRequest = &crRefJSON{Number: cr.Number, URL: cr.URL, Status: cr.Status}
+			js.ChangeRequest = &crRefJSON{Number: cr.Number, URL: cr.URL, Status: cr.Status, Count: cr.RunCount}
 		}
 		out[i] = js
 	}

@@ -361,3 +361,44 @@ func TestSchedulerPassesTheIssuesFlag(t *testing.T) {
 		t.Fatalf("run inputs = %+v, want the flag new-ui", starter.inputs)
 	}
 }
+
+// M15 (D175): the run of an issue of a project with several repositories gets
+// them all, in the project's order; its refinement and a single-repository
+// project's run get none.
+func TestSchedulerPassesTheProjectsRepositories(t *testing.T) {
+	s := storetest.New(t)
+	ctx := t.Context()
+	p, _ := s.CreateProject(ctx, "o/r", "or")
+	multi, _ := s.CreateIssue(ctx, store.NewIssue{ProjectID: p.ID, Type: domain.IssueTask, Title: "t", CreatedBy: "t"})
+	gated, _ := s.CreateIssue(ctx, store.NewIssue{ProjectID: p.ID, Type: domain.IssueTask, Title: "t", CreatedBy: "t", Labels: []string{"needs-spec-approval"}})
+	if _, err := s.RequestIssueStart(ctx, []uuid.UUID{multi.ID, gated.ID}, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	repos := []activities.RepoRef{{FullName: "o/mobile", BaseBranch: "develop"}, {FullName: "o/r", BaseBranch: "main", Primary: true}}
+	starter := &fakeStarter{s: s}
+	sch := &Scheduler{Store: s, Starter: starter, Projects: map[uuid.UUID]Project{p.ID: {Repo: "o/r", BaseBranch: "main", Repos: repos}},
+		Limit: 5, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if err := sch.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(starter.inputs) != 1 || !slices.Equal(starter.inputs[0].Repos, repos) || starter.inputs[0].Repo != "o/r" {
+		t.Fatalf("run inputs = %+v, want the repositories in order with the primary's repo", starter.inputs)
+	}
+	if len(starter.refined) != 1 || starter.refined[0].Repos != nil {
+		t.Errorf("refinement inputs = %+v, want none: the spec is written in the primary", starter.refined)
+	}
+
+	// One repository: no list, so the run is the single-repository one it always was.
+	one := &fakeStarter{s: s}
+	single, _ := s.CreateIssue(ctx, store.NewIssue{ProjectID: p.ID, Type: domain.IssueTask, Title: "t", CreatedBy: "t"})
+	if _, err := s.RequestIssueStart(ctx, []uuid.UUID{single.ID}, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	sch.Starter, sch.Projects = one, map[uuid.UUID]Project{p.ID: {Repo: "o/r", BaseBranch: "main", Repos: repos[1:]}}
+	if err := sch.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(one.inputs) != 1 || one.inputs[0].Repos != nil {
+		t.Errorf("run inputs = %+v, want no repositories", one.inputs)
+	}
+}

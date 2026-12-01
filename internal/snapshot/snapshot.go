@@ -57,6 +57,11 @@ type Snapshot struct {
 	// workflow has no preview gate or the project no preview stage, and the
 	// gate is then skipped.
 	PreviewStage *config.Stage `json:"previewStage,omitempty"`
+	// Members are the repositories of a project that spans several (M15,
+	// D175), in the project's declared order, the primary included; empty for
+	// a project with one repository. BaseSHA and ProtectedPaths above are the
+	// primary's.
+	Members []Member `json:"members,omitempty"`
 	// Error is set instead of the rest when the project's configuration is
 	// invalid; the run then fails with it, visibly, rather than not starting.
 	Error string `json:"error,omitempty"`

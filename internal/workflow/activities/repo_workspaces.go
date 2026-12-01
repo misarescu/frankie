@@ -74,12 +74,18 @@ func primaryRepo(in IssueRunInput) int {
 	return 0
 }
 
-// inForRepo is the issue as one of its repositories sees it: the repository
-// and its base branch.
-func inForRepo(in IssueRunInput, r RepoRef) IssueRunInput {
-	in.Repo, in.BaseBranch = r.FullName, r.BaseBranch
+// ForRepo is the issue as one of its repositories sees it: that repository
+// and its base branch, and no others, so the Activities that work in one
+// repository (a gate pod, the merge queue, a change request) treat it as a
+// single-repository issue.
+func (in IssueRunInput) ForRepo(r RepoRef) IssueRunInput {
+	in.Repo, in.BaseBranch, in.Repos = r.FullName, r.BaseBranch, nil
 	return in
 }
+
+// PrimaryIndex is the index of the primary repository among in.Repos: the one
+// marked so, else the issue's own, else the first.
+func (in IssueRunInput) PrimaryIndex() int { return primaryRepo(in) }
 
 // repoWorkspaces are the runner workspaces of a multi-repository session, one
 // per repository in the order of in.Repos, each with a git proxy token scoped
@@ -92,7 +98,7 @@ func (a *Activities) repoWorkspaces(ctx context.Context, in IssueRunInput, run S
 	continuing := false
 	out := make([]*runnerv1.Workspace, 0, len(in.Repos))
 	for i, r := range in.Repos {
-		rin := inForRepo(in, r)
+		rin := in.ForRepo(r)
 		start, err := a.startPoint(ctx, rin, run.Branch)
 		if err != nil {
 			return nil, StartPoint{}, err

@@ -360,3 +360,158 @@ func TestRunGateExpectingFailure(t *testing.T) {
 		}
 	}
 }
+
+// M15 (D175): a gate across repositories re-runs the commands in a pod for each
+// changed repository, at that repository's commit, in that repository's own
+// toolchain image (invariant 2), and records one verdict that names the
+// repository that failed.
+func TestRunGateAcrossRepositories(t *testing.T) {
+	const mobileHead = "fedcba9876543210fedcba9876543210fedcba98"
+	f := newGateFixtureWithFiles(t, nil)
+	f.a.GitHub = fakeRepos(t, twoMemberFiles())
+	reg := memRegistry{}
+	b := &memBuilder{reg: reg}
+	f.a.Toolchain = &images.Ensurer{Registry: reg, Builder: b, Digests: memDigests{}, PullHost: "localhost:30500"}
+	f.in.Repos = []RepoRef{{FullName: repoWeb, BaseBranch: "main", Primary: true}, {FullName: repoMobile, BaseBranch: "develop"}}
+
+	// Every pod's clone and first command pass; the mobile pod's second command fails.
+	var pods []*corev1.Pod
+	f.kube = fake.NewClientset() // without the fixture's reactor, which ends every pod the same way
+	f.a.Kube = f.kube
+	f.kube.PrependReactor("create", "pods", func(act k8stesting.Action) (bool, runtime.Object, error) {
+		p := act.(k8stesting.CreateAction).GetObject().(*corev1.Pod)
+		pods = append(pods, p.DeepCopy())
+		mobile := strings.Contains(podCloneURL(p), "GoodreadsCloneMobile")
+		p.Status.InitContainerStatuses = nil
+		p.Status.Phase = corev1.PodSucceeded
+		for i, c := range p.Spec.InitContainers {
+			exit := int32(0)
+			if mobile && i == 2 {
+				exit, p.Status.Phase = 1, corev1.PodFailed
+			}
+			p.Status.InitContainerStatuses = append(p.Status.InitContainerStatuses,
+				corev1.ContainerStatus{Name: c.Name, State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: exit}}})
+		}
+		return false, p, nil
+	})
+
+	stepRunID := startStep(t, f.a, StepStart{RunID: f.run.RunID, StepID: "checks", Kind: domain.StepGate, Attempt: 1})
+	v, err := activityEnv(f.a).ExecuteActivity(f.a.RunGate, f.in, GateRequest{RunID: f.run.RunID, StepRunID: stepRunID, StepID: "checks",
+		Repos: []GateRepo{
+			{Repo: repoWeb, BaseBranch: "main", Branch: f.run.Branch, CommitSHA: pushedSHA},
+			{Repo: repoMobile, BaseBranch: "develop", Branch: f.run.Branch, CommitSHA: mobileHead},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out GateOutcome
+	_ = v.Get(&out)
+	if out.Passed || out.Summary != repoMobile+": mise run test exited 1" || !strings.Contains(out.Feedback, "In "+repoMobile+", `mise run test` exited 1") {
+		t.Fatalf("outcome = %+v", out)
+	}
+
+	if len(pods) != 2 {
+		t.Fatalf("%d gate pods, want one per repository", len(pods))
+	}
+	var images []string
+	for _, p := range pods {
+		images = append(images, p.Spec.Containers[0].Image)
+		url := podCloneURL(p)
+		switch {
+		case strings.Contains(url, "GoodreadsCloneMobile"):
+			if !strings.Contains(podCommit(p), mobileHead) {
+				t.Errorf("mobile pod checks out %q, want %s", podCommit(p), mobileHead)
+			}
+		default:
+			if !strings.Contains(podCommit(p), pushedSHA) {
+				t.Errorf("primary pod checks out %q, want %s", podCommit(p), pushedSHA)
+			}
+		}
+	}
+	// The primary declares dependencies, the mobile repository only a toolchain: two images.
+	if images[0] == images[1] || !strings.Contains(strings.Join(images, " "), "/dependencies/misarescu/goodreads-clone@") ||
+		!strings.Contains(strings.Join(images, " "), "/toolchains/misarescu/goodreadsclonemobile@") {
+		t.Errorf("gate images = %v, want each repository's own", images)
+	}
+
+	// One step, one verdict, the primary's commit; the details name each command's repository.
+	results, _ := f.a.Store.ListGateResultsForRun(t.Context(), uuid.MustParse(f.run.RunID))
+	if len(results) != 1 || results[0].Verdict != domain.GateFail {
+		t.Fatalf("results = %+v", results)
+	}
+	var d domain.CommandGateDetails
+	_ = json.Unmarshal(results[0].Details, &d)
+	if len(d.Commands) != 4 || d.Commands[0].Repo != repoWeb || d.Commands[3].Repo != repoMobile || len(d.Images) != 2 {
+		t.Errorf("details = %+v", d)
+	}
+	step, _ := f.a.Store.GetStepRun(t.Context(), uuid.MustParse(stepRunID))
+	if step.CommitSHA != pushedSHA || step.Status != domain.ExecFailed {
+		t.Errorf("step = %+v", step)
+	}
+	if left, _ := f.kube.CoreV1().Pods("frankie-agents").List(t.Context(), metav1.ListOptions{}); len(left.Items) != 0 {
+		t.Errorf("%d gate pods not deleted", len(left.Items))
+	}
+}
+
+// podCloneURL is the repository URL a gate pod clones.
+func podCloneURL(p *corev1.Pod) string {
+	for _, e := range p.Spec.InitContainers[0].Env {
+		if e.Name == "GATE_URL" {
+			return e.Value
+		}
+	}
+	return ""
+}
+
+// podCommit is the commit a gate pod checks out.
+func podCommit(p *corev1.Pod) string {
+	for _, e := range p.Spec.InitContainers[0].Env {
+		if e.Name == "GATE_SHA" {
+			return e.Value
+		}
+	}
+	return strings.Join(p.Spec.InitContainers[0].Command, " ")
+}
+
+// A gate across repositories passes only when every repository passes.
+func TestRunGateAcrossRepositoriesPasses(t *testing.T) {
+	f := newGateFixture(t, code(0), code(0), code(0))
+	f.in.Repos = []RepoRef{{FullName: f.in.Repo, BaseBranch: "main", Primary: true}, {FullName: repoMobile, BaseBranch: "develop"}}
+	stepRunID := startStep(t, f.a, StepStart{RunID: f.run.RunID, StepID: "checks", Kind: domain.StepGate, Attempt: 1})
+	v, err := activityEnv(f.a).ExecuteActivity(f.a.RunGate, f.in, GateRequest{RunID: f.run.RunID, StepRunID: stepRunID, StepID: "checks",
+		Repos: []GateRepo{{Repo: repoMobile, BaseBranch: "develop", Branch: f.run.Branch, CommitSHA: pushedSHA}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out GateOutcome
+	_ = v.Get(&out)
+	if !out.Passed || len(f.created) != 1 || !strings.Contains(podCloneURL(f.created[0]), "GoodreadsCloneMobile") {
+		t.Errorf("outcome = %+v, pods %d: want one pod, for the one changed repository", out, len(f.created))
+	}
+}
+
+// M15 (D175, invariant 2): a long step ID never makes two repositories share a
+// gate pod, whose name is shortened from the end.
+func TestRunGateAcrossRepositoriesWithALongStepID(t *testing.T) {
+	f := newGateFixture(t, code(0), code(0), code(0), code(0))
+	f.in.Repos = []RepoRef{{FullName: f.in.Repo, BaseBranch: "main", Primary: true}, {FullName: repoMobile, BaseBranch: "develop"}}
+	stepID := "verify-every-repository-of-the-issue-before-it-is-reviewed"
+	stepRunID := startStep(t, f.a, StepStart{RunID: f.run.RunID, StepID: stepID, Kind: domain.StepGate, Attempt: 1})
+	v, err := activityEnv(f.a).ExecuteActivity(f.a.RunGate, f.in, GateRequest{RunID: f.run.RunID, StepRunID: stepRunID, StepID: stepID,
+		Repos: []GateRepo{
+			{Repo: f.in.Repo, BaseBranch: "main", Branch: f.run.Branch, CommitSHA: pushedSHA},
+			{Repo: repoMobile, BaseBranch: "develop", Branch: f.run.Branch, CommitSHA: pushedSHA},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out GateOutcome
+	_ = v.Get(&out)
+	if len(f.created) != 2 || f.created[0].Name == f.created[1].Name {
+		names := []string{}
+		for _, p := range f.created {
+			names = append(names, p.Name)
+		}
+		t.Errorf("gate pods = %v, want one pod of its own for each repository", names)
+	}
+}

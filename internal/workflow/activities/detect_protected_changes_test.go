@@ -79,3 +79,51 @@ func TestDetectProtectedChangesClean(t *testing.T) {
 		t.Errorf("report = %+v", r)
 	}
 }
+
+// M15 (D175): an issue across repositories is judged repository by repository,
+// each by its own patterns and base, in one report whose paths name the
+// repository's directory; a member's protected paths are its own.
+func TestDetectProtectedChangesAcrossRepositories(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.EscapedPath())
+		files := []github.ChangedFile{{Filename: "lib/main.dart", Status: "modified", Patch: "+x"}}
+		if strings.Contains(r.URL.Path, "GoodreadsCloneMobile") {
+			files = append(files, github.ChangedFile{Filename: "ios/Signing/profile", Status: "added", Patch: "+k"},
+				github.ChangedFile{Filename: "lib/old_test.go", Status: "removed", Patch: "-t"})
+		} else {
+			files = append(files, github.ChangedFile{Filename: "ios/Signing/profile", Status: "added", Patch: "+k"}) // the same path in the primary is not protected there
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"files": files})
+	}))
+	t.Cleanup(srv.Close)
+	st, in := readyIssue(t)
+	in.Repos = []RepoRef{{FullName: in.Repo, BaseBranch: "main", Primary: true}, {FullName: "misarescu/GoodreadsCloneMobile", BaseBranch: "develop"}}
+	a := &Activities{GitHub: github.NewClient("pat", srv.URL), Store: st, Log: quietLog()}
+	v, err := activityEnv(a).ExecuteActivity(a.DetectProtectedChanges, in, GuardRequest{Repos: []GuardRepo{
+		{Repo: in.Repo, BaseSHA: "pbase", HeadSHA: "phead", Patterns: config.DefaultProtectedPaths},
+		{Repo: "misarescu/GoodreadsCloneMobile", BaseSHA: "mbase", HeadSHA: "mhead", Patterns: config.ProtectedPatterns([]string{"ios/Signing/**"})},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r guard.Report
+	_ = v.Get(&r)
+	if want := []string{"/repos/" + in.Repo + "/compare/pbase...phead", "/repos/misarescu/GoodreadsCloneMobile/compare/mbase...mhead"}; !slices.Equal(asked, want) {
+		t.Errorf("compared %v, want %v", asked, want)
+	}
+	if len(r.Protected) != 1 || r.Protected[0].Path != "GoodreadsCloneMobile/ios/Signing/profile" || r.Protected[0].Pattern != "ios/Signing/**" {
+		t.Errorf("protected = %+v, want only the member's own signing path", r.Protected)
+	}
+	if len(r.Tests) != 1 || r.Tests[0] != "GoodreadsCloneMobile: deleted test file lib/old_test.go" {
+		t.Errorf("tests = %q", r.Tests)
+	}
+	is, err := st.GetIssueByKey(t.Context(), in.IssueKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Goodreads-Clone/lib/main.dart", "Goodreads-Clone/ios/Signing/profile", "GoodreadsCloneMobile/lib/main.dart", "GoodreadsCloneMobile/ios/Signing/profile", "GoodreadsCloneMobile/lib/old_test.go"}
+	if !slices.Equal(is.ChangedPaths, want) {
+		t.Errorf("changed paths = %q, want %q", is.ChangedPaths, want)
+	}
+}

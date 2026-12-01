@@ -40,7 +40,7 @@ func Prompt(in IssueRunInput, branch string, continuing bool) string {
 	if in.SourceURL != "" {
 		fmt.Fprintf(&b, "Source: %s\n", in.SourceURL)
 	}
-	fmt.Fprintf(&b, "Your branch: %s (based on %s)\n", branch, in.BaseBranch)
+	writeBranch(&b, in, branch)
 	writeFlag(&b, in.Flag)
 	if continuing {
 		b.WriteString("The branch already has an earlier attempt at this issue (see git log). " +
@@ -76,7 +76,7 @@ func StepPrompt(in IssueRunInput, branch string, continuing bool, s AgentStep, a
 	if in.SourceURL != "" {
 		fmt.Fprintf(&b, "Source: %s\n", in.SourceURL)
 	}
-	fmt.Fprintf(&b, "Your branch: %s (based on %s)\n", branch, in.BaseBranch)
+	writeBranch(&b, in, branch)
 	writeFlag(&b, in.Flag)
 	if continuing {
 		b.WriteString("The branch already has earlier work on this issue (see git log). Build on it: keep what is right and fix what is not.\n")
@@ -85,7 +85,7 @@ func StepPrompt(in IssueRunInput, branch string, continuing bool, s AgentStep, a
 		fmt.Fprintf(&b, "Working on this issue at the same time, each on its own branch that is merged with yours: %s.\n", strings.Join(s.Alongside, ", "))
 	}
 	if has("diff") {
-		fmt.Fprintf(&b, "The change so far is `git diff origin/%s...HEAD`.\n", in.BaseBranch)
+		writeDiff(&b, in, s.Diffs)
 	}
 	if has("spec") {
 		if spec := strings.TrimSpace(in.Spec); spec != "" {
@@ -143,6 +143,50 @@ func writePlanContext(b *strings.Builder, in IssueRunInput) {
 			b.WriteString("\nThe breakdown that was sent back, which you may keep in part:\n\n")
 			b.WriteString(prev)
 			b.WriteString("\n")
+		}
+	}
+}
+
+// writeBranch names the agent's branch and what it is based on. An issue
+// across several repositories (M15, D175) has the same branch in each, based on
+// each one's own base branch.
+func writeBranch(b *strings.Builder, in IssueRunInput, branch string) {
+	if len(in.Repos) < 2 {
+		fmt.Fprintf(b, "Your branch: %s (based on %s)\n", branch, in.BaseBranch)
+		return
+	}
+	fmt.Fprintf(b, "Your branch: %s, in every repository directory, each based on its own base branch:", branch)
+	for i, dir := range RepoDirs(in.Repos) {
+		sep := ","
+		if i == 0 {
+			sep = ""
+		}
+		fmt.Fprintf(b, "%s %s (based on %s)", sep, dir, in.Repos[i].BaseBranch)
+	}
+	b.WriteString("\n")
+}
+
+// writeDiff tells the agent where the change so far is. In several
+// repositories a reviewer, who cannot run git in each directory, is given
+// each repository's diff instead (AgentStep.Diffs).
+func writeDiff(b *strings.Builder, in IssueRunInput, diffs []RepoDiff) {
+	if len(in.Repos) < 2 {
+		fmt.Fprintf(b, "The change so far is `git diff origin/%s...HEAD`.\n", in.BaseBranch)
+		return
+	}
+	if len(diffs) == 0 {
+		b.WriteString("The change so far, in each repository directory, is `git diff origin/<its base branch>...HEAD`:")
+		for i, dir := range RepoDirs(in.Repos) {
+			fmt.Fprintf(b, " %s: `git diff origin/%s...HEAD`;", dir, in.Repos[i].BaseBranch)
+		}
+		b.WriteString("\n")
+		return
+	}
+	b.WriteString("The change so far, repository by repository (a repository not listed is unchanged):\n")
+	for _, d := range diffs {
+		fmt.Fprintf(b, "\n### %s (%s, against %s)\n\n```diff\n%s```\n", d.Dir, d.Repo, d.BaseBranch, d.Diff)
+		if d.Cut {
+			fmt.Fprintf(b, "Part of this diff is not shown; read the files in the `%s` directory for the rest.\n", d.Dir)
 		}
 	}
 }

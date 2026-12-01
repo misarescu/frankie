@@ -31,11 +31,19 @@ func podName(in IssueRunInput, run StartRunResult) string {
 // stepPodName is <issue key>-<step id>-<end of the step run ID>, with the step
 // ID shortened so the name stays a valid DNS label (63 characters).
 func stepPodName(issueKey, stepID, stepRunID string) string {
+	return repoStepPodName(issueKey, stepID, "", stepRunID)
+}
+
+// repoStepPodName is stepPodName for one repository of a step across several
+// (M15): repoSuffix, such as "-r1", sits after the step ID, which is what gets
+// shortened, so each repository's pod keeps its own name however long the step
+// ID is.
+func repoStepPodName(issueKey, stepID, repoSuffix, stepRunID string) string {
 	suffix := strings.ReplaceAll(stepRunID, "-", "")[24:]
-	if room := 63 - len(issueKey) - len(suffix) - 2; len(stepID) > room {
+	if room := 63 - len(issueKey) - len(suffix) - len(repoSuffix) - 2; len(stepID) > room {
 		stepID = strings.TrimRight(stepID[:max(room, 1)], "-")
 	}
-	return fmt.Sprintf("%s-%s-%s", issueKey, stepID, suffix)
+	return fmt.Sprintf("%s-%s%s-%s", issueKey, stepID, repoSuffix, suffix)
 }
 
 // agentPodSpec is the sandboxed pod for the run's agent step. It runs in the

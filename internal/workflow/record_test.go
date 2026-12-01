@@ -859,6 +859,12 @@ func (s *releaseStub) PublishVersion(context.Context, string) (activities.Publis
 
 func (s *releaseStub) FinishReleaseRun(context.Context, string) error { return nil }
 
+// releaseCommits is the commits of the project of the primary repository and
+// its mobile member (D180).
+func releaseCommits(primary, mobile string) []domain.ReleaseCommit {
+	return []domain.ReleaseCommit{{Repo: "misarescu/Goodreads-Clone", SHA: primary}, {Repo: "misarescu/GoodreadsCloneMobile", SHA: mobile}}
+}
+
 // TestRecordReleaseHistories records Release (D114): a release through two
 // stages; one whose staging verification fails and is rolled back; two
 // requests arriving during a release, batched into one more; and (D115) a
@@ -881,24 +887,33 @@ func TestRecordReleaseHistories(t *testing.T) {
 		file    string
 		stub    *releaseStub
 		signals []string
+		// requests, when set, replace the first request and add the signals
+		// after it, with the commits of each (D180).
+		requests []ReleaseRequest
 	}{
-		{"release_succeeded.json", &releaseStub{}, nil},
-		{"release_verify_failed_rolled_back.json", &releaseStub{failVerify: true}, nil},
-		{"release_batched.json", &releaseStub{awaitFor: 2 * time.Second}, []string{sha(2), sha(3)}},
-		{"release_bug_issue.json", &releaseStub{failVerify: true}, nil},
+		{"release_succeeded.json", &releaseStub{}, nil, nil},
+		{"release_verify_failed_rolled_back.json", &releaseStub{failVerify: true}, nil, nil},
+		{"release_batched.json", &releaseStub{awaitFor: 2 * time.Second}, []string{sha(2), sha(3)}, nil},
+		{"release_bug_issue.json", &releaseStub{failVerify: true}, nil, nil},
 		// release-agent version (D129): notes while the stages deploy, then
 		// the version; and the analysis of a failed verification.
-		{"release_agent_versioned.json", &releaseStub{agent: true}, nil},
-		{"release_agent_analysis.json", &releaseStub{agent: true, failVerify: true}, nil},
+		{"release_agent_versioned.json", &releaseStub{agent: true}, nil, nil},
+		{"release_agent_analysis.json", &releaseStub{agent: true, failVerify: true}, nil, nil},
 		// release-stage-gate version (D139): production waits for a person.
-		{"release_gate_approved.json", &releaseStub{gated: true, gates: make(chan string, 1)}, nil},
+		{"release_gate_approved.json", &releaseStub{gated: true, gates: make(chan string, 1)}, nil, nil},
 		// flag-rollout version (D161): a progressive stage publishes the
 		// release's flags and starts their rollouts.
-		{"release_flag_rollout.json", &releaseStub{rollout: true}, nil},
+		{"release_flag_rollout.json", &releaseStub{rollout: true}, nil, nil},
 		// flag-states version (D162): staging verified with the flags off and
 		// on; and the flags failing the suite once on.
-		{"release_flag_states.json", &releaseStub{flags: true}, nil},
-		{"release_flag_states_failed.json", &releaseStub{flags: true, failFlagState: "on"}, nil},
+		{"release_flag_states.json", &releaseStub{flags: true}, nil, nil},
+		{"release_flag_states_failed.json", &releaseStub{flags: true, failFlagState: "on"}, nil, nil},
+		// release-commits (D180): a release of a project of two repositories,
+		// and a later change of only the member, which releases the same
+		// primary commit with the member's new one.
+		{"release_several_repositories.json", &releaseStub{}, nil, []ReleaseRequest{{SHA: sha(1), Commits: releaseCommits(sha(1), sha(2))}}},
+		{"release_member_only.json", &releaseStub{awaitFor: 2 * time.Second}, nil, []ReleaseRequest{
+			{SHA: sha(1), Commits: releaseCommits(sha(1), sha(2))}, {SHA: sha(1), Commits: releaseCommits(sha(1), sha(3))}}},
 	} {
 		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != rec.file {
 			continue
@@ -910,13 +925,22 @@ func TestRecordReleaseHistories(t *testing.T) {
 		if err := w.Start(); err != nil {
 			t.Fatal(err)
 		}
+		first := ReleaseRequest{SHA: sha(1)}
+		if len(rec.requests) > 0 {
+			first = rec.requests[0]
+		}
 		run, err := c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{ID: ReleaseWorkflowID("misarescu/Goodreads-Clone") + "-" + queue, TaskQueue: queue},
-			Release, ReleaseInput{Repo: "misarescu/Goodreads-Clone", Pending: &ReleaseRequest{SHA: sha(1)}})
+			Release, ReleaseInput{Repo: "misarescu/Goodreads-Clone", Pending: &first})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(rec.signals) > 0 {
+		if len(rec.signals) > 0 || len(rec.requests) > 1 {
 			time.Sleep(time.Second) // the first release is waiting for staging
+		}
+		for _, r := range rec.requests[min(1, len(rec.requests)):] {
+			if err := c.SignalWorkflow(t.Context(), run.GetID(), run.GetRunID(), ReleaseRequestSignal, r); err != nil {
+				t.Fatal(err)
+			}
 		}
 		for _, s := range rec.signals {
 			if err := c.SignalWorkflow(t.Context(), run.GetID(), run.GetRunID(), ReleaseRequestSignal, ReleaseRequest{SHA: s}); err != nil {

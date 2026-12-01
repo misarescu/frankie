@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/misarescu/frankie/internal/config"
@@ -17,10 +18,14 @@ import (
 	"github.com/misarescu/frankie/internal/store"
 )
 
-// PrepareReleaseRequest asks to prepare a release of a commit of repo.
+// PrepareReleaseRequest asks to prepare a release of a commit of repo, the
+// project's primary repository, with the commits of its other repositories
+// (D180). Without commits, a project with member repositories records their
+// heads as they are now.
 type PrepareReleaseRequest struct {
-	Repo string
-	SHA  string
+	Repo    string
+	SHA     string
+	Commits []domain.ReleaseCommit `json:",omitempty"`
 }
 
 // ReleaseStage is a stage as the release snapshotted it from the project's
@@ -112,7 +117,11 @@ func (a *Activities) PrepareRelease(ctx context.Context, req PrepareReleaseReque
 		return ReleasePlan{Skip: "the project has no release stages"}, nil
 	}
 
-	rel, _, err := a.Store.CreateRelease(ctx, store.NewRelease{ProjectID: project.ID, Repo: req.Repo, SHA: req.SHA})
+	commits, err := a.projectReleaseCommits(ctx, project.ID, req)
+	if err != nil {
+		return ReleasePlan{}, err
+	}
+	rel, _, err := a.Store.CreateRelease(ctx, store.NewRelease{ProjectID: project.ID, Repo: req.Repo, SHA: req.SHA, Commits: commits})
 	if err != nil {
 		return ReleasePlan{}, err
 	}
@@ -147,6 +156,17 @@ func (a *Activities) PrepareRelease(ctx context.Context, req PrepareReleaseReque
 	}
 	plan.Stages, plan.Status, plan.Agent = stages, domain.ReleaseInProgress, agent
 	return plan, nil
+}
+
+// projectReleaseCommits are the commits a release of the request records: the
+// ones the request names, and the heads of the repositories it does not.
+func (a *Activities) projectReleaseCommits(ctx context.Context, projectID uuid.UUID, req PrepareReleaseRequest) ([]domain.ReleaseCommit, error) {
+	repos, err := a.Store.ListProjectRepos(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	known := append([]domain.ReleaseCommit{{Repo: req.Repo, SHA: req.SHA}}, req.Commits...)
+	return a.releaseCommits(ctx, repos, known)
 }
 
 // releaseStages parses and checks the configuration's stages and returns the

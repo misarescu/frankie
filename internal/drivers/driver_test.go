@@ -70,6 +70,25 @@ func TestRequestValidate(t *testing.T) {
 		{"flag key too long", func(r *drivers.Request) { r.Subject.Flags = []string{"a" + strings.Repeat("b", 63)} }, false},
 		{"flag listed twice", func(r *drivers.Request) { r.Subject.Flags = []string{"new-ui", "new-ui"} }, false},
 		{"flags on a preview", func(r *drivers.Request) { *r = previewRequest(); r.Subject.Flags = []string{"new-ui"} }, false},
+		{"commits of every repository", func(r *drivers.Request) {
+			r.Subject.Commits = []drivers.Commit{{Repo: "misarescu/toy", SHA: "abc123"}, {Repo: "misarescu/toy-mobile", SHA: "def456"}}
+		}, true},
+		{"commits without the subject's repo", func(r *drivers.Request) {
+			r.Subject.Commits = []drivers.Commit{{Repo: "misarescu/toy-mobile", SHA: "def456"}}
+		}, false},
+		{"commits with the subject's repo at another commit", func(r *drivers.Request) {
+			r.Subject.Commits = []drivers.Commit{{Repo: "misarescu/toy", SHA: "zzz"}, {Repo: "misarescu/toy-mobile", SHA: "def456"}}
+		}, false},
+		{"a repo with two commits", func(r *drivers.Request) {
+			r.Subject.Commits = []drivers.Commit{{Repo: "misarescu/toy", SHA: "abc123"}, {Repo: "misarescu/m", SHA: "d"}, {Repo: "misarescu/m", SHA: "e"}}
+		}, false},
+		{"a commit without a sha", func(r *drivers.Request) {
+			r.Subject.Commits = []drivers.Commit{{Repo: "misarescu/toy", SHA: "abc123"}, {Repo: "misarescu/m"}}
+		}, false},
+		{"commits on a preview", func(r *drivers.Request) {
+			*r = previewRequest()
+			r.Subject.Commits = []drivers.Commit{{Repo: "misarescu/toy", SHA: "abc123"}}
+		}, false},
 		{"negative change request", func(r *drivers.Request) { r.Subject.ReleaseID, r.Subject.ChangeRequest = uuid.Nil, -1 }, false},
 	}
 	for _, tt := range tests {
@@ -98,5 +117,17 @@ func TestValidateObject(t *testing.T) {
 		if err := drivers.ValidateObject(json.RawMessage(raw)); (err == nil) != ok {
 			t.Errorf("ValidateObject(%q) = %v, want ok %v", raw, err, ok)
 		}
+	}
+}
+
+// M15, D180: the repositories a driver of the subject's repo does not deploy.
+func TestSubjectOtherRepos(t *testing.T) {
+	s := drivers.Subject{Repo: "misarescu/toy", SHA: "abc123"}
+	if got := s.OtherRepos(); len(got) != 0 {
+		t.Errorf("OtherRepos of a single-repo subject = %v, want none", got)
+	}
+	s.Commits = []drivers.Commit{{Repo: "misarescu/toy", SHA: "abc123"}, {Repo: "misarescu/toy-mobile", SHA: "def456"}, {Repo: "misarescu/toy-ios", SHA: "0a0a0a"}}
+	if got, want := s.OtherRepos(), []string{"misarescu/toy-mobile", "misarescu/toy-ios"}; !slices.Equal(got, want) {
+		t.Errorf("OtherRepos = %v, want %v", got, want)
 	}
 }

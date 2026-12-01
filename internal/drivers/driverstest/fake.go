@@ -51,6 +51,9 @@ type Fake struct {
 	FailFirst map[string]int
 	// RejectKey makes ValidateConfig reject a config that has this key.
 	RejectKey string
+	// DeploysSubjectRepoOnly makes Status report the commits of the subject's
+	// other repositories as not deployed, as the flux driver does (D180).
+	DeploysSubjectRepoOnly bool
 
 	mu    sync.Mutex
 	calls []Call
@@ -115,7 +118,11 @@ func (f *Fake) Status(_ context.Context, r drivers.Request) (drivers.Status, err
 	if phase == "" {
 		phase = drivers.PhaseReady
 	}
-	return drivers.Status{Phase: phase, Message: f.Message}, nil
+	st := drivers.Status{Phase: phase, Message: f.Message}
+	if f.DeploysSubjectRepoOnly {
+		st.NotDeployed = r.Subject.OtherRepos()
+	}
+	return st, nil
 }
 
 // Promote implements drivers.Driver.

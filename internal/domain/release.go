@@ -62,16 +62,29 @@ func CanTransitionRelease(from, to ReleaseStatus) bool {
 	return false
 }
 
-// Release is a commit of a project's repository plus the issues it contains
-// (D110): the merged issues not yet released whose change requests merged no
-// later than the one that made the commit. It moves through the project's
-// stages; when it succeeds, its issues are released.
+// ReleaseCommit is the commit of one repository of a project that a release
+// records (D180).
+type ReleaseCommit struct {
+	Repo string
+	SHA  string
+}
+
+// Release is a commit of every repository of a project plus the issues it
+// contains (D110, D180): the merged issues not yet released whose change
+// requests merged no later than the commit of their repository. It moves
+// through the project's stages; when it succeeds, its issues are released.
 type Release struct {
 	ID        uuid.UUID
 	ProjectID uuid.UUID
-	Repo      string
-	SHA       string
-	Status    ReleaseStatus
+	// Repo and SHA are the primary repository's commit, the one the release's
+	// workflow, version and provider release belong to.
+	Repo string
+	SHA  string
+	// Commits are the commits of every repository of the project, in the
+	// project's order, the primary's included. A release made before D180
+	// records the primary's alone.
+	Commits []ReleaseCommit
+	Status  ReleaseStatus
 	// IssueIDs are the issues it contains, in the order they merged.
 	IssueIDs []uuid.UUID
 	// Reason says why it failed or was rolled back.
@@ -134,8 +147,11 @@ type Deployment struct {
 	// FlagVerifications is how the verification of each flag state ended, in
 	// the order they ran, for a release with feature flags (D162).
 	FlagVerifications []Verification
-	StartedAt         *time.Time
-	FinishedAt        *time.Time
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// NotDeployed are the repositories of the release's commits the stage's
+	// driver did not deploy (D180); not an error.
+	NotDeployed []string
+	StartedAt   *time.Time
+	FinishedAt  *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }

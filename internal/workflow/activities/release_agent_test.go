@@ -147,6 +147,45 @@ func TestReleaseNotesTaskAfterAVersion(t *testing.T) {
 	}
 }
 
+// M15, D180: the notes cover the issues of every repository the release records,
+// the semver bump included, and say which commits it records.
+func TestReleaseNotesCoverTheIssuesOfEveryRepository(t *testing.T) {
+	const mobileHead = "dddddddddddddddddddddddddddddddddddddddd"
+	f := newTwoRepoReleaseFixture(t, agentOn, mobileHead)
+	p, err := f.a.Store.GetProjectByName(t.Context(), relRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bug, err := f.a.Store.CreateIssue(t.Context(), store.NewIssue{ProjectID: p.ID, Type: domain.IssueBug, Title: "Fix the crash on launch",
+		Status: domain.IssueReady, CreatedBy: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mergeIssueIn(t, f.a.Store, bug.ID, mobileRepo, mobileHead, 1)
+
+	plan := f.prepare(t)
+	if want := []string{f.issue.Key, bug.Key}; !slices.Equal(plan.Issues, want) {
+		t.Fatalf("issues = %v, want %v", plan.Issues, want)
+	}
+	s := f.session(t, ReleaseAgentRequest{ReleaseID: plan.ReleaseID, Repo: relRepo, SHA: relSHA, BaseBranch: "main", Step: ReleaseStepNotes})
+	for _, want := range []string{"- " + mobileRepo + " at " + mobileHead, "- " + relRepo + " at " + relSHA, "### " + bug.Key + " (bug): Fix the crash on launch",
+		"https://github.com/" + mobileRepo + "/pull/8", "https://github.com/" + relRepo + "/pull/7"} {
+		if !strings.Contains(s.Issue.Spec, want) {
+			t.Errorf("task lacks %q:\n%s", want, s.Issue.Spec)
+		}
+	}
+	// The fallback notes list the issues of both repositories.
+	if src := f.recordNotes(t, ReleaseNotesRequest{ReleaseID: plan.ReleaseID, Failed: "agent session failed"}); src != domain.NotesByFallback {
+		t.Fatalf("source = %s", src)
+	}
+	rel := f.release(t, plan.ReleaseID)
+	for _, want := range []string{f.issue.Key + ": Add search", bug.Key + ": Fix the crash on launch (https://github.com/" + mobileRepo + "/pull/8)"} {
+		if !strings.Contains(rel.Notes, want) {
+			t.Errorf("notes lack %q:\n%s", want, rel.Notes)
+		}
+	}
+}
+
 // succeededRelease records a release of sha that passed its stages.
 func succeededRelease(t *testing.T, f *releaseFixture, sha string) domain.Release {
 	t.Helper()

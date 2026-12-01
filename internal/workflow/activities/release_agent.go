@@ -167,8 +167,10 @@ func (a *Activities) FinishReleaseRun(ctx context.Context, releaseID string) err
 
 // releaseIssue is an issue of a release as the agent reads it.
 type releaseIssue struct {
-	issue  domain.Issue
-	change domain.ChangeRequest // its merged change request, if any
+	issue domain.Issue
+	// changes are its merged change requests in the release's repositories, one
+	// per repository, in the project's order (D180).
+	changes []domain.ChangeRequest
 }
 
 func (a *Activities) releaseIssues(ctx context.Context, rel domain.Release) ([]releaseIssue, error) {
@@ -183,9 +185,16 @@ func (a *Activities) releaseIssues(ctx context.Context, rel domain.Release) ([]r
 			return nil, err
 		}
 		ri := releaseIssue{issue: is}
-		for _, cr := range crs {
-			if cr.Repo == rel.Repo && cr.Status == "merged" {
-				ri.change = cr
+		for _, c := range rel.Commits {
+			// The last merged change request of the repository, as before D180.
+			var last *domain.ChangeRequest
+			for i := range crs {
+				if crs[i].Repo == c.Repo && crs[i].Status == "merged" {
+					last = &crs[i]
+				}
+			}
+			if last != nil {
+				ri.changes = append(ri.changes, *last)
 			}
 		}
 		out = append(out, ri)
@@ -230,10 +239,13 @@ func writeReleaseIssues(b *strings.Builder, issues []releaseIssue) {
 	for _, ri := range issues {
 		is := ri.issue
 		fmt.Fprintf(b, "\n### %s (%s): %s\n", is.Key, is.Type, strings.TrimSpace(is.Title))
-		if ri.change.ProviderRef != "" {
-			fmt.Fprintf(b, "Change request: %s", ri.change.ProviderRef)
-			if ri.change.MergeSHA != "" {
-				fmt.Fprintf(b, ", merged as %s (`git show %s`)", ri.change.MergeSHA, ri.change.MergeSHA)
+		for _, ch := range ri.changes {
+			if ch.ProviderRef == "" {
+				continue
+			}
+			fmt.Fprintf(b, "Change request: %s", ch.ProviderRef)
+			if ch.MergeSHA != "" {
+				fmt.Fprintf(b, ", merged as %s (`git show %s`)", ch.MergeSHA, ch.MergeSHA)
 			}
 			b.WriteString("\n")
 		}
@@ -246,9 +258,24 @@ func writeReleaseIssues(b *strings.Builder, issues []releaseIssue) {
 	}
 }
 
+// writeReleaseCommits names the commit of each repository a release of several
+// records (D180); the session works in the primary repository, so a member's
+// changes are told by its issues.
+func writeReleaseCommits(b *strings.Builder, rel domain.Release) {
+	if len(rel.Commits) < 2 {
+		return
+	}
+	b.WriteString("The release records one commit per repository of the project:\n")
+	for _, c := range rel.Commits {
+		fmt.Fprintf(b, "- %s at %s\n", c.Repo, c.SHA)
+	}
+	b.WriteString("The issues below may have changed any of them; the notes cover every issue, whichever repository it changed.\n")
+}
+
 func notesTask(rel domain.Release, prev *previousVersion, issues []releaseIssue) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Write the release notes for commit %s of %s.\n", rel.SHA, rel.Repo)
+	writeReleaseCommits(&b, rel)
 	if prev != nil {
 		fmt.Fprintf(&b, "The previous version is %s, at commit %s: this release is everything in `%s..%s`.\n", prev.version, prev.sha, prev.sha, rel.SHA)
 	} else {
@@ -265,6 +292,7 @@ func analysisTask(rel domain.Release, f ReleaseFailureReport, issues []releaseIs
 		outcome = "was rolled back"
 	}
 	fmt.Fprintf(&b, "Commit %s of %s failed verification on the %s stage and %s. Find which of its issues most likely broke it.\n", rel.SHA, rel.Repo, f.Stage, outcome)
+	writeReleaseCommits(&b, rel)
 	if s := strings.TrimSpace(f.Verification.Summary); s != "" {
 		fmt.Fprintf(&b, "\nVerification: %s\n", s)
 	}
@@ -350,8 +378,10 @@ func (a *Activities) RecordReleaseNotes(ctx context.Context, req ReleaseNotesReq
 	for _, ri := range issues {
 		types = append(types, ri.issue.Type)
 		fmt.Fprintf(&b, "- %s: %s", ri.issue.Key, strings.TrimSpace(ri.issue.Title))
-		if ri.change.ProviderRef != "" {
-			fmt.Fprintf(&b, " (%s)", ri.change.ProviderRef)
+		for _, ch := range ri.changes {
+			if ch.ProviderRef != "" {
+				fmt.Fprintf(&b, " (%s)", ch.ProviderRef)
+			}
 		}
 		b.WriteString("\n")
 	}

@@ -95,6 +95,7 @@ type Deployment struct {
 	UpdatedAt         time.Time
 	Verification      []byte
 	FlagVerifications []byte
+	NotDeployed       []string
 }
 
 type Event struct {
@@ -330,6 +331,14 @@ type Release struct {
 	Version            string
 	ProviderReleaseUrl string
 	PublishError       string
+	MemberKey          string
+}
+
+type ReleaseCommit struct {
+	ReleaseID uuid.UUID
+	Repo      string
+	Sha       string
+	Position  int32
 }
 
 type ReleaseIssue struct {

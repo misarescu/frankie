@@ -366,8 +366,8 @@ type ChangeSetFinish struct {
 
 // FinishChangeSet ends a set: merged, released, reverted or broken. It is the
 // one point where a set is complete, and so where what follows a merged set
-// hooks in (D179): the release of the primary's merge commit, as one repository's
-// merge asked for it before, until releases record every member's commit.
+// hooks in (D179): the project's release, which records every member's commit
+// (D180).
 // A reverted member's change request is marked reverted. Idempotent.
 func (a *Activities) FinishChangeSet(ctx context.Context, fin ChangeSetFinish) error {
 	setID, err := uuid.Parse(fin.SetID)
@@ -395,24 +395,17 @@ func (a *Activities) FinishChangeSet(ctx context.Context, fin ChangeSetFinish) e
 	return nil
 }
 
-// releaseChangeSet asks for the release a merged set's primary merge would have
-// asked for (D114); a set that does not change the primary asks for none.
-// PR J replaces it with a release of every member's commit.
+// releaseChangeSet asks for the release of a merged set (D180): the project's
+// release, which records the commit each member's merge made and the head of the
+// repositories the set did not change (D114).
 func (a *Activities) releaseChangeSet(ctx context.Context, members []MemberResult) error {
+	var merged []mergedCommit
 	for _, m := range members {
-		if !m.Merged || m.MergeSHA == "" {
-			continue
+		if m.Merged && m.MergeSHA != "" {
+			merged = append(merged, mergedCommit{Repo: m.Repo, BaseBranch: m.BaseBranch, SHA: m.MergeSHA})
 		}
-		member, err := a.isMemberRepo(ctx, m.Repo)
-		if err != nil {
-			return err
-		}
-		if member {
-			continue
-		}
-		return a.requestRelease(ctx, m.Repo, m.BaseBranch, m.MergeSHA)
 	}
-	return nil
+	return a.requestProjectRelease(ctx, merged...)
 }
 
 // The bounds of a change set (D179). A member holds its queue's head from the

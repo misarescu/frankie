@@ -1,6 +1,7 @@
 package activities
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -8,7 +9,6 @@ import (
 
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
-	"github.com/misarescu/frankie/internal/store/storetest"
 )
 
 const mobileRepo = "misarescu/GoodreadsCloneMobile"
@@ -315,32 +315,26 @@ func TestFinishChangeSet(t *testing.T) {
 			t.Errorf("set %s", set.Status)
 		}
 		// Neither repository is linked as a member in this fixture, so the first asks; a retry asks again.
-		if len(f.q.calls) != 2 || f.q.calls[0].id != "release/"+f.in.Repo || f.q.calls[0].arg != (ReleaseRequest{SHA: "m1", BaseBranch: "main"}) {
+		if len(f.q.calls) != 2 || f.q.calls[0].id != "release/"+f.in.Repo || !reflect.DeepEqual(f.q.calls[0].arg, ReleaseRequest{SHA: "m1", BaseBranch: "main"}) {
 			t.Errorf("calls = %+v", f.q.calls)
 		}
 	})
-	t.Run("a member of the project is not released", func(t *testing.T) {
-		st := storetest.New(t)
-		conn, err := st.CreateGitConnection(t.Context(), store.NewGitConnection{Name: "GitHub", Provider: domain.GitProviderGitHub,
-			AuthType: domain.AuthTypeToken, EncryptedCredential: []byte("enc"), CredentialHint: "ghp_..."})
-		if err != nil {
-			t.Fatal(err)
-		}
-		app, err := st.CreateRepositoryWithProject(t.Context(), store.NewRepository{ConnectionID: conn.ID, FullName: "acme/app", ProjectKeyPrefix: "app"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		project, _ := st.GetProject(t.Context(), *app.ProjectID)
-		if _, err := st.CreateRepositoryWithProject(t.Context(), store.NewRepository{ConnectionID: conn.ID, FullName: "acme/mobile", ProjectName: project.Name, By: "ana"}); err != nil {
-			t.Fatal(err)
-		}
-		q := &fakeStarter{}
-		a := &Activities{Store: st, Queue: q, TaskQueue: "frankie"}
-		// The mobile client merges first, as when a project declares it so: only the primary asks.
-		err = a.releaseChangeSet(t.Context(), []MemberResult{
+	t.Run("a project of several repositories releases every member's commit", func(t *testing.T) {
+		a, q := twoRepoProject(t, map[string]string{"acme/app:main": "app-head", "acme/mobile:main": "mobile-head"})
+		// The mobile client merges first, as when a project declares it so; the release is the primary's.
+		err := a.releaseChangeSet(t.Context(), []MemberResult{
 			{Repo: "acme/mobile", BaseBranch: "main", Merged: true, MergeSHA: "m1"}, {Repo: "acme/app", BaseBranch: "main", Merged: true, MergeSHA: "m2"}})
-		if err != nil || len(q.calls) != 1 || q.calls[0].arg != (ReleaseRequest{SHA: "m2", BaseBranch: "main"}) {
-			t.Fatalf("calls = %+v, %v", q.calls, err)
+		want := ReleaseRequest{SHA: "m2", BaseBranch: "main", Commits: []domain.ReleaseCommit{{Repo: "acme/app", SHA: "m2"}, {Repo: "acme/mobile", SHA: "m1"}}}
+		if err != nil || len(q.calls) != 1 || q.calls[0].id != "release/acme/app" || !reflect.DeepEqual(q.calls[0].arg, want) {
+			t.Fatalf("calls = %+v, %v; want one request %+v", q.calls, err, want)
+		}
+	})
+	t.Run("a set that changed only a member releases the primary's head", func(t *testing.T) {
+		a, q := twoRepoProject(t, map[string]string{"acme/app:main": "app-head", "acme/mobile:main": "mobile-head"})
+		err := a.releaseChangeSet(t.Context(), []MemberResult{{Repo: "acme/mobile", BaseBranch: "main", Merged: true, MergeSHA: "m1"}})
+		want := ReleaseRequest{SHA: "app-head", BaseBranch: "main", Commits: []domain.ReleaseCommit{{Repo: "acme/app", SHA: "app-head"}, {Repo: "acme/mobile", SHA: "m1"}}}
+		if err != nil || len(q.calls) != 1 || q.calls[0].id != "release/acme/app" || !reflect.DeepEqual(q.calls[0].arg, want) {
+			t.Fatalf("calls = %+v, %v; want one request %+v", q.calls, err, want)
 		}
 	})
 	t.Run("reverted marks the merged change request reverted", func(t *testing.T) {

@@ -437,3 +437,167 @@ func TestReleaseNotesAndVersion(t *testing.T) {
 		t.Errorf("another repo's latest version = %v, %v", ok, err)
 	}
 }
+
+const releaseMember = "misarescu/toy-mobile"
+
+func commitsOf(primarySHA, memberSHA string) []domain.ReleaseCommit {
+	return []domain.ReleaseCommit{{Repo: releaseRepo, SHA: primarySHA}, {Repo: releaseMember, SHA: memberSHA}}
+}
+
+// M15, D180: a release records the commit of every repository, and an issue is
+// in it when each of its change requests merged no later than the commit of its
+// repository.
+func TestCreateReleaseRecordsACommitPerRepository(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	web := mergedIssue(t, s, p.ID, releaseRepo, 1, "w1")
+	app := mergedIssue(t, s, p.ID, releaseMember, 1, "a1")
+	laterApp := mergedIssue(t, s, p.ID, releaseMember, 2, "a2")
+	laterWeb := mergedIssue(t, s, p.ID, releaseRepo, 2, "w2")
+
+	rel, created, err := s.CreateRelease(t.Context(), NewRelease{ProjectID: p.ID, Repo: releaseRepo, SHA: "w1", Commits: commitsOf("w1", "a1")})
+	if err != nil || !created {
+		t.Fatalf("CreateRelease = %v, created %v", err, created)
+	}
+	if want := commitsOf("w1", "a1"); !slices.Equal(rel.Commits, want) || rel.Repo != releaseRepo || rel.SHA != "w1" {
+		t.Errorf("commits = %v (primary %s@%s), want %v with the primary's commit as the release's", rel.Commits, rel.Repo, rel.SHA, want)
+	}
+	if want := ids(web, app); !slices.Equal(rel.IssueIDs, want) {
+		t.Errorf("issues = %v, want %v: each change request is judged against its own repository's commit", rel.IssueIDs, want)
+	}
+
+	next, _, err := s.CreateRelease(t.Context(), NewRelease{ProjectID: p.ID, Repo: releaseRepo, SHA: "w2", Commits: commitsOf("w2", "a2")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := ids(web, app, laterApp, laterWeb); !slices.Equal(next.IssueIDs, want) {
+		t.Errorf("next issues = %v, want %v", next.IssueIDs, want)
+	}
+
+	// The member's older commit with the primary's newer one leaves out the
+	// member's later change.
+	mixed, _, err := s.CreateRelease(t.Context(), NewRelease{ProjectID: p.ID, Repo: releaseRepo, SHA: "w2", Commits: commitsOf("w2", "a1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := ids(web, app, laterWeb); !slices.Equal(mixed.IssueIDs, want) {
+		t.Errorf("mixed issues = %v, want %v (not the member's later issue)", mixed.IssueIDs, want)
+	}
+}
+
+// An issue that changed both repositories is in a release only when both of its
+// change requests are.
+func TestCreateReleaseHoldsAnIssueOfBothRepositoriesUntilBothMerged(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	p := mustProject(t, s)
+	earlier := mergedIssue(t, s, p.ID, releaseMember, 1, "a1")
+	is := mustIssue(t, s, p.ID, domain.IssueAwaitingHuman)
+	r := mustRun(t, s, is.ID)
+	webCR, err := s.UpsertChangeRequest(ctx, NewChangeRequest{IssueID: is.ID, RunID: r.ID, Repo: releaseRepo, Number: 7, ProviderRef: "u/7", Branch: "agent/p-1/x", HeadSHA: "hw"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	appCR, err := s.UpsertChangeRequest(ctx, NewChangeRequest{IssueID: is.ID, RunID: r.ID, Repo: releaseMember, Number: 8, ProviderRef: "u/8", Branch: "agent/p-1/x", HeadSHA: "ha"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecordChangeRequestMerged(ctx, webCR.ID, "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecordChangeRequestMerged(ctx, appCR.ID, "a2"); err != nil {
+		t.Fatal(err)
+	}
+	// The member's commit a1 predates the issue's merge there: the issue's
+	// primary change request is in, its member's is not.
+	rel, _, err := s.CreateRelease(ctx, NewRelease{ProjectID: p.ID, Repo: releaseRepo, SHA: "w1", Commits: commitsOf("w1", "a1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := ids(earlier); !slices.Equal(rel.IssueIDs, want) {
+		t.Errorf("issues = %v, want %v: not the issue whose member change request is after a1", rel.IssueIDs, want)
+	}
+	both, _, err := s.CreateRelease(ctx, NewRelease{ProjectID: p.ID, Repo: releaseRepo, SHA: "w1", Commits: commitsOf("w1", "a2")})
+	if err != nil || !slices.Equal(both.IssueIDs, []uuid.UUID{earlier.ID, is.ID}) {
+		t.Errorf("release of both merges = %v, %v; want both issues", both.IssueIDs, err)
+	}
+}
+
+// A change that touched only a member releases the primary's current head again
+// with the member's new commit: a release of its own (D180).
+func TestCreateReleaseOfAMemberOnlyChangeIsAReleaseOfItsOwn(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	mergedIssue(t, s, p.ID, releaseRepo, 1, "w1")
+	first, _, err := s.CreateRelease(t.Context(), NewRelease{ProjectID: p.ID, Repo: releaseRepo, SHA: "w1", Commits: commitsOf("w1", "a0")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := mergedIssue(t, s, p.ID, releaseMember, 1, "a1")
+	second, created, err := s.CreateRelease(t.Context(), NewRelease{ProjectID: p.ID, Repo: releaseRepo, SHA: "w1", Commits: commitsOf("w1", "a1")})
+	if err != nil || !created || second.ID == first.ID {
+		t.Fatalf("release of the member's new commit = %+v, created %v, %v; want a new release", second, created, err)
+	}
+	if !slices.Contains(second.IssueIDs, app.ID) {
+		t.Errorf("issues = %v, want the member's issue %v", second.IssueIDs, app.ID)
+	}
+	again, created, err := s.CreateRelease(t.Context(), NewRelease{ProjectID: p.ID, Repo: releaseRepo, SHA: "w1", Commits: commitsOf("w1", "a1")})
+	if err != nil || created || again.ID != second.ID {
+		t.Errorf("second create = %+v, created %v, %v; want the first one", again, created, err)
+	}
+}
+
+// A release without commits records the primary's alone, and one made before
+// D180 reads the same.
+func TestCreateReleaseWithoutCommitsRecordsThePrimaryAlone(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	rel := mustRelease(t, s, p.ID, "m1")
+	if want := []domain.ReleaseCommit{{Repo: releaseRepo, SHA: "m1"}}; !slices.Equal(rel.Commits, want) {
+		t.Errorf("commits = %v, want %v", rel.Commits, want)
+	}
+	// A row from before D180 has no release_commits.
+	if _, err := s.pool.Exec(t.Context(), `DELETE FROM release_commits WHERE release_id = $1`, rel.ID); err != nil {
+		t.Fatal(err)
+	}
+	old, err := s.GetRelease(t.Context(), rel.ID)
+	if err != nil || !slices.Equal(old.Commits, rel.Commits) {
+		t.Errorf("release without rows = %v, %v; want the primary's commit", old.Commits, err)
+	}
+}
+
+func TestCreateReleaseRejectsCommitsThatDoNotNameThePrimary(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	for name, commits := range map[string][]domain.ReleaseCommit{
+		"no primary":       {{Repo: releaseMember, SHA: "a1"}},
+		"primary at other": {{Repo: releaseRepo, SHA: "w9"}, {Repo: releaseMember, SHA: "a1"}},
+		"a repo twice":     {{Repo: releaseRepo, SHA: "w1"}, {Repo: releaseMember, SHA: "a1"}, {Repo: releaseMember, SHA: "a2"}},
+		"empty commit":     {{Repo: releaseRepo, SHA: "w1"}, {Repo: releaseMember}},
+	} {
+		if _, _, err := s.CreateRelease(t.Context(), NewRelease{ProjectID: p.ID, Repo: releaseRepo, SHA: "w1", Commits: commits}); err == nil {
+			t.Errorf("%s: CreateRelease accepted %v", name, commits)
+		}
+	}
+}
+
+func TestSetDeploymentNotDeployed(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	rel := mustRelease(t, s, p.ID, "m1")
+	dep, err := s.CreateDeployment(t.Context(), NewDeployment{ReleaseID: rel.ID, Stage: "staging", Driver: "flux"})
+	if err != nil || len(dep.NotDeployed) != 0 {
+		t.Fatalf("new deployment = %+v, %v; want none not deployed", dep, err)
+	}
+	got, err := s.SetDeploymentNotDeployed(t.Context(), dep.ID, []string{releaseMember})
+	if err != nil || !slices.Equal(got.NotDeployed, []string{releaseMember}) {
+		t.Fatalf("SetDeploymentNotDeployed = %+v, %v", got, err)
+	}
+	list, err := s.ListDeployments(t.Context(), rel.ID)
+	if err != nil || len(list) != 1 || !slices.Equal(list[0].NotDeployed, []string{releaseMember}) {
+		t.Errorf("ListDeployments = %+v, %v; want the record", list, err)
+	}
+	if cleared, err := s.SetDeploymentNotDeployed(t.Context(), dep.ID, nil); err != nil || len(cleared.NotDeployed) != 0 {
+		t.Errorf("cleared = %+v, %v", cleared, err)
+	}
+}

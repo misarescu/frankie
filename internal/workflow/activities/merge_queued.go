@@ -89,15 +89,12 @@ func (a *Activities) MergeQueued(ctx context.Context, req QueueMergeRequest) (Qu
 		return QueueMergeResult{}, err
 	}
 	// The merge asks for a release of its commit (D114); a retry asks again,
-	// which the release workflow takes as the same request.
-	member := req.NoRelease
-	if !member {
-		if member, err = a.isMemberRepo(ctx, repo); err != nil {
-			return QueueMergeResult{}, err
-		}
-	}
-	if !member {
-		if err := a.requestRelease(ctx, repo, req.Issue.BaseBranch, sha); err != nil {
+	// which the release workflow takes as the same request. A merge into a
+	// member repository asks for the project's release too (D180), which
+	// records that commit and the other repositories' heads. A merge that
+	// belongs to a change set leaves the request to the set's completion.
+	if !req.NoRelease {
+		if err := a.requestProjectRelease(ctx, mergedCommit{Repo: repo, BaseBranch: req.Issue.BaseBranch, SHA: sha}); err != nil {
 			return QueueMergeResult{}, err
 		}
 	}

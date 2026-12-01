@@ -16,6 +16,9 @@ import (
 type StageStatus struct {
 	Ready  bool
 	Reason string `json:",omitempty"` // why not
+	// NotDeployed are the repositories of the release's commits the stage's
+	// driver does not deploy (D180); not an error.
+	NotDeployed []string `json:",omitempty"`
 }
 
 // AwaitStage asks the stage's driver, every Release.PollInterval, whether the
@@ -28,7 +31,13 @@ func (a *Activities) AwaitStage(ctx context.Context, req StageRequest) (StageSta
 	if err != nil {
 		return StageStatus{}, err
 	}
-	return a.awaitDriver(ctx, c.driver, c.request, req.Stage.Name, req.SHA, cmp.Or(req.Stage.ReadyTimeout, a.Release.stageTimeout()))
+	st, err := a.awaitDriver(ctx, c.driver, c.request, req.Stage.Name, req.SHA, cmp.Or(req.Stage.ReadyTimeout, a.Release.stageTimeout()))
+	if err == nil && len(st.NotDeployed) > 0 {
+		if _, err := a.Store.SetDeploymentNotDeployed(ctx, c.deployment.ID, st.NotDeployed); err != nil {
+			return StageStatus{}, err
+		}
+	}
+	return st, err
 }
 
 // awaitDriver asks d, every Release.PollInterval, whether stage runs r's
@@ -38,8 +47,12 @@ func (a *Activities) AwaitStage(ctx context.Context, req StageRequest) (StageSta
 func (a *Activities) awaitDriver(ctx context.Context, d drivers.Driver, r drivers.Request, stage, sha string, timeout time.Duration) (StageStatus, error) {
 	deadline := time.Now().Add(timeout)
 	var last string
+	var notDeployed []string
 	for {
 		st, err := d.Status(ctx, r)
+		if err == nil {
+			notDeployed = st.NotDeployed
+		}
 		switch {
 		case err != nil:
 			if ctx.Err() != nil {
@@ -50,14 +63,14 @@ func (a *Activities) awaitDriver(ctx context.Context, d drivers.Driver, r driver
 			}
 			last = "the driver failed: " + err.Error()
 		case st.Phase == drivers.PhaseReady:
-			return StageStatus{Ready: true}, nil
+			return StageStatus{Ready: true, NotDeployed: notDeployed}, nil
 		case st.Phase == drivers.PhaseFailed:
-			return StageStatus{Reason: fmt.Sprintf("%s failed: %s", stage, orDefault(st.Message, "the driver reported a failure"))}, nil
+			return StageStatus{Reason: fmt.Sprintf("%s failed: %s", stage, orDefault(st.Message, "the driver reported a failure")), NotDeployed: notDeployed}, nil
 		default:
 			last = orDefault(st.Message, "still progressing")
 		}
 		if time.Now().After(deadline) {
-			return StageStatus{Reason: fmt.Sprintf("%s did not run %s within %s: %s", stage, short(sha), timeout, last)}, nil
+			return StageStatus{Reason: fmt.Sprintf("%s did not run %s within %s: %s", stage, short(sha), timeout, last), NotDeployed: notDeployed}, nil
 		}
 		activity.RecordHeartbeat(ctx, last)
 		select {

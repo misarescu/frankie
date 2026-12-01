@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { flagStateText, isLive, notesSourceText, pipelineStages, releaseName, verificationState, verificationsOf, verificationText, versionText } from "./releases";
+import { flagStateText, isLive, notDeployedText, notesSourceText, pipelineStages, releaseName, repoCommits, repositoriesText, verificationState, verificationsOf, verificationText, versionText } from "./releases";
 
 const sha = "d48a6d6c0ffee0000000000000000000000000ab";
 
@@ -62,4 +62,27 @@ test("a release with flags shows a verification per flag state", () => {
   expect(flagStateText(off)).toBe("flags off");
   expect(flagStateText(on)).toBe("flags on");
   expect(flagStateText(single)).toBe("");
+});
+
+// M15, D180.
+test("a release lists the commit of each repository, the primary's first", () => {
+  const primary = { repo: "misarescu/Goodreads-Clone", sha, primary: true };
+  const mobile = { repo: "misarescu/GoodreadsCloneMobile", sha: "feedface00000000000000000000000000000000", primary: false };
+  expect(repoCommits({ repo: primary.repo, sha, commits: [mobile, primary] })).toEqual([primary, mobile]);
+  // A release from before it records the primary's commit alone.
+  expect(repoCommits({ repo: primary.repo, sha })).toEqual([primary]);
+  expect(repoCommits({ repo: primary.repo, sha, commits: [] })).toEqual([primary]);
+});
+
+test("a release says how many repositories it spans only when several", () => {
+  const primary = { repo: "misarescu/Goodreads-Clone", sha, primary: true };
+  expect(repositoriesText({ repo: primary.repo, sha })).toBe("");
+  expect(repositoriesText({ repo: primary.repo, sha, commits: [primary] })).toBe("");
+  expect(repositoriesText({ repo: primary.repo, sha, commits: [primary, { repo: "misarescu/GoodreadsCloneMobile", sha: "f", primary: false }] })).toBe("2 repositories");
+});
+
+test("a stage says which repositories it did not deploy", () => {
+  expect(notDeployedText({})).toBe("");
+  expect(notDeployedText({ not_deployed: [] })).toBe("");
+  expect(notDeployedText({ not_deployed: ["misarescu/GoodreadsCloneMobile"] })).toBe("misarescu/GoodreadsCloneMobile not deployed by this stage");
 });

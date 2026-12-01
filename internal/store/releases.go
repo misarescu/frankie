@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -13,28 +14,79 @@ import (
 	"github.com/misarescu/frankie/internal/store/db"
 )
 
-// NewRelease is the input for CreateRelease.
+// NewRelease is the input for CreateRelease. Repo and SHA are the primary
+// repository's commit; Commits, when the project has member repositories, are
+// the commits of every repository in the project's order, the primary's included.
 type NewRelease struct {
 	ProjectID uuid.UUID
 	Repo      string
 	SHA       string
+	Commits   []domain.ReleaseCommit
 }
 
-// CreateRelease records a release of a commit with the issues it contains
-// (D110): the project's merged issues whose change request in the repo merged no
-// later than the one that made the commit, or every merged issue when no recorded
-// merge made it. A merged issue is in every release made until one containing it
-// succeeds. Creating the release of the same commit again returns the first one,
-// so retried Activities stay idempotent; created reports whether this call made it.
+// releaseCommits is the commits a new release records: the given ones, which
+// must name Repo at SHA once and no repository twice, or the primary's alone.
+func (in NewRelease) releaseCommits() ([]domain.ReleaseCommit, error) {
+	if len(in.Commits) == 0 {
+		return []domain.ReleaseCommit{{Repo: in.Repo, SHA: in.SHA}}, nil
+	}
+	seen := make(map[string]bool, len(in.Commits))
+	primary := false
+	for _, c := range in.Commits {
+		switch {
+		case c.Repo == "" || c.SHA == "":
+			return nil, errors.New("store: a release's commit needs a repo and a commit")
+		case seen[c.Repo]:
+			return nil, fmt.Errorf("store: release commits name %s twice", c.Repo)
+		}
+		seen[c.Repo] = true
+		if c.Repo == in.Repo {
+			if c.SHA != in.SHA {
+				return nil, fmt.Errorf("store: release commits name %s at %s, not the primary's %s", c.Repo, c.SHA, in.SHA)
+			}
+			primary = true
+		}
+	}
+	if !primary {
+		return nil, fmt.Errorf("store: release commits do not name the primary repository %s", in.Repo)
+	}
+	return in.Commits, nil
+}
+
+// memberKey names the members' commits so that the same commits are one
+// release (D180): "repo@sha" of each member, sorted by repo, comma-joined.
+func memberKey(primary string, commits []domain.ReleaseCommit) string {
+	var keys []string
+	for _, c := range commits {
+		if c.Repo != primary {
+			keys = append(keys, c.Repo+"@"+c.SHA)
+		}
+	}
+	slices.Sort(keys)
+	return strings.Join(keys, ",")
+}
+
+// CreateRelease records a release of a commit of every repository of a project
+// with the issues it contains (D110, D180): the project's merged issues whose
+// change requests in each repository merged no later than the one that made that
+// repository's commit, or every merged one when no recorded merge made it. A
+// merged issue is in every release made until one containing it succeeds.
+// Creating the release of the same commits again returns the first one, so
+// retried Activities stay idempotent; created reports whether this call made it.
 func (s *Store) CreateRelease(ctx context.Context, in NewRelease) (rel domain.Release, created bool, err error) {
 	if in.ProjectID == uuid.Nil || in.Repo == "" || in.SHA == "" {
 		return domain.Release{}, false, errors.New("store: release needs a project, repo and commit")
 	}
+	commits, err := in.releaseCommits()
+	if err != nil {
+		return domain.Release{}, false, err
+	}
+	key := memberKey(in.Repo, commits)
 	var id uuid.UUID
 	err = s.inTx(ctx, func(q *db.Queries) error {
-		row, err := q.InsertRelease(ctx, db.InsertReleaseParams{ID: domain.NewID(), ProjectID: in.ProjectID, Repo: in.Repo, Sha: in.SHA})
+		row, err := q.InsertRelease(ctx, db.InsertReleaseParams{ID: domain.NewID(), ProjectID: in.ProjectID, Repo: in.Repo, Sha: in.SHA, MemberKey: key})
 		if errors.Is(mapErr("", err), ErrNotFound) {
-			cur, err := q.GetReleaseByCommit(ctx, db.GetReleaseByCommitParams{ProjectID: in.ProjectID, Repo: in.Repo, Sha: in.SHA})
+			cur, err := q.GetReleaseByCommit(ctx, db.GetReleaseByCommitParams{ProjectID: in.ProjectID, Repo: in.Repo, Sha: in.SHA, MemberKey: key})
 			if err != nil {
 				return mapErr("get release", err)
 			}
@@ -45,8 +97,12 @@ func (s *Store) CreateRelease(ctx context.Context, in NewRelease) (rel domain.Re
 			return mapErr("insert release", err)
 		}
 		id, created = row.ID, true
-		return mapErr("link release issues", q.LinkReleaseIssues(ctx, db.LinkReleaseIssuesParams{
-			ReleaseID: row.ID, ProjectID: in.ProjectID, Repo: in.Repo, Sha: in.SHA}))
+		for i, c := range commits {
+			if err := q.InsertReleaseCommit(ctx, db.InsertReleaseCommitParams{ReleaseID: row.ID, Repo: c.Repo, Sha: c.SHA, Position: int32(i + 1)}); err != nil {
+				return mapErr("insert release commit", err)
+			}
+		}
+		return mapErr("link release issues", q.LinkReleaseIssues(ctx, db.LinkReleaseIssuesParams{ReleaseID: row.ID, ProjectID: in.ProjectID}))
 	})
 	if err != nil {
 		return domain.Release{}, false, err
@@ -158,8 +214,19 @@ func (s *Store) releaseWithIssues(ctx context.Context, q *db.Queries, r db.Relea
 	if err != nil {
 		return domain.Release{}, mapErr("list release issues", err)
 	}
+	commits, err := q.ListReleaseCommits(ctx, r.ID)
+	if err != nil {
+		return domain.Release{}, mapErr("list release commits", err)
+	}
+	rcs := make([]domain.ReleaseCommit, 0, max(len(commits), 1))
+	for _, c := range commits {
+		rcs = append(rcs, domain.ReleaseCommit{Repo: c.Repo, SHA: c.Sha})
+	}
+	if len(rcs) == 0 { // made before releases recorded their commits (D180)
+		rcs = append(rcs, domain.ReleaseCommit{Repo: r.Repo, SHA: r.Sha})
+	}
 	return domain.Release{
-		ID: r.ID, ProjectID: r.ProjectID, Repo: r.Repo, SHA: r.Sha, Status: domain.ReleaseStatus(r.Status),
+		ID: r.ID, ProjectID: r.ProjectID, Repo: r.Repo, SHA: r.Sha, Commits: rcs, Status: domain.ReleaseStatus(r.Status),
 		IssueIDs: nonNil(ids), Reason: r.Reason, BugIssueRef: deref(r.BugIssueRef),
 		Bump: domain.Bump(r.Bump), Notes: r.Notes, NotesSource: domain.NotesSource(r.NotesSource),
 		Version: r.Version, ProviderReleaseURL: r.ProviderReleaseUrl, PublishError: r.PublishError,
@@ -313,6 +380,16 @@ func (s *Store) SetDeploymentDriverState(ctx context.Context, id uuid.UUID, stat
 	return deploymentFromRow(row), nil
 }
 
+// SetDeploymentNotDeployed records the repositories of the release's commits
+// the stage's driver did not deploy (D180), replacing an earlier record.
+func (s *Store) SetDeploymentNotDeployed(ctx context.Context, id uuid.UUID, repos []string) (domain.Deployment, error) {
+	row, err := s.q.SetDeploymentNotDeployed(ctx, db.SetDeploymentNotDeployedParams{ID: id, NotDeployed: nonNil(repos)})
+	if err != nil {
+		return domain.Deployment{}, mapErr("set deployment not deployed", err)
+	}
+	return deploymentFromRow(row), nil
+}
+
 // SetDeploymentVerification records how the deployment's verification ended,
 // replacing an earlier record of it (D130).
 func (s *Store) SetDeploymentVerification(ctx context.Context, id uuid.UUID, v domain.Verification) (domain.Deployment, error) {
@@ -350,7 +427,7 @@ func deploymentFromRow(r db.Deployment) domain.Deployment {
 	d := domain.Deployment{
 		ID: r.ID, ReleaseID: r.ReleaseID, Stage: r.Stage, Driver: r.Driver, DriverState: json.RawMessage(r.DriverState),
 		Status: domain.ReleaseStatus(r.Status), Reason: r.Reason, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
-		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		NotDeployed: r.NotDeployed, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 	// Only SetDeploymentVerification writes it, from a domain.Verification.
 	var v domain.Verification

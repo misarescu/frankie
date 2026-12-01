@@ -22,7 +22,7 @@ import type { Project } from "@/issues";
 import { paths } from "@/paths";
 import { formatWhen, shortSHA } from "@/format";
 import {
-  flagStateText, isLive, notesSourceText, pipelineStages, releaseName, verificationState, verificationsOf, verificationText, versionText,
+  flagStateText, isLive, notDeployedText, notesSourceText, pipelineStages, releaseName, repoCommits, verificationState, verificationsOf, verificationText, versionText,
   type Deployment, type ReleaseDetail,
 } from "@/releases";
 import { usd } from "@/steps";
@@ -139,7 +139,14 @@ function Release({ rel, project, stale }: { rel: ReleaseDetail; project: Project
                   </a>
                 </Row>
               )}
-              <Row label="Commit"><span className="mono text-xs [overflow-wrap:anywhere]">{rel.sha}</span></Row>
+              {repoCommits(rel).length > 1
+                ? repoCommits(rel).map((c) => (
+                  <Row key={c.repo} label="Commit">
+                    <span className="block text-xs text-muted-fg [overflow-wrap:anywhere]">{c.repo}{c.primary ? " (primary)" : ""}</span>
+                    <span className="mono text-xs [overflow-wrap:anywhere]">{c.sha}</span>
+                  </Row>
+                ))
+                : <Row label="Commit"><span className="mono text-xs [overflow-wrap:anywhere]">{rel.sha}</span></Row>}
               <Row label="Project">{project ? <AppLink href={paths.board(project.key_prefix)} className="text-primary hover:underline">{rel.project}</AppLink> : rel.project}</Row>
               <Row label="Created"><span className="tnum">{formatWhen(rel.created_at)}</span></Row>
               <Row label="Finished"><span className="tnum">{rel.finished_at ? formatWhen(rel.finished_at) : "-"}</span></Row>
@@ -234,9 +241,10 @@ function DeploymentCard({ d }: { d: Deployment }) {
         </div>
         <StatusBadge status={d.status} />
       </CardHeader>
-      {(d.reason || vs.length > 0) && (
+      {(d.reason || vs.length > 0 || notDeployedText(d)) && (
         <CardContent className="space-y-2 text-[13px]">
           {d.reason && <p className="[overflow-wrap:anywhere]">{d.reason}</p>}
+          {notDeployedText(d) && <p className="text-muted-fg [overflow-wrap:anywhere]">{notDeployedText(d)}</p>}
           {vs.map((v, i) => (
             <div key={v.flag_state ?? i} className="space-y-2">
               <p className="flex flex-wrap items-center gap-2">

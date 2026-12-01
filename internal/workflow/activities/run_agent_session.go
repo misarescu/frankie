@@ -116,6 +116,9 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 		if err != nil {
 			return SessionResult{}, err
 		}
+		if set.beta, err = a.betaOfModel(ctx, set.model); err != nil {
+			return SessionResult{}, err
+		}
 		_, err = runner.Start(rctx, a.startRequest(in, run, set, harness, api, start, token, vkey))
 		if ended := podEndedCause(rctx); ended != nil {
 			return lostRunner(ended), nil
@@ -262,6 +265,8 @@ type sessionSettings struct {
 	allowedTools        []string
 	readOnly            bool // a reviewer: read-only token and workspace
 	askHuman            bool
+	// beta is the Anthropic beta the model's context window needs (D170).
+	beta string
 }
 
 func (a *Activities) sessionSettings(run StartRunResult) sessionSettings {
@@ -293,6 +298,12 @@ func (a *Activities) startRequest(in IssueRunInput, run StartRunResult, set sess
 			// Background tasks must stay on a model the key allows.
 			"ANTHROPIC_DEFAULT_HAIKU_MODEL": set.model,
 			"ANTHROPIC_SMALL_FAST_MODEL":    set.model,
+		}
+		// Claude Code sends an anthropic-beta header of its own, which replaces the
+		// one the gateway adds for a 1M window (checked against the pinned
+		// gateway, D170), so the beta goes in its own environment.
+		if set.beta != "" {
+			env["ANTHROPIC_BETAS"] = set.beta
 		}
 	}
 	return &runnerv1.StartRequest{
@@ -368,6 +379,19 @@ func (a *Activities) apiOfModel(ctx context.Context, model string) (config.API, 
 		return "", fmt.Errorf("read model providers: %w", err)
 	}
 	return ps.GatewayAPIs()[model], nil
+}
+
+// betaOfModel is the Anthropic beta the model's context window needs, from the
+// providers as they are now (D170); "" for a model that needs none.
+func (a *Activities) betaOfModel(ctx context.Context, model string) (string, error) {
+	if a.Providers == nil {
+		return "", nil
+	}
+	ps, err := a.Providers.Providers(ctx)
+	if err != nil {
+		return "", fmt.Errorf("read model providers: %w", err)
+	}
+	return ps.BetaOf(model), nil
 }
 
 // modelAPI is the runner's model API; unknown models leave it to the harness's default.

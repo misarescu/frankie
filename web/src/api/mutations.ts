@@ -8,7 +8,7 @@ import { apiFetch, type APIToken, type Invite, type Role, type User } from "@/au
 import type { ConnectionAuthType, ConnectionTestResult, GitConnection, GitProviderKind, Repository, WebhookResponse } from "@/connections";
 import { putProjectSettings, resumeFlagRollout } from "@/flags";
 import { cancelIssue, completeIssue, retryIssue, startIssues } from "@/issues";
-import type { ProviderDelete, ProviderRequest, ProviderWrite } from "@/providers";
+import type { DiscoverRequest, DiscoverResponse, LookupResponse, ProviderDelete, ProviderKind, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
 import { decideSpec, type SpecDecision } from "@/specs";
 import { editSpec } from "@/spec-edit";
@@ -490,6 +490,22 @@ export function useUpdateProvider() {
     mutationFn: ({ id, ...body }: ProviderRequest & { id: string }) =>
       jsonRequest<ProviderWrite>(apiFetch, `/api/providers/${encodeURIComponent(id)}`, "PUT", body),
     onSuccess: () => refresh(qc, providersStale),
+  });
+}
+
+// The models a provider's own API offers, with the efforts, windows and prices
+// the catalogs know (D170). A mutation, not a query: it spends a call on the
+// provider with a key a person just typed, so it runs on request.
+export function useDiscoverModels() {
+  return useMutation({
+    mutationFn: (v: DiscoverRequest) => jsonRequest<DiscoverResponse>(apiFetch, "/api/providers/discover", "POST", v),
+  });
+}
+
+// What the catalogs know of a model id the provider did not list.
+export function useLookupModel() {
+  return useMutation({
+    mutationFn: (v: { kind: ProviderKind; id: string }) => jsonRequest<LookupResponse>(apiFetch, "/api/providers/lookup", "POST", v),
   });
 }
 

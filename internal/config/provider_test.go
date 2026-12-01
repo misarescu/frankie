@@ -59,6 +59,37 @@ func TestProvidersServes(t *testing.T) {
 	}
 }
 
+// A 1M window on Anthropic needs a beta; no other window or provider does (D170).
+func TestContextBetaAndBetaOf(t *testing.T) { // M14, D170
+	for _, tt := range []struct {
+		kind   string
+		window int
+		want   string
+	}{
+		{"anthropic", 1_000_000, "context-1m-2025-08-07"},
+		{"anthropic", 200_001, "context-1m-2025-08-07"},
+		{"anthropic", 200_000, ""},
+		{"anthropic", 0, ""},
+		{"openai", 1_000_000, ""},
+		{"gemini", 2_000_000, ""},
+	} {
+		if got := ContextBeta(tt.kind, tt.window); got != tt.want {
+			t.Errorf("ContextBeta(%q, %d) = %q, want %q", tt.kind, tt.window, got, tt.want)
+		}
+	}
+	ps := Providers{
+		{Name: "a", Kind: "anthropic", Models: []string{"sonnet-1m", "sonnet"}, Windows: map[string]int{"sonnet-1m": 1_000_000},
+			Labels: map[string]string{"sonnet-1m": "Sonnet - 1M"}},
+		{Name: "o", Kind: "openai", Models: []string{"gpt"}, Windows: map[string]int{"gpt": 1_000_000}},
+	}
+	if ps.BetaOf("sonnet-1m") == "" || ps.BetaOf("sonnet") != "" || ps.BetaOf("gpt") != "" || ps.BetaOf("gone") != "" {
+		t.Errorf("BetaOf = %q %q %q %q", ps.BetaOf("sonnet-1m"), ps.BetaOf("sonnet"), ps.BetaOf("gpt"), ps.BetaOf("gone"))
+	}
+	if m := ps.Models(); m[0].Label != "Sonnet - 1M" || m[1].Label != "" {
+		t.Errorf("Models labels = %q, %q", m[0].Label, m[1].Label)
+	}
+}
+
 func TestGatewayModel(t *testing.T) {
 	for ref, want := range map[string]string{
 		"anthropic/claude-sonnet-5-5":     "claude-sonnet-5-5",

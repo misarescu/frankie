@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 )
 
 func price(v float64) *float64 { return &v }
@@ -104,6 +105,48 @@ func TestModelProviderCRUD(t *testing.T) { // M14, D166
 	// Its model id is free again: deleting a provider removed its models.
 	if _, err := s.CreateModelProvider(ctx, NewModelProvider{Kind: "openai", Name: "oa", SealedKey: []byte("k"), Models: []ProviderModel{{ID: "openai/gpt-5.6-terra"}}}); err != nil {
 		t.Errorf("reusing a deleted provider's model: %v", err)
+	}
+}
+
+// A variant keeps its upstream id, effort, window and where its price came
+// from, and a row without them (every one from before D170) reads as its own
+// upstream model with the default effort and window.
+func TestModelProviderVariants(t *testing.T) { // M14, D170
+	ctx := t.Context()
+	s := newTestStore(t)
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	window := 1_000_000
+	p, err := s.CreateModelProvider(ctx, NewModelProvider{Kind: "anthropic", Name: "anthropic", SealedKey: []byte("k"), Models: []ProviderModel{
+		{ID: "claude-sonnet-5-5-high-1m", UpstreamID: "claude-sonnet-5-5", DisplayName: "Claude Sonnet 5.5", ReasoningEffort: "high", ContextWindow: &window,
+			InputUSDPerMTok: price(6), OutputUSDPerMTok: price(22.5), PriceSource: "litellm", PriceFetchedAt: &at},
+		{ID: "claude-opus-5-5", UpstreamID: "claude-opus-5-5", InputUSDPerMTok: price(5), OutputUSDPerMTok: price(25)},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetModelProvider(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opus, sonnet := got.Models[0], got.Models[1]
+	if sonnet.UpstreamID != "claude-sonnet-5-5" || sonnet.Upstream() != "claude-sonnet-5-5" || sonnet.DisplayName != "Claude Sonnet 5.5" || sonnet.ReasoningEffort != "high" ||
+		*sonnet.ContextWindow != 1_000_000 || sonnet.PriceSource != "litellm" || !sonnet.PriceFetchedAt.Equal(at) || !sonnet.Priced() {
+		t.Errorf("variant = %+v", sonnet)
+	}
+	if opus.UpstreamID != "" || opus.Upstream() != "claude-opus-5-5" || opus.ReasoningEffort != "" || opus.ContextWindow != nil || opus.PriceSource != "" || opus.PriceFetchedAt != nil {
+		t.Errorf("model from before variants = %+v", opus)
+	}
+
+	later := at.Add(24 * time.Hour)
+	if err := s.SetModelPrice(ctx, "claude-opus-5-5", 5.5, 27, "openrouter", later); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetModelProvider(ctx, p.ID)
+	if m := got.Models[0]; *m.InputUSDPerMTok != 5.5 || *m.OutputUSDPerMTok != 27 || m.PriceSource != "openrouter" || !m.PriceFetchedAt.Equal(later) {
+		t.Errorf("after the refresh = %+v", m)
+	}
+	if err := s.SetModelPrice(ctx, "no-such-model", 1, 1, "litellm", later); err != nil {
+		t.Errorf("a price for a model that is gone = %v, want nothing", err)
 	}
 }
 

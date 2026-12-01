@@ -25,6 +25,7 @@ import (
 	"github.com/misarescu/frankie/internal/gateway"
 	"github.com/misarescu/frankie/internal/gitproxy"
 	"github.com/misarescu/frankie/internal/hints"
+	"github.com/misarescu/frankie/internal/modelcatalog"
 	"github.com/misarescu/frankie/internal/providers"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
@@ -157,7 +158,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	if err := seedRepos(ctx, st, credBox, cfg, log); err != nil {
 		return err
 	}
-	provSvc, err := startProviders(ctx, st, credBox, &cfg, log)
+	provSvc, catalog, err := startProviders(ctx, st, credBox, &cfg, log)
 	if err != nil {
 		return err
 	}
@@ -209,7 +210,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		Store: st, Hub: hub, Log: log, Signaler: signaler, Auth: authCfg,
 		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
 		Router: connRouter, Secrets: credBox, Webhooks: registrar, Queries: queries, Checks: connRouter, Rollouts: rollouts,
-		Providers: provSvc, DefaultModel: cfg.Models.Default,
+		Providers: provSvc, Catalog: catalog, DefaultModel: cfg.Models.Default,
 		// The workflow and role editor (D169) reads and writes through the
 		// project's connection, and checks models against the providers in
 		// Postgres as it validates, so one added in the UI validates at once.
@@ -278,25 +279,32 @@ func editorModels(m Models) func(context.Context) (configedit.Models, error) {
 // service where runs read the providers they may use. A control plane without
 // a gateway address or a credentials key serves the table but registers
 // nothing.
-func startProviders(ctx context.Context, st *store.Store, credBox *secrets.Box, cfg *Config, log *slog.Logger) (*providers.Service, error) {
+func startProviders(ctx context.Context, st *store.Store, credBox *secrets.Box, cfg *Config, log *slog.Logger) (*providers.Service, *modelcatalog.Catalog, error) {
 	svc := &providers.Service{Store: st, Box: credBox, Log: log.With("component", "providers")}
+	var costMap modelcatalog.CostMapFunc
 	if cfg.GatewayAdminURL != "" && cfg.GatewayMasterKey != "" {
 		gw, err := gateway.New(cfg.GatewayAdminURL, cfg.GatewayMasterKey)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		svc.Gateway = gw
+		costMap = gw.CostMap
 	}
+	// Prices come from the gateway's cost map and OpenRouter's public list, and
+	// a person types none (D170); the daily refresh keeps them current.
+	catalog := modelcatalog.New(&http.Client{Timeout: 30 * time.Second}, costMap)
+	svc.Prices = catalog
 	if err := svc.SeedOnce(ctx, cfg.ProviderSeeds); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	interval := cfg.ProviderSyncInterval
 	if interval <= 0 {
 		interval = 5 * time.Minute
 	}
 	go svc.Run(ctx, interval)
+	go svc.RunPriceRefresh(ctx, providers.DefaultPriceRefresh)
 	cfg.Models.Providers = svc
-	return svc, nil
+	return svc, catalog, nil
 }
 
 // seedRepos migrates legacy Helm-configured GitHub repositories into Postgres

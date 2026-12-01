@@ -593,6 +593,14 @@ CREATE TABLE model_providers (
   updated_at     timestamptz NOT NULL DEFAULT now()
 );
 
+-- A row is one selectable model, a variant (D170): the upstream model with a
+-- reasoning effort and a context window. model_id is the variant's own id and
+-- the name the gateway serves it under; upstream_id is the id the provider
+-- knows (null: model_id itself, which is every row from before D170).
+-- Effort and context window are null for the model's default. Prices come from
+-- a catalog (price_source says which, price_fetched_at when); a null source on
+-- a priced row is a price a Helm seed or an earlier version set, kept until the
+-- catalog answers for it.
 CREATE TABLE model_provider_models (
   provider_id        uuid             NOT NULL REFERENCES model_providers (id) ON DELETE CASCADE,
   model_id           text             NOT NULL UNIQUE,
@@ -600,6 +608,12 @@ CREATE TABLE model_provider_models (
   output_usd_per_mtok double precision CHECK (output_usd_per_mtok >= 0),
   rpm                integer          CHECK (rpm > 0),
   tpm                integer          CHECK (tpm > 0),
+  upstream_id        text,
+  display_name       text,
+  reasoning_effort   text,
+  context_window     integer          CHECK (context_window > 0),
+  price_source       text,
+  price_fetched_at   timestamptz,
   PRIMARY KEY (provider_id, model_id)
 );
 

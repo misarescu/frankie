@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { CpuIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { useCreateProvider, useDeleteProvider, useUpdateProvider } from "@/api/mutations";
+import { useCreateProvider, useDeleteProvider, useDiscoverModels, useUpdateProvider } from "@/api/mutations";
 import { meQuery, modelProvidersQuery } from "@/api/queries";
 import { isAdmin } from "@/auth";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
@@ -15,11 +15,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ModelPicker } from "@/components/app/ModelPicker";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import {
-  blankForm, blankModelRow, formOf, kindLabel, priceLabel, providerKinds, requestOf, syncLabel, unpricedModels,
-  type ModelProvider, type ProviderForm, type ProviderKind, type ProviderWrite,
+  blankForm, formOf, kindLabel, priceLabel, providerKinds, requestOf, storedByUpstream, syncLabel, unpricedModels, unpricedVariants,
+  type DiscoveredModel, type ModelProvider, type ProviderForm, type ProviderKind, type ProviderWrite,
 } from "@/providers";
 
 const selectClass =
@@ -36,6 +37,7 @@ export function ProvidersPage() {
   const create = useCreateProvider();
   const update = useUpdateProvider();
   const remove = useDeleteProvider();
+  const discovery = useDiscoverModels();
 
   const [dialog, setDialog] = useState(false);
   const [editing, setEditing] = useState<ModelProvider | null>(null);
@@ -48,8 +50,13 @@ export function ProvidersPage() {
   if (me.isPending) return <LoadingState rows={4} />;
 
   const patch = (p: Partial<ProviderForm>) => setForm((f) => ({ ...f, ...p }));
-  const patchRow = (i: number, p: Partial<ProviderForm["models"][number]>) =>
-    setForm((f) => ({ ...f, models: f.models.map((m, j) => (j === i ? { ...m, ...p } : m)) }));
+  // The provider's own list, read with the key typed here or, editing, the stored one.
+  const canLoad = !!form.apiKey.trim() || !!editing?.has_key;
+  const load = () => {
+    setFormError("");
+    if (editing) discovery.mutate({ provider_id: editing.id, api_base: form.apiBase.trim() || undefined, api_key: form.apiKey.trim() || undefined });
+    else discovery.mutate({ kind, api_base: form.apiBase.trim() || undefined, api_key: form.apiKey.trim() });
+  };
 
   const openNew = () => {
     setEditing(null);
@@ -58,6 +65,7 @@ export function ProvidersPage() {
     setFormError("");
     create.reset();
     update.reset();
+    discovery.reset();
     setDialog(true);
   };
 
@@ -68,7 +76,10 @@ export function ProvidersPage() {
     setFormError("");
     create.reset();
     update.reset();
+    discovery.reset();
     setDialog(true);
+    // Editing lists the provider's models with the key it already holds.
+    if (p.has_key) discovery.mutate({ provider_id: p.id });
   };
 
   const saved = (p: ProviderWrite, verb: string) => {
@@ -82,6 +93,12 @@ export function ProvidersPage() {
     const r = requestOf(form, editing ? { create: false } : { create: true, kind });
     if (!r.ok) {
       setFormError(r.error);
+      return;
+    }
+    const listed = new Map<string, DiscoveredModel>((discovery.data?.models ?? []).map((m) => [m.id, m]));
+    const unpriced = unpricedVariants(form, listed, storedByUpstream(editing));
+    if (unpriced.length > 0) {
+      setFormError(`No catalog has a price for ${unpriced.join(", ")}. A model without a price cannot be saved, because budgets could not cap it. Remove it.`);
       return;
     }
     setFormError("");
@@ -175,7 +192,10 @@ export function ProvidersPage() {
                     <ul className="divide-y divide-line rounded-md border border-line">
                       {p.models.map((m) => (
                         <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-3 py-2 text-sm">
-                          <span className="mono [overflow-wrap:anywhere]">{p.kind}/{m.id}</span>
+                          <span className="min-w-0">
+                            <span className="block [overflow-wrap:anywhere]">{m.label || m.id}</span>
+                            <span className="mono block text-xs text-muted-fg [overflow-wrap:anywhere]">{p.kind}/{m.id}</span>
+                          </span>
                           <span className="text-xs text-muted-fg">{priceLabel(m)}</span>
                         </li>
                       ))}
@@ -237,29 +257,9 @@ export function ProvidersPage() {
               </p>
             </div>
 
-            <fieldset className="space-y-2">
-              <legend className="text-xs font-medium">Models</legend>
-              <p className="text-xs text-muted-fg">
-                Prices are USD per million tokens. A model without a price still runs, but budgets do not apply to it.
-              </p>
-              {form.models.map((m, i) => (
-                <div key={i} className="grid grid-cols-[1fr_auto] gap-2 sm:grid-cols-[1fr_6rem_6rem_auto]">
-                  <Input aria-label={`Model ${i + 1} id`} className="col-span-2 sm:col-span-1" value={m.id}
-                    onChange={(e) => patchRow(i, { id: e.target.value })} placeholder="model id, e.g. claude-sonnet-4-5" />
-                  <Input aria-label={`Model ${i + 1} input USD per MTok`} inputMode="decimal" value={m.input}
-                    onChange={(e) => patchRow(i, { input: e.target.value })} placeholder="input $" />
-                  <Input aria-label={`Model ${i + 1} output USD per MTok`} inputMode="decimal" value={m.output}
-                    onChange={(e) => patchRow(i, { output: e.target.value })} placeholder="output $" />
-                  <Button type="button" variant="ghost" size="sm" aria-label={`Remove model ${i + 1}`}
-                    onClick={() => setForm((f) => ({ ...f, models: f.models.filter((_, j) => j !== i) }))}>
-                    <XIcon className="size-3.5" />
-                  </Button>
-                </div>
-              ))}
-              <Button type="button" variant="outline" size="sm" onClick={() => setForm((f) => ({ ...f, models: [...f.models, blankModelRow()] }))}>
-                <PlusIcon className="size-3.5" />Add model
-              </Button>
-            </fieldset>
+            <ModelPicker kind={kind} form={form} setForm={(f) => setForm(f)} discovered={discovery.data?.models ?? null}
+              loading={discovery.isPending} loadError={discovery.error?.message ?? ""} canLoad={canLoad} onLoad={load}
+              stored={storedByUpstream(editing)} />
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialog(false)}>Cancel</Button>

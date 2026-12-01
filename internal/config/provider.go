@@ -47,6 +47,30 @@ type Provider struct {
 	Name   string   `json:"name"` // unique in the deployment
 	Kind   string   `json:"kind"` // a key of providerAPIs
 	Models []string `json:"models"`
+	// Windows are the context windows variants ask for, by model id; a model
+	// that asks for none is not in it (D170).
+	Windows map[string]int `json:"windows,omitempty"`
+	// Labels are what a picker calls each model, by model id.
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// ContextBeta is the Anthropic beta a context window past 200K tokens needs
+// (D170); "" when the provider kind or the window needs none.
+func ContextBeta(kind string, window int) string {
+	if kind == "anthropic" && window > 200_000 {
+		return "context-1m-2025-08-07"
+	}
+	return ""
+}
+
+// BetaOf is the beta header the model, as the gateway serves it, needs.
+func (ps Providers) BetaOf(model string) string {
+	for _, p := range ps {
+		if slices.Contains(p.Models, model) {
+			return ContextBeta(p.Kind, p.Windows[model])
+		}
+	}
+	return ""
 }
 
 // Providers are the provider profiles of a deployment.
@@ -129,7 +153,10 @@ func (s StaticProviders) Providers(context.Context) (Providers, error) { return 
 
 // ServedModel is one model a deployment serves.
 type ServedModel struct {
-	Ref      string `json:"ref"`      // <kind>/<model id>, what a workflow or role names
+	Ref string `json:"ref"` // <kind>/<model id>, what a workflow or role names
+	// Label is how a picker names it, e.g. "Claude Sonnet 4.5 - High, 1M" (D170);
+	// empty means Model.
+	Label    string `json:"label,omitempty"`
 	Model    string `json:"model"`    // the id the gateway serves it under
 	Provider string `json:"provider"` // the serving provider's name
 	Kind     string `json:"kind"`
@@ -141,7 +168,7 @@ func (ps Providers) Models() []ServedModel {
 	var out []ServedModel
 	for _, p := range ps {
 		for _, m := range p.Models {
-			out = append(out, ServedModel{Ref: p.Kind + "/" + m, Model: m, Provider: p.Name, Kind: p.Kind, API: providerAPIs[p.Kind]})
+			out = append(out, ServedModel{Ref: p.Kind + "/" + m, Model: m, Label: p.Labels[m], Provider: p.Name, Kind: p.Kind, API: providerAPIs[p.Kind]})
 		}
 	}
 	return out

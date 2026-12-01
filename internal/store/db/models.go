@@ -202,6 +202,12 @@ type ModelProviderModel struct {
 	OutputUsdPerMtok *float64
 	Rpm              *int32
 	Tpm              *int32
+	UpstreamID       *string
+	DisplayName      *string
+	ReasoningEffort  *string
+	ContextWindow    *int32
+	PriceSource      *string
+	PriceFetchedAt   *time.Time
 }
 
 type PreviewCheck struct {

@@ -250,9 +250,11 @@ llmGateway:
   # instead and the Secret can stay absent.
   # Optional per provider: apiBase (base URL; a preview sets the production
   # gateway, D131, D133), rpm and tpm (limits per model).
-  # A model is its id, or {id, inputUSDPerMTok, outputUSDPerMTok} giving the
-  # prices LiteLLM needs for models its own table lacks: without a price a
-  # model's spend is zero and budgets never apply to it (D53).
+  # A model is its id, or {id, inputUSDPerMTok, outputUSDPerMTok} giving a
+  # starting price. Prices come from the catalogs (the gateway's cost map and
+  # OpenRouter's list, D170): the control plane replaces a seeded price with the
+  # catalog's within a day, and keeps the seeded one for a model no catalog has.
+  # Without any price a model's spend is zero and budgets never apply (D53).
   providers:
     - name: anthropic
       secret: frankie-anthropic

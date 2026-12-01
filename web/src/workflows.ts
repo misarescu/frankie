@@ -163,7 +163,7 @@ export async function saveChange(fetchFn: Fetch, project: string, files: ChangeF
 // One model the platform serves (GET /api/models, D166): the ref a definition
 // names, the id the gateway serves it under, its provider's name and kind, and
 // the API that provider speaks, which decides the harnesses that can use it (D48).
-export type ModelOption = { ref: string; model: string; provider: string; kind: string; api: string };
+export type ModelOption = { ref: string; model: string; label?: string; provider: string; kind: string; api: string };
 
 // What GET /api/models answers: the served models and the platform default ref.
 export type ModelCatalog = { models: ModelOption[]; default: string };

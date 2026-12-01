@@ -46,7 +46,7 @@ export function RoleFields({ yaml, harnesses, defaultHarness, models, disabled, 
             {model !== "" && !listed && <option value={model}>{model} (not offered to this harness)</option>}
             {groups.map((g) => (
               <optgroup key={g.provider} label={g.provider}>
-                {g.models.map((m) => <option key={m.ref} value={m.ref}>{m.model}</option>)}
+                {g.models.map((m) => <option key={m.ref} value={m.ref}>{m.label || m.model}</option>)}
               </optgroup>
             ))}
           </select>

@@ -48,7 +48,7 @@ const (
 
 // ImageBuild is the payload of an EventImageBuild.
 type ImageBuild struct {
-	// Image is "toolchain" or "dependencies".
+	// Image is "toolchain", "dependencies" or "combined" (M15).
 	Image      string  `json:"image"`
 	Repository string  `json:"repository"`
 	Tag        string  `json:"tag"`

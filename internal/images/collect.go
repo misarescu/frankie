@@ -42,8 +42,8 @@ type RegistryHost interface {
 
 // Collector deletes the images nothing needs from the in-cluster registry and
 // has the registry collect its garbage (D84, open question 17). It manages
-// only the repositories Frankie builds into: toolchain and dependency images,
-// and the base images mirrored for them.
+// only the repositories Frankie builds into: toolchain, dependency and
+// combined images, and the base images mirrored for them.
 type Collector struct {
 	Catalog     Catalog
 	Records     Records
@@ -65,7 +65,7 @@ type Collector struct {
 }
 
 // managedPrefixes are the registry repositories Frankie builds and mirrors into.
-var managedPrefixes = []string{"toolchains/", "dependencies/", "base/"}
+var managedPrefixes = []string{"toolchains/", "dependencies/", "combined/", "base/"}
 
 // CollectReport says what a collection did.
 type CollectReport struct {

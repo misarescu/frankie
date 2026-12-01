@@ -163,7 +163,7 @@ export function summary(e: RunEvent): string {
     case "question": return `asked: ${str(p.question)}`;
     case "image_build": {
       // D93: a step waits for its image; the build's log follows as build_log.
-      const image = p.image === "dependencies" ? "dependency" : "toolchain";
+      const image = p.image === "dependencies" ? "dependency" : p.image === "combined" ? "combined toolchain" : "toolchain";
       if (p.status === "building") return `building the ${image} image ${str(p.tag)}`;
       const took = p.seconds ? ` in ${Math.round(Number(p.seconds))}s` : "";
       return p.status === "failed" ? `the ${image} image build failed${took}: ${str(p.error)}` : `built the ${image} image${took}`;

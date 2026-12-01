@@ -35,8 +35,35 @@ func fakeRepo(t *testing.T, files map[string]string) *github.Client {
 func fakeRepoWithReads(t *testing.T, files map[string]string) (*github.Client, *[]string) {
 	t.Helper()
 	var reads []string
-	const prefix = "/repos/misarescu/Goodreads-Clone/"
+	srv := httptest.NewServer(repoHandler(files, "misarescu/Goodreads-Clone", &reads))
+	t.Cleanup(srv.Close)
+	return github.NewClient("pat", srv.URL), &reads
+}
+
+// fakeRepos serves several repos, each with its own files like fakeRepo.
+func fakeRepos(t *testing.T, repos map[string]map[string]string) *github.Client {
+	t.Helper()
+	handlers := map[string]http.Handler{}
+	for repo, files := range repos {
+		handlers["/repos/"+repo+"/"] = repoHandler(files, repo, new([]string))
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for prefix, h := range handlers {
+			if strings.HasPrefix(r.URL.Path, prefix) {
+				h.ServeHTTP(w, r)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return github.NewClient("pat", srv.URL)
+}
+
+// repoHandler serves the GitHub endpoints of one repo, recording each file read.
+func repoHandler(files map[string]string, repo string, reads *[]string) http.HandlerFunc {
+	prefix := "/repos/" + repo + "/"
+	return func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, prefix)
 		switch {
 		case path == "commits/main":
@@ -77,7 +104,7 @@ func fakeRepoWithReads(t *testing.T, files map[string]string) (*github.Client, *
 				http.Error(w, "files must be read at a resolved commit, got ref "+ref, http.StatusBadRequest)
 				return
 			}
-			reads = append(reads, file+"@"+ref)
+			*reads = append(*reads, file+"@"+ref)
 			content, ok := files[ref+":"+file]
 			if !ok {
 				content, ok = files[file]
@@ -90,9 +117,7 @@ func fakeRepoWithReads(t *testing.T, files map[string]string) (*github.Client, *
 		default:
 			http.NotFound(w, r)
 		}
-	}))
-	t.Cleanup(srv.Close)
-	return github.NewClient("pat", srv.URL), &reads
+	}
 }
 
 var shaRE = regexp.MustCompile(`^[0-9a-f]{40}$`)

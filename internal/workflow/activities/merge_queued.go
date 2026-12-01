@@ -22,6 +22,9 @@ type QueueMergeRequest struct {
 	BaseSHA         string // the base commit it contains
 	Method          domain.MergeMethod
 	Title           string
+	// NoRelease: the change request belongs to a change set, whose completion
+	// asks for the release (D179), or reverts one: the merge asks for none.
+	NoRelease bool `json:",omitempty"`
 }
 
 // Queue merge outcomes.
@@ -87,9 +90,11 @@ func (a *Activities) MergeQueued(ctx context.Context, req QueueMergeRequest) (Qu
 	}
 	// The merge asks for a release of its commit (D114); a retry asks again,
 	// which the release workflow takes as the same request.
-	member, err := a.isMemberRepo(ctx, repo)
-	if err != nil {
-		return QueueMergeResult{}, err
+	member := req.NoRelease
+	if !member {
+		if member, err = a.isMemberRepo(ctx, repo); err != nil {
+			return QueueMergeResult{}, err
+		}
 	}
 	if !member {
 		if err := a.requestRelease(ctx, repo, req.Issue.BaseBranch, sha); err != nil {

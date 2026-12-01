@@ -102,6 +102,15 @@ func TestRepoStepPodNameKeepsTheRepositoryIndex(t *testing.T) {
 	}
 }
 
+// M15 (D175, D179): the merge queue's steps of an issue across repositories are
+// merge/<directory>, with the directory's own capitals; the pod's name is a DNS label.
+func TestStepPodNameIsADNSLabel(t *testing.T) {
+	got := stepPodName("gc-1", "merge/GoodreadsCloneMobile-revert-update", testRun.StepRunID)
+	if got != "gc-1-merge-goodreadsclonemobile-revert-update-00000003" {
+		t.Errorf("stepPodName = %q", got)
+	}
+}
+
 // M5.2 (D77): read-only steps (reviewers, the refiner) request less CPU than
 // coding steps; both keep the same limits.
 func TestAgentPodSpecCPURequestByStep(t *testing.T) {

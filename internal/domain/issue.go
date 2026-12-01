@@ -155,6 +155,9 @@ const (
 	ChangeRequestOpen   ChangeRequestStatus = "open"
 	ChangeRequestMerged ChangeRequestStatus = "merged"
 	ChangeRequestClosed ChangeRequestStatus = "closed" // closed without merging
+	// ChangeRequestReverted is a merged change request a revert change request
+	// took back out, after a later member of its change set failed (D179).
+	ChangeRequestReverted ChangeRequestStatus = "reverted"
 )
 
 // ChangeRequest is a provider-neutral pull/merge request for an issue's branch.
@@ -172,9 +175,14 @@ type ChangeRequest struct {
 	// queue made it; a merge made by a person on the provider records none.
 	MergeSHA string
 	// MergedAt is when the control plane recorded the merge (D110).
-	MergedAt  *time.Time
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	MergedAt *time.Time
+	// ChangeSetID is the change set the change request merges with, when its
+	// run changed several repositories (D179); RevertOf is the change request
+	// a revert change request takes back out.
+	ChangeSetID *uuid.UUID
+	RevertOf    *uuid.UUID
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // SpecEditKind says whose text an in-page edit of a spec changed (D153).

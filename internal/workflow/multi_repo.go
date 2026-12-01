@@ -289,12 +289,22 @@ func (it *interpreter) openChangeRequests(ctx workflow.Context) error {
 	return nil
 }
 
-// enqueueRepos puts each repository's change request on its own repository's
-// merge queue, in the project's declared order, each after the one before
-// merged (D175). The seam for change sets (D165): the coordinator that admits
-// a set replaces this loop. A change request that merged stays merged when a
-// later one sends the change back, so only what is left is enqueued again.
+// enqueueRepos puts the run's change requests on their repositories' merge
+// queues. Two or more merge as one change set (D165, D179, enqueueSet); a single
+// one, left when the others merged earlier, goes alone, after the one before it
+// merged, in the project's declared order (D175). A change request that merged
+// stays merged when a later one sends the change back, so only what is left is
+// enqueued again.
 func (it *interpreter) enqueueRepos(ctx workflow.Context, pc int, s config.Step) (int, string) {
+	var open []int
+	for i, r := range it.repos {
+		if r.changeRequest != "" && !r.merged {
+			open = append(open, i)
+		}
+	}
+	if len(open) >= 2 && workflow.GetVersion(ctx, "change-sets", workflow.DefaultVersion, 1) >= 1 {
+		return it.enqueueSet(ctx, pc, s, open)
+	}
 	pending := false
 	for i, r := range it.repos {
 		if r.changeRequest == "" || r.merged {

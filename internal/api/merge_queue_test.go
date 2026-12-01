@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -22,17 +24,25 @@ const queueRepo = "acme/widgets"
 
 type fakeQueue struct {
 	view workflow.QueueView
-	err  error
+	// views, when set, answer per repository (a project of several, M15).
+	views map[string]workflow.QueueView
+	err   error
 }
 
 func (q fakeQueue) QueryWorkflowWithOptions(_ context.Context, req *client.QueryWorkflowWithOptionsRequest) (*client.QueryWorkflowWithOptionsResponse, error) {
 	if q.err != nil {
 		return nil, q.err
 	}
-	if req.WorkflowID != "merge-queue/"+queueRepo || req.QueryType != workflow.MergeQueueQuery {
+	view := q.view
+	if q.views != nil {
+		var ok bool
+		if view, ok = q.views[strings.TrimPrefix(req.WorkflowID, "merge-queue/")]; !ok || req.QueryType != workflow.MergeQueueQuery {
+			return nil, errors.New("unexpected query " + req.WorkflowID + " " + req.QueryType)
+		}
+	} else if req.WorkflowID != "merge-queue/"+queueRepo || req.QueryType != workflow.MergeQueueQuery {
 		return nil, errors.New("unexpected query " + req.WorkflowID + " " + req.QueryType)
 	}
-	p, err := converter.GetDefaultDataConverter().ToPayloads(q.view)
+	p, err := converter.GetDefaultDataConverter().ToPayloads(view)
 	if err != nil {
 		return nil, err
 	}
@@ -303,5 +313,59 @@ func TestGetMergeQueueFromDatabase(t *testing.T) {
 	if got.Source != "database" || len(got.Entries) != 2 || got.Entries[0].IssueKey != first.IssueKey || got.Entries[0].State != "updating" ||
 		got.Entries[1].State != "waiting" || got.Entries[1].Position != 2 {
 		t.Errorf("queue = %+v", got)
+	}
+}
+
+// M15 (D179): a project of several repositories shows each one's queue, in the
+// declared order, and groups a change set's members: a green one holds the head
+// and says which repositories it waits for.
+func TestGetMergeQueueOfSeveralRepositories(t *testing.T) {
+	st, _, _, _ := testServer(t)
+	p := queueProject(t, st)
+	conns, err := st.ListGitConnections(t.Context())
+	if err != nil || len(conns) != 1 {
+		t.Fatalf("connections = %v, %v", conns, err)
+	}
+	if _, err := st.CreateRepositoryWithProject(t.Context(), store.NewRepository{ConnectionID: conns[0].ID, FullName: "acme/mobile", BaseBranch: "develop", ProjectName: p.Name, By: "ana"}); err != nil {
+		t.Fatal(err)
+	}
+	held, _ := queuedIssue(t, st, p.ID, "Add search", 1)
+	held.SetID, held.Held = "set-1", true
+	checking := workflow.QueueViewEntry{IssueKey: held.IssueKey, WorkflowID: held.WorkflowID, RunID: held.RunID, StepID: "merge/mobile", Attempt: 1, Number: 4, Branch: held.Branch, SetID: "set-1"}
+	behind := workflow.QueueViewEntry{IssueKey: "wdg-9", Number: 5, SetID: "set-2"}
+	revert := workflow.QueueViewEntry{IssueKey: held.IssueKey, Number: 10, SetID: "set-0", Revert: true}
+	queries := fakeQueue{views: map[string]workflow.QueueView{
+		queueRepo:     {Repo: queueRepo, Current: &held},
+		"acme/mobile": {Repo: "acme/mobile", Current: &checking, Pending: []workflow.QueueViewEntry{behind, revert}},
+	}}
+	srv := queueServer(t, st, queries, &fakeChecks{})
+
+	var got mergeQueueJSON
+	if code := getJSON(t, srv.URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK {
+		t.Fatalf("GET = %d", code)
+	}
+	if got.Repo != queueRepo || len(got.Entries) != 1 || len(got.Queues) != 2 {
+		t.Fatalf("queue = %+v", got)
+	}
+	api, mobile := got.Queues[0], got.Queues[1]
+	if api.Repo != queueRepo || !api.Primary || api.BaseBranch != "main" || mobile.Repo != "acme/mobile" || mobile.Primary || mobile.BaseBranch != "develop" {
+		t.Errorf("queues = %+v, %+v: the primary's first, then each in the declared order", api, mobile)
+	}
+	h := api.Entries[0]
+	if h.State != "held" || h.Repo != queueRepo || h.SetID != "set-1" || !slices.Equal(h.SetRepos, []string{queueRepo, "acme/mobile"}) || !slices.Equal(h.WaitingFor, []string{"acme/mobile"}) {
+		t.Errorf("held entry = %+v", h)
+	}
+	if !slices.Equal(got.Entries[0].WaitingFor, h.WaitingFor) {
+		t.Errorf("top-level entries are not the primary's: %+v", got.Entries)
+	}
+	c := mobile.Entries[0]
+	if c.State == "held" || c.Repo != "acme/mobile" || c.SetID != "set-1" || !slices.Equal(c.SetRepos, []string{queueRepo, "acme/mobile"}) || len(c.WaitingFor) != 0 {
+		t.Errorf("checking entry = %+v", c)
+	}
+	if b := mobile.Entries[1]; b.SetID != "set-2" || !slices.Equal(b.SetRepos, []string{"acme/mobile"}) || b.State != "waiting" {
+		t.Errorf("waiting entry = %+v", b)
+	}
+	if r := mobile.Entries[2]; !r.Revert || r.SetID != "set-0" || len(r.SetRepos) != 0 {
+		t.Errorf("revert entry = %+v", r)
 	}
 }

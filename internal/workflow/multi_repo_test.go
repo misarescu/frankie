@@ -201,93 +201,6 @@ func TestMultiRepoProtectedChangeInAMemberAsksAPerson(t *testing.T) {
 	})
 }
 
-// A member's change request that cannot merge sends the whole change back to
-// the coder with the repository named; what already merged stays merged and
-// is not enqueued again.
-func TestMultiRepoMemberConflictSendsBack(t *testing.T) {
-	f := newMultiFixture(t, func(f *interpretFixture) {
-		f.pushRepo = func(n, repo int) bool { return n == 1 || repo == 1 } // the second pass only touches mobile
-		f.queue = func(req activities.EnqueueRequest) QueueOutcome {
-			if req.Issue.Repo == mobileRepoName && req.Attempt == 1 {
-				return QueueOutcome{Kind: QueueOutcomeConflict, Reason: "conflicts with develop", Conflicts: []string{"lib/main.dart"}, Feedback: "### lib/main.dart"}
-			}
-			return QueueOutcome{Kind: QueueOutcomeMerged, MergeSHA: "m3rge"}
-		}
-	})
-	out := f.run(t, multiSnapshot(t))
-	if !out.Succeeded || !out.Merged {
-		t.Fatalf("result = %+v", out)
-	}
-	var got []string
-	for _, e := range f.enqueued {
-		got = append(got, e.StepID+"#"+strings.Repeat("a", e.Attempt))
-	}
-	if want := "merge/Goodreads-Clone#a merge/GoodreadsCloneMobile#a merge/GoodreadsCloneMobile#aa"; strings.Join(got, " ") != want {
-		t.Errorf("enqueued = %s, want %s: the primary's merged change request is not enqueued again", strings.Join(got, " "), want)
-	}
-	if f.left != 1 || len(f.sessions) < 3 {
-		t.Fatalf("left the queue %d times, %d sessions", f.left, len(f.sessions))
-	}
-	coder := f.sessions[2].Step
-	if coder.StepID != "implement" || !strings.Contains(coder.Feedback, "`GoodreadsCloneMobile` directory") || !strings.Contains(coder.Feedback, "origin/develop") {
-		t.Errorf("second coder session feedback = %q", coder.Feedback)
-	}
-	if got := f.stepIDs(); !strings.HasSuffix(got, "merge/Goodreads-Clone/1 merge/GoodreadsCloneMobile/1 implement/2 checks/2 code-reviewer/2 review/2 open-change-request/2 merge/GoodreadsCloneMobile/2") {
-		t.Errorf("steps = %s", got)
-	}
-	// The primary's merged change request is not opened again; the member's is found again.
-	if len(f.opens) != 3 || f.opens[2].Repo != mobileRepoName {
-		t.Errorf("opened for %+v", f.opens)
-	}
-}
-
-// Once the primary merged, a loop back is about the repositories that have not:
-// gates, the protected-change check, the approval a person is asked and the
-// reviewer's diffs leave the merged one out, as a branch the merge deleted
-// cannot be cloned again.
-func TestMultiRepoMergedRepositoryIsLeftOutAfterALoopBack(t *testing.T) {
-	f := newMultiFixture(t, func(f *interpretFixture) {
-		f.pushRepo = func(n, repo int) bool { return n == 1 || repo == 1 } // the second pass only touches mobile
-		f.queue = func(req activities.EnqueueRequest) QueueOutcome {
-			if req.Issue.Repo == mobileRepoName && req.Attempt == 1 {
-				return QueueOutcome{Kind: QueueOutcomeRed, Reason: "CI failed", Feedback: "tests failed"}
-			}
-			return QueueOutcome{Kind: QueueOutcomeMerged, MergeSHA: "m3rge"}
-		}
-	})
-	f.decide(t, time.Minute, 0, true, "")
-	f.decide(t, 3*time.Hour, 1, true, "")
-	snap := multiSnapshot(t)
-	snap.MergeApproval = true
-	out := f.run(t, snap)
-	if !out.Succeeded || !out.Merged {
-		t.Fatalf("result = %+v", out)
-	}
-	primaryURL, mobileURL := "https://github.com/"+primaryRepoName+"/pull/9", "https://github.com/"+mobileRepoName+"/pull/9"
-
-	if len(f.gates) != 2 || len(f.gates[1].Repos) != 1 || f.gates[1].Repos[0].Repo != mobileRepoName || f.gates[1].Repos[0].CommitSHA != "r1-sha3" {
-		t.Errorf("gates = %+v, want the second pass in the mobile repository only", f.gates)
-	}
-	if len(f.guarded) != 2 || len(f.guarded[1].Repos) != 1 || f.guarded[1].Repos[0].Repo != mobileRepoName {
-		t.Errorf("guard = %+v, want the second pass in the mobile repository only", f.guarded)
-	}
-	if len(f.opened) != 2 {
-		t.Fatalf("human gates = %+v", f.opened)
-	}
-	if first := f.opened[0].Reason; !strings.Contains(first, primaryURL) || !strings.Contains(first, mobileURL) {
-		t.Errorf("first approval = %q, want both change requests", first)
-	}
-	if again := f.opened[1]; strings.Contains(again.Reason, primaryURL) || !strings.Contains(again.Reason, mobileURL) || again.ChangeRequestURL != mobileURL {
-		t.Errorf("second approval = %q (%s), want only the mobile change request", again.Reason, again.ChangeRequestURL)
-	}
-	if reviewer := f.sessions[3].Step; reviewer.StepID != "code-reviewer" || !slices.Equal(reviewer.Merged, []bool{true, false}) {
-		t.Errorf("second reviewer = %+v, want the merged primary marked", reviewer)
-	}
-	if first := f.sessions[1].Step; first.Merged != nil {
-		t.Errorf("first reviewer merged = %v, want none", first.Merged)
-	}
-}
-
 // A gate that expects failure judges the test the step before it wrote, so in
 // a run across repositories it checks only the repositories that step pushed
 // to: a command failing in a repository it did not touch shows no bug (D95).
@@ -333,9 +246,9 @@ steps:
 	}
 }
 
-// A primary that merged and is pushed to again is a new change with its own
-// change request.
-func TestMultiRepoPushAfterMergeNeedsANewChangeRequest(t *testing.T) {
+// A change that went back to the coder and is pushed to again is a new change
+// with a change request in each repository, which merge as a new set (D179).
+func TestMultiRepoPushAfterASetWentBackNeedsNewChangeRequests(t *testing.T) {
 	f := newMultiFixture(t, func(f *interpretFixture) {
 		f.queue = func(req activities.EnqueueRequest) QueueOutcome {
 			if req.Issue.Repo == mobileRepoName && req.Attempt == 1 {

@@ -16,14 +16,17 @@ import (
 
 func updateSpec() BranchUpdatePodSpec {
 	return BranchUpdatePodSpec{
-		Name: "gc-1-enqueue-update-00000004", Namespace: "frankie-agents", Image: "ghcr.io/x/runner:sha-1",
-		RuntimeClassName: "kata", ServiceAccountName: "frankie-agent",
-		RunID: "run-1", StepRunID: "step-2", IssueKey: "gc-1",
-		Limits:        corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1"), corev1.ResourceMemory: resource.MustParse("1Gi")},
-		WorkspaceSize: resource.MustParse("2Gi"), Deadline: 10 * time.Minute, EgressProxyURL: "http://proxy:3128",
-		CloneURL: "http://frankie-controlplane.frankie.svc:8081/git/o/r.git", Token: "fgp1.secret.sig",
+		GitPodSpec: GitPodSpec{
+			Name: "gc-1-enqueue-update-00000004", Namespace: "frankie-agents", Image: "ghcr.io/x/runner:sha-1",
+			RuntimeClassName: "kata", ServiceAccountName: "frankie-agent",
+			RunID: "run-1", StepRunID: "step-2", IssueKey: "gc-1",
+			Limits:        corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1"), corev1.ResourceMemory: resource.MustParse("1Gi")},
+			WorkspaceSize: resource.MustParse("2Gi"), Deadline: 10 * time.Minute, EgressProxyURL: "http://proxy:3128",
+			CloneURL: "http://frankie-controlplane.frankie.svc:8081/git/o/r.git", Token: "fgp1.secret.sig",
+			AuthorName: "frankie-agent", AuthorEmail: "agent@frankie.invalid",
+		},
 		Branch: "agent/gc-1/add-search", HeadSHA: "0123456789abcdef0123456789abcdef01234567", BaseBranch: "main",
-		Mode: UpdateMerge, AuthorName: "frankie-agent", AuthorEmail: "agent@frankie.invalid",
+		Mode: UpdateMerge,
 	}
 }
 

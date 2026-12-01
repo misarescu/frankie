@@ -13,7 +13,7 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { projectCrumb } from "@/crumbs";
 import { ago, formatWhen, shortSHA } from "@/format";
-import { checksSummary, checkTone, queueAction, queueSince, type MergeQueue, type QueueEntry } from "@/mergequeue";
+import { checksSummary, checkTone, queueAction, queueSince, setNote, type QueueEntry, type RepoQueue } from "@/mergequeue";
 
 // MergeQueuePage shows a project's merge queue (D156): each change request
 // waiting to merge, in the order it merges, with what the queue is doing with
@@ -23,12 +23,31 @@ export function MergeQueuePage() {
   useCrumbs([projectCrumb(project), { label: "Merge queue" }]);
   const queue = useQuery(mergeQueueQuery(project.key_prefix));
 
-  const header = <PageHeader title="Merge queue" sub="change requests merge one at a time, in the order they arrive: branch update, gates, the repo's CI, then the merge" />;
+  const header = <PageHeader title="Merge queue" sub="change requests merge one at a time, in the order they arrive: branch update, gates, the repo's CI, then the merge; a change set's change requests merge together" />;
   if (queue.isPending) return <div className="space-y-5">{header}<LoadingState rows={3} /></div>;
   if (queue.isError && !queue.data) {
     return <div className="space-y-5">{header}<ErrorState error={queue.error} what="the merge queue" onRetry={() => void queue.refetch()} /></div>;
   }
   const q = queue.data;
+  // A project of several repositories has a queue for each (M15, D179).
+  const queues: RepoQueue[] = q.queues && q.queues.length > 1 ? q.queues : [];
+
+  if (queues.length > 0) {
+    return (
+      <div className="space-y-5">
+        {header}
+        {queue.isError && <Alert tone="warn">Could not refresh the merge queue: {queue.error.message}. Showing what loaded last.</Alert>}
+        {queues.map((rq) => (
+          <section key={rq.repo} className="space-y-2" aria-label={`Queue of ${rq.repo}`}>
+            <p className="text-[13px] text-muted-fg">
+              <span className="mono">{rq.repo}</span>{rq.base_branch && <> into <span className="mono">{rq.base_branch}</span></>}
+            </p>
+            {rq.entries.length === 0 ? <p className="text-[13px] text-muted-fg">Empty.</p> : <QueueEntries entries={rq.entries} base={rq.base_branch} />}
+          </section>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -45,16 +64,26 @@ export function MergeQueuePage() {
           {q.repo ? "A change request joins it when its issue's run reaches the enqueue step." : "This project has no repository, so it has no merge queue."}
         </EmptyState>
       ) : (
-        <>
-          <QueueTable queue={q} />
-          <ul className="space-y-3 md:hidden">
-            {q.entries.map((e) => <li key={e.issue_key}><QueueCard entry={e} base={q.base_branch} /></li>)}
-          </ul>
-        </>
+        <QueueEntries entries={q.entries} base={q.base_branch} />
       )}
     </div>
   );
 }
+
+// QueueEntries is one repository's queue: a table, and cards at phone width.
+function QueueEntries({ entries, base }: { entries: QueueEntry[]; base?: string }) {
+  return (
+    <>
+      <QueueTable entries={entries} base={base} />
+      <ul className="space-y-3 md:hidden">
+        {entries.map((e) => <li key={entryKey(e)}><QueueCard entry={e} base={base} /></li>)}
+      </ul>
+    </>
+  );
+}
+
+// An issue has a change request in each repository, so the repository's queue and the number tell entries apart.
+const entryKey = (e: QueueEntry) => `${e.issue_key}#${e.change_request_number}`;
 
 function ChangeRequest({ e }: { e: QueueEntry }) {
   const label = <><GitPullRequestIcon className="size-3.5" aria-hidden="true" />#{e.change_request_number}</>;
@@ -102,14 +131,19 @@ function Position({ n }: { n: number }): ReactNode {
 }
 
 function Entry({ e }: { e: QueueEntry }) {
+  const note = setNote(e);
   return (
-    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-      <IssueLink issueKey={e.issue_key} title={e.issue_title} className="font-semibold [overflow-wrap:anywhere]" />
+    <span className="flex min-w-0 flex-col gap-y-0.5">
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+        <IssueLink issueKey={e.issue_key} title={e.issue_title} className="font-semibold [overflow-wrap:anywhere]" />
+        {e.revert && <Badge tone="warn">revert</Badge>}
+      </span>
+      {note && <span className="text-xs text-muted-fg">{note}</span>}
     </span>
   );
 }
 
-function QueueTable({ queue }: { queue: MergeQueue }) {
+function QueueTable({ entries, base }: { entries: QueueEntry[]; base?: string }) {
   return (
     <Card className="hidden overflow-hidden md:block">
       <Table>
@@ -122,8 +156,8 @@ function QueueTable({ queue }: { queue: MergeQueue }) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {queue.entries.map((e) => (
-            <TableRow key={e.issue_key}>
+          {entries.map((e) => (
+            <TableRow key={entryKey(e)}>
               <TableCell className="align-top"><Position n={e.position} /></TableCell>
               <TableCell className="align-top whitespace-normal"><Entry e={e} /></TableCell>
               <TableCell className="align-top whitespace-nowrap">
@@ -132,7 +166,7 @@ function QueueTable({ queue }: { queue: MergeQueue }) {
                   {e.head_sha && <div className="mono text-xs text-muted-fg" title={e.head_sha}>{shortSHA(e.head_sha)}</div>}
                 </div>
               </TableCell>
-              <TableCell className="align-top whitespace-normal"><Doing e={e} base={queue.base_branch} /></TableCell>
+              <TableCell className="align-top whitespace-normal"><Doing e={e} base={base} /></TableCell>
             </TableRow>
           ))}
         </TableBody>

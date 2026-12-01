@@ -82,8 +82,10 @@ git push -q --force-with-lease="refs/heads/$UPDATE_BRANCH:$UPDATE_HEAD" origin "
 report "updated $new $base"
 `
 
-// BranchUpdatePodSpec describes one branch update pod (D87).
-type BranchUpdatePodSpec struct {
+// GitPodSpec is what the pods that run only git for the merge queue share
+// (D87, D179): where they run, how big they are and how they reach the git
+// proxy of their repository.
+type GitPodSpec struct {
 	Name               string
 	Namespace          string
 	Image              string // any image with git: the platform base image
@@ -100,11 +102,7 @@ type BranchUpdatePodSpec struct {
 	NoProxy            []string
 	CloneURL           string // git proxy URL of the repo
 	Token              string // git proxy token that may push the issue's branches
-	Branch             string // the agent branch
-	HeadSHA            string // the commit the branch must still point to
-	BaseBranch         string
-	Mode               BranchUpdateMode
-	AuthorName         string // committer of merge or rebased commits
+	AuthorName         string // committer of merge, rebased and revert commits
 	AuthorEmail        string
 	NodeSelector       map[string]string   // nodes it may run on (D100); empty means any
 	Tolerations        []corev1.Toleration // taints it tolerates, e.g. the agent pool's (D101)
@@ -112,7 +110,7 @@ type BranchUpdatePodSpec struct {
 	GuestMemoryHeadroom resource.Quantity
 }
 
-func (s BranchUpdatePodSpec) validate() error {
+func (s GitPodSpec) validate() error {
 	base := PodSpec{
 		Name: s.Name, Namespace: s.Namespace, Image: s.Image, RuntimeClassName: s.RuntimeClassName,
 		ServiceAccountName: s.ServiceAccountName, RunID: s.RunID, StepRunID: s.StepRunID, IssueKey: s.IssueKey,
@@ -126,43 +124,22 @@ func (s BranchUpdatePodSpec) validate() error {
 	if s.Token == "" {
 		errs = append(errs, errors.New("token is required"))
 	}
-	if !strings.HasPrefix(s.Branch, "agent/") {
-		errs = append(errs, fmt.Errorf("branch %q is not an agent branch", s.Branch))
-	}
-	if !shaRE.MatchString(s.HeadSHA) {
-		errs = append(errs, fmt.Errorf("head %q is not a full SHA", s.HeadSHA))
-	}
-	if s.BaseBranch == "" || strings.ContainsAny(s.BaseBranch, " \t\n:~^?*[\\") || strings.HasPrefix(s.BaseBranch, "-") {
-		errs = append(errs, fmt.Errorf("base branch %q is not a branch name", s.BaseBranch))
-	}
-	if s.Mode != UpdateMerge && s.Mode != UpdateRebase {
-		errs = append(errs, fmt.Errorf("update mode %q is not merge or rebase", s.Mode))
-	}
 	if s.AuthorName == "" || s.AuthorEmail == "" {
 		errs = append(errs, errors.New("author name and email are required"))
 	}
 	return errors.Join(errs...)
 }
 
-// BranchUpdatePod returns the pod that brings an agent branch up to date with
-// its base branch for the merge queue (D87): it clones the branch through the
-// git proxy, merges or rebases the base in and pushes with a lease on the
-// commit the queue expects. It runs only git, with no egress beyond the git
-// proxy and no environment from the repo.
-func BranchUpdatePod(s BranchUpdatePodSpec) (*corev1.Pod, error) {
-	if err := s.validate(); err != nil {
-		return nil, fmt.Errorf("sandbox: %w", err)
-	}
+// pod returns the pod that runs script in its one container, with env before
+// the credential and author environment every git-only pod gets. It reaches
+// only the git proxy, with no egress beyond it and no environment from the repo.
+func (s GitPodSpec) pod(container, script string, env ...corev1.EnvVar) *corev1.Pod {
 	limits := s.Limits.DeepCopy()
 	limits[corev1.ResourceEphemeralStorage] = s.WorkspaceSize
 	resources := corev1.ResourceRequirements{Limits: limits, Requests: requestsFor(limits, s.CPURequest)}
 	cred := base64.StdEncoding.EncodeToString([]byte("x-token:" + s.Token))
-	env := append(proxyEnv(s.EgressProxyURL, s.NoProxy),
-		corev1.EnvVar{Name: "UPDATE_URL", Value: s.CloneURL},
-		corev1.EnvVar{Name: "UPDATE_BRANCH", Value: s.Branch},
-		corev1.EnvVar{Name: "UPDATE_HEAD", Value: s.HeadSHA},
-		corev1.EnvVar{Name: "UPDATE_BASE", Value: s.BaseBranch},
-		corev1.EnvVar{Name: "UPDATE_MODE", Value: string(s.Mode)},
+	all := append(proxyEnv(s.EgressProxyURL, s.NoProxy), env...)
+	all = append(all,
 		corev1.EnvVar{Name: "GIT_AUTHOR_NAME", Value: s.AuthorName},
 		corev1.EnvVar{Name: "GIT_AUTHOR_EMAIL", Value: s.AuthorEmail},
 		corev1.EnvVar{Name: "GIT_COMMITTER_NAME", Value: s.AuthorName},
@@ -197,8 +174,8 @@ func BranchUpdatePod(s BranchUpdatePodSpec) (*corev1.Pod, error) {
 			ActiveDeadlineSeconds:        ptrTo(int64(s.Deadline.Seconds())),
 			SecurityContext:              podSecurity(),
 			Containers: []corev1.Container{{
-				Name: BranchUpdateContainer, Image: s.Image, Command: []string{"/bin/sh", "-c", branchUpdateScript},
-				Env: env, Resources: resources, SecurityContext: containerSecurity(),
+				Name: container, Image: s.Image, Command: []string{"/bin/sh", "-c", script},
+				Env: all, Resources: resources, SecurityContext: containerSecurity(),
 				VolumeMounts:             []corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}},
 				TerminationMessagePolicy: corev1.TerminationMessageReadFile,
 			}},
@@ -207,7 +184,56 @@ func BranchUpdatePod(s BranchUpdatePodSpec) (*corev1.Pod, error) {
 				VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: ptrTo(s.WorkspaceSize)}},
 			}},
 		},
-	}, nil
+	}
+}
+
+// isBranchName reports whether s is safe to pass to git as a branch name.
+func isBranchName(s string) bool {
+	return s != "" && !strings.ContainsAny(s, " \t\n:~^?*[\\") && !strings.HasPrefix(s, "-")
+}
+
+// BranchUpdatePodSpec describes one branch update pod (D87).
+type BranchUpdatePodSpec struct {
+	GitPodSpec
+	Branch     string // the agent branch
+	HeadSHA    string // the commit the branch must still point to
+	BaseBranch string
+	Mode       BranchUpdateMode
+}
+
+func (s BranchUpdatePodSpec) validate() error {
+	errs := []error{s.GitPodSpec.validate()}
+	if !strings.HasPrefix(s.Branch, "agent/") {
+		errs = append(errs, fmt.Errorf("branch %q is not an agent branch", s.Branch))
+	}
+	if !shaRE.MatchString(s.HeadSHA) {
+		errs = append(errs, fmt.Errorf("head %q is not a full SHA", s.HeadSHA))
+	}
+	if !isBranchName(s.BaseBranch) {
+		errs = append(errs, fmt.Errorf("base branch %q is not a branch name", s.BaseBranch))
+	}
+	if s.Mode != UpdateMerge && s.Mode != UpdateRebase {
+		errs = append(errs, fmt.Errorf("update mode %q is not merge or rebase", s.Mode))
+	}
+	return errors.Join(errs...)
+}
+
+// BranchUpdatePod returns the pod that brings an agent branch up to date with
+// its base branch for the merge queue (D87): it clones the branch through the
+// git proxy, merges or rebases the base in and pushes with a lease on the
+// commit the queue expects. It runs only git, with no egress beyond the git
+// proxy and no environment from the repo.
+func BranchUpdatePod(s BranchUpdatePodSpec) (*corev1.Pod, error) {
+	if err := s.validate(); err != nil {
+		return nil, fmt.Errorf("sandbox: %w", err)
+	}
+	return s.pod(BranchUpdateContainer, branchUpdateScript,
+		corev1.EnvVar{Name: "UPDATE_URL", Value: s.CloneURL},
+		corev1.EnvVar{Name: "UPDATE_BRANCH", Value: s.Branch},
+		corev1.EnvVar{Name: "UPDATE_HEAD", Value: s.HeadSHA},
+		corev1.EnvVar{Name: "UPDATE_BASE", Value: s.BaseBranch},
+		corev1.EnvVar{Name: "UPDATE_MODE", Value: string(s.Mode)},
+	), nil
 }
 
 // BranchUpdate is what an update pod reported.

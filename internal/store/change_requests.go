@@ -55,7 +55,8 @@ func changeRequestFromRow(r db.ChangeRequest) domain.ChangeRequest {
 	return domain.ChangeRequest{
 		ID: r.ID, IssueID: r.IssueID, RunID: r.RunID, Repo: r.Repo, Number: int(r.Number),
 		ProviderRef: r.ProviderRef, Branch: r.Branch, HeadSHA: r.HeadSha, Status: r.Status,
-		MergeSHA: deref(r.MergeSha), MergedAt: r.MergedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		MergeSHA: deref(r.MergeSha), MergedAt: r.MergedAt, ChangeSetID: r.ChangeSetID, RevertOf: r.RevertOf,
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 }
 
@@ -88,7 +89,8 @@ func (s *Store) RecordChangeRequestMerged(ctx context.Context, id uuid.UUID, mer
 			return err
 		}
 		issueID = cr.IssueID
-		if !changed {
+		if !changed || cr.RevertOf != nil {
+			// A revert change request takes a merge back out: the issue is not merged by it (D179).
 			return nil
 		}
 		// An issue across several repositories is merged with its last

@@ -1,7 +1,9 @@
 package workflow
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"time"
 
 	"go.temporal.io/sdk/temporal"
@@ -14,8 +16,9 @@ import (
 // The merge queue's types live with the Activity that enqueues (activities
 // cannot import this package); these names keep the workflow's code short.
 const (
-	MergeQueueEnqueueSignal = activities.MergeQueueEnqueueSignal
-	MergeQueueOutcomeSignal = activities.MergeQueueOutcomeSignal
+	MergeQueueEnqueueSignal  = activities.MergeQueueEnqueueSignal
+	MergeQueueOutcomeSignal  = activities.MergeQueueOutcomeSignal
+	MergeQueueDecisionSignal = activities.MergeQueueDecisionSignal
 )
 
 // MergeQueueWorkflowID is the ID of repo's queue workflow.
@@ -69,6 +72,8 @@ const (
 	QueueOutcomeDequeued = activities.QueueOutcomeDequeued
 	QueueOutcomeBusy     = activities.QueueOutcomeBusy
 	QueueOutcomeError    = activities.QueueOutcomeError
+	QueueOutcomeReleased = activities.QueueOutcomeReleased
+	QueueOutcomeTimedOut = activities.QueueOutcomeTimedOut
 )
 
 // MergeQueue is a repo's merge queue (FR-MQ-1, FR-MQ-2, D87): it takes change
@@ -82,15 +87,37 @@ const (
 func MergeQueue(ctx workflow.Context, in MergeQueueInput) error {
 	pending := in.Pending
 	var current *QueueEntry
+	hold := &holdState{}
 	// The queue view (D156) reads this state; a query handler issues no
 	// commands, so it needs no version.
 	if err := workflow.SetQueryHandler(ctx, MergeQueueQuery, func() (QueueView, error) {
-		return newQueueView(in.Repo, current, pending), nil
+		return newQueueView(in.Repo, current, pending, hold.holding), nil
 	}); err != nil {
 		return err
 	}
 	ch := workflow.GetSignalChannel(ctx, MergeQueueEnqueueSignal)
+	decisions := workflow.GetSignalChannel(ctx, MergeQueueDecisionSignal)
+	// stash holds the coordinators' words for entries other than the one being
+	// worked on: a release for one still waiting behind it (D179).
+	var stash []activities.SetDecision
+	// handled are the entries of change sets this run of the queue already worked
+	// on: an Activity that retried signals its entry again, and the copy arrives
+	// while the entry is being worked on, to be read after it left (D179).
+	var handled []QueueEntry
 	add := func(e QueueEntry) {
+		if e.SetID != "" {
+			// A member or a revert of a change set is its set's step execution, not
+			// the issue's: the issue has one of each per repository.
+			if slices.ContainsFunc(handled, func(h QueueEntry) bool { return sameSetEntry(h, e) }) {
+				return
+			}
+			if i := slices.IndexFunc(pending, func(p QueueEntry) bool { return sameSetEntry(p, e) }); i >= 0 {
+				pending[i] = e
+				return
+			}
+			pending = append(pending, e)
+			return
+		}
 		for i, p := range pending {
 			if p.WorkflowID == e.WorkflowID { // the issue enqueued again: the newer attempt replaces it
 				pending[i] = e
@@ -107,6 +134,15 @@ func MergeQueue(ctx workflow.Context, in MergeQueueInput) error {
 			}
 			add(e)
 		}
+		for {
+			var d activities.SetDecision
+			if !decisions.ReceiveAsync(&d) {
+				break
+			}
+			stash = append(stash, d)
+		}
+		pending = releasePending(ctx, pending, stash)
+		stash = nil
 		if len(pending) == 0 {
 			return nil
 		}
@@ -116,17 +152,134 @@ func MergeQueue(ctx workflow.Context, in MergeQueueInput) error {
 		e := pending[0]
 		pending = pending[1:]
 		current = &e
-		out := processQueueEntry(ctx, e)
+		var out QueueOutcome
+		if e.Hold && workflow.GetVersion(ctx, "change-set-hold", workflow.DefaultVersion, 1) >= 1 {
+			out = processHeldEntry(ctx, e, hold, decisions, &stash)
+		} else {
+			out = processQueueEntry(ctx, e, nil)
+		}
 		current = nil
+		if e.SetID != "" {
+			handled = append(handled, e)
+		}
 		// An issue workflow that ended (canceled, failed) no longer waits.
-		_ = workflow.SignalExternalWorkflow(ctx, e.WorkflowID, "", MergeQueueOutcomeSignal, out).Get(ctx, nil)
+		_ = workflow.SignalExternalWorkflow(ctx, e.OutcomeTarget(), "", MergeQueueOutcomeSignal, out).Get(ctx, nil)
 	}
 }
 
-// processQueueEntry checks and merges one change request.
-func processQueueEntry(ctx workflow.Context, e QueueEntry) QueueOutcome {
+// sameSetEntry reports whether b is another signal for the entry a of a change
+// set: the same execution of the same step of the same issue's run.
+func sameSetEntry(a, b QueueEntry) bool {
+	return a.WorkflowID == b.WorkflowID && a.SetID == b.SetID && a.StepID == b.StepID && a.Attempt == b.Attempt && a.Revert == b.Revert
+}
+
+// releasePending takes out of the queue the members of a change set that its
+// coordinator released while they still waited behind another entry (D179),
+// telling the coordinator each left. Words for entries not waiting are dropped:
+// the entry already left, or is not this queue's.
+func releasePending(ctx workflow.Context, pending []QueueEntry, decisions []activities.SetDecision) []QueueEntry {
+	for _, d := range decisions {
+		if d.Kind != activities.DecisionRelease || d.SetID == "" {
+			continue
+		}
+		i := slices.IndexFunc(pending, func(p QueueEntry) bool { return p.SetID == d.SetID })
+		if i < 0 {
+			continue
+		}
+		e := pending[i]
+		pending = slices.Delete(slices.Clone(pending), i, i+1)
+		out := QueueOutcome{StepID: e.StepID, Attempt: e.Attempt, SetID: e.SetID, HeadSHA: e.HeadSHA, Kind: QueueOutcomeReleased, Reason: d.Reason}
+		_ = workflow.SignalExternalWorkflow(ctx, e.OutcomeTarget(), "", MergeQueueOutcomeSignal, out).Get(ctx, nil)
+	}
+	return pending
+}
+
+// holdState is what a queue knows of the change set member whose turn it is:
+// whether it is green and holds the head, and what its coordinator said.
+type holdState struct {
+	// holding is set while the entry is green and waits for the word.
+	holding  bool
+	decision string // "" until the coordinator says merge or release
+	reason   string
+}
+
+// processHeldEntry works on a member of a change set (D179): it checks it like
+// any other entry, then holds the head of the queue, telling the coordinator it
+// is green, until the coordinator says merge or release. A release that comes
+// while the entry is still being checked stops the checks. Other entries wait
+// behind a held head; one that never gets its word is let go after
+// activities.SetHoldTimeout.
+func processHeldEntry(ctx workflow.Context, e QueueEntry, h *holdState, decisions workflow.ReceiveChannel, stash *[]activities.SetDecision) QueueOutcome {
+	*h = holdState{}
+	cctx, cancel := workflow.WithCancel(ctx)
+	defer cancel()
+	result, set := workflow.NewFuture(ctx)
+	workflow.Go(cctx, func(gctx workflow.Context) { set.SetValue(processQueueEntry(gctx, e, h)) })
+	released := false
+	for !result.IsReady() {
+		sel := workflow.NewSelector(ctx)
+		sel.AddFuture(result, func(workflow.Future) {})
+		sel.AddReceive(decisions, func(c workflow.ReceiveChannel, _ bool) {
+			var d activities.SetDecision
+			c.Receive(ctx, &d)
+			if d.SetID != e.SetID {
+				*stash = append(*stash, d)
+				return
+			}
+			h.decision, h.reason = d.Kind, d.Reason
+			if d.Kind == activities.DecisionRelease && !released {
+				released = true
+				cancel()
+			}
+		})
+		sel.Select(ctx)
+	}
+	var out QueueOutcome
+	if err := result.Get(ctx, &out); err != nil {
+		out = QueueOutcome{StepID: e.StepID, Attempt: e.Attempt, SetID: e.SetID, HeadSHA: e.HeadSHA, Kind: QueueOutcomeError, Reason: err.Error()}
+	}
+	h.holding = false
+	if released && (out.Kind == QueueOutcomeError || out.Kind == QueueOutcomeReleased) {
+		// What was running stopped because the set was released: that is the
+		// reason, not the error the stopped Activity or signal reported.
+		out.Kind, out.Reason = QueueOutcomeReleased, cmp.Or(h.reason, "the change set was released")
+	}
+	return out
+}
+
+// holdHead tells the coordinator the entry is green and waits for its word.
+// merge is true when the entry may merge; otherwise kind says how the hold
+// ended (released, or timed out when the coordinator never answered) and why
+// says what happened.
+func holdHead(ctx workflow.Context, e QueueEntry, h *holdState, head, base string) (merge bool, kind, why string) {
+	ready := activities.SetReady{SetID: e.SetID, Repo: e.Issue.Repo, StepID: e.StepID, Attempt: e.Attempt, HeadSHA: head, BaseSHA: base}
+	if err := workflow.SignalExternalWorkflow(ctx, e.ReportTo, "", activities.ChangeSetReadySignal, ready).Get(ctx, nil); err != nil {
+		if h.decision == activities.DecisionRelease {
+			// The release that stopped the signal is the reason, not the cancellation.
+			return false, QueueOutcomeReleased, cmp.Or(h.reason, "the change set was released")
+		}
+		return false, QueueOutcomeReleased, "the change set's coordinator is gone: " + err.Error()
+	}
+	h.holding = true
+	defer func() { h.holding = false }()
+	_, err := workflow.AwaitWithTimeout(ctx, activities.SetHoldTimeout, func() bool { return h.decision != "" })
+	switch {
+	case h.decision == activities.DecisionMerge:
+		return true, "", ""
+	case h.decision != "":
+		return false, QueueOutcomeReleased, cmp.Or(h.reason, "the change set was released")
+	case err != nil:
+		return false, QueueOutcomeReleased, "stopped while waiting for the change set: " + err.Error()
+	}
+	return false, QueueOutcomeTimedOut, fmt.Sprintf("the change set did not decide within %s of this change request turning green", activities.SetHoldTimeout)
+}
+
+// processQueueEntry checks and merges one change request. A member of a change
+// set (h is not nil) holds the head once it is green, and merges only when its
+// coordinator says so (D179).
+func processQueueEntry(ctx workflow.Context, e QueueEntry, h *holdState) QueueOutcome {
 	var a *activities.Activities
-	out := QueueOutcome{StepID: e.StepID, Attempt: e.Attempt, HeadSHA: e.HeadSHA}
+	out := QueueOutcome{StepID: e.StepID, Attempt: e.Attempt, SetID: e.SetID, HeadSHA: e.HeadSHA}
 	short := workflow.WithActivityOptions(ctx, shortOptions)
 	end := func(kind, reason string) QueueOutcome {
 		out.Kind, out.Reason = kind, reason
@@ -138,7 +291,9 @@ func processQueueEntry(ctx workflow.Context, e QueueEntry) QueueOutcome {
 		return end(QueueOutcomeError, "checking the queue entry failed: "+err.Error())
 	}
 	switch {
-	case !state.Queued:
+	case !state.Queued && !e.Revert:
+		// A revert takes back what the set merged whatever became of the issue
+		// since, a cancellation included: its change request's state is what counts.
 		return end(QueueOutcomeDequeued, "the issue left the queue")
 	case state.ChangeRequest == domain.ChangeRequestMerged:
 		return end(QueueOutcomeMerged, "merged on the provider")
@@ -186,10 +341,14 @@ func processQueueEntry(ctx workflow.Context, e QueueEntry) QueueOutcome {
 			}
 			return end(QueueOutcomeConflict, fmt.Sprintf("%s conflicts with %s", e.Branch, e.Issue.BaseBranch))
 		case activities.BranchUpdated:
-			// The update is new code: the command gates check it again
-			// (FR-MQ-2). An unchanged commit already passed them.
 			head = u.HeadSHA
 			out.HeadSHA = head
+		}
+		// The update is new code: the command gates check it again (FR-MQ-2).
+		// An unchanged commit already passed them, except a revert's: its commit
+		// sits on the base tip, so its update changes nothing, and nothing of
+		// Frankie's has checked it yet (invariant 2).
+		if u.Outcome == activities.BranchUpdated || e.Revert {
 			if o, failed := runQueueGates(ctx, e, head, attempt); failed {
 				o.StepID, o.Attempt = out.StepID, out.Attempt
 				return o
@@ -219,6 +378,11 @@ func processQueueEntry(ctx workflow.Context, e QueueEntry) QueueOutcome {
 			}
 		}
 
+		if h != nil {
+			if merge, kind, why := holdHead(ctx, e, h, head, u.BaseSHA); !merge {
+				return end(kind, why)
+			}
+		}
 		mergeID, err := start(queueMergeStep, domain.StepAction)
 		if err != nil {
 			return end(QueueOutcomeError, err.Error())
@@ -226,7 +390,7 @@ func processQueueEntry(ctx workflow.Context, e QueueEntry) QueueOutcome {
 		var r activities.QueueMergeResult
 		err = workflow.ExecuteActivity(short, a.MergeQueued, activities.QueueMergeRequest{
 			Issue: e.Issue, StepRunID: mergeID, ChangeRequestID: e.ChangeRequestID, Number: e.Number,
-			HeadSHA: head, BaseSHA: u.BaseSHA, Method: e.Method, Title: e.Title,
+			HeadSHA: head, BaseSHA: u.BaseSHA, Method: e.Method, Title: e.Title, NoRelease: e.SetID != "",
 		}).Get(ctx, &r)
 		if err != nil {
 			endStep(ctx, mergeID, false)
@@ -235,11 +399,19 @@ func processQueueEntry(ctx workflow.Context, e QueueEntry) QueueOutcome {
 		switch r.Outcome {
 		case activities.QueueMerged:
 			out.MergeSHA = r.MergeSHA
+			if e.SetID != "" {
+				out.BaseSHA = u.BaseSHA // what a revert of the merge starts from (D179)
+			}
 			return end(QueueOutcomeMerged, "")
 		case activities.QueueHeadMoved:
 			return end(QueueOutcomeMoved, r.Reason)
 		case activities.QueueRefused:
 			return end(QueueOutcomeRefused, r.Reason)
+		}
+		if h != nil {
+			// The set already turned green on a commit the base branch has
+			// left behind; the coordinator decides what that means for it.
+			return end(QueueOutcomeBusy, r.Reason)
 		}
 		// The base branch moved after the update: take it in and check again.
 	}

@@ -40,6 +40,17 @@ func stepPodName(issueKey, stepID, stepRunID string) string {
 // ID is.
 func repoStepPodName(issueKey, stepID, repoSuffix, stepRunID string) string {
 	suffix := strings.ReplaceAll(stepRunID, "-", "")[24:]
+	// The merge queue's steps of an issue across repositories are named
+	// merge/<directory> (M15, D175), which is no DNS label.
+	stepID = strings.Trim(strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-':
+			return r
+		case r >= 'A' && r <= 'Z':
+			return r + ('a' - 'A')
+		}
+		return '-'
+	}, stepID), "-")
 	if room := 63 - len(issueKey) - len(suffix) - len(repoSuffix) - 2; len(stepID) > room {
 		stepID = strings.TrimRight(stepID[:max(room, 1)], "-")
 	}

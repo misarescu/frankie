@@ -100,6 +100,19 @@ A path entry can also slow chosen requests and check what the page says while th
 
 `--history` takes `{"steps": [{"goto": "/projects/vfy/board"}, {"click": {"role": "link", "name": "vfy-11"}}, ...]}`, runs the steps recording each URL and the page's first `h1`, then goes back step by step (reloading at each) and forward again, and fails when a URL or `h1` does not come back or a click did not change the URL (`"sameUrl": true` allows it). The file header of `walk.mjs` is the reference for both formats; `"storage"` sets more localStorage keys (`frankie.apiToken`, `frankie.project`) before every load.
 
+## Scripted flows
+
+`walk.mjs --flow` runs a flow file: steps that interact (`goto`, `click`, `fill`, `edit` a field's text, `select`, `press`, `waitFor`, `expectPresent`, `expectAbsent`, `expectUrl`, `screenshot`, `request`) in a fresh Chromium for each viewport and theme, like the path walk. Locators are the ones `--history` takes, plus `"within"` to search inside another. It collects console errors, page errors and `/api` failures the flow does not expect, screenshots a failed step (`<flow>.<viewport>.<theme>.failed.png`) and writes `flows.json`; exit 1 when a step or a combination fails. Strings may hold `${NAME}` from the environment. The file header of `scripts/walk.mjs` is the reference for the step format; the flows are in `flows/`. A `goto` is a full page load and drops what the app keeps in memory (the Workflows editor's draft): after the first, move with links.
+
+`scripts/run-flows.sh` runs flows against the instance you launched: it exports `ADMIN_USER`, `ADMIN_PASSWORD`, `API`, `API_TOKEN` and `FAKE_GH` for the flow files, makes sure a model provider exists (the fake list of `fake-provider.mjs` on port 18940; prices come from the catalogs, so it needs the network), and writes `$EVIDENCE_DIR/flows-<time>/`.
+
+```bash
+$S/run-flows.sh --workflows                       # the Workflows editor, every viewport and theme (a few minutes)
+$S/run-flows.sh --viewports desktop --themes light path/to/my-flow.json    # narrow, or any flow file
+```
+
+Flows that change the fake GitHub start with a `setup` request to `POST $FAKE_GH/_control/reset`, so each viewport and theme begins from the seed commit. A save adds an issue (`vfy-27`, `vfy-28`, ...) every time. Write a flow when a journey needs typing or choosing and a check after it; a journey that needs only page loads belongs in the path walk. The scripts in this folder have no unit tests, so the flow runner has none: the negative check is to break an expectation in a flow and see the run fail.
+
 ## API down
 
 ```bash
@@ -136,6 +149,7 @@ Copies logs into `EVIDENCE_DIR/logs`, stops the browser, kills the web and contr
 |---|---|
 | `scripts/frankie-verify launch \| doctor \| env \| sql '<query>' \| api stop\|start \| cleanup` | instance lifecycle, shown above |
 | `node scripts/walk.mjs [--history] <base-url> <file.json> [--out dir] [--budget n]` | every page in both viewports and themes, with slowed requests, text that must stay absent or appear, and a request budget; or a back/forward/reload walk; `report.json` or `history.json` |
+| `node scripts/walk.mjs --flow <base-url> <flow.json>[,...] [--out dir]`, `scripts/run-flows.sh [--workflows] [flow.json ...]` | scripted flows: click, fill, select, assert, per viewport and theme; `flows.json`. The shell script also prepares the env and a model provider (Scripted flows) |
 | `node scripts/browser.mjs start \| status \| stop \| goto \| click \| fill \| check \| expect \| text \| snapshot \| screenshot` | browser driver, shown above (`start`/`stop` are called by launch/cleanup) |
 | `scripts/seed.sql` | rows for both demo projects, applied by launch |
 

@@ -27,6 +27,8 @@
 //
 //   POST /_control/merge/{branch...}           main becomes that branch's commit
 //   GET  /_control/repo                        main, its files, the branches and the pulls
+//   POST /_control/merge-latest                the newest branch is merged, whatever its name
+//   POST /_control/reset                       back to the seed commit, no branches, no pulls (flows)
 //
 // Usage: node fake-github.mjs <port>. State lives in memory for the life of
 // the process. The issues below are the ones scripts/seed-spec-edit.sql
@@ -197,6 +199,18 @@ http
         const head = branches.get(decodeURIComponent(merge[1]));
         if (!head) return json(res, 404, { message: "no such branch" });
         main = head;
+        return json(res, 200, { main });
+      }
+      if (req.method === "POST" && url.pathname === "/_control/merge-latest") {
+        const last = [...branches.entries()].pop();
+        if (!last) return json(res, 404, { message: "no branch yet" });
+        main = last[1];
+        return json(res, 200, { main, branch: last[0] });
+      }
+      if (req.method === "POST" && url.pathname === "/_control/reset") {
+        main = sha(1);
+        branches.clear();
+        pulls.length = 0;
         return json(res, 200, { main });
       }
       if (url.pathname === "/_control/repo") {

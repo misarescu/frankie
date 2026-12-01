@@ -7,6 +7,7 @@
 //
 //   node walk.mjs <base-url> <paths.json> [--out <dir>] [--viewports desktop,phone] [--themes light,dark]
 //   node walk.mjs --history <base-url> <steps.json> [--out <dir>] [--viewport desktop] [--theme light]
+//   node walk.mjs --flow <base-url> <flow.json>[,<flow.json>...] [--out <dir>] [--viewports desktop,phone] [--themes light,dark]
 //
 // paths.json is an array of paths, or an object:
 //   { "auth":    {"username": "verifier", "password": "..."},  sign in via /api/auth/login before loading (M10); per-path "auth": null skips
@@ -46,6 +47,30 @@
 // (reloading at each), then forward to the last, and checks every URL and h1
 // comes back.
 //
+// --flow takes flow files: scripted steps that interact with the app, run once per viewport and theme:
+//   { "name": "x", "auth": {...}, "storage": {...}, "expect": [...], "ignoreConsole": [...],   as above
+//     "viewports": ["desktop"], "themes": ["light"],     narrow this flow
+//     "setup": [step, ...],                              run first, in every combination
+//     "steps": [step, ...] }
+// Strings anywhere in the file may hold ${NAME}, replaced from the environment (a missing one stops the
+// walk), so credentials and ports stay out of the file. A step is an object with one action key:
+//   {"goto": "/path"}                        a full page load: it drops what the app keeps in memory, so
+//                                            after the first one move with links
+//   {"click": L} {"check": L} {"hover": L}   L is a locator as above, plus "within": L to search inside another
+//   {"fill": L, "value": "text"}             an input, or a contenteditable such as a code editor
+//   {"edit": L, "from": "a", "to": "b"}      read the field's text, replace the first "a" (it must be there), fill it back
+//   {"select": L, "value": "label or value"}
+//   {"press": "Escape"}  {"press": "Control+a", "on": L}
+//   {"waitFor": L, "state": "visible"|"hidden", "hasText": "x"}   default visible; hasText keeps matches containing x
+//   {"expectPresent": L, "hasText": "x", "enabled": true|false, "checked": true|false, "count": 2}
+//   {"expectAbsent": L}                      hidden within 3 s
+//   {"expectUrl": "/projects/vfy/workflows?workflow=a"}   substring of path and query, or /regex/
+//   {"screenshot": "name", "full": true}     <out>/<flow>.<viewport>.<theme>.<name>.png
+//   {"request": {"method": "POST", "url": "${FAKE_GH}/_control/reset", "json": {}, "headers": {}, "status": 200, "bodyIncludes": ["text"]}}
+// Any step may carry "note" (shown in the report instead of the step's JSON). A failed step stops that
+// combination and takes <flow>.<viewport>.<theme>.failed.png; console, page and /api errors fail it too.
+// Writes <out>/flows.json.
+//
 // Writes <out>/report.json (or history.json) and the screenshots; exit 0 when
 // nothing unexpected happened, 1 otherwise. --out defaults to
 // $FRANKIE_VERIFY_EVIDENCE/walk-<time> (~/.frankie-verify/evidence/...).
@@ -76,6 +101,7 @@ function parse(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--history") flags.history = true;
+    else if (a === "--flow") flags.flow = true;
     else if (a.startsWith("--")) flags[a.slice(2)] = argv[++i] ?? die(a + " needs a value");
     else pos.push(a);
   }
@@ -270,6 +296,7 @@ const textLocator = (page, t) => (typeof t === "string" ? page.getByText(t, { ex
 const visible = (loc) => loc.filter({ visible: true }).count().then((n) => n > 0, () => false);
 
 function locate(page, l, all = false) {
+  if (l.within) page = locate(page, l.within);
   let loc;
   if (l.role) loc = page.getByRole(l.role, { ...(l.name ? { name: l.name } : {}), exact: l.exact === true });
   else if (l.text) loc = page.getByText(l.text, { exact: l.exact === true });
@@ -279,6 +306,121 @@ function locate(page, l, all = false) {
   else die("a click needs role, text, label, placeholder or css: " + JSON.stringify(l));
   if (l.nth !== undefined) return loc.nth(l.nth);
   return all ? loc : loc.first();
+}
+
+// expand replaces ${NAME} in every string of a parsed flow file from the environment.
+function expand(value) {
+  if (typeof value === "string") return value.replace(/\$\{([A-Z0-9_]+)\}/g, (_, name) => process.env[name] ?? die("flow file uses ${" + name + "} and it is not set"));
+  if (Array.isArray(value)) return value.map(expand);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, expand(v)]));
+  return value;
+}
+
+const ACTIONS = ["goto", "click", "check", "hover", "fill", "edit", "select", "press", "waitFor", "expectPresent", "expectAbsent", "expectUrl", "screenshot", "request"];
+const actionOf = (step) => ACTIONS.find((a) => step[a] !== undefined) ?? die("a flow step needs one of " + ACTIONS.join(", ") + ": " + JSON.stringify(step));
+const urlMatches = (want, got) => (want.length > 2 && want.startsWith("/") && want.endsWith("/") ? new RegExp(want.slice(1, -1)).test(got) : got.includes(want));
+const pathAndQuery = (page) => { const u = new URL(page.url()); return u.pathname + u.search; };
+
+// runStep performs one flow step and throws with the reason when it does not hold.
+async function runStep(page, base, step, stem) {
+  const action = actionOf(step);
+  const t = LOAD_TIMEOUT;
+  const arg = step[action];
+  const withText = (loc) => (step.hasText !== undefined ? loc.filter({ hasText: step.hasText }) : loc);
+  switch (action) {
+    case "goto": await page.goto(new URL(arg, base).href, { waitUntil: "load", timeout: t }); break;
+    case "click": await locate(page, arg).click({ timeout: t }); break;
+    case "check": await locate(page, arg).check({ timeout: t }); break;
+    case "hover": await locate(page, arg).hover({ timeout: t }); break;
+    case "fill": await locate(page, arg).fill(String(step.value ?? die("fill needs value")), { timeout: t }); break;
+    case "edit": {
+      const loc = locate(page, arg);
+      const text = await loc.evaluate((el) => (el.value !== undefined ? el.value : el.innerText), null, { timeout: t });
+      if (!text.includes(step.from)) throw new Error("the text to replace " + JSON.stringify(step.from) + " is not in the field");
+      await loc.fill(text.replace(step.from, () => step.to), { timeout: t });
+      break;
+    }
+    case "select": await locate(page, arg).selectOption(String(step.value ?? die("select needs value")), { timeout: t }); break;
+    case "press": await (step.on ? locate(page, step.on).press(arg, { timeout: t }) : page.keyboard.press(arg)); break;
+    case "waitFor": await withText(locate(page, arg, true)).first().waitFor({ state: step.state ?? "visible", timeout: t }); break;
+    case "expectAbsent": await withText(locate(page, arg, true)).first().waitFor({ state: "hidden", timeout: Math.min(t, 3000) }); break;
+    case "expectPresent": {
+      const loc = withText(locate(page, arg, true));
+      await loc.first().waitFor({ state: "visible", timeout: t });
+      if (step.count !== undefined) {
+        const n = await loc.filter({ visible: true }).count();
+        if (n !== step.count) throw new Error("expected " + step.count + " visible, found " + n);
+      }
+      if (step.enabled !== undefined && (await loc.first().isEnabled()) !== step.enabled) throw new Error("expected it " + (step.enabled ? "enabled" : "disabled"));
+      if (step.checked !== undefined && (await loc.first().isChecked()) !== step.checked) throw new Error("expected it " + (step.checked ? "checked" : "unchecked"));
+      break;
+    }
+    case "expectUrl": {
+      for (const end = Date.now() + t; !urlMatches(arg, pathAndQuery(page)) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 100));
+      if (!urlMatches(arg, pathAndQuery(page))) throw new Error("the URL is " + pathAndQuery(page));
+      break;
+    }
+    case "screenshot": await page.screenshot({ path: stem + "." + arg + ".png", fullPage: step.full === true }); break;
+    case "request": {
+      const r = await page.request.fetch(arg.url, { method: arg.method ?? "GET", headers: arg.headers, ...(arg.json !== undefined ? { data: arg.json } : {}), timeout: t });
+      const want = arg.status ?? 200;
+      if (r.status() !== want) throw new Error((arg.method ?? "GET") + " " + arg.url + " answered " + r.status() + ", want " + want);
+      const body = await r.text();
+      for (const part of arg.bodyIncludes ?? []) if (!body.includes(part)) throw new Error(arg.url + " answered without " + JSON.stringify(part));
+      break;
+    }
+  }
+}
+
+async function walkFlows(browser, base, files, out, flags) {
+  const viewports = (flags.viewports ?? "desktop,phone").split(",");
+  const themes = (flags.themes ?? "light,dark").split(",");
+  const results = [];
+  for (const file of files) {
+    const spec = expand(JSON.parse(readFileSync(file, "utf8")));
+    const flow = spec.name ?? slug(file.replace(/^.*\//, "").replace(/\.json$/, ""));
+    for (const viewport of viewports.filter((v) => !spec.viewports || spec.viewports.includes(v))) {
+      for (const theme of themes.filter((th) => !spec.themes || spec.themes.includes(th))) {
+        const ctx = await context(browser, viewport, theme, spec.storage ?? {}, base, spec.auth);
+        const page = await ctx.newPage();
+        const { seen, idle } = watch(page, spec.expect ?? [], spec.ignoreConsole ?? []);
+        const stem = join(out, flow + "." + viewport + "." + theme);
+        const steps = [];
+        let failure = null;
+        for (const [phase, list] of [["setup", spec.setup ?? []], ["steps", spec.steps ?? []]]) {
+          for (const [i, step] of list.entries()) {
+            const t0 = Date.now();
+            const rec = { phase, i, step: step.note ?? JSON.stringify(step) };
+            try {
+              await runStep(page, base, step, stem);
+              await idle();
+              rec.ok = true;
+            } catch (e) {
+              rec.ok = false;
+              rec.error = String(e.message).split("\n")[0];
+              rec.screenshot = stem + ".failed.png";
+              await page.screenshot({ path: rec.screenshot }).catch(() => {});
+              failure = rec;
+            }
+            rec.ms = Date.now() - t0;
+            steps.push(rec);
+            if (failure) break;
+          }
+          if (failure) break;
+        }
+        const r = { flow, file, viewport, theme, url: page.url(), steps, failure, ...seen };
+        r.ok = !failure && ok(seen);
+        results.push(r);
+        console.log((r.ok ? "ok    " : "FAIL  ") + flow + " " + viewport + " " + theme + " (" + steps.length + " steps)" +
+          (r.ok ? "" : ": " + brief([failure && "step " + failure.phase + "[" + failure.i + "] " + failure.step + ": " + failure.error, ...seen.pageErrors, ...seen.consoleErrors,
+            ...seen.apiErrors.map((a) => a.method + " " + a.url + " " + a.status)])));
+        await ctx.close();
+      }
+    }
+  }
+  const report = { base, at: new Date().toISOString(), ok: results.every((r) => r.ok), results };
+  writeFileSync(join(out, "flows.json"), JSON.stringify(report, null, 2));
+  return report.ok;
 }
 
 async function walkHistory(browser, base, spec, out, flags) {
@@ -336,9 +478,9 @@ async function walkHistory(browser, base, spec, out, flags) {
 async function main() {
   const { flags, pos } = parse(process.argv.slice(2));
   const [base, file] = pos;
-  if (!base || !file) die("usage: walk.mjs [--history] <base-url> <paths.json|steps.json> [--out <dir>] (see the file header)");
-  const raw = JSON.parse(readFileSync(file, "utf8"));
-  const spec = Array.isArray(raw) ? { paths: raw } : raw;
+  if (!base || !file) die("usage: walk.mjs [--history|--flow] <base-url> <paths.json|steps.json|flow.json> [--out <dir>] (see the file header)");
+  const raw = flags.flow ? null : JSON.parse(readFileSync(file, "utf8"));
+  const spec = flags.flow ? null : Array.isArray(raw) ? { paths: raw } : raw;
   const out = flags.out ?? join(EVIDENCE_ROOT, "walk-" + new Date().toISOString().replace(/[:.]/g, "-"));
   mkdirSync(out, { recursive: true });
   let chromium;
@@ -350,7 +492,7 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
   let passed;
   try {
-    passed = flags.history ? await walkHistory(browser, base, spec, out, flags) : await walkPaths(browser, base, spec, out, flags);
+    passed = flags.flow ? await walkFlows(browser, base, file.split(","), out, flags) : flags.history ? await walkHistory(browser, base, spec, out, flags) : await walkPaths(browser, base, spec, out, flags);
   } finally {
     await browser.close();
   }

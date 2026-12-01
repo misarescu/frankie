@@ -1,0 +1,54 @@
+{
+  "name": "workflows-new-and-remove",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "setup": [
+    {"request": {"method": "POST", "url": "${FAKE_GH}/_control/reset"}, "note": "fake GitHub back to its seed commit"}
+  ],
+  "steps": [
+    {"goto": "/projects/vfy/workflows?workflow=quick-fix"},
+    {"click": {"role": "button", "name": "New workflow"}},
+    {"fill": {"role": "textbox", "name": "Name"}, "value": "release-check"},
+    {"expectPresent": {"text": ".factory/workflows/release-check.yaml", "within": {"role": "dialog", "name": "New workflow"}}, "note": "the path preview"},
+    {"click": {"role": "radio", "name": "A copy of bug-fix"}},
+    {"click": {"role": "button", "name": "Create and edit"}},
+    {"expectUrl": "workflow=release-check"},
+    {"expectPresent": {"role": "button", "name": "agent step investigate"}, "note": "the steps of the copy"},
+    {"waitFor": {"text": "Passes the checks a run makes"}, "note": "the copy passes the checks a run makes"},
+    {"expectPresent": {"text": ".factory/workflows/release-check.yaml", "within": {"role": "region", "name": "Your change"}}},
+    {"screenshot": "new-workflow"},
+
+    {"click": {"role": "button", "name": "New role"}},
+    {"fill": {"role": "textbox", "name": "Name"}, "value": "Bad Name"},
+    {"expectPresent": {"role": "alert"}, "hasText": "Lowercase letters", "note": "a bad name is refused with the rule"},
+    {"expectPresent": {"role": "button", "name": "Create and edit"}, "enabled": false},
+    {"fill": {"role": "textbox", "name": "Name"}, "value": "scout"},
+    {"click": {"role": "radio", "name": "Only read"}},
+    {"click": {"role": "button", "name": "Create and edit"}},
+    {"expectUrl": "role=scout"},
+    {"expectPresent": {"text": "It only reads"}, "note": "an only-read role"},
+    {"expectPresent": {"text": ".factory/roles/scout.yaml", "within": {"role": "region", "name": "Your change"}}},
+    {"expectPresent": {"text": ".factory/roles/prompts/scout.md", "within": {"role": "region", "name": "Your change"}}},
+    {"screenshot": "new-role"},
+
+    {"click": {"role": "link", "name": "docs-writer"}, "note": "an unused role of the repo"},
+    {"expectPresent": {"role": "button", "name": "Remove role"}, "enabled": true},
+    {"click": {"role": "button", "name": "Remove role"}},
+    {"expectPresent": {"text": "Removed in your change."}},
+    {"expectPresent": {"text": ".factory/roles/docs-writer.yaml", "within": {"role": "region", "name": "Your change"}}, "note": "both files are deleted by the change"},
+    {"expectPresent": {"text": ".factory/roles/prompts/docs-writer.md", "within": {"role": "region", "name": "Your change"}}},
+    {"screenshot": "role-removed"},
+    {"click": {"role": "button", "name": "Undo the removal"}},
+    {"expectAbsent": {"text": ".factory/roles/docs-writer.yaml", "within": {"role": "region", "name": "Your change"}}},
+
+    {"click": {"role": "radio", "name": "Workflows"}},
+    {"click": {"role": "link", "name": "quick-fix"}},
+    {"click": {"role": "button", "name": "agent step implement"}},
+    {"select": {"label": "Role", "exact": true}, "value": "docs-writer", "note": "a workflow now runs docs-writer"},
+    {"click": {"role": "radio", "name": "Roles"}},
+    {"click": {"role": "link", "name": "docs-writer"}},
+    {"expectPresent": {"role": "button", "name": "Remove role"}, "enabled": false, "note": "a role in use cannot be removed"},
+    {"expectPresent": {"text": "quick-fix still runs it"}, "note": "and the page says who runs it"},
+    {"screenshot": "role-in-use"}
+  ]
+}

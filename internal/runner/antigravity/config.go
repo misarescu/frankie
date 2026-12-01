@@ -144,9 +144,9 @@ func writeConfig(cfg runner.SessionConfig, home string) (cleanup func(), err err
 			return nil, err
 		}
 	}
-	if cfg.SystemPrompt != "" {
+	if r := rules(cfg); r != "" {
 		// A global rule that is always on; the CLI has no system prompt flag.
-		files[rulesPath] = []byte(cfg.SystemPrompt)
+		files[rulesPath] = []byte(r)
 	}
 	var written []string
 	cleanup = func() {

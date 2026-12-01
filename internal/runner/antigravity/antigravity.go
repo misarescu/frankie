@@ -10,8 +10,10 @@
 //
 // Headless mode refuses an action nothing approved, ends the turn there and
 // still reports SUCCESS and exits 0. The adapter approves the role's tools up
-// front (tools.go) and reports a result that lists refused actions as a
-// failure.
+// front (tools.go). The other harnesses return a refused action to the model
+// as a tool error; here the adapter tells the model in a follow-up message of
+// the same session (recovery.go), and reports a refusal that persists after a
+// few of them as a failure.
 package antigravity
 
 import (
@@ -98,7 +100,7 @@ func (h *Harness) Start(ctx context.Context, cfg runner.SessionConfig, emit runn
 	}
 
 	s := &session{cmd: cmd, stdin: stdin, emit: emit, tr: newTranslator(emit), stderr: stderr, cleanup: cleanup,
-		killGrace: cmp.Or(h.KillGrace, 5*time.Second), shutdownGrace: cmp.Or(h.ShutdownGrace, 30*time.Second), done: make(chan struct{})}
+		killGrace: cmp.Or(h.KillGrace, 5*time.Second), shutdownGrace: cmp.Or(h.ShutdownGrace, 30*time.Second), done: make(chan struct{}), shell: readOnlyShell(cfg.AllowedTools)}
 	readDone := make(chan struct{})
 	go s.read(stdout, readDone)
 	go s.wait(readDone)
@@ -115,6 +117,7 @@ type session struct {
 	killGrace     time.Duration
 	shutdownGrace time.Duration
 	done          chan struct{}
+	shell         string // what a read-only shell may run, for recovery messages
 
 	mu          sync.Mutex
 	written     int  // messages sent
@@ -122,6 +125,8 @@ type session struct {
 	inputClosed bool // no more input: the session ended, or every message was answered
 	succeeded   bool // every message was answered and none failed
 	failReason  string
+	seenDenied  []string // the refusals the last refused turn listed
+	recoveries  int      // follow-ups sent since the last turn that was not refused
 	abortStatus runner.DoneStatus
 	abortReason string
 }
@@ -157,6 +162,24 @@ func (s *session) turnEnded(res *turnResult) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.answered++
+	// denied_actions keeps listing a refusal after the turn it happened in;
+	// only a refused step or a new entry is a refusal of this turn.
+	if len(res.denied) > 0 && !res.refused && slices.Equal(res.denied, s.seenDenied) {
+		res.denied = nil
+	}
+	if len(res.denied) > 0 {
+		s.seenDenied = res.denied
+	}
+	if len(res.denied) > 0 && s.failReason == "" && s.abortStatus == "" && !s.inputClosed {
+		// The CLI ends the turn at an action nothing approved. Tell the model,
+		// as the other harnesses do with a tool error, and let it carry on.
+		if s.recoveries < maxRecoveries && s.sendRecoveryLocked(res) {
+			return
+		}
+		s.failLocked(fmt.Sprintf("%s (after %d recoveries)", res.failure(), s.recoveries))
+		return
+	}
+	s.recoveries = 0
 	if reason := res.failure(); reason != "" {
 		s.failLocked(reason)
 		return
@@ -166,6 +189,21 @@ func (s *session) turnEnded(res *turnResult) {
 		_ = s.stdin.Close()
 		go s.stopAfter(s.shutdownGrace)
 	}
+}
+
+// sendRecoveryLocked queues the follow-up message for a refused action and
+// reports whether it was written.
+func (s *session) sendRecoveryLocked(res *turnResult) bool {
+	line, err := userMessage(recoveryMessage(res, s.shell))
+	if err != nil {
+		return false
+	}
+	if _, err := s.stdin.Write(line); err != nil {
+		return false
+	}
+	s.written++
+	s.recoveries++
+	return true
 }
 
 // failLocked ends the session as failed; messages still queued are dropped.

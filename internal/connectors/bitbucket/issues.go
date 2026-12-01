@@ -171,8 +171,11 @@ func (c *Client) CreateIssue(ctx context.Context, repo string, in domain.NewExte
 	if err := in.Validate(); err != nil {
 		return domain.ExternalIssue{}, fmt.Errorf("bitbucket: %w", err)
 	}
+	if in.HasRelations() {
+		return domain.ExternalIssue{}, fmt.Errorf("bitbucket: %w: Bitbucket issues have no parent or blockers", domain.ErrIssueRelationUnsupported)
+	}
 	kind := "task"
-	for _, l := range in.Labels {
+	for _, l := range in.WithTypeLabel() {
 		if strings.EqualFold(l, "bug") {
 			kind = "bug"
 			break

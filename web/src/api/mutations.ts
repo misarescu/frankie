@@ -9,6 +9,7 @@ import type { ConnectionAuthType, ConnectionTestResult, GitConnection, GitProvid
 import { putProjectSettings, resumeFlagRollout } from "@/flags";
 import { putProjectMember } from "@/members";
 import { linkRepository, orderRepositories, unlinkRepository } from "@/project-repos";
+import { createIssue, type NewIssue } from "@/issue-write";
 import { cancelIssue, completeIssue, retryIssue, startIssues } from "@/issues";
 import type { DiscoverRequest, DiscoverResponse, LookupResponse, ProviderDelete, ProviderKind, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
@@ -18,12 +19,13 @@ import { abort, steer } from "@/steps";
 import { saveChange, type ChangeFile } from "@/workflows";
 import { keys } from "./queries";
 
-export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "project-repositories";
+export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "project-repositories";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
   const issue: QueryKey[] = key ? [keys.issue(key)] : [["issue"]];
   switch (w) {
+    case "create-issue":
     case "start":
     case "retry":
     case "complete":
@@ -233,6 +235,16 @@ export function useStartIssues() {
   return useMutation({
     mutationFn: (issueKeys: string[]) => startIssues(apiFetch, issueKeys),
     onSuccess: () => refresh(qc, staleAfter("start")),
+  });
+}
+
+// useCreateIssue writes an issue to the project's git host and keeps it as a
+// draft (D174); prefix is the project's key prefix.
+export function useCreateIssue(prefix: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (issue: NewIssue) => createIssue(apiFetch, prefix, issue),
+    onSuccess: () => refresh(qc, staleAfter("create-issue")),
   });
 }
 

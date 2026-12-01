@@ -1,0 +1,41 @@
+{
+  "name": "issues-write",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "steps": [
+    {"goto": "/projects/vfy/board"},
+    {"click": {"role": "button", "name": "New issue"}},
+    {"expectPresent": {"role": "dialog", "name": "New issue"}},
+    {"click": {"role": "button", "name": "Write issue"}},
+    {"expectPresent": {"text": "Give the issue a title."}, "note": "an empty title is refused before anything is sent"},
+    {"select": {"label": "Type"}, "value": "epic"},
+    {"expectAbsent": {"label": "Parent"}, "note": "an epic is a root: no parent to pick"},
+    {"fill": {"role": "textbox", "name": "Title"}, "value": "Share todos by link"},
+    {"fill": {"role": "textbox", "name": "Description (markdown)"}, "value": "Someone can share a todo list with a link.\n\nTouches `internal/todo/share.go`."},
+    {"screenshot": "dialog-epic"},
+    {"click": {"role": "button", "name": "Write issue"}},
+    {"expectUrl": "/^.*\\/issues\\/vfy-\\d+$/"},
+    {"expectPresent": {"role": "heading", "name": "Share todos by link"}},
+    {"expectPresent": {"text": "epic"}},
+    {"screenshot": "epic-page"},
+
+    {"click": {"role": "button", "name": "Add sub-issue"}},
+    {"expectPresent": {"role": "dialog", "name": "Add a sub-issue to"}, "hasText": "Add a sub-issue to"},
+    {"fill": {"role": "textbox", "name": "Title"}, "value": "Create the share link"},
+    {"fill": {"role": "textbox", "name": "Filter the issues that can block it"}, "value": "Filter todos"},
+    {"check": {"role": "checkbox", "name": "Filter todos by tag"}, "note": "vfy-23 blocks it"},
+    {"fill": {"role": "textbox", "name": "Labels (comma separated, optional)"}, "value": "backend, sharing"},
+    {"screenshot": "dialog-sub-issue"},
+    {"click": {"role": "button", "name": "Write issue"}},
+    {"expectUrl": "/^.*\\/issues\\/vfy-\\d+$/"},
+    {"expectPresent": {"role": "heading", "name": "Create the share link"}},
+    {"expectPresent": {"text": "Part of"}, "note": "the parent round trips into Relations"},
+    {"expectPresent": {"text": "Waits for"}},
+    {"expectPresent": {"text": "Share todos by link"}},
+    {"screenshot": "sub-issue-page"},
+
+    {"request": {"method": "GET", "url": "${FAKE_GH}/_control/state", "status": 200,
+                 "bodyIncludes": ["\"title\":\"Share todos by link\"", "\"labels\":[\"epic\"]", "\"title\":\"Create the share link\"", "\"labels\":[\"backend\",\"sharing\",\"story\"]", "\"blockedBy\":[101]", "\"parent\":"]},
+     "note": "the fake GitHub got both issues, the type labels, the sub-issue link and the blocker"}
+  ]
+}

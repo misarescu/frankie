@@ -133,15 +133,22 @@ func (c *Client) UpdateStatus(ctx context.Context, ref string, status domain.Iss
 	return c.do(ctx, http.MethodPut, fmt.Sprintf("%s/issues/%d", projectPath(repo), n), map[string]string{"state_event": "close"}, nil)
 }
 
-// CreateIssue opens an issue in repo.
+// CreateIssue opens an issue in repo. A Type is written as a label named like it,
+// which intake reads back (D60). A parent or blockers are refused before anything
+// is written (D174): GitLab project issues have no sub-issues, and intake reads no
+// GitLab blockers (SubIssues is nil and issues carry no blocker count), so the
+// next sync would drop what was written.
 func (c *Client) CreateIssue(ctx context.Context, repo string, in domain.NewExternalIssue) (domain.ExternalIssue, error) {
 	if err := in.Validate(); err != nil {
 		return domain.ExternalIssue{}, fmt.Errorf("gitlab: %w", err)
 	}
+	if in.HasRelations() {
+		return domain.ExternalIssue{}, fmt.Errorf("gitlab: %w: GitLab issues have no parent, and Frankie reads no blockers from them", domain.ErrIssueRelationUnsupported)
+	}
 	body := map[string]any{
 		"title":       in.Title,
 		"description": in.Body,
-		"labels":      strings.Join(in.Labels, ","),
+		"labels":      strings.Join(in.WithTypeLabel(), ","),
 	}
 	var raw rawIssue
 	if err := c.do(ctx, http.MethodPost, projectPath(repo)+"/issues", body, &raw); err != nil {

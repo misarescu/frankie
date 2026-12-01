@@ -23,6 +23,13 @@
 //   GET  /repos/{o}/{r}/git/commits/{sha}      the commit's tree
 //   POST /repos/{o}/{r}/git/trees, /git/commits, /git/refs, /pulls
 //
+// and what Frankie writes when a member creates an issue (M15, D174), which the
+// connector reads back by the labels, sub_issue_id and issue_id it sent:
+//
+//   POST /repos/{o}/{r}/issues                         a new issue (104, 105, ...) with its labels
+//   POST /repos/{o}/{r}/issues/{n}/sub_issues          {sub_issue_id}: that issue's parent becomes n
+//   POST /repos/{o}/{r}/issues/{n}/dependencies/blocked_by   {issue_id}: n waits for that issue
+//
 // and the person who plays "the merge queue merged it":
 //
 //   POST /_control/merge/{branch...}           main becomes that branch's commit
@@ -48,8 +55,12 @@ const issues = new Map(
     [101, "Filter todos by tag", "Users can filter the todo list by tag.\n\nTouches `internal/todo/list.go`."],
     [102, "Export todos as CSV", "Add GET /todos.csv returning every todo as CSV."],
     [103, "Soft-delete todos", "Deleting a todo marks it deleted instead of removing the row."],
-  ].map(([number, title, body]) => [number, { number, title, body, state: "open", updated_at: t0, comments: [] }]),
+  ].map(([number, title, body]) => [number, { number, title, body, state: "open", updated_at: t0, comments: [], labels: ["factory"] }]),
 );
+const SEEDED_ISSUES = issues.size;
+let nextIssue = 104;
+// GitHub's numeric id of an issue, which the sub-issue and dependency calls name.
+const idOf = (i) => 9000 + i.number;
 
 // ---- git: verify/demo's repository, as a map of commits to their files ----
 const seedFiles = {
@@ -110,8 +121,9 @@ const wire = (i) => ({
   html_url: `https://github.com/${repo}/issues/${i.number}`,
   repository_url: `http://127.0.0.1:${port}/repos/${repo}`,
   updated_at: i.updated_at,
+  id: idOf(i),
   user: { login: "verify-seed" },
-  labels: [{ name: "factory" }],
+  labels: (i.labels ?? ["factory"]).map((name) => ({ name })),
 });
 
 async function readJSON(req) {
@@ -127,6 +139,24 @@ http
     const issue = /^\/repos\/verify\/demo\/issues\/(\d+)(\/comments)?$/.exec(url.pathname);
     const control = /^\/_control\/edit\/verify\/demo\/(\d+)$/.exec(url.pathname);
     try {
+      if (req.method === "POST" && url.pathname === `/repos/${repo}/issues`) {
+        const body = await readJSON(req);
+        const i = { number: nextIssue++, title: body.title ?? "", body: body.body ?? "", state: "open", updated_at: t0, comments: [], labels: body.labels ?? [] };
+        bump(i);
+        issues.set(i.number, i);
+        return json(res, 201, wire(i));
+      }
+      const relation = /^\/repos\/verify\/demo\/issues\/(\d+)\/(sub_issues|dependencies\/blocked_by)$/.exec(url.pathname);
+      if (relation && req.method === "POST") {
+        const i = issues.get(Number(relation[1]));
+        const sent = await readJSON(req);
+        const want = Number(relation[2] === "sub_issues" ? sent.sub_issue_id : sent.issue_id);
+        const other = [...issues.values()].find((o) => idOf(o) === want);
+        if (!i || !other) return json(res, 404, { message: "Not Found" });
+        if (relation[2] === "sub_issues") other.parent = i.number;
+        else (i.blockedBy ??= []).push(other.number);
+        return json(res, 201, wire(i));
+      }
       const git = /^\/repos\/verify\/demo\/(.*)$/.exec(url.pathname);
       if (git && !issue) {
         const [, rest] = git;
@@ -211,6 +241,8 @@ http
         main = sha(1);
         branches.clear();
         pulls.length = 0;
+        for (const n of [...issues.keys()]) if (n > 100 + SEEDED_ISSUES) issues.delete(n);
+        nextIssue = 104;
         return json(res, 200, { main });
       }
       if (url.pathname === "/_control/repo") {

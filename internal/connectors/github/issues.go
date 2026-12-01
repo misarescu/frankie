@@ -16,6 +16,7 @@ import (
 // rawIssue is the part of a GitHub issue object intake reads. The list,
 // sub-issue and blocked-by endpoints all return these.
 type rawIssue struct {
+	ID            int64     `json:"id"`
 	Number        int       `json:"number"`
 	Title         string    `json:"title"`
 	Body          string    `json:"body"`
@@ -173,21 +174,77 @@ func (c *Client) UpdateStatus(ctx context.Context, ref string, status domain.Iss
 }
 
 // CreateIssue opens an issue in repo ("owner/name") with labels, which GitHub
-// creates when they do not exist yet (D115).
+// creates when they do not exist yet (D115). A Type is written as a label named
+// like it, which intake reads back (D60, D174): organization issue types exist
+// on some owners only, and a label works on every repository. A ParentRef makes
+// it a sub-issue of that issue and BlockedBy refs its blockers, all in repo; a
+// relation GitHub refuses after the issue exists comes back with the issue in a
+// *domain.PartialIssueError.
 func (c *Client) CreateIssue(ctx context.Context, repo string, in domain.NewExternalIssue) (domain.ExternalIssue, error) {
 	if err := in.Validate(); err != nil {
 		return domain.ExternalIssue{}, fmt.Errorf("github: %w", err)
 	}
-	labels := in.Labels
-	if labels == nil {
-		labels = []string{}
+	// Resolve the relations first, so a ref GitHub does not know creates nothing.
+	var parent int
+	var blockerIDs []int64
+	if in.ParentRef != "" {
+		var err error
+		if parent, err = sameRepoNumber(repo, in.ParentRef); err != nil {
+			return domain.ExternalIssue{}, err
+		}
+	}
+	for _, ref := range in.BlockedBy {
+		if _, err := sameRepoNumber(repo, ref); err != nil {
+			return domain.ExternalIssue{}, err
+		}
+		blocker, err := c.getRaw(ctx, ref)
+		if err != nil {
+			return domain.ExternalIssue{}, fmt.Errorf("github: blocker %s: %w", ref, err)
+		}
+		blockerIDs = append(blockerIDs, blocker.ID)
 	}
 	var raw rawIssue
-	err := c.do(ctx, http.MethodPost, "/repos/"+repo+"/issues", map[string]any{"title": in.Title, "body": in.Body, "labels": labels}, &raw)
+	err := c.do(ctx, http.MethodPost, "/repos/"+repo+"/issues", map[string]any{"title": in.Title, "body": in.Body, "labels": in.WithTypeLabel()}, &raw)
 	if err != nil {
 		return domain.ExternalIssue{}, err
 	}
-	return raw.external(), nil
+	created := raw.external()
+	if parent > 0 {
+		path := fmt.Sprintf("/repos/%s/issues/%d/sub_issues", repo, parent)
+		if err := c.do(ctx, http.MethodPost, path, map[string]any{"sub_issue_id": raw.ID}, nil); err != nil {
+			return created, &domain.PartialIssueError{Issue: created, Err: fmt.Errorf("github: add as sub-issue of %s: %w", in.ParentRef, err)}
+		}
+	}
+	for i, id := range blockerIDs {
+		path := fmt.Sprintf("/repos/%s/issues/%d/dependencies/blocked_by", repo, raw.Number)
+		if err := c.do(ctx, http.MethodPost, path, map[string]any{"issue_id": id}, nil); err != nil {
+			return created, &domain.PartialIssueError{Issue: created, Err: fmt.Errorf("github: blocked by %s: %w", in.BlockedBy[i], err)}
+		}
+	}
+	return created, nil
+}
+
+// sameRepoNumber is the number of the issue ref names, which must be in repo:
+// intake only follows relations inside the project's repository (D60).
+func sameRepoNumber(repo, ref string) (int, error) {
+	r, n, ok := parseIssueRef(ref)
+	if !ok {
+		return 0, fmt.Errorf("github: %q is not a GitHub issue URL", ref)
+	}
+	if !strings.EqualFold(r, repo) {
+		return 0, fmt.Errorf("github: %s is in %s, not %s: a relation must stay in the repository", ref, r, repo)
+	}
+	return n, nil
+}
+
+// getRaw reads the issue a source ref names, with its numeric id.
+func (c *Client) getRaw(ctx context.Context, ref string) (rawIssue, error) {
+	path, err := issuePath(ref)
+	if err != nil {
+		return rawIssue{}, err
+	}
+	var raw rawIssue
+	return raw, c.do(ctx, http.MethodGet, path, nil, &raw)
 }
 
 // Comment adds a comment to the issue (IssueSource.Comment).

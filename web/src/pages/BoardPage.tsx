@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { AlertTriangleIcon, CheckCheckIcon, GitForkIcon, InboxIcon, ListTreeIcon, PlayIcon } from "lucide-react";
+import { AlertTriangleIcon, CheckCheckIcon, GitForkIcon, InboxIcon, ListTreeIcon, PlayIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { approvalsQuery, issuesQuery, meQuery, questionsQuery, releasesQuery, runsQuery, specsQuery } from "@/api/queries";
 import { useStartIssues } from "@/api/mutations";
 import { canOperate, effectiveRole } from "@/auth";
 import { BoardGraph } from "@/components/app/board-graph";
+import { NewIssueDialog } from "@/components/app/new-issue-dialog";
 import { StartReplyPanel } from "@/components/app/StartReplyPanel";
 import { BoardTree } from "@/components/app/board-tree";
 import { AppLink } from "@/components/app/AppLink";
@@ -22,6 +23,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { boardRows, boardSummary, graphIssues, type Inbox } from "@/board";
 import { projectCrumb } from "@/crumbs";
+import { canWriteIssues } from "@/issue-write";
 import type { Project, StartReply } from "@/issues";
 import { paths } from "@/paths";
 import { usd } from "@/steps";
@@ -53,6 +55,7 @@ function Board({ project }: { project: Project }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [reply, setReply] = useState<StartReply | null>(null);
+  const [writing, setWriting] = useState(false);
   const start = useStartIssues();
 
   const inbox: Inbox | undefined = approvals.data && questions.data && specs.data
@@ -87,6 +90,12 @@ function Board({ project }: { project: Project }) {
               { value: "graph", label: "Dependencies", icon: <GitForkIcon className="size-3.5" /> },
             ]}
           />
+          {writable && canWriteIssues(project) && (
+            <>
+              <Button variant="outline" onClick={() => setWriting(true)}><PlusIcon className="size-3.5" />New issue</Button>
+              <NewIssueDialog project={project} issues={issues.data ?? []} open={writing} onOpenChange={setWriting} />
+            </>
+          )}
           {writable && (
             <Button disabled={selected.size === 0 || start.isPending} onClick={startSelected}>
               <PlayIcon className="size-3.5" />

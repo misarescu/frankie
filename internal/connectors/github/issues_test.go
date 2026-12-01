@@ -255,3 +255,82 @@ func TestUpdateIssueBodyConflict(t *testing.T) {
 		t.Error("a body update without the issue's updated_at was accepted")
 	}
 }
+
+// D174: a written issue carries its type as a label, becomes a sub-issue of its
+// parent and is blocked by its blockers, all in the repository.
+func TestCreateIssueWithRelations(t *testing.T) {
+	var calls []string
+	bodies := map[string]map[string]any{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		bodies[r.Method+" "+r.URL.Path] = body
+		switch r.Method + " " + r.URL.Path {
+		case "GET /repos/o/r/issues/7":
+			_, _ = w.Write([]byte(`{"id":7007,"number":7,"title":"blocker","state":"open","html_url":"https://github.com/o/r/issues/7","repository_url":"https://api.github.com/repos/o/r"}`))
+		case "POST /repos/o/r/issues":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":9009,"number":9,"title":"t","state":"open","html_url":"https://github.com/o/r/issues/9","repository_url":"https://api.github.com/repos/o/r","labels":[{"name":"factory"},{"name":"task"}]}`))
+		case "POST /repos/o/r/issues/3/sub_issues", "POST /repos/o/r/issues/9/dependencies/blocked_by":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := NewClient("pat", srv.URL)
+	is, err := c.CreateIssue(t.Context(), "o/r", domain.NewExternalIssue{Title: "t", Type: domain.IssueTask, Labels: []string{"factory"},
+		ParentRef: "https://github.com/o/r/issues/3", BlockedBy: []string{"https://github.com/o/r/issues/7"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if is.Number != 9 {
+		t.Errorf("issue = %+v", is)
+	}
+	if !reflect.DeepEqual(bodies["POST /repos/o/r/issues"]["labels"], []any{"factory", "task"}) {
+		t.Errorf("labels = %v, want the type label added", bodies["POST /repos/o/r/issues"]["labels"])
+	}
+	if got := bodies["POST /repos/o/r/issues/3/sub_issues"]["sub_issue_id"]; got != float64(9009) {
+		t.Errorf("sub_issue_id = %v, want the child's id", got)
+	}
+	if got := bodies["POST /repos/o/r/issues/9/dependencies/blocked_by"]["issue_id"]; got != float64(7007) {
+		t.Errorf("blocked_by issue_id = %v, want the blocker's id", got)
+	}
+	// Blocker ids are resolved before the issue exists.
+	if calls[0] != "GET /repos/o/r/issues/7" || calls[1] != "POST /repos/o/r/issues" {
+		t.Errorf("calls = %v", calls)
+	}
+}
+
+// D174: a ref in another repository is refused before anything is written, and a
+// parent GitHub refuses leaves the created issue in the error.
+func TestCreateIssueRelationFailures(t *testing.T) {
+	created := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /repos/o/r/issues":
+			created = true
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":9009,"number":9,"title":"t","state":"open","html_url":"https://github.com/o/r/issues/9","repository_url":"https://api.github.com/repos/o/r"}`))
+		default:
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"message":"nope"}`))
+		}
+	}))
+	defer srv.Close()
+	c := NewClient("pat", srv.URL)
+	_, err := c.CreateIssue(t.Context(), "o/r", domain.NewExternalIssue{Title: "t", Type: domain.IssueTask, ParentRef: "https://github.com/other/r/issues/3"})
+	if err == nil || created {
+		t.Fatalf("a parent in another repository: err = %v, created = %v", err, created)
+	}
+	is, err := c.CreateIssue(t.Context(), "o/r", domain.NewExternalIssue{Title: "t", Type: domain.IssueTask, ParentRef: "https://github.com/o/r/issues/3"})
+	var partial *domain.PartialIssueError
+	if !errors.As(err, &partial) || partial.Issue.Number != 9 || is.Number != 9 {
+		t.Fatalf("a refused parent = %v (issue %+v), want a PartialIssueError holding issue 9", err, is)
+	}
+	if _, err := c.CreateIssue(t.Context(), "o/r", domain.NewExternalIssue{Title: "t", Type: domain.IssueEpic, ParentRef: "https://github.com/o/r/issues/3"}); err == nil {
+		t.Error("an epic with a parent was created")
+	}
+}

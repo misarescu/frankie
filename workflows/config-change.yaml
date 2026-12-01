@@ -1,0 +1,20 @@
+# The platform's workflow for a change to a project's workflows and roles made
+# in the web UI (M14, D169): issues labelled config-change run it instead of the
+# project's workflow. The control plane wrote the change to the issue's branch
+# and opened its change request, so no agent runs: the project's own checks run
+# on the branch, a person approves the change (`.factory/**` is a protected
+# path, D44) and the merge queue merges it. A project that wants other checks
+# overrides it with `.factory/workflows/config-change.yaml`.
+name: config-change
+version: 1
+steps:
+  - id: adopt
+    action: config-change.adopt
+  - id: checks
+    gate:
+      type: command
+      run: ["mise run lint", "mise run test"]
+  - id: open-change-request
+    action: change-request.open
+  - id: merge
+    action: merge-queue.enqueue

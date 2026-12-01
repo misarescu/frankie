@@ -23,6 +23,12 @@ type Role struct {
 	// AllowedTools are harness-neutral tool names; empty means the harness's defaults.
 	AllowedTools []string `json:"allowedTools,omitempty"`
 	DefaultModel string   `json:"defaultModel,omitempty"`
+	// DefaultHarness runs a step of the role that names no harness; empty
+	// means the platform's (D169).
+	DefaultHarness string `json:"defaultHarness,omitempty"`
+	// DefaultBudgetUSD caps a step of the role that sets no budget of its
+	// own; zero means the platform's (D169).
+	DefaultBudgetUSD float64 `json:"defaultBudgetUSD,omitempty"`
 	// OutputContract names the structured result the role returns, if any.
 	OutputContract string `json:"outputContract,omitempty"`
 }
@@ -45,6 +51,8 @@ type roleFile struct {
 	AllowedTools     []string        `json:"allowed_tools,omitempty"`
 	MCPServers       []string        `json:"mcp_servers,omitempty"`
 	DefaultModel     string          `json:"default_model,omitempty"`
+	DefaultHarness   string          `json:"default_harness,omitempty"`
+	DefaultBudgetUSD float64         `json:"default_budget_usd,omitempty"`
 	OutputContract   *outputContract `json:"output_contract,omitempty"`
 }
 
@@ -77,6 +85,10 @@ var contractFields = map[string]map[string]string{ContractBugFindings: domain.Bu
 
 const maxSystemPrompt = 64 << 10
 
+// maxRoleBudgetUSD bounds a role's default budget: a typo does not become a
+// step that may spend thousands.
+const maxRoleBudgetUSD = 1000
+
 // ParseRole parses and validates a role file. readFile reads the files it
 // references (the system prompt), by slash-separated path relative to the
 // directory holding the role.
@@ -85,7 +97,8 @@ func ParseRole(raw []byte, readFile func(name string) ([]byte, error)) (Role, er
 	if err := yaml.UnmarshalStrict(raw, &f); err != nil {
 		return Role{}, fmt.Errorf("role: %w", err)
 	}
-	r := Role{Name: f.Name, Version: f.Version, AllowedTools: f.AllowedTools, DefaultModel: f.DefaultModel}
+	r := Role{Name: f.Name, Version: f.Version, AllowedTools: f.AllowedTools, DefaultModel: f.DefaultModel,
+		DefaultHarness: f.DefaultHarness, DefaultBudgetUSD: f.DefaultBudgetUSD}
 	var errs []error
 	errf := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 
@@ -130,6 +143,29 @@ func ParseRole(raw []byte, readFile func(name string) ([]byte, error)) (Role, er
 	}
 	if f.DefaultModel != "" && !modelRefRE.MatchString(f.DefaultModel) {
 		errf("default_model: %q must be a model ref <provider>/<model>", f.DefaultModel)
+	}
+	if h := f.DefaultHarness; h != "" {
+		known, ok := harnesses[h]
+		switch {
+		case !ok:
+			errf("default_harness: unknown harness %q (known: %s)", h, strings.Join(HarnessNames(), ", "))
+		case !known.available:
+			errf("default_harness: %q is not available yet", h)
+		default:
+			for _, tool := range f.AllowedTools {
+				if slices.Contains(known.lacks, tool) {
+					errf("default_harness: harness %s does not have the tool %s that allowed_tools lists", h, tool)
+				}
+			}
+			if f.DefaultModel != "" && modelRefRE.MatchString(f.DefaultModel) {
+				if err := harnessCanUse(h, f.DefaultModel); err != nil {
+					errf("default_model: %s, which default_harness %s cannot use (%w)", f.DefaultModel, h, err)
+				}
+			}
+		}
+	}
+	if f.DefaultBudgetUSD < 0 || f.DefaultBudgetUSD > maxRoleBudgetUSD {
+		errf("default_budget_usd: %v must be between 0 and %v", f.DefaultBudgetUSD, maxRoleBudgetUSD)
 	}
 	if f.OutputContract != nil {
 		if !slices.Contains(outputContracts, f.OutputContract.Schema) {
@@ -180,14 +216,24 @@ func resolveRoles(w Workflow, lookup RoleLookup, refinement bool) (map[string]Ro
 		if _, pin, pinned := strings.Cut(a.Role, "@"); pinned && pin != fmt.Sprint(r.Version) {
 			errs = append(errs, fmt.Errorf("%s.agent.role: %s pins version %s, the role is at version %d", path, a.Role, pin, r.Version))
 		}
+		harness := a.harness(r)
+		if _, ok := harnesses[harness]; !ok {
+			errs = append(errs, fmt.Errorf("%s.agent: role %s defaults to harness %q, which is not known", path, name, harness))
+		}
 		for _, tool := range r.AllowedTools {
-			if slices.Contains(harnesses[a.Harness].lacks, tool) {
-				errs = append(errs, fmt.Errorf("%s.agent: role %s allows %s, which harness %s does not have", path, name, tool, a.Harness))
+			if slices.Contains(harnesses[harness].lacks, tool) {
+				errs = append(errs, fmt.Errorf("%s.agent: role %s allows %s, which harness %s does not have", path, name, tool, harness))
 			}
 		}
-		if a.Model == "" && r.DefaultModel != "" {
-			if err := harnessCanUse(a.Harness, r.DefaultModel); err != nil {
-				errs = append(errs, fmt.Errorf("%s.agent: role %s defaults to %s, which harness %s cannot use (%w); set a model", path, name, r.DefaultModel, a.Harness, err))
+		switch {
+		case a.Model != "" && a.Harness == "":
+			// The parse left this to the role's harness (D169).
+			if err := harnessCanUse(harness, a.Model); err != nil {
+				errs = append(errs, fmt.Errorf("%s.agent.model: %w", path, err))
+			}
+		case a.Model == "" && r.DefaultModel != "":
+			if err := harnessCanUse(harness, r.DefaultModel); err != nil {
+				errs = append(errs, fmt.Errorf("%s.agent: role %s defaults to %s, which harness %s cannot use (%w); set a model", path, name, r.DefaultModel, harness, err))
 			}
 		}
 		refiner := r.OutputContract == ContractRefinedSpec

@@ -453,3 +453,45 @@ func TestRoleAt(t *testing.T) {
 		t.Errorf("failed read: err = %v, want a retryable error", err)
 	}
 }
+
+// M14 (D169): a role's harness, model and budget reach the run's snapshot, the
+// step's own settings win, and a run's snapshot never sees a later change.
+func TestResolveAppliesRoleDefaults(t *testing.T) {
+	files := map[string]string{
+		".factory/config.yaml":            "workflow: fast\n",
+		".factory/workflows/fast.yaml":    "name: fast\nversion: 1\nsteps:\n  - id: implement\n    agent: {role: coder}\n  - id: second\n    agent: {role: coder, harness: pi}\n    budgetUSD: 2\n",
+		".factory/roles/coder.yaml":       "name: coder\nversion: 3\nsystem_prompt_file: prompts/coder.md\ndefault_harness: opencode\ndefault_model: openrouter/openai/gpt-5.6-luna\ndefault_budget_usd: 9\n",
+		".factory/roles/prompts/coder.md": "Write Go.\n",
+	}
+	before, err := Resolve(t.Context(), &repo{files: files}, "acme/app", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	impl, second := before.Workflow.Steps[0], before.Workflow.Steps[1]
+	if impl.Agent.Harness != "opencode" || impl.BudgetUSD != 9 || before.Roles["coder"].DefaultModel != "openrouter/openai/gpt-5.6-luna" {
+		t.Errorf("implement: harness %q budget %v role %+v", impl.Agent.Harness, impl.BudgetUSD, before.Roles["coder"])
+	}
+	if second.Agent.Harness != "pi" || second.BudgetUSD != 2 {
+		t.Errorf("a step's own settings must win: harness %q budget %v", second.Agent.Harness, second.BudgetUSD)
+	}
+
+	// The role changes on the base branch: the next issue's snapshot follows,
+	// the one already taken does not (invariant 4).
+	files[".factory/roles/coder.yaml"] = "name: coder\nversion: 3\nsystem_prompt_file: prompts/coder.md\ndefault_model: anthropic/claude-opus-5-5\n"
+	after, err := Resolve(t.Context(), &repo{files: files}, "acme/app", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := after.Workflow.Steps[0].Agent.Harness; h != "claude-code" || after.Roles["coder"].DefaultModel != "anthropic/claude-opus-5-5" {
+		t.Errorf("next issue: harness %q role %+v", h, after.Roles["coder"])
+	}
+	if before.Workflow.Steps[0].Agent.Harness != "opencode" || before.Roles["coder"].DefaultModel != "openrouter/openai/gpt-5.6-luna" {
+		t.Error("a snapshot already taken changed")
+	}
+
+	// A role whose harness cannot use its own model is refused at snapshot time.
+	files[".factory/roles/coder.yaml"] = "name: coder\nversion: 3\nsystem_prompt_file: prompts/coder.md\ndefault_harness: claude-code\ndefault_model: openai/gpt-x\n"
+	if _, err := Resolve(t.Context(), &repo{files: files}, "acme/app", "main"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("err = %v, want an invalid configuration", err)
+	}
+}

@@ -17,8 +17,10 @@ import (
 
 // Workflow is a workflow definition (docs/spec/03-workflows-and-gates.md): the
 // steps the generic interpreter runs for an issue. ParseWorkflow fills in every
-// default, so the definition snapshotted into a run's input (invariant 4) is
-// explicit and does not depend on the defaults of a later control plane.
+// default except an agent step's harness and budget, which ApplyRoleDefaults
+// fills from the step's role, so the definition snapshotted into a run's input
+// (invariant 4) is explicit and does not depend on the defaults of a later
+// control plane.
 //
 // The JSON form of these types is part of recorded workflow histories: renaming
 // or retyping a field breaks replay of runs that snapshotted the old form.
@@ -268,12 +270,16 @@ var harnesses = map[string]struct {
 const (
 	ActionOpenChangeRequest = "change-request.open"
 	ActionEnqueue           = "merge-queue.enqueue"
+	// ActionAdoptBranch takes the branch the control plane wrote for the run as
+	// the work the later steps check (D169): a config change has no agent step.
+	ActionAdoptBranch = "config-change.adopt"
 )
 
 // Actions the control plane knows; the value says whether it is implemented yet.
 var actions = map[string]bool{
 	"change-request.open": true,
 	"merge-queue.enqueue": true,  // M6, D88
+	"config-change.adopt": true,  // M14, D169
 	"release.create":      false, // M7
 	"issue.comment":       false,
 }
@@ -323,9 +329,8 @@ func (s *Step) applyDefaults() {
 		s.OnFail = &OnFail{Action: OnFailFail}
 	}
 	if s.Agent != nil {
-		if s.Agent.Harness == "" {
-			s.Agent.Harness = DefaultHarness
-		}
+		// The harness and the budget stay as written: a step that names
+		// none takes its role's, then the platform's (ApplyRoleDefaults, D169).
 		if s.Inputs == nil {
 			s.Inputs = slices.Clone(stepInputs)
 		}
@@ -392,6 +397,9 @@ func (w Workflow) Validate() error {
 	}
 	for i, s := range w.Steps {
 		openedBefore := v.opened
+		if s.Action == ActionAdoptBranch && i != 0 {
+			v.errf(fmt.Sprintf("steps[%d].action", i), "%s must be the first step", ActionAdoptBranch)
+		}
 		v.step(fmt.Sprintf("steps[%d]", i), s, false)
 		if s.Action == ActionEnqueue {
 			// The queue merges the change request the run opened; nothing
@@ -525,8 +533,11 @@ func (v *validator) agent(path string, s Step) {
 	if !roleRefRE.MatchString(a.Role) {
 		v.errf(path+".agent.role", "%q must be a role name, optionally pinned as name@version", a.Role)
 	}
+	// A step that names no harness takes its role's (D169); ResolveRoles checks
+	// that one, since the role is not known here.
 	h, ok := harnesses[a.Harness]
 	switch {
+	case a.Harness == "":
 	case !ok:
 		v.errf(path+".agent.harness", "unknown harness %q", a.Harness)
 	case !h.available:
@@ -536,7 +547,7 @@ func (v *validator) agent(path string, s Step) {
 		switch {
 		case !modelRefRE.MatchString(a.Model):
 			v.errf(path+".agent.model", "%q must be a model ref <provider>/<model>", a.Model)
-		case ok:
+		case ok || a.Harness == "":
 			if err := harnessCanUse(a.Harness, a.Model); err != nil {
 				v.errf(path+".agent.model", "%s", err)
 			}

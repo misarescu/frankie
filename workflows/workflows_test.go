@@ -150,3 +150,35 @@ func TestFlagCleanupWorkflow(t *testing.T) {
 		t.Errorf("implement = %+v, want the flag-cleanup role", fc.Steps[0])
 	}
 }
+
+// M14 (D169): an issue labelled config-change runs the built-in config-change
+// workflow, which adopts the branch the control plane wrote and has no agent.
+func TestConfigChange(t *testing.T) {
+	if got := ForLabels([]string{"factory", "task", domain.LabelNoFlag, domain.LabelConfigChange}); got != "config-change" {
+		t.Errorf("ForLabels = %q", got)
+	}
+	w, err := Get("config-change")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	for _, s := range w.Steps {
+		if s.Kind() == config.StepAgent || s.Kind() == config.StepParallel {
+			t.Errorf("step %s: a config change runs no agent", s.ID)
+		}
+		steps = append(steps, s.ID)
+	}
+	if want := []string{"adopt", "checks", "open-change-request", "merge"}; !slices.Equal(steps, want) {
+		t.Errorf("steps = %v, want %v", steps, want)
+	}
+	if w.Steps[0].Action != config.ActionAdoptBranch || w.Steps[1].Gate.Type != domain.GateCommand || w.Steps[3].Action != config.ActionEnqueue {
+		t.Errorf("steps = %+v", w.Steps)
+	}
+	raw, err := Raw("config-change")
+	if err != nil || len(raw) == 0 {
+		t.Fatalf("Raw = %d bytes, %v", len(raw), err)
+	}
+	if _, err := Raw("nope"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Raw(nope) = %v", err)
+	}
+}

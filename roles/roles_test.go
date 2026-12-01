@@ -349,3 +349,27 @@ func TestFlagCleanupRole(t *testing.T) {
 		}
 	}
 }
+
+// M14 (D169): a built-in role's files, for a project's own copy of it.
+func TestRaw(t *testing.T) {
+	src, err := Raw("coder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.PromptPath != "prompts/coder.md" || len(src.Prompt) == 0 || !strings.Contains(string(src.YAML), "name: coder") {
+		t.Errorf("Raw(coder) = path %q, %d bytes of prompt, yaml %q", src.PromptPath, len(src.Prompt), src.YAML)
+	}
+	// The copy parses on its own, from the files Raw returned.
+	r, err := Parse(src.YAML, func(p string) ([]byte, error) {
+		if p != src.PromptPath {
+			return nil, errors.New("unexpected " + p)
+		}
+		return src.Prompt, nil
+	})
+	if err != nil || r.Name != "coder" {
+		t.Errorf("parsing the copy: %+v, %v", r, err)
+	}
+	if _, err := Raw("nope"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Raw(nope) = %v", err)
+	}
+}

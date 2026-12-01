@@ -209,6 +209,10 @@ func (s *stubActivities) RunVerdictGate(_ context.Context, req activities.Verdic
 
 func (s *stubActivities) DeleteAgentPod(context.Context, string) error { return nil }
 
+func (s *stubActivities) AdoptBranch(_ context.Context, _ activities.IssueRunInput, run activities.StartRunResult) (activities.SessionResult, error) {
+	return activities.SessionResult{Status: "succeeded", Branch: run.Branch, CommitSHA: fmt.Sprintf("%040d", 7), Pushed: true}, nil
+}
+
 func (s *stubActivities) RunGate(_ context.Context, _ activities.IssueRunInput, req activities.GateRequest) (activities.GateOutcome, error) {
 	if s.failGate(req) {
 		return activities.GateOutcome{StepRunID: req.StepRunID, Summary: "mise run test exited 1",
@@ -352,6 +356,10 @@ func TestRecordInterpretHistories(t *testing.T) {
 		// back changes nothing, the test writer fixes its tests with the
 		// coder's report, and the merged fix passes.
 		{"interpret_disputed_tests.json", loopSnapshot(t, disputeDefinition), failFirst("e2e"), nil, false, false, false, false, false, false, false},
+		// config-change version (D169): the branch the control plane wrote is
+		// adopted, its checks pass, the protected change is approved and the
+		// queue merges it; no agent runs.
+		{"interpret_config_change.json", configChangeSnapshot(t), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
 	}
 	// setup adjusts the stub Activities of the scenarios that need more.
 	setup := map[string]func(*stubActivities){

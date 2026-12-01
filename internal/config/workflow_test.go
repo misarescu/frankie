@@ -170,8 +170,8 @@ func TestParseWorkflowRejects(t *testing.T) {
 		{"codex with a provider it cannot reach", head + "  - id: x\n    agent: {role: coder, harness: codex, model: anthropic/claude-opus-5-5}\n", `harness codex cannot use provider "anthropic"`},
 		{"antigravity with a provider it cannot reach", head + "  - id: x\n    agent: {role: coder, harness: antigravity, model: anthropic/claude-sonnet-5-5}\n", `harness antigravity cannot use provider "anthropic"`},
 		{"model without provider", head + "  - id: x\n    agent: {role: coder, model: opus}\n", "model ref"},
-		{"provider the harness cannot reach", head + "  - id: x\n    agent: {role: coder, model: openai/gpt-x}\n", `harness claude-code cannot use provider "openai"`},
-		{"provider with a slashed model id the harness cannot reach", head + "  - id: x\n    agent: {role: coder, model: openrouter/openai/gpt-x}\n", `harness claude-code cannot use provider "openrouter"`},
+		{"provider the harness cannot reach", head + "  - id: x\n    agent: {role: coder, harness: claude-code, model: openai/gpt-x}\n", `harness claude-code cannot use provider "openai"`},
+		{"provider with a slashed model id the harness cannot reach", head + "  - id: x\n    agent: {role: coder, harness: claude-code, model: openrouter/openai/gpt-x}\n", `harness claude-code cannot use provider "openrouter"`},
 		{"unknown provider", head + "  - id: x\n    agent: {role: coder, model: acme/fast}\n", `unknown provider "acme"`},
 		{"model ref with an empty segment", head + "  - id: x\n    agent: {role: coder, model: openrouter//gpt-x}\n", "model ref"},
 		{"unknown input", head + "  - id: x\n    agent: {role: coder}\n    inputs: [secrets]\n", `unknown input "secrets"`},
@@ -331,5 +331,18 @@ steps:
 	}
 	if !w.HasGate(domain.GatePreview) || w.HasGate(domain.GateHuman) {
 		t.Errorf("HasGate(preview) = %v, HasGate(human) = %v", w.HasGate(domain.GatePreview), w.HasGate(domain.GateHuman))
+	}
+}
+
+// M14 (D169): config-change.adopt takes the branch the control plane wrote, so
+// it can only start a definition.
+func TestParseWorkflowAdoptBranch(t *testing.T) {
+	const checks = "  - id: checks\n    gate: {type: command}\n"
+	if _, err := ParseWorkflow([]byte("name: w\nversion: 1\nsteps:\n  - id: adopt\n    action: config-change.adopt\n" + checks)); err != nil {
+		t.Fatalf("adopt first: %v", err)
+	}
+	_, err := ParseWorkflow([]byte("name: w\nversion: 1\nsteps:\n" + checks + "  - id: adopt\n    action: config-change.adopt\n"))
+	if err == nil || !strings.Contains(err.Error(), "config-change.adopt must be the first step") {
+		t.Fatalf("adopt after another step: err = %v", err)
 	}
 }

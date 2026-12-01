@@ -36,7 +36,7 @@ const (
 func CheckSupported(w config.Workflow) error {
 	var errs []error
 	for i, s := range w.Steps {
-		if s.Kind() == config.StepAction && s.Action != actionOpenChangeRequest && s.Action != actionEnqueue {
+		if s.Kind() == config.StepAction && s.Action != actionOpenChangeRequest && s.Action != actionEnqueue && s.Action != config.ActionAdoptBranch {
 			errs = append(errs, fmt.Errorf("steps[%d]: action %q is not supported yet", i, s.Action))
 		}
 	}
@@ -541,6 +541,8 @@ func (it *interpreter) locate(id string) (int, string) {
 func (it *interpreter) action(ctx workflow.Context, s config.Step) string {
 	switch s.Action {
 	case actionOpenChangeRequest:
+	case config.ActionAdoptBranch:
+		return it.adopt(ctx, s)
 	default:
 		return fmt.Sprintf("action %q is not supported yet", s.Action)
 	}
@@ -556,6 +558,29 @@ func (it *interpreter) action(ctx workflow.Context, s config.Step) string {
 	if err != nil {
 		return "opening the change request failed: " + err.Error()
 	}
+	return ""
+}
+
+// adopt makes the branch the control plane wrote for the run its work (D169):
+// a config change has no agent step, but the gates, the protected-path check
+// and the merge queue judge the commit an agent step would have pushed.
+func (it *interpreter) adopt(ctx workflow.Context, s config.Step) string {
+	if workflow.GetVersion(ctx, "config-change", workflow.DefaultVersion, 1) < 1 {
+		return "this run cannot adopt a branch"
+	}
+	stepRunID, err := it.startStep(ctx, s.ID, domain.StepAction)
+	if err != nil {
+		return err.Error()
+	}
+	var session activities.SessionResult
+	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), it.a.AdoptBranch, it.in.Issue, it.run).Get(ctx, &session)
+	it.finishStep(ctx, stepRunID, err == nil)
+	if err != nil {
+		return "adopting the branch failed: " + err.Error()
+	}
+	from := cmp.Or(it.in.Snapshot.BaseSHA, it.in.Issue.BaseBranch)
+	it.pushed[s.ID] = [2]string{from, session.CommitSHA}
+	it.session, it.feedback, it.back = session, "", nil
 	return ""
 }
 

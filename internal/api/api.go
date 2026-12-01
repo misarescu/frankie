@@ -6,6 +6,7 @@
 // M5: projects, issues, scheduling and spec approval (D59, D62, D64).
 // M7: releases (D130). M7.1: the build commit, for previews (D131).
 // M12: the merge queue view (D156). M13: flags and project settings (D154, D159).
+// M14: the workflow and role editor (D169).
 // M10: users, sessions, SSO, roles and per-person API tokens; every API request
 // is authenticated and writes record the signed-in person (D144-D147).
 package api
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/misarescu/frankie/internal/auth"
+	"github.com/misarescu/frankie/internal/configedit"
 	"github.com/misarescu/frankie/internal/connectors/router"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/secrets"
@@ -91,6 +93,9 @@ type Server struct {
 	// DefaultModel is the platform default model ref (agent.model). Its
 	// provider cannot be deleted or lose it.
 	DefaultModel string
+	// Editor changes a project's workflows and roles (M14, D169); nil without
+	// a git connection router.
+	Editor *configedit.Editor
 	// hashPasswordFn overrides auth.HashPassword in unit tests.
 	hashPasswordFn func(string) (string, error)
 }
@@ -180,6 +185,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/projects/{project}/merge-queue", s.requireAuth(domain.RoleViewer, s.getMergeQueue))
 	mux.HandleFunc("GET /api/projects/{project}/flags", s.requireAuth(domain.RoleViewer, s.listFlags))
 	mux.HandleFunc("GET /api/projects/{project}/settings", s.requireAuth(domain.RoleViewer, s.getProjectSettings))
+	mux.HandleFunc("GET /api/projects/{project}/workflows", s.requireAuth(domain.RoleViewer, s.getWorkflows))
 	mux.HandleFunc("GET /api/releases", s.requireAuth(domain.RoleViewer, s.listReleases))
 	mux.HandleFunc("GET /api/releases/{id}", s.requireAuth(domain.RoleViewer, s.getRelease))
 	mux.HandleFunc("GET /api/version", s.requireRead(true, s.GetVersion))
@@ -189,6 +195,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/steps/{id}/steer", s.requireAuth(domain.RoleMember, s.steerStep))
 	mux.HandleFunc("POST /api/steps/{id}/abort", s.requireAuth(domain.RoleMember, s.abortStep))
 	mux.HandleFunc("PUT /api/projects/{project}/settings", s.requireAuth(domain.RoleMember, s.putProjectSettings))
+	mux.HandleFunc("POST /api/projects/{project}/workflows/validate", s.requireAuth(domain.RoleMember, s.validateWorkflows))
+	mux.HandleFunc("POST /api/projects/{project}/workflows/save", s.requireAuth(domain.RoleMember, s.saveWorkflows))
 	mux.HandleFunc("POST /api/projects/{project}/flags/{key}/rollout", s.requireAuth(domain.RoleMember, s.resumeFlagRollout))
 	mux.HandleFunc("POST /api/issues/start", s.requireAuth(domain.RoleMember, s.startIssues))
 	mux.HandleFunc("POST /api/issues/{key}/retry", s.requireAuth(domain.RoleMember, s.retryIssue))

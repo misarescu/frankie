@@ -176,7 +176,7 @@ func CheckModels(w Workflow, roles map[string]Role, defaultModel string, ps Prov
 			errs = append(errs, fmt.Errorf("%s.agent: %s %s is not served by this platform's providers (%s)", path, from, ref, ps.describe()))
 			return
 		}
-		if err := harnessCanUse(a.Harness, ref); err != nil {
+		if err := harnessCanUse(a.harness(roles[a.RoleName()]), ref); err != nil {
 			errs = append(errs, fmt.Errorf("%s.agent: %s: %w", path, from, err))
 		}
 	}

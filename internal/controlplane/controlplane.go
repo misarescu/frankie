@@ -17,6 +17,7 @@ import (
 
 	"github.com/misarescu/frankie/internal/api"
 	"github.com/misarescu/frankie/internal/buildinfo"
+	"github.com/misarescu/frankie/internal/configedit"
 	"github.com/misarescu/frankie/internal/connectors"
 	"github.com/misarescu/frankie/internal/connectors/github"
 	"github.com/misarescu/frankie/internal/connectors/router"
@@ -209,6 +210,10 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
 		Router: connRouter, Secrets: credBox, Webhooks: registrar, Queries: queries, Checks: connRouter, Rollouts: rollouts,
 		Providers: provSvc, DefaultModel: cfg.Models.Default,
+		// The workflow and role editor (D169) reads and writes through the
+		// project's connection, and checks models against the providers in
+		// Postgres as it validates, so one added in the UI validates at once.
+		Editor: &configedit.Editor{Repo: connRouter, Issues: st, Models: editorModels(cfg.Models)},
 	}
 	apiSrv.Register(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -247,6 +252,25 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		_ = srv.Shutdown(shutdownCtx)
 	}
 	return nil
+}
+
+// editorModels is what the workflow and role editor checks models against:
+// the providers read from Postgres at each validation, as a run's start reads
+// them (D166), and the platform default. Without a source it reports none, and
+// the editor then leaves the model checks out with a warning.
+func editorModels(m Models) func(context.Context) (configedit.Models, error) {
+	return func(ctx context.Context) (configedit.Models, error) {
+		out := configedit.Models{Default: m.Default}
+		if m.Providers == nil {
+			return out, nil
+		}
+		ps, err := m.Providers.Providers(ctx)
+		if err != nil {
+			return configedit.Models{}, fmt.Errorf("read model providers: %w", err)
+		}
+		out.Providers = ps
+		return out, nil
+	}
 }
 
 // startProviders seeds the model providers from the Helm values once, starts

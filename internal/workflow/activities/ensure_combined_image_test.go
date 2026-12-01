@@ -19,7 +19,7 @@ const (
 	repoMobile = "misarescu/GoodreadsCloneMobile"
 )
 
-func twoRepos() map[string]map[string]string {
+func twoMemberFiles() map[string]map[string]string {
 	web := depsRepo()
 	mobile := map[string]string{"mise.toml": "[tools]\nnode = \"22\"\n", "mise.lock": "lock", "pubspec.yaml": "name: m\n"}
 	return map[string]map[string]string{repoWeb: web, repoMobile: mobile}
@@ -66,7 +66,7 @@ func combinedBuilds(b *memBuilder) (n int) {
 // M15 (D164): one repository has nothing to combine; its own image is the
 // answer, and no combined image is built.
 func TestEnsureCombinedToolchainImageOfOneMemberIsItsOwn(t *testing.T) {
-	a, b := combinedActivities(t, twoRepos())
+	a, b := combinedActivities(t, twoMemberFiles())
 	own, err := ensure(t, a)
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +87,7 @@ func TestEnsureCombinedToolchainImageOfOneMemberIsItsOwn(t *testing.T) {
 // once; the same set reuses it, and a rebuilt member makes a new one without
 // rebuilding the other.
 func TestEnsureCombinedToolchainImageBuildsOnceAndReuses(t *testing.T) {
-	repos := twoRepos()
+	repos := twoMemberFiles()
 	a, b := combinedActivities(t, repos)
 	first, err := ensureCombined(t, a, combinedRequest(repoWeb, repoMobile))
 	if err != nil {
@@ -133,7 +133,7 @@ func TestEnsureCombinedToolchainImageBuildsOnceAndReuses(t *testing.T) {
 // A member declaring no toolchain contributes nothing: with one other left,
 // that one's own image is the step's.
 func TestEnsureCombinedToolchainImageSkipsMembersWithoutToolchain(t *testing.T) {
-	repos := twoRepos()
+	repos := twoMemberFiles()
 	delete(repos[repoMobile], "mise.toml")
 	a, b := combinedActivities(t, repos)
 	got, err := ensureCombined(t, a, combinedRequest(repoWeb, repoMobile))
@@ -149,7 +149,7 @@ func TestEnsureCombinedToolchainImageSkipsMembersWithoutToolchain(t *testing.T) 
 }
 
 func TestEnsureCombinedToolchainImageNeedsMembers(t *testing.T) {
-	a, _ := combinedActivities(t, twoRepos())
+	a, _ := combinedActivities(t, twoMemberFiles())
 	_, err := ensureCombined(t, a, CombinedImageRequest{})
 	var app *temporal.ApplicationError
 	if !errors.As(err, &app) || !app.NonRetryable() {
@@ -164,7 +164,7 @@ func TestEnsureCombinedToolchainImageNeedsMembers(t *testing.T) {
 // A member's declaration the repo got wrong is not retried, and the same
 // repository twice is refused rather than built.
 func TestEnsureCombinedToolchainImageRefusesWhatCannotBeBuilt(t *testing.T) {
-	repos := twoRepos()
+	repos := twoMemberFiles()
 	repos[repoMobile][".factory/config.yaml"] = "dependencies: {files: [pom.xml], run: mvn -q dependency:go-offline}\n"
 	a, _ := combinedActivities(t, repos)
 	_, err := ensureCombined(t, a, combinedRequest(repoWeb, repoMobile))
@@ -172,7 +172,7 @@ func TestEnsureCombinedToolchainImageRefusesWhatCannotBeBuilt(t *testing.T) {
 	if !errors.As(err, &app) || !app.NonRetryable() {
 		t.Errorf("err = %v; want a non-retryable configuration error", err)
 	}
-	a, b := combinedActivities(t, twoRepos())
+	a, b := combinedActivities(t, twoMemberFiles())
 	_, err = ensureCombined(t, a, combinedRequest(repoWeb, repoWeb))
 	if !errors.As(err, &app) || !app.NonRetryable() || combinedBuilds(b) != 0 {
 		t.Errorf("err = %v, combined builds %d; want the repeated repository refused", err, combinedBuilds(b))
@@ -181,7 +181,7 @@ func TestEnsureCombinedToolchainImageRefusesWhatCannotBeBuilt(t *testing.T) {
 
 // D80 and D164: builds reach the hosts the project adds and every member's own.
 func TestEnsureCombinedToolchainImageBuildsWithEveryMembersEgress(t *testing.T) {
-	repos := twoRepos()
+	repos := twoMemberFiles()
 	repos[repoWeb][".factory/config.yaml"] += "egress:\n  allow: [nodejs.org]\n"
 	repos[repoMobile][".factory/config.yaml"] = "egress:\n  allow: [pub.dev, nodejs.org]\n"
 	a, b := combinedActivities(t, repos)
@@ -205,7 +205,7 @@ func TestEnsureCombinedToolchainImageBuildsWithEveryMembersEgress(t *testing.T) 
 
 // D93: a step waiting for the combined image sees it build, with the log.
 func TestEnsureCombinedToolchainImageRecordsTheBuild(t *testing.T) {
-	a, _ := combinedActivities(t, twoRepos())
+	a, _ := combinedActivities(t, twoMemberFiles())
 	st, in := readyIssue(t)
 	a.Store = st
 	in.Repo = testInput.Repo

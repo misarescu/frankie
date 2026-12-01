@@ -28,24 +28,29 @@ func (q *Queries) ChangeRequestRecorded(ctx context.Context, arg ChangeRequestRe
 	return recorded, err
 }
 
-const countOtherOpenChangeRequests = `-- name: CountOtherOpenChangeRequests :one
-SELECT count(*)::int AS open
-FROM change_requests
-WHERE run_id = $1 AND id <> $2 AND status = 'open'
+const countRepositoriesLeftToMerge = `-- name: CountRepositoriesLeftToMerge :one
+SELECT count(DISTINCT c.repo)::int AS remaining
+FROM change_requests c
+WHERE c.run_id = $1 AND c.id <> $2
+  AND NOT EXISTS (
+    SELECT 1 FROM change_requests m WHERE m.run_id = c.run_id AND m.repo = c.repo AND m.status = 'merged')
 `
 
-type CountOtherOpenChangeRequestsParams struct {
+type CountRepositoriesLeftToMergeParams struct {
 	RunID uuid.UUID
 	ID    uuid.UUID
 }
 
-// The run's change requests other than one that are still open: an issue across
-// several repositories (M15, D175) is merged only when the last one is.
-func (q *Queries) CountOtherOpenChangeRequests(ctx context.Context, arg CountOtherOpenChangeRequestsParams) (int32, error) {
-	row := q.db.QueryRow(ctx, countOtherOpenChangeRequests, arg.RunID, arg.ID)
-	var open int32
-	err := row.Scan(&open)
-	return open, err
+// The repositories of the run, other than this change request, with no merged
+// change request: an issue across several repositories (M15, D175) is merged
+// only when the last one is. A closed one holds the issue back too, since its
+// change never merged; a repository whose closed change request was replaced and
+// merged does not count.
+func (q *Queries) CountRepositoriesLeftToMerge(ctx context.Context, arg CountRepositoriesLeftToMergeParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countRepositoriesLeftToMerge, arg.RunID, arg.ID)
+	var remaining int32
+	err := row.Scan(&remaining)
+	return remaining, err
 }
 
 const finishChangeRequest = `-- name: FinishChangeRequest :one

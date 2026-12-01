@@ -156,7 +156,7 @@ func TestRecordChangeRequestClosed(t *testing.T) {
 }
 
 // M15 (D175): an issue across repositories has a change request in each, and is
-// merged only when the last of them is; closing one does not hold it back.
+// merged only when the last of them is; a closed one holds it back.
 func TestRecordChangeRequestMergedWaitsForTheRunsOtherChangeRequests(t *testing.T) {
 	s := newTestStore(t)
 	project := mustProject(t, s)
@@ -185,7 +185,9 @@ func TestRecordChangeRequestMergedWaitsForTheRunsOtherChangeRequests(t *testing.
 		t.Fatalf("after the last merge: %v, %v; want merged", got.Status, err)
 	}
 
-	// A closed change request does not hold the issue back.
+	// A closed change request holds the issue back: its change never merged,
+	// and the run fails when it cannot be enqueued, which needs the issue not
+	// merged yet.
 	is2 := mustIssue(t, s, mustProject(t, s).ID, domain.IssueQueued)
 	r2 := mustRun(t, s, is2.ID)
 	one, _ := s.UpsertChangeRequest(t.Context(), NewChangeRequest{IssueID: is2.ID, RunID: r2.ID, Repo: "misarescu/a", Number: 1, ProviderRef: "u", Branch: "b", HeadSHA: "h"})
@@ -193,7 +195,13 @@ func TestRecordChangeRequestMergedWaitsForTheRunsOtherChangeRequests(t *testing.
 	if err := s.RecordChangeRequestClosed(t.Context(), two.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.RecordChangeRequestMerged(t.Context(), one.ID, "m"); err != nil || got.Status != domain.IssueMerged {
-		t.Errorf("with the other closed: %v, %v; want merged", got.Status, err)
+	if got, err := s.RecordChangeRequestMerged(t.Context(), one.ID, "m"); err != nil || got.Status != domain.IssueQueued {
+		t.Errorf("with the other closed: %v, %v; want the issue still queued", got.Status, err)
+	}
+
+	// A repository whose closed change request was replaced by a merged one does not hold it back.
+	three, _ := s.UpsertChangeRequest(t.Context(), NewChangeRequest{IssueID: is2.ID, RunID: r2.ID, Repo: "misarescu/b", Number: 2, ProviderRef: "u", Branch: "b", HeadSHA: "h2"})
+	if got, err := s.RecordChangeRequestMerged(t.Context(), three.ID, "m2"); err != nil || got.Status != domain.IssueMerged {
+		t.Errorf("with the closed one replaced and merged: %v, %v; want merged", got.Status, err)
 	}
 }

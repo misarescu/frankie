@@ -9,12 +9,17 @@ RETURNING *;
 -- name: ListChangeRequestsForIssue :many
 SELECT * FROM change_requests WHERE issue_id = @issue_id ORDER BY created_at;
 
--- The run's change requests other than one that are still open: an issue across
--- several repositories (M15, D175) is merged only when the last one is.
--- name: CountOtherOpenChangeRequests :one
-SELECT count(*)::int AS open
-FROM change_requests
-WHERE run_id = @run_id AND id <> @id AND status = 'open';
+-- The repositories of the run, other than this change request, with no merged
+-- change request: an issue across several repositories (M15, D175) is merged
+-- only when the last one is. A closed one holds the issue back too, since its
+-- change never merged; a repository whose closed change request was replaced and
+-- merged does not count.
+-- name: CountRepositoriesLeftToMerge :one
+SELECT count(DISTINCT c.repo)::int AS remaining
+FROM change_requests c
+WHERE c.run_id = @run_id AND c.id <> @id
+  AND NOT EXISTS (
+    SELECT 1 FROM change_requests m WHERE m.run_id = c.run_id AND m.repo = c.repo AND m.status = 'merged');
 
 -- Whether a run of an issue opened the change request, in any state (D158).
 -- name: ChangeRequestRecorded :one

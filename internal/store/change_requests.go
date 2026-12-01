@@ -93,9 +93,9 @@ func (s *Store) RecordChangeRequestMerged(ctx context.Context, id uuid.UUID, mer
 		}
 		// An issue across several repositories is merged with its last
 		// change request (M15, D175).
-		others, err := q.CountOtherOpenChangeRequests(ctx, db.CountOtherOpenChangeRequestsParams{RunID: cr.RunID, ID: cr.ID})
+		others, err := q.CountRepositoriesLeftToMerge(ctx, db.CountRepositoriesLeftToMergeParams{RunID: cr.RunID, ID: cr.ID})
 		if err != nil {
-			return mapErr("count open change requests", err)
+			return mapErr("count repositories left to merge", err)
 		}
 		if others > 0 {
 			return nil

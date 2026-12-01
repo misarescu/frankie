@@ -29,7 +29,24 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- if $override -}}
 {{ $override }}
 {{- else -}}
-{{ $root.Values.images.registry }}/frankie-{{ index . 1 }}:{{ required "images.tag is required, e.g. --set images.tag=sha-<commit>" $root.Values.images.tag }}
+{{ $root.Values.images.registry }}/frankie-{{ index . 1 }}:{{ include "frankie.imageTag" $root }}
+{{- end -}}
+{{- end -}}
+
+{{/* The platform images' tag: images.tag, or else sha-<commit> taken from the
+     chart version Flux gives a chart it packages from Git (0.1.0+<12-char
+     commit>.<n>). Taking it from the chart keeps chart and images on one
+     commit: a values change that names a new tag can otherwise start an
+     upgrade before Flux has packaged the matching chart. */}}
+{{- define "frankie.imageTag" -}}
+{{- if .Values.images.tag -}}
+{{ .Values.images.tag }}
+{{- else -}}
+{{- $commit := regexFind "^[0-9a-f]{12}" (regexReplaceAll "^[^+]*\\+?" .Chart.Version "") -}}
+{{- if not $commit -}}
+{{- fail "images.tag is required, e.g. --set images.tag=sha-<commit>, unless Flux packages the chart from Git" -}}
+{{- end -}}
+sha-{{ trunc 7 $commit }}
 {{- end -}}
 {{- end -}}
 

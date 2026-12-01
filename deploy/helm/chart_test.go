@@ -505,3 +505,41 @@ func TestProviderSeedChart(t *testing.T) {
 		}
 	}
 }
+
+// A deploy that sets no images.tag takes it from the chart version Flux gives a
+// chart packaged from Git, so chart and images come from one commit; a chart
+// with neither fails to render.
+func TestImageTagFromChartVersion(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		if os.Getenv("CI") == "" {
+			t.Skip("helm not on PATH (run through mise)")
+		}
+		t.Fatal("helm not on PATH")
+	}
+	dir := t.TempDir()
+	if out, err := exec.CommandContext(t.Context(), "helm", "package", "frankie", "--version", "0.1.0+c992419d9337.1", "-d", dir).CombinedOutput(); err != nil {
+		t.Fatalf("helm package: %v\n%s", err, out)
+	}
+	for _, tc := range []struct {
+		name, chart string
+		args        []string
+		want        string
+	}{
+		{"from the chart version", dir + "/frankie-0.1.0+c992419d9337.1.tgz", nil, "frankie-controlplane:sha-c992419"},
+		{"images.tag wins", dir + "/frankie-0.1.0+c992419d9337.1.tgz", []string{"--set", "images.tag=sha-1234567"}, "frankie-controlplane:sha-1234567"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := exec.CommandContext(t.Context(), "helm", append([]string{"template", "frankie", tc.chart}, tc.args...)...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("helm template: %v\n%s", err, out)
+			}
+			if !strings.Contains(string(out), tc.want) || strings.Contains(string(out), ":sha-test") {
+				t.Fatalf("rendered images lack %s", tc.want)
+			}
+		})
+	}
+	out, err := exec.CommandContext(t.Context(), "helm", "template", "frankie", "frankie").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "images.tag is required") {
+		t.Fatalf("a chart without a commit version and without images.tag rendered: %v\n%s", err, out)
+	}
+}

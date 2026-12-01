@@ -47,7 +47,9 @@ persistence:
   storageClassName: ""
   ephemeral: false
 
-# Platform images (D23). Set images.tag per deployment, e.g. sha-87f0290.
+# Platform images (D23). Set images.tag per deployment, e.g. sha-87f0290, or leave it
+# empty when Flux packages the chart from Git: the tag then comes from the chart's
+# version (0.1.0+<commit>.<n>), so chart and images always match.
 images:
   registry: ghcr.io/misarescu
   tag: ""

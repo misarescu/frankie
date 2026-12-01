@@ -14,6 +14,10 @@ type IssueRunResult struct {
 	Succeeded        bool
 	Reason           string
 	ChangeRequestURL string
+	// ChangeRequestURLs are an issue across several repositories' change
+	// requests (M15, D175), in the project's declared order; ChangeRequestURL
+	// is then the primary's, or the first.
+	ChangeRequestURLs []string `json:",omitempty"`
 	// Merged is set when the merge queue merged the change request (D88).
 	Merged bool `json:",omitempty"`
 }

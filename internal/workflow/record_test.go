@@ -58,6 +58,8 @@ type stubActivities struct {
 	conflict bool
 	// ciFails makes the repo's CI fail on the commit the queue would merge.
 	ciFails bool
+	// multi makes the coder's sessions report each repository of multiInput (M15, D175).
+	multi bool
 	// unchanged, when set, says which agent sessions push nothing (D128).
 	unchanged func(run activities.StartRunResult) bool
 }
@@ -195,8 +197,19 @@ func (s *stubActivities) RunAgentSession(_ context.Context, _ activities.IssueRu
 			Result: "Nothing to change: the e2e test's setup never tags book B1."}, nil
 	}
 	s.pushes++
-	return activities.SessionResult{Status: "succeeded", Result: "Done.", Branch: run.Branch,
-		CommitSHA: fmt.Sprintf("%040d", s.pushes), Pushed: true}, nil
+	res := activities.SessionResult{Status: "succeeded", Result: "Done.", Branch: run.Branch,
+		CommitSHA: fmt.Sprintf("%040d", s.pushes), Pushed: true}
+	if s.multi { // the coder changes every repository
+		for _, r := range multiInput().Repos {
+			res.Repos = append(res.Repos, activities.RepoSessionResult{Repo: r.FullName, Branch: run.Branch,
+				CommitSHA: fmt.Sprintf("%040d", s.pushes), Pushed: true})
+		}
+	}
+	return res, nil
+}
+
+func (s *stubActivities) EnsureReposStepImage(context.Context, activities.IssueRunInput, string, string, string) (string, error) {
+	return toolchainRef, nil
 }
 
 func (s *stubActivities) RunVerdictGate(_ context.Context, req activities.VerdictGateRequest) (activities.GateOutcome, error) {
@@ -223,8 +236,8 @@ func (s *stubActivities) RunGate(_ context.Context, _ activities.IssueRunInput, 
 
 func (s *stubActivities) RecordLoop(context.Context, string, string, int) error { return nil }
 
-func (s *stubActivities) OpenChangeRequest(context.Context, activities.IssueRunInput, activities.StartRunResult, activities.SessionResult) (string, error) {
-	return "https://github.com/misarescu/Goodreads-Clone/pull/42", nil
+func (s *stubActivities) OpenChangeRequest(_ context.Context, in activities.IssueRunInput, _ activities.StartRunResult, _ activities.SessionResult) (string, error) {
+	return "https://github.com/" + in.Repo + "/pull/42", nil
 }
 
 func (s *stubActivities) FinishRun(context.Context, activities.FinishInput) error { return nil }
@@ -360,10 +373,15 @@ func TestRecordInterpretHistories(t *testing.T) {
 		// adopted, its checks pass, the protected change is approved and the
 		// queue merges it; no agent runs.
 		{"interpret_config_change.json", configChangeSnapshot(t), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
+		// multi-repo version (M15, D175): a coder that changes both repositories of the
+		// project, each checked in its own image, the change approved as protected, a
+		// change request in each merged through its repository's queue in order.
+		{"interpret_multi_repo.json", multiSnapshot(t), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
 	}
 	// setup adjusts the stub Activities of the scenarios that need more.
 	setup := map[string]func(*stubActivities){
 		"interpret_disputed_tests.json": func(s *stubActivities) { s.unchanged = nthSession("implement", 2) },
+		"interpret_multi_repo.json":     func(s *stubActivities) { s.multi = true },
 	}
 	for i, sc := range scenarios {
 		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != sc.file {
@@ -391,7 +409,7 @@ func TestRecordInterpretHistories(t *testing.T) {
 			defer w.Stop()
 
 			run, err := c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{ID: "issue-gc-1-" + queue, TaskQueue: queue},
-				Interpret, InterpretInput{Issue: testInput, Snapshot: sc.snap})
+				Interpret, InterpretInput{Issue: recordedIssue(sc.file), Snapshot: sc.snap})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1026,4 +1044,13 @@ func TestRecordPreviewCheckHistories(t *testing.T) {
 		writeHistory(t, c, run, rec.file)
 		w.Stop()
 	}
+}
+
+// recordedIssue is the issue a scenario runs: one repository's, but for the
+// multi-repository recording.
+func recordedIssue(file string) activities.IssueRunInput {
+	if file == "interpret_multi_repo.json" {
+		return multiInput()
+	}
+	return testInput
 }

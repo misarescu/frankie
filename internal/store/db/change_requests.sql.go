@@ -28,6 +28,26 @@ func (q *Queries) ChangeRequestRecorded(ctx context.Context, arg ChangeRequestRe
 	return recorded, err
 }
 
+const countOtherOpenChangeRequests = `-- name: CountOtherOpenChangeRequests :one
+SELECT count(*)::int AS open
+FROM change_requests
+WHERE run_id = $1 AND id <> $2 AND status = 'open'
+`
+
+type CountOtherOpenChangeRequestsParams struct {
+	RunID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The run's change requests other than one that are still open: an issue across
+// several repositories (M15, D175) is merged only when the last one is.
+func (q *Queries) CountOtherOpenChangeRequests(ctx context.Context, arg CountOtherOpenChangeRequestsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countOtherOpenChangeRequests, arg.RunID, arg.ID)
+	var open int32
+	err := row.Scan(&open)
+	return open, err
+}
+
 const finishChangeRequest = `-- name: FinishChangeRequest :one
 UPDATE change_requests
 SET status     = $1::text,

@@ -138,7 +138,7 @@ func (a *Activities) EnqueueChangeRequest(ctx context.Context, req EnqueueReques
 	}
 	var cr *domain.ChangeRequest
 	for i := range crs {
-		if crs[i].Branch == req.Branch && crs[i].Status == string(domain.ChangeRequestOpen) {
+		if crs[i].Repo == req.Issue.Repo && crs[i].Branch == req.Branch && crs[i].Status == string(domain.ChangeRequestOpen) {
 			cr = &crs[i]
 			break
 		}

@@ -9,6 +9,7 @@ import (
 	"go.temporal.io/sdk/client"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/store"
 )
 
 // queueCall is one signal-with-start.
@@ -96,4 +97,31 @@ func TestEnqueueChangeRequestFails(t *testing.T) {
 			t.Fatal("enqueued without a queue")
 		}
 	})
+}
+
+// M15 (D175): an issue across repositories has the same branch name in each;
+// each change request goes to its own repository's queue, which is the one
+// workflow per repository, and the entry carries that repository's change request.
+func TestEnqueueChangeRequestPicksTheRepositorysOwn(t *testing.T) {
+	f, q, req := enqueueFixture(t)
+	mobile, err := f.a.Store.UpsertChangeRequest(t.Context(), store.NewChangeRequest{IssueID: f.cr.IssueID, RunID: f.cr.RunID,
+		Repo: "misarescu/GoodreadsCloneMobile", Number: 9, ProviderRef: "https://github.com/misarescu/GoodreadsCloneMobile/pull/9", Branch: f.run.Branch, HeadSHA: queuedHead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Issue = req.Issue.ForRepo(RepoRef{FullName: "misarescu/GoodreadsCloneMobile", BaseBranch: "develop"})
+	req.StepID = "merge/GoodreadsCloneMobile"
+	if _, err := activityEnv(f.a).ExecuteActivity(f.a.EnqueueChangeRequest, req); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.calls) != 1 {
+		t.Fatalf("calls = %d", len(q.calls))
+	}
+	c := q.calls[0]
+	if c.id != "merge-queue/misarescu/GoodreadsCloneMobile" || c.input.Repo != "misarescu/GoodreadsCloneMobile" {
+		t.Errorf("queue = %s for %s, want the member's own", c.id, c.input.Repo)
+	}
+	if c.entry.ChangeRequestID != mobile.ID.String() || c.entry.ChangeRequestID == f.cr.ID.String() || c.entry.Issue.BaseBranch != "develop" || c.entry.StepID != "merge/GoodreadsCloneMobile" {
+		t.Errorf("entry = %+v, want the member's change request %s", c.entry, mobile.ID)
+	}
 }

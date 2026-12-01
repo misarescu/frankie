@@ -145,6 +145,14 @@ type CommandResult struct {
 	ExitCode *int   `json:"exitCode"` // nil when the command never ran
 	Reason   string `json:"reason,omitempty"`
 	LogTail  string `json:"logTail,omitempty"`
+	// Repo names the repository the command ran in, for a gate across several (M15, D175).
+	Repo string `json:"repo,omitempty"`
+}
+
+// RepoImage is the image a command gate ran one repository's commands in.
+type RepoImage struct {
+	Repo  string `json:"repo"`
+	Image string `json:"image"`
 }
 
 // CommandGateDetails is the Details of a command gate result.
@@ -155,6 +163,8 @@ type CommandGateDetails struct {
 	// ExpectFail: the gate passes when a command fails, e.g. a test that
 	// shows a bug before it is fixed (D95).
 	ExpectFail bool `json:"expect_fail,omitempty"`
+	// Images are the images a gate across several repositories ran each in (M15, D175); Image is the first.
+	Images []RepoImage `json:"images,omitempty"`
 }
 
 // Passed reports whether every command ran and exited 0 (docs/spec/03: pass =

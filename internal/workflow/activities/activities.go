@@ -148,6 +148,28 @@ type AgentStep struct {
 	// AskHuman offers the agent the ask-human tool; the workflow sets it only
 	// when it relays answers to the session (D55).
 	AskHuman bool `json:",omitempty"`
+	// Heads are, for an issue across several repositories (M15, D175), the
+	// commit this run has pushed to each repository's agent branch so far, in
+	// the order of IssueRunInput.Repos; "" is a repository this run has not
+	// pushed to. A session that ends on a commit of an earlier run is then a
+	// retried run's work (D82), and one that ends on a head of this run is not.
+	Heads []string `json:",omitempty"`
+	// Diffs is, for a read-only reviewer of an issue across several
+	// repositories, the change in each: the reviewer cannot run git in each
+	// repository's directory, so the session's prompt carries the diffs. The
+	// activity fills it; the workflow does not.
+	Diffs []RepoDiff `json:",omitempty"`
+}
+
+// RepoDiff is the change an issue's branch holds in one repository.
+type RepoDiff struct {
+	Dir        string
+	Repo       string
+	BaseBranch string
+	// Diff is the unified diff of the changed files, cut to a size a prompt holds.
+	Diff string
+	// Cut says part of the change is not in Diff.
+	Cut bool `json:",omitempty"`
 }
 
 // Review is one reviewer branch's session, for an agent-verdict gate.
@@ -195,6 +217,19 @@ type GateRequest struct {
 	CommitSHA string
 	// ExpectFail: the gate passes when a command fails (D95).
 	ExpectFail bool `json:",omitempty"`
+	// Repos, for an issue across several repositories (M15, D175), are the
+	// repositories the gate checks, each at its own commit and in its own
+	// toolchain image, all at the same time; Branch and CommitSHA are then
+	// unused. The result is one verdict over all of them.
+	Repos []GateRepo `json:",omitempty"`
+}
+
+// GateRepo is one repository a command gate checks.
+type GateRepo struct {
+	Repo       string
+	BaseBranch string
+	Branch     string
+	CommitSHA  string
 }
 
 // AgentPod is a launched agent pod.
@@ -302,6 +337,19 @@ type GuardRequest struct {
 	BaseSHA  string
 	HeadSHA  string
 	Patterns []string // protected-path patterns from the snapshot
+	// Repos, for an issue across several repositories (M15, D175), are the
+	// changed repositories, each judged against its own patterns; the fields
+	// above are then unused and the report's paths are prefixed with the
+	// repository's directory.
+	Repos []GuardRepo `json:",omitempty"`
+}
+
+// GuardRepo is the change the run pushed to one repository.
+type GuardRepo struct {
+	Repo     string
+	BaseSHA  string // where the run started in this repository
+	HeadSHA  string
+	Patterns []string
 }
 
 // HumanGateRequest opens a human gate: the decision a person is asked for.

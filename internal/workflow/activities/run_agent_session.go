@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -133,7 +134,14 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 			if err != nil {
 				return SessionResult{}, err
 			}
-			prompt = StepPrompt(in, run.Branch, start.Continuing, *run.Step, answers)
+			step := *run.Step
+			if len(in.Repos) > 1 && set.readOnly && slices.Contains(step.Inputs, "diff") {
+				// A reviewer cannot run git in each repository's directory.
+				if step.Diffs, err = a.repoDiffs(ctx, in, run.Branch); err != nil {
+					return SessionResult{}, err
+				}
+			}
+			prompt = StepPrompt(in, run.Branch, start.Continuing, step, answers)
 		}
 		_, err = runner.Prompt(rctx, &runnerv1.PromptRequest{Text: prompt})
 		if ended := podEndedCause(rctx); ended != nil {
@@ -218,7 +226,13 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 		}
 		reason := cmp.Or(budgetReason(done.Status, spend, progress.KeyBudget), done.Reason)
 		pushed := done.Pushed
-		if !pushed && !set.readOnly && done.Status == "succeeded" {
+		if repos != nil && !set.readOnly && done.Status == "succeeded" {
+			// Each repository may end on a retried run's work (D82, D175).
+			if err := a.carriedRepos(ctx, in, run, runID, stepID, repos); err != nil {
+				return SessionResult{}, err
+			}
+			pushed = repos[primaryRepo(in)].Pushed
+		} else if repos == nil && !pushed && !set.readOnly && done.Status == "succeeded" {
 			carried, err := a.carriedOver(ctx, in, runID, stepID, done.CommitSHA)
 			if err != nil {
 				return SessionResult{}, err

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -171,6 +172,15 @@ func (t temporalStarter) StartRefinement(ctx context.Context, in activities.Issu
 // registered until its runs drain.
 func chooseWorkflow(ctx context.Context, files snapshot.FileReader, models Models, egressAllowed bool, ds config.StageDrivers, in activities.IssueRunInput) (any, any, error) {
 	snap, err := snapshot.ResolveForLabels(ctx, files, in.Repo, in.BaseBranch, in.Type, in.Labels, ds)
+	if err == nil && len(in.Repos) > 1 {
+		// Each repository's base commit, protected paths and egress hosts
+		// are fixed now too (M15, D175); the definition is the primary's.
+		members := make([]snapshot.MemberRepo, len(in.Repos))
+		for i, r := range in.Repos {
+			members[i] = snapshot.MemberRepo{Repo: r.FullName, BaseBranch: r.BaseBranch, Primary: r.Primary}
+		}
+		snap, err = snap.WithMembers(ctx, files, members)
+	}
 	var served config.Providers
 	if models.Providers != nil && err == nil {
 		// Read as the run starts, so a provider added in the UI serves it (D166).
@@ -198,15 +208,29 @@ func chooseWorkflow(ctx context.Context, files snapshot.FileReader, models Model
 // withEgress hands the run's activities the hosts its project adds to the
 // egress list (D80), or fails the run with the reason when this deployment
 // does not let projects add any.
+//
+// An issue across several repositories (M15, D175) gets the project's hosts
+// and those each member's own `egress.allow` names, for every pod of the run.
 func withEgress(snap snapshot.Snapshot, in activities.IssueRunInput, allowed bool) (snapshot.Snapshot, activities.IssueRunInput) {
-	if snap.Error != "" || len(snap.EgressAllow) == 0 {
+	if snap.Error != "" {
+		return snap, in
+	}
+	hosts := slices.Clone(snap.EgressAllow)
+	for _, m := range snap.Members {
+		for _, h := range m.EgressAllow {
+			if !slices.Contains(hosts, h) {
+				hosts = append(hosts, h)
+			}
+		}
+	}
+	if len(hosts) == 0 {
 		return snap, in
 	}
 	if !allowed {
 		return snapshot.Snapshot{Error: "the project adds egress hosts (egress.allow in " + config.ProjectConfigPath +
 			"), which this deployment does not allow (egressProxy.projectAllow)"}, in
 	}
-	in.EgressAllow = snap.EgressAllow
+	in.EgressAllow = hosts
 	return snap, in
 }
 
@@ -393,7 +417,17 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 			if err != nil {
 				return scheduler.Project{}, false, err
 			}
-			return scheduler.Project{Repo: a.FullName, BaseBranch: a.BaseBranch}, true, nil
+			repos, err := st.ListProjectRepos(ctx, id)
+			if err != nil {
+				return scheduler.Project{}, false, err
+			}
+			p := scheduler.Project{Repo: a.FullName, BaseBranch: a.BaseBranch}
+			if len(repos) > 1 {
+				for _, r := range repos {
+					p.Repos = append(p.Repos, activities.RepoRef{FullName: r.FullName, BaseBranch: r.BaseBranch, Primary: r.Primary})
+				}
+			}
+			return p, true, nil
 		},
 		Limit:    cfg.MaxConcurrentIssues,
 		Interval: schedulerInterval,

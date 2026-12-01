@@ -154,6 +154,13 @@ test("M5.1: the issue page offers Start only where it does something", () => {
   expect(issueActions({ ...parent, children: [ref("merged")] })).toMatchObject({ complete: true, cancel: true });
 });
 
+test("M15 (D175): an issue across repositories has a change request in each, and the page says so", () => {
+  const leaf = { status: "awaiting_human", children: [] as IssueRef[],
+    change_requests: [{ repo: "o/app", number: 3, url: "u3", status: "open" }, { repo: "o/mobile", number: 5, url: "u5", status: "open" }] };
+  const a = issueActions(leaf);
+  expect([a.note, a.changeRequest]).toEqual(["Waiting for a person: review the 2 change requests, one in each repository (listed below)", "u3"]);
+});
+
 test("M5.2: a held draft offers to refine again, also under a parent's request", () => {
   const held = { status: "draft", children: [] as IssueRef[], change_requests: [] as IssueDetail["change_requests"],
     spec_rejected_at: "2026-11-15T02:36:00Z" as string | undefined };

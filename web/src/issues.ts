@@ -33,7 +33,7 @@ export type IssueSummary = {
   total_cost_usd: number;
   latest_run?: { id: string; status: string };
   // The issue's newest change request (M5.1).
-  change_request?: { number: number; url: string; status: string };
+  change_request?: { number: number; url: string; status: string; count?: number }; // count: more than one across several repositories (M15)
   start_requested_at?: string;
 };
 
@@ -248,8 +248,12 @@ export function issueActions(
         out.note = "Its run waits for a person: decide or answer in the approvals inbox";
         break;
       }
-      out.note = "Waiting for a person: review the change request";
-      out.changeRequest = is.change_requests.find((c) => c.status === "open")?.url;
+      // An issue across several repositories has one change request in each (M15, D175).
+      const open = is.change_requests.filter((c) => c.status === "open");
+      out.note = open.length > 1
+        ? `Waiting for a person: review the ${open.length} change requests, one in each repository (listed below)`
+        : "Waiting for a person: review the change request";
+      out.changeRequest = open[0]?.url;
       break;
     }
   }

@@ -29,6 +29,9 @@ type ChangeRequestRef struct {
 	Number int
 	URL    string
 	Status string // open, merged or closed
+	// RunCount is how many change requests the latest one's run opened, one per
+	// changed repository of an issue across several (M15, D175).
+	RunCount int
 }
 
 // ListProjects returns every project by name.
@@ -55,7 +58,7 @@ func (s *Store) ListProjectIssues(ctx context.Context, projectID uuid.UUID) ([]I
 	for i, r := range rows {
 		out[i] = IssueSummary{Issue: issueFromRow(r.Issue), CostUSD: r.CostUsd, TotalCostUSD: r.TotalCostUsd,
 			LatestRunID: r.LatestRunID, LatestRunStatus: domain.ExecStatus(r.LatestRunStatus),
-			LatestChangeRequest: ChangeRequestRef{Number: int(r.LatestCrNumber), URL: r.LatestCrUrl, Status: r.LatestCrStatus}}
+			LatestChangeRequest: ChangeRequestRef{Number: int(r.LatestCrNumber), URL: r.LatestCrUrl, Status: r.LatestCrStatus, RunCount: int(r.LatestCrRunCount)}}
 	}
 	return out, nil
 }

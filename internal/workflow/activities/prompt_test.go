@@ -203,3 +203,36 @@ func TestPromptsNameTheIssuesFlag(t *testing.T) {
 		}
 	}
 }
+
+// M15 (D175): across repositories the prompt names the branch in every
+// repository directory with its own base, and a reviewer, who cannot run git
+// in each directory, is given each repository's diff instead of a command.
+func TestStepPromptAcrossRepositories(t *testing.T) {
+	in := IssueRunInput{IssueKey: "gc-1", Title: "Add search", BaseBranch: "main", Repos: twoRepos}
+	coder := StepPrompt(in, "agent/gc-1/add-search", false, AgentStep{Inputs: []string{"diff"}}, nil)
+	for _, want := range []string{
+		"Your branch: agent/gc-1/add-search, in every repository directory, each based on its own base branch: Goodreads-Clone (based on main), GoodreadsCloneMobile (based on develop)",
+		"Goodreads-Clone: `git diff origin/main...HEAD`", "GoodreadsCloneMobile: `git diff origin/develop...HEAD`",
+	} {
+		if !strings.Contains(coder, want) {
+			t.Errorf("coder prompt missing %q:\n%s", want, coder)
+		}
+	}
+	reviewer := StepPrompt(in, "agent/gc-1/add-search", true, AgentStep{Inputs: []string{"diff"}, Contract: "review-verdict", Diffs: []RepoDiff{
+		{Dir: "GoodreadsCloneMobile", Repo: "misarescu/GoodreadsCloneMobile", BaseBranch: "develop", Diff: "--- lib/search.dart (added)\n+class Search {}\n"},
+		{Dir: "Goodreads-Clone", Repo: "misarescu/Goodreads-Clone", BaseBranch: "main", Diff: "--- a.go (added)\n+x\n", Cut: true},
+	}}, nil)
+	for _, want := range []string{"### GoodreadsCloneMobile (misarescu/GoodreadsCloneMobile, against develop)", "+class Search {}",
+		"```diff\n--- a.go (added)\n+x\n```", "Part of this diff is not shown; read the files in the `Goodreads-Clone` directory"} {
+		if !strings.Contains(reviewer, want) {
+			t.Errorf("reviewer prompt missing %q:\n%s", want, reviewer)
+		}
+	}
+	if strings.Contains(reviewer, "git diff origin") {
+		t.Errorf("a reviewer is given the diffs, not commands it cannot run:\n%s", reviewer)
+	}
+	single := StepPrompt(IssueRunInput{IssueKey: "gc-1", Title: "t", BaseBranch: "main"}, "b", false, AgentStep{Inputs: []string{"diff"}}, nil)
+	if !strings.Contains(single, "Your branch: b (based on main)") || !strings.Contains(single, "The change so far is `git diff origin/main...HEAD`.") {
+		t.Errorf("single-repository prompt changed:\n%s", single)
+	}
+}

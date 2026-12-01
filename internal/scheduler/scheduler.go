@@ -28,6 +28,10 @@ type Starter interface {
 type Project struct {
 	Repo       string
 	BaseBranch string
+	// Repos are all of the project's repositories in their declared order
+	// (M15, D175), the primary among them. Empty for a project with one: its
+	// runs then carry no list and work as they always did.
+	Repos []activities.RepoRef
 }
 
 // Scheduler starts requested issues as their dependencies finish and slots free up.
@@ -141,6 +145,10 @@ func (s *Scheduler) start(ctx context.Context, id uuid.UUID, refine bool) error 
 		IssueID: is.ID.String(), IssueKey: is.Key, Title: is.Title, Spec: is.Spec,
 		AcceptanceCriteria: is.AcceptanceCriteria, SourceURL: is.SourceRef,
 		Repo: p.Repo, BaseBranch: p.BaseBranch, Labels: is.Labels, Type: string(is.Type), Flag: is.FlagName,
+	}
+	// Refinement reads the primary alone: the spec is written there.
+	if len(p.Repos) > 1 && !refine {
+		in.Repos = p.Repos
 	}
 	startFn := s.Starter.StartIssueRun
 	if refine {

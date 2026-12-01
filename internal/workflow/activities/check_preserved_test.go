@@ -153,3 +153,55 @@ func TestCheckPreserved(t *testing.T) {
 		}
 	})
 }
+
+// M15 (D175): a preserve gate across repositories checks each repository's range
+// and names the files with their repository's directory.
+func TestCheckPreservedAcrossRepositories(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		var files []github.ChangedFile
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/compare/m0...m1"):
+			files = []github.ChangedFile{{Filename: "test/stats_test.go", Status: "added", Patch: newTestPatch}}
+		case strings.HasSuffix(r.URL.Path, "/compare/m1...m2"):
+			files = []github.ChangedFile{{Filename: "test/stats_test.go", Status: "removed"}}
+		case strings.HasSuffix(r.URL.Path, "/compare/p0...p1"):
+			files = []github.ChangedFile{{Filename: "web/app.test.js", Status: "added", Patch: "@@ -0,0 +1 @@\n+test('x')"}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"files": files})
+	}))
+	t.Cleanup(srv.Close)
+	st, in := readyIssue(t)
+	in.Repos = []RepoRef{{FullName: in.Repo, BaseBranch: "main", Primary: true}, {FullName: "misarescu/GoodreadsCloneMobile", BaseBranch: "main"}}
+	a := &Activities{GitHub: github.NewClient("pat", srv.URL), Store: st, Log: quietLog()}
+	v, err := activityEnv(a).ExecuteActivity(a.StartRun, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var run StartRunResult
+	_ = v.Get(&run)
+	stepRunID := startStep(t, a, StepStart{RunID: run.RunID, StepID: "keeps-test", Kind: domain.StepGate, Attempt: 1})
+
+	v, err = activityEnv(a).ExecuteActivity(a.CheckPreserved, in, PreserveRequest{RunID: run.RunID, StepRunID: stepRunID, Step: "reproduce", Repos: []PreserveRepo{
+		{Repo: in.Repo, From: "p0", To: "p1", Head: "p1"}, // unchanged since
+		{Repo: "misarescu/GoodreadsCloneMobile", From: "m0", To: "m1", Head: "m2"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out GateOutcome
+	_ = v.Get(&out)
+	if out.Passed || out.Summary != "changed what reproduce wrote: GoodreadsCloneMobile/test/stats_test.go (removed)" {
+		t.Fatalf("outcome = %+v", out)
+	}
+	results, _ := a.Store.ListGateResultsForRun(t.Context(), uuid.MustParse(run.RunID))
+	var d domain.PreserveDetails
+	_ = json.Unmarshal(results[0].Details, &d)
+	if !slices.Equal(d.Files, []string{"Goodreads-Clone/web/app.test.js", "GoodreadsCloneMobile/test/stats_test.go"}) {
+		t.Errorf("kept files = %v", d.Files)
+	}
+	if !slices.Contains(asked, "/repos/misarescu/GoodreadsCloneMobile/compare/m1...m2") {
+		t.Errorf("compared %v: the mobile repository's later change was not checked", asked)
+	}
+}

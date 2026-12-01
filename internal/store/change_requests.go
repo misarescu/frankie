@@ -91,6 +91,15 @@ func (s *Store) RecordChangeRequestMerged(ctx context.Context, id uuid.UUID, mer
 		if !changed {
 			return nil
 		}
+		// An issue across several repositories is merged with its last
+		// change request (M15, D175).
+		others, err := q.CountOtherOpenChangeRequests(ctx, db.CountOtherOpenChangeRequestsParams{RunID: cr.RunID, ID: cr.ID})
+		if err != nil {
+			return mapErr("count open change requests", err)
+		}
+		if others > 0 {
+			return nil
+		}
 		for _, from := range []domain.IssueStatus{domain.IssueAwaitingHuman, domain.IssueQueued} {
 			_, err = q.TransitionIssue(ctx, db.TransitionIssueParams{ID: cr.IssueID,
 				FromStatus: string(from), ToStatus: string(domain.IssueMerged)})

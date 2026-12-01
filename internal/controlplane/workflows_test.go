@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -216,5 +217,77 @@ func TestChooseWorkflowForBugs(t *testing.T) {
 		if s := arg.(workflow.InterpretInput).Snapshot; s.Error != "" || s.Workflow.Name != want {
 			t.Errorf("%s: workflow %q, error %q; want %s", typ, s.Workflow.Name, s.Error, want)
 		}
+	}
+}
+
+// reposFiles serves each repository its own files, at a commit named after it.
+type reposFiles map[string]map[string]string
+
+func (r reposFiles) ResolveRef(_ context.Context, repo, _ string) (string, error) {
+	return "sha-" + repo, nil
+}
+
+func (r reposFiles) FileAt(_ context.Context, repo, path, _ string) ([]byte, bool, error) {
+	s, ok := r[repo][path]
+	return []byte(s), ok, nil
+}
+
+// M15 (D175): an issue across repositories is run on the primary's definition,
+// and what a member adds is its base commit, its protected paths and its egress
+// hosts, fixed when the run starts; every pod of the run reaches the hosts of
+// all of them.
+func TestChooseWorkflowAcrossRepositories(t *testing.T) {
+	in := activities.IssueRunInput{IssueKey: "gc-1", Repo: "acme/app", BaseBranch: "main", Repos: []activities.RepoRef{
+		{FullName: "acme/app", BaseBranch: "main", Primary: true}, {FullName: "acme/mobile", BaseBranch: "develop"}}}
+	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.StaticProviders{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
+	files := reposFiles{
+		"acme/app": {".factory/config.yaml": "workflow: fast\negress: {allow: [nodejs.org]}\n", ".factory/workflows/fast.yaml": runnableDefinition},
+		"acme/mobile": {
+			".factory/config.yaml":          "workflow: not-the-one\negress: {allow: [registry.npmjs.org, nodejs.org]}\n",
+			".factory/protected-paths.yaml": "paths:\n  - ios/Signing/**\n",
+		},
+	}
+	_, arg, err := chooseWorkflow(t.Context(), files, models, true, nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := arg.(workflow.InterpretInput)
+	s := got.Snapshot
+	if s.Error != "" || s.Workflow.Name != "fast" {
+		t.Fatalf("snapshot = %+v: the primary's definition runs, whatever a member's config selects", s)
+	}
+	if len(s.Members) != 2 || s.Members[0].Repo != "acme/app" || s.Members[0].BaseSHA != "sha-acme/app" ||
+		s.Members[1].Repo != "acme/mobile" || s.Members[1].BaseSHA != "sha-acme/mobile" {
+		t.Errorf("members = %+v", s.Members)
+	}
+	if !slices.Contains(s.Members[1].ProtectedPaths, "ios/Signing/**") || slices.Contains(s.ProtectedPaths, "ios/Signing/**") {
+		t.Errorf("protected paths: member %v, primary %v; each repository has its own", s.Members[1].ProtectedPaths, s.ProtectedPaths)
+	}
+	if want := []string{"nodejs.org", "registry.npmjs.org"}; !reflect.DeepEqual(got.Issue.EgressAllow, want) {
+		t.Errorf("egress = %v, want the project's and the member's hosts once: %v", got.Issue.EgressAllow, want)
+	}
+
+	// A deployment that lets projects add no hosts refuses a member's too.
+	files["acme/app"][".factory/config.yaml"] = "workflow: fast\n"
+	_, arg, _ = chooseWorkflow(t.Context(), files, models, false, nil, in)
+	if e := arg.(workflow.InterpretInput).Snapshot.Error; !strings.Contains(e, "egressProxy.projectAllow") {
+		t.Errorf("snapshot error = %q, want the egress refusal", e)
+	}
+
+	// A member's broken protected paths fail the run with the reason, not the start.
+	files["acme/mobile"][".factory/protected-paths.yaml"] = "paths: [\"[\"]\n"
+	_, arg, err = chooseWorkflow(t.Context(), files, models, true, nil, in)
+	if err != nil || !strings.Contains(arg.(workflow.InterpretInput).Snapshot.Error, "acme/mobile") {
+		t.Errorf("invalid member: %v, snapshot error %q", err, arg.(workflow.InterpretInput).Snapshot.Error)
+	}
+}
+
+// One repository is a run as it always was.
+func TestChooseWorkflowOfOneRepositoryHasNoMembers(t *testing.T) {
+	in := activities.IssueRunInput{IssueKey: "gc-1", Repo: "acme/app", BaseBranch: "main"}
+	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.StaticProviders{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
+	_, arg, err := chooseWorkflow(t.Context(), repoFiles{files: map[string]string{}}, models, false, nil, in)
+	if err != nil || arg.(workflow.InterpretInput).Snapshot.Members != nil {
+		t.Errorf("%v, members %+v", err, arg.(workflow.InterpretInput).Snapshot.Members)
 	}
 }

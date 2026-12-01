@@ -23,7 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import {
-  authTypeLabel, defaultBaseURL, lastDeliveryLabel, providerLabel, suggestKeyPrefix, webhookFailures, webhookState,
+  authTypeLabel, defaultBaseURL, lastDeliveryLabel, registeredHook, providerLabel, suggestKeyPrefix, webhookFailures, webhookState,
   type ConnectionAuthType, type ConnectionTestResult, type GitConnection, type GitProviderKind, type Repository,
   type WebhookResponse,
 } from "@/connections";
@@ -280,7 +280,7 @@ export function ConnectionsPage() {
   };
 
   const connList = connections.data ?? [];
-  const repoList = repositories.data ?? [];
+  const repoList = (repositories.data ?? []).map((r) => ({ ...r, webhook: registeredHook(r, connList) }));
   const existingRepoNames = new Set(repoList.map((r) => r.full_name.toLowerCase()));
   const selectableRemoteRepos = (remoteRepos.data ?? []).filter((r) => !existingRepoNames.has(r.full_name.toLowerCase()));
 

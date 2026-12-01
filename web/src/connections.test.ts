@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { authTypeLabel, defaultBaseURL, lastDeliveryLabel, providerLabel, suggestKeyPrefix, webhookFailures, webhookState } from "./connections";
+import { authTypeLabel, defaultBaseURL, lastDeliveryLabel, providerLabel, registeredHook, suggestKeyPrefix, webhookFailures, webhookState } from "./connections";
 
 test("provider labels and defaults cover GitHub, GitLab and Bitbucket", () => {
   expect(providerLabel("github")).toBe("GitHub");
@@ -59,4 +59,12 @@ test("webhookFailures counts the repositories that failed", () => {
   const r = (status: "registered" | "error") => ({ repository_id: "r", full_name: "a/b", status });
   expect(webhookFailures({ repositories: [r("registered"), r("error"), r("error")] })).toBe(2);
   expect(webhookFailures({ repositories: [] })).toBe(0);
+});
+
+test("a registered hook shows only while the repository is on a token connection", () => {
+  const hook = { status: "registered" as const, hook_id: "1", checked_at: "2026-11-29T15:36:16Z" };
+  const conns = [{ id: "pat", auth_type: "token" as const }, { id: "app", auth_type: "github_app" as const }];
+  expect(registeredHook({ connection_id: "pat", webhook: hook }, conns)).toEqual(hook);
+  expect(registeredHook({ connection_id: "app", webhook: hook }, conns)).toBeUndefined();
+  expect(registeredHook({ connection_id: "gone", webhook: hook }, conns)).toBeUndefined();
 });

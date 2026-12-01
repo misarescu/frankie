@@ -184,3 +184,16 @@ export function webhookState(
 export function webhookFailures(r: Pick<WebhookResponse, "repositories">): number {
   return r.repositories.filter((x) => x.status === "error").length;
 }
+
+/**
+ * The webhook Frankie registered on a repository, shown only while the
+ * repository is on a token connection: an App's deliveries come from the App,
+ * so a hook recorded before the repository moved to one is stale.
+ */
+export function registeredHook(
+  r: Pick<Repository, "connection_id" | "webhook">,
+  connections: Pick<GitConnection, "id" | "auth_type">[],
+): Repository["webhook"] {
+  const c = connections.find((x) => x.id === r.connection_id);
+  return c?.auth_type === "token" ? r.webhook : undefined;
+}

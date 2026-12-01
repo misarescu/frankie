@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { authTypeLabel, defaultBaseURL, providerLabel, suggestKeyPrefix, webhookFailures, webhookState } from "./connections";
+import { authTypeLabel, defaultBaseURL, lastDeliveryLabel, providerLabel, suggestKeyPrefix, webhookFailures, webhookState } from "./connections";
 
 test("provider labels and defaults cover GitHub, GitLab and Bitbucket", () => {
   expect(providerLabel("github")).toBe("GitHub");
@@ -24,11 +24,35 @@ const hook = { webhook_supported: true, webhook_secret_set: true, webhook_url: "
 
 test("webhookState says what a deployer needs to know about a connection", () => {
   expect(webhookState({ ...hook, webhook_supported: false })).toEqual({ label: "Not supported", tone: "neutral" });
-  expect(webhookState({ ...hook, auth_type: "github_app", webhook_automatic: false }).label).toBe("Set in the GitHub App");
+  expect(webhookState({ ...hook, auth_type: "github_app", webhook_automatic: false, webhook_secret_set: false }).label).toBe("Set in the GitHub App");
   expect(webhookState({ ...hook, webhook_url: undefined, webhook_automatic: false, webhook_secret_set: false })).toEqual({ label: "No public URL", tone: "warn" });
   expect(webhookState({ ...hook, webhook_url: undefined, webhook_automatic: false }).label).toBe("Secret set, no public URL");
-  expect(webhookState(hook)).toEqual({ label: "Automatic", tone: "ok" });
   expect(webhookState({ ...hook, webhook_secret_set: false })).toEqual({ label: "Pending", tone: "warn" });
+  expect(webhookState({ ...hook, webhook_automatic: false, webhook_secret_set: false })).toEqual({ label: "Manual", tone: "neutral" });
+});
+
+const now = new Date("2026-12-01T12:00:00Z");
+
+test("webhookState says whether deliveries arrive for a connection with a secret", () => {
+  const recent = "2026-12-01T11:57:00Z";
+  expect(webhookState({ ...hook, webhook_last_delivery_at: recent }, now))
+    .toEqual({ label: "Receiving · 3 min ago", tone: "ok", detail: "Registered by Frankie" });
+  expect(webhookState(hook, now)).toEqual({ label: "No deliveries in 7 days", tone: "warn", detail: "Registered by Frankie" });
+  const app = { ...hook, auth_type: "github_app", webhook_automatic: false } as const;
+  expect(webhookState({ ...app, webhook_last_delivery_at: recent }, now))
+    .toEqual({ label: "Receiving · 3 min ago", tone: "ok", detail: "Set in the GitHub App" });
+  expect(webhookState(app, now)).toEqual({ label: "No deliveries in 7 days", tone: "warn", detail: "Set in the GitHub App" });
+  expect(webhookState({ ...hook, webhook_automatic: false }, now).detail).toBeUndefined();
+});
+
+test("webhookState trusts a delivery that arrived over a missing public URL", () => {
+  const got = webhookState({ ...hook, webhook_url: undefined, webhook_automatic: false, webhook_last_delivery_at: "2026-12-01T11:57:00Z" }, now);
+  expect(got.tone).toBe("ok");
+  expect(got.label).toBe("Receiving · 3 min ago");
+});
+
+test("lastDeliveryLabel names the event, not a heartbeat", () => {
+  expect(lastDeliveryLabel("2026-12-01T11:55:00Z", now)).toBe("Last event 5 min ago");
 });
 
 test("webhookFailures counts the repositories that failed", () => {

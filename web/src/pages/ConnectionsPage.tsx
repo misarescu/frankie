@@ -23,7 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import {
-  authTypeLabel, defaultBaseURL, providerLabel, suggestKeyPrefix, webhookFailures, webhookState,
+  authTypeLabel, defaultBaseURL, lastDeliveryLabel, providerLabel, suggestKeyPrefix, webhookFailures, webhookState,
   type ConnectionAuthType, type ConnectionTestResult, type GitConnection, type GitProviderKind, type Repository,
   type WebhookResponse,
 } from "@/connections";
@@ -371,6 +371,7 @@ export function ConnectionsPage() {
                         <TableCell className="mono text-xs">{c.repository_count}</TableCell>
                         <TableCell>
                           <Badge tone={hooks.tone}>{hooks.label}</Badge>
+                          {hooks.detail && <div className="mt-1 text-xs text-muted-fg">{hooks.detail}</div>}
                           {(canRegister || c.webhook_supported) && (
                             <div className="mt-1.5 flex flex-wrap gap-1.5">
                               {canRegister && (
@@ -475,7 +476,13 @@ export function ConnectionsPage() {
                             {r.webhook.message && <div className="mt-1 max-w-xs break-words text-bad">{r.webhook.message}</div>}
                             <div className="mt-0.5 text-muted-fg">{new Date(r.webhook.checked_at).toLocaleString()}</div>
                           </div>
-                        ) : "—"}
+                        ) : null}
+                        {r.webhook_last_delivery_at ? (
+                          <div className={r.webhook ? "mt-1 text-muted-fg" : "text-ok"} data-testid="repo-last-delivery"
+                            title={new Date(r.webhook_last_delivery_at).toLocaleString()}>
+                            {lastDeliveryLabel(r.webhook_last_delivery_at)}
+                          </div>
+                        ) : !r.webhook ? "—" : null}
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1.5">

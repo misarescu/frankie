@@ -1,5 +1,7 @@
 // Git host connections and repositories managed in Settings > Git connections (M11).
 
+import { ago } from "./format";
+
 export type GitProviderKind = "github" | "gitlab" | "bitbucket";
 export type ConnectionAuthType = "token" | "github_app";
 
@@ -35,6 +37,12 @@ export type GitConnection = {
   webhook_url?: string;
   /** Frankie registers the hooks itself, on start and hourly. */
   webhook_automatic: boolean;
+  /**
+   * When the receiver last accepted a delivery that reported something Frankie
+   * uses (a ping or an ignored event is not recorded). Absent: none in the 7
+   * days the receiver keeps them.
+   */
+  webhook_last_delivery_at?: string;
 };
 
 export type Repository = {
@@ -54,6 +62,8 @@ export type Repository = {
   warnings?: string[];
   /** The last result of registering this repository's webhook; absent if none was tried. */
   webhook?: RepositoryWebhook;
+  /** The same for this repository, from deliveries recorded since this was added. */
+  webhook_last_delivery_at?: string;
   created_at: string;
   updated_at: string;
 };
@@ -135,17 +145,39 @@ export type WebhookResponse = {
   register_error?: string;
 };
 
-export type WebhookState = { label: string; tone: "neutral" | "ok" | "warn" };
+export type WebhookState = { label: string; tone: "neutral" | "ok" | "warn"; detail?: string };
 
-/** What Settings says about a connection's webhooks. */
+/** The days the receiver keeps deliveries (D155): a connection with none has had none this long. */
+export const WEBHOOK_DELIVERY_DAYS = 7;
+
+/** "Last event 3 min ago": when the receiver last accepted a delivery. */
+export function lastDeliveryLabel(iso: string, now: Date = new Date()): string {
+  return `Last event ${ago(iso, now)}`;
+}
+
+/**
+ * What Settings says about a connection's webhooks. A connection with a secret
+ * set says whether deliveries arrive: that is what shows a webhook that was
+ * never set up, or stopped, in the App or at the provider.
+ */
 export function webhookState(
-  c: Pick<GitConnection, "webhook_supported" | "webhook_secret_set" | "webhook_url" | "webhook_automatic" | "auth_type">,
+  c: Pick<GitConnection, "webhook_supported" | "webhook_secret_set" | "webhook_url" | "webhook_automatic" | "auth_type"> &
+    Partial<Pick<GitConnection, "webhook_last_delivery_at">>,
+  now: Date = new Date(),
 ): WebhookState {
   if (!c.webhook_supported) return { label: "Not supported", tone: "neutral" };
-  if (c.auth_type === "github_app") return { label: "Set in the GitHub App", tone: "neutral" };
-  if (!c.webhook_url) return { label: c.webhook_secret_set ? "Secret set, no public URL" : "No public URL", tone: "warn" };
-  if (c.webhook_automatic) return { label: c.webhook_secret_set ? "Automatic" : "Pending", tone: c.webhook_secret_set ? "ok" : "warn" };
-  return { label: "Manual", tone: "neutral" };
+  const app = c.auth_type === "github_app";
+  const detail = app ? "Set in the GitHub App" : c.webhook_automatic ? "Registered by Frankie" : undefined;
+  // A delivery that arrived beats what is configured: it shows the hook works.
+  if (c.webhook_secret_set && c.webhook_last_delivery_at) {
+    return { label: `Receiving · ${ago(c.webhook_last_delivery_at, now)}`, tone: "ok", detail };
+  }
+  if (app && !c.webhook_secret_set) return { label: "Set in the GitHub App", tone: "neutral" };
+  if (!app && !c.webhook_url) return { label: c.webhook_secret_set ? "Secret set, no public URL" : "No public URL", tone: "warn" };
+  if (!app && !c.webhook_secret_set) {
+    return c.webhook_automatic ? { label: "Pending", tone: "warn" } : { label: "Manual", tone: "neutral" };
+  }
+  return { label: `No deliveries in ${WEBHOOK_DELIVERY_DAYS} days`, tone: "warn", detail };
 }
 
 /** How many repositories of a register answer failed. */

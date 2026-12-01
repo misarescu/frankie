@@ -43,3 +43,19 @@ SELECT * FROM repository_webhooks;
 
 -- name: ListConnectionRepositories :many
 SELECT * FROM repositories WHERE connection_id = $1 ORDER BY full_name;
+
+-- name: SetWebhookDeliveryRepo :exec
+UPDATE webhook_deliveries SET repo = $3 WHERE provider = $1 AND delivery_id = $2;
+
+-- name: LastWebhookDeliveryPerConnection :many
+-- When each connection last had a delivery accepted that reported something
+-- Frankie uses (ping and ignored events are not recorded). Deliveries are kept
+-- 7 days, so a connection with none in the window has no row.
+SELECT connection_id, max(received_at)::timestamptz AS last_at
+FROM webhook_deliveries GROUP BY connection_id;
+
+-- name: LastWebhookDeliveryPerRepository :many
+SELECT r.id AS repository_id, max(d.received_at)::timestamptz AS last_at
+FROM webhook_deliveries d
+JOIN repositories r ON r.connection_id = d.connection_id AND lower(r.full_name) = lower(d.repo)
+GROUP BY r.id;

@@ -9,12 +9,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/misarescu/frankie/internal/connectors/router"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/secrets"
+	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/store/storetest"
 )
 
@@ -199,5 +201,71 @@ func TestConnectionsAndRepositoriesAPI(t *testing.T) {
 	}
 	if status, body := doReq(adminTok, http.MethodDelete, "/api/connections/"+createdConn.ID.String(), ""); status != http.StatusNoContent {
 		t.Fatalf("DELETE /api/connections = %d: %s", status, body)
+	}
+}
+
+// A connection and a repository tell when a delivery was last accepted (D155).
+func TestConnectionsShowLastWebhookDelivery(t *testing.T) {
+	st := storetest.New(t)
+	_, tok := createUserWithToken(t, st, "admin", "secret-pass-1", domain.RoleAdmin)
+	mux := http.NewServeMux()
+	(&Server{Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}).Register(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	conn, err := st.CreateGitConnection(t.Context(), store.NewGitConnection{Name: "App", Provider: domain.GitProviderGitHub,
+		AuthType: domain.AuthTypeToken, EncryptedCredential: []byte("enc")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"acme/hit", "acme/quiet"} {
+		if _, err := st.CreateRepositoryWithProject(t.Context(), store.NewRepository{ConnectionID: conn.ID, FullName: name,
+			ProjectName: name, ProjectKeyPrefix: "wh" + string(rune('a'+i))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	get := func(path string, into any) {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+path, nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		if err := json.Unmarshal(b, into); err != nil {
+			t.Fatalf("%s: %d %s", path, resp.StatusCode, b)
+		}
+	}
+	var cs []struct {
+		Last *time.Time `json:"webhook_last_delivery_at"`
+	}
+	get("/api/connections", &cs)
+	if len(cs) != 1 || cs[0].Last != nil {
+		t.Fatalf("before a delivery = %+v; want no timestamp", cs)
+	}
+
+	if _, err := st.RecordWebhookDelivery(t.Context(), store.WebhookDelivery{ConnectionID: conn.ID, Provider: domain.GitProviderGitHub,
+		DeliveryID: "d1", Hints: []domain.ProviderHint{{Repo: "acme/hit", Kind: domain.HintIssue, Number: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	get("/api/connections", &cs)
+	if len(cs) != 1 || cs[0].Last == nil || time.Since(*cs[0].Last) > time.Minute {
+		t.Errorf("connection after a delivery = %+v; want a recent timestamp", cs)
+	}
+	var rs []struct {
+		FullName string     `json:"full_name"`
+		Last     *time.Time `json:"webhook_last_delivery_at"`
+	}
+	get("/api/repositories", &rs)
+	if len(rs) != 2 {
+		t.Fatalf("repositories = %+v", rs)
+	}
+	for _, r := range rs {
+		if (r.FullName == "acme/hit") != (r.Last != nil) {
+			t.Errorf("repository %s last delivery = %v", r.FullName, r.Last)
+		}
 	}
 }

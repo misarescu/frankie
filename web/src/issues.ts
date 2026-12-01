@@ -3,6 +3,7 @@
 
 import type { GitProviderKind } from "./connections";
 import type { LiveRunRef } from "./live";
+import type { ProjectRepo } from "./project-repos";
 import type { SpecEditLog, SpecEditState } from "./spec-edit";
 
 export type Project = {
@@ -12,6 +13,8 @@ export type Project = {
   provider?: GitProviderKind;
   repository?: string;
   base_branch?: string;
+  // Every linked repository in the project's order; the primary is also in repository (D172).
+  repositories: ProjectRepo[];
 };
 
 export type IssueSummary = {

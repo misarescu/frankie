@@ -254,6 +254,7 @@ type ProjectRepository struct {
 	RepositoryID uuid.UUID
 	IsPrimary    bool
 	CreatedAt    time.Time
+	Position     int32
 }
 
 type ProjectSettingChange struct {

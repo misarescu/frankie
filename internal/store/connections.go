@@ -64,7 +64,7 @@ type UpdateGitConnectionParams struct {
 	CredentialHint      string
 }
 
-// RepositoryDetail combines a repository with its connection and primary project.
+// RepositoryDetail combines a repository with its connection and the project it is linked to, if any.
 type RepositoryDetail struct {
 	domain.Repository
 	ConnectionName     string
@@ -72,6 +72,8 @@ type RepositoryDetail struct {
 	ProjectID          *uuid.UUID
 	ProjectName        string
 	ProjectKeyPrefix   string
+	// ProjectPrimary is whether the repository is its project's primary one.
+	ProjectPrimary bool
 }
 
 // NewRepository is the input to CreateRepositoryWithProject.
@@ -82,6 +84,10 @@ type NewRepository struct {
 	BaseBranch       string
 	ProjectName      string
 	ProjectKeyPrefix string
+	// By is who registers it. With a project that has a repository already, the
+	// new one joins it as a non-primary one and the change is recorded under this
+	// name (D172).
+	By string
 }
 
 // UpdateRepositoryParams updates mutable fields on a repository.
@@ -92,7 +98,7 @@ type UpdateRepositoryParams struct {
 	BaseBranch   string
 }
 
-// ActiveProjectRepo describes a project's primary repository and its provider.
+// ActiveProjectRepo describes a repository linked to a project and its provider.
 type ActiveProjectRepo struct {
 	ProjectID        uuid.UUID
 	ProjectName      string
@@ -102,7 +108,11 @@ type ActiveProjectRepo struct {
 	FullName         string
 	CloneURL         string
 	BaseBranch       string
-	Provider         domain.GitProviderKind
+	// Primary is whether it is the project's primary repository.
+	Primary bool
+	// Position is its place in the project's declared order (D172).
+	Position int
+	Provider domain.GitProviderKind
 }
 
 // HelmRepoSeed describes a legacy Helm repository entry to seed once on upgrade.
@@ -371,12 +381,18 @@ func (s *Store) CreateRepositoryWithProject(ctx context.Context, in NewRepositor
 		if err != nil {
 			return mapErr("create repository", err)
 		}
-		if err := q.LinkProjectRepository(ctx, db.LinkProjectRepositoryParams{
-			ProjectID:    proj.ID,
-			RepositoryID: repo.ID,
-			IsPrimary:    true,
-		}); err != nil {
-			return mapErr("link project repository", err)
+		if err := appendRepository(ctx, q, proj.ID, repo.ID, fullName); err != nil {
+			return err
+		}
+		linked, err := q.ListProjectRepositories(ctx, proj.ID)
+		if err != nil {
+			return mapErr("list project repositories", err)
+		}
+		primary := len(linked) == 1
+		if !primary && strings.TrimSpace(in.By) != "" {
+			if err := recordChange(ctx, q, proj.ID, SettingRepositoryLinked, "", fullName, in.By); err != nil {
+				return err
+			}
 		}
 		pid := proj.ID
 		detail = RepositoryDetail{
@@ -386,6 +402,7 @@ func (s *Store) CreateRepositoryWithProject(ctx context.Context, in NewRepositor
 			ProjectID:          &pid,
 			ProjectName:        proj.Name,
 			ProjectKeyPrefix:   proj.KeyPrefix,
+			ProjectPrimary:     primary,
 		}
 		return nil
 	})
@@ -433,6 +450,7 @@ func (s *Store) ListRepositories(ctx context.Context) ([]RepositoryDetail, error
 			ProjectID:          r.ProjectID,
 			ProjectName:        deref(r.ProjectName),
 			ProjectKeyPrefix:   deref(r.ProjectKeyPrefix),
+			ProjectPrimary:     r.ProjectPrimary != nil && *r.ProjectPrimary,
 		}
 	}
 	return out, nil
@@ -496,7 +514,9 @@ func (s *Store) UpdateRepository(ctx context.Context, in UpdateRepositoryParams)
 	return detail, err
 }
 
-// DeleteRepository removes a repository and unlinks it from projects. Any
+// DeleteRepository removes a repository and unlinks it from projects. A
+// project's primary repository stays while the project has others (unlink them
+// first, ErrPrimaryRepository). Any
 // project that has no remaining repositories, issues, or releases is cleaned up;
 // projects with historical data remain intact.
 func (s *Store) DeleteRepository(ctx context.Context, id uuid.UUID) error {
@@ -504,6 +524,19 @@ func (s *Store) DeleteRepository(ctx context.Context, id uuid.UUID) error {
 		projIDs, err := q.ListProjectIDsByRepository(ctx, id)
 		if err != nil {
 			return mapErr("list repository projects", err)
+		}
+		for _, pid := range projIDs {
+			link, err := q.GetProjectRepositoryLink(ctx, db.GetProjectRepositoryLinkParams{ProjectID: pid, RepositoryID: id})
+			if err != nil {
+				return mapErr("get repository link", err)
+			}
+			n, err := q.CountProjectRepositories(ctx, pid)
+			if err != nil {
+				return mapErr("count project repositories", err)
+			}
+			if link.IsPrimary && n > 1 {
+				return fmt.Errorf("store: delete repository: %w", ErrPrimaryRepository)
+			}
 		}
 		if err := q.UnlinkRepository(ctx, id); err != nil {
 			return mapErr("unlink repository", err)
@@ -541,11 +574,13 @@ func (s *Store) DeleteRepository(ctx context.Context, id uuid.UUID) error {
 	})
 }
 
-// ListActiveProjectRepos returns every project that has a primary repository.
-func (s *Store) ListActiveProjectRepos(ctx context.Context) ([]ActiveProjectRepo, error) {
-	rows, err := s.q.ListActiveProjectRepositories(ctx)
+// ListPrimaryProjectRepos returns the primary repository of every project that
+// has one. A project's issues come from it and its .factory/ lives in it (D172),
+// so intake and flag cleanup read these and no other linked repository.
+func (s *Store) ListPrimaryProjectRepos(ctx context.Context) ([]ActiveProjectRepo, error) {
+	rows, err := s.q.ListPrimaryProjectRepositories(ctx)
 	if err != nil {
-		return nil, mapErr("list active project repositories", err)
+		return nil, mapErr("list primary project repositories", err)
 	}
 	out := make([]ActiveProjectRepo, len(rows))
 	for i, r := range rows {
@@ -558,6 +593,34 @@ func (s *Store) ListActiveProjectRepos(ctx context.Context) ([]ActiveProjectRepo
 			FullName:         r.FullName,
 			CloneURL:         r.CloneUrl,
 			BaseBranch:       r.BaseBranch,
+			Primary:          true,
+			Provider:         domain.GitProviderKind(r.ConnectionProvider),
+		}
+	}
+	return out, nil
+}
+
+// ListLinkedProjectRepos returns every repository linked to a project, the
+// primary and the others, each project's in its declared order. A change
+// request can open in any of them, so the preview checks read these (D172).
+func (s *Store) ListLinkedProjectRepos(ctx context.Context) ([]ActiveProjectRepo, error) {
+	rows, err := s.q.ListLinkedProjectRepositories(ctx)
+	if err != nil {
+		return nil, mapErr("list linked project repositories", err)
+	}
+	out := make([]ActiveProjectRepo, len(rows))
+	for i, r := range rows {
+		out[i] = ActiveProjectRepo{
+			ProjectID:        r.ProjectID,
+			ProjectName:      r.ProjectName,
+			ProjectKeyPrefix: r.ProjectKeyPrefix,
+			RepositoryID:     r.RepositoryID,
+			ConnectionID:     r.ConnectionID,
+			FullName:         r.FullName,
+			CloneURL:         r.CloneUrl,
+			BaseBranch:       r.BaseBranch,
+			Primary:          r.IsPrimary,
+			Position:         int(r.Position),
 			Provider:         domain.GitProviderKind(r.ConnectionProvider),
 		}
 	}
@@ -583,6 +646,7 @@ func (s *Store) GetPrimaryRepoForProject(ctx context.Context, projectID uuid.UUI
 		FullName:         row.FullName,
 		CloneURL:         row.CloneUrl,
 		BaseBranch:       row.BaseBranch,
+		Primary:          true,
 		Provider:         domain.GitProviderKind(row.ConnectionProvider),
 	}, nil
 }

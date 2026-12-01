@@ -93,7 +93,7 @@ func (a *Activities) PrepareRelease(ctx context.Context, req PrepareReleaseReque
 	if req.Repo == "" || req.SHA == "" {
 		return ReleasePlan{}, temporal.NewNonRetryableApplicationError("prepare release: repo and commit are required", "input", nil)
 	}
-	project, err := a.Store.GetProjectByName(ctx, req.Repo)
+	project, err := a.Store.ProjectForRepo(ctx, req.Repo)
 	if errors.Is(err, store.ErrNotFound) {
 		return ReleasePlan{Skip: req.Repo + " is not a project"}, nil
 	}

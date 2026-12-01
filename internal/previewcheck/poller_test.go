@@ -33,16 +33,19 @@ type fakeProvider struct {
 	open   []domain.OpenChangeRequest
 	err    error
 	listed int
+	// configFrom is the repository each read of the configuration asked for.
+	configFrom []string
 }
 
 func (p *fakeProvider) ResolveRef(context.Context, string, string) (string, error) {
 	return head(1), nil
 }
 
-func (p *fakeProvider) FileAt(_ context.Context, _, path, _ string) ([]byte, bool, error) {
+func (p *fakeProvider) FileAt(_ context.Context, repo, path, _ string) ([]byte, bool, error) {
 	if path != config.ProjectConfigPath {
 		return nil, false, nil
 	}
+	p.configFrom = append(p.configFrom, repo)
 	return []byte(p.config), p.config != "", nil
 }
 
@@ -162,6 +165,23 @@ func TestPollStartsACheckOfAnOutsideChangeRequest(t *testing.T) {
 		in.ChangeRequestURL != "https://github.com/acme/app/pull/7" || in.Mode != config.PreviewChecksAuto ||
 		in.Stage.Name != "preview" || in.Stage.URLFor(7) != "http://previews.example/pr-7" || in.Stage.Verify != config.VerifyE2ESuite {
 		t.Errorf("started %+v", in)
+	}
+}
+
+// D172: a change request in a linked repository that is not the primary is
+// checked with the project's configuration, which lives in the primary.
+func TestPollReadsTheConfigurationOfAMemberFromThePrimary(t *testing.T) {
+	f := newFixture(t, previewConfig, cr(3, head(3)))
+	f.p.ListRepos = func(context.Context) ([]Repo, error) {
+		return []Repo{{Name: "acme/mobile", BaseBranch: "develop", Provider: domain.GitProviderGitHub, ConfigRepo: repoName, ConfigBranch: "main"}}, nil
+	}
+	f.prov.open = []domain.OpenChangeRequest{{Number: 3, URL: "https://github.com/acme/mobile/pull/3", Title: "change 3", Branch: "feature/3", BaseBranch: "develop", HeadSHA: head(3)}}
+	f.poll()
+	if len(f.starter.started) != 1 || f.starter.started[0].Repo != "acme/mobile" || f.starter.started[0].BaseBranch != "develop" {
+		t.Fatalf("started %+v, want the check of acme/mobile#3 on develop", f.starter.started)
+	}
+	if len(f.prov.configFrom) == 0 || f.prov.configFrom[0] != repoName {
+		t.Errorf("the configuration was read from %v, want the primary %s", f.prov.configFrom, repoName)
 	}
 }
 

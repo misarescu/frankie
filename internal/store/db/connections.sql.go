@@ -279,6 +279,73 @@ func (q *Queries) GetPrimaryRepositoryForProject(ctx context.Context, projectID 
 	return i, err
 }
 
+const getProjectForRepository = `-- name: GetProjectForRepository :one
+SELECT p.id, p.name, p.created_at, p.updated_at, p.key_prefix, p.next_issue_number, p.spec_approval, p.flags_enabled, p.flag_cleanup_days
+FROM project_repositories pr
+JOIN repositories r ON r.id = pr.repository_id
+JOIN projects p ON p.id = pr.project_id
+WHERE lower(r.full_name) = lower($1)
+LIMIT 1
+`
+
+// The project that has a repository linked, however it is linked (case-insensitive).
+func (q *Queries) GetProjectForRepository(ctx context.Context, lower string) (Project, error) {
+	row := q.db.QueryRow(ctx, getProjectForRepository, lower)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.KeyPrefix,
+		&i.NextIssueNumber,
+		&i.SpecApproval,
+		&i.FlagsEnabled,
+		&i.FlagCleanupDays,
+	)
+	return i, err
+}
+
+const getProjectRepositoryLink = `-- name: GetProjectRepositoryLink :one
+SELECT project_id, repository_id, is_primary, created_at, position FROM project_repositories WHERE project_id = $1 AND repository_id = $2
+`
+
+type GetProjectRepositoryLinkParams struct {
+	ProjectID    uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+func (q *Queries) GetProjectRepositoryLink(ctx context.Context, arg GetProjectRepositoryLinkParams) (ProjectRepository, error) {
+	row := q.db.QueryRow(ctx, getProjectRepositoryLink, arg.ProjectID, arg.RepositoryID)
+	var i ProjectRepository
+	err := row.Scan(
+		&i.ProjectID,
+		&i.RepositoryID,
+		&i.IsPrimary,
+		&i.CreatedAt,
+		&i.Position,
+	)
+	return i, err
+}
+
+const getProjectRepositoryLinkByRepository = `-- name: GetProjectRepositoryLinkByRepository :one
+SELECT project_id, repository_id, is_primary, created_at, position FROM project_repositories WHERE repository_id = $1 LIMIT 1
+`
+
+// A repository belongs to one project.
+func (q *Queries) GetProjectRepositoryLinkByRepository(ctx context.Context, repositoryID uuid.UUID) (ProjectRepository, error) {
+	row := q.db.QueryRow(ctx, getProjectRepositoryLinkByRepository, repositoryID)
+	var i ProjectRepository
+	err := row.Scan(
+		&i.ProjectID,
+		&i.RepositoryID,
+		&i.IsPrimary,
+		&i.CreatedAt,
+		&i.Position,
+	)
+	return i, err
+}
+
 const getRepository = `-- name: GetRepository :one
 SELECT id, connection_id, full_name, clone_url, base_branch, created_at, updated_at FROM repositories WHERE id = $1
 `
@@ -329,8 +396,8 @@ func (q *Queries) HasBootstrapMarker(ctx context.Context, key string) (bool, err
 }
 
 const linkProjectRepository = `-- name: LinkProjectRepository :exec
-INSERT INTO project_repositories (project_id, repository_id, is_primary)
-VALUES ($1, $2, $3)
+INSERT INTO project_repositories (project_id, repository_id, is_primary, position)
+VALUES ($1, $2, $3, $4)
 ON CONFLICT (project_id, repository_id) DO NOTHING
 `
 
@@ -338,72 +405,17 @@ type LinkProjectRepositoryParams struct {
 	ProjectID    uuid.UUID
 	RepositoryID uuid.UUID
 	IsPrimary    bool
+	Position     int32
 }
 
 func (q *Queries) LinkProjectRepository(ctx context.Context, arg LinkProjectRepositoryParams) error {
-	_, err := q.db.Exec(ctx, linkProjectRepository, arg.ProjectID, arg.RepositoryID, arg.IsPrimary)
+	_, err := q.db.Exec(ctx, linkProjectRepository,
+		arg.ProjectID,
+		arg.RepositoryID,
+		arg.IsPrimary,
+		arg.Position,
+	)
 	return err
-}
-
-const listActiveProjectRepositories = `-- name: ListActiveProjectRepositories :many
-SELECT
-  p.id AS project_id,
-  p.name AS project_name,
-  p.key_prefix AS project_key_prefix,
-  r.id AS repository_id,
-  r.connection_id,
-  r.full_name,
-  r.clone_url,
-  r.base_branch,
-  c.provider AS connection_provider
-FROM project_repositories pr
-JOIN projects p ON p.id = pr.project_id
-JOIN repositories r ON r.id = pr.repository_id
-JOIN git_connections c ON c.id = r.connection_id
-WHERE pr.is_primary = true
-ORDER BY p.name ASC
-`
-
-type ListActiveProjectRepositoriesRow struct {
-	ProjectID          uuid.UUID
-	ProjectName        string
-	ProjectKeyPrefix   string
-	RepositoryID       uuid.UUID
-	ConnectionID       uuid.UUID
-	FullName           string
-	CloneUrl           string
-	BaseBranch         string
-	ConnectionProvider string
-}
-
-func (q *Queries) ListActiveProjectRepositories(ctx context.Context) ([]ListActiveProjectRepositoriesRow, error) {
-	rows, err := q.db.Query(ctx, listActiveProjectRepositories)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListActiveProjectRepositoriesRow
-	for rows.Next() {
-		var i ListActiveProjectRepositoriesRow
-		if err := rows.Scan(
-			&i.ProjectID,
-			&i.ProjectName,
-			&i.ProjectKeyPrefix,
-			&i.RepositoryID,
-			&i.ConnectionID,
-			&i.FullName,
-			&i.CloneUrl,
-			&i.BaseBranch,
-			&i.ConnectionProvider,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listGitConnections = `-- name: ListGitConnections :many
@@ -472,6 +484,137 @@ func (q *Queries) ListGitConnections(ctx context.Context) ([]ListGitConnectionsR
 	return items, nil
 }
 
+const listLinkedProjectRepositories = `-- name: ListLinkedProjectRepositories :many
+SELECT
+  p.id AS project_id,
+  p.name AS project_name,
+  p.key_prefix AS project_key_prefix,
+  r.id AS repository_id,
+  r.connection_id,
+  r.full_name,
+  r.clone_url,
+  r.base_branch,
+  pr.is_primary,
+  pr.position,
+  c.provider AS connection_provider
+FROM project_repositories pr
+JOIN projects p ON p.id = pr.project_id
+JOIN repositories r ON r.id = pr.repository_id
+JOIN git_connections c ON c.id = r.connection_id
+ORDER BY p.name ASC, pr.position ASC, pr.is_primary DESC, r.full_name ASC
+`
+
+type ListLinkedProjectRepositoriesRow struct {
+	ProjectID          uuid.UUID
+	ProjectName        string
+	ProjectKeyPrefix   string
+	RepositoryID       uuid.UUID
+	ConnectionID       uuid.UUID
+	FullName           string
+	CloneUrl           string
+	BaseBranch         string
+	IsPrimary          bool
+	Position           int32
+	ConnectionProvider string
+}
+
+// Every repository linked to any project, in each project's order, with whether
+// it is the primary (the preview checks poll them all, D172).
+func (q *Queries) ListLinkedProjectRepositories(ctx context.Context) ([]ListLinkedProjectRepositoriesRow, error) {
+	rows, err := q.db.Query(ctx, listLinkedProjectRepositories)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLinkedProjectRepositoriesRow
+	for rows.Next() {
+		var i ListLinkedProjectRepositoriesRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.ProjectKeyPrefix,
+			&i.RepositoryID,
+			&i.ConnectionID,
+			&i.FullName,
+			&i.CloneUrl,
+			&i.BaseBranch,
+			&i.IsPrimary,
+			&i.Position,
+			&i.ConnectionProvider,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPrimaryProjectRepositories = `-- name: ListPrimaryProjectRepositories :many
+SELECT
+  p.id AS project_id,
+  p.name AS project_name,
+  p.key_prefix AS project_key_prefix,
+  r.id AS repository_id,
+  r.connection_id,
+  r.full_name,
+  r.clone_url,
+  r.base_branch,
+  c.provider AS connection_provider
+FROM project_repositories pr
+JOIN projects p ON p.id = pr.project_id
+JOIN repositories r ON r.id = pr.repository_id
+JOIN git_connections c ON c.id = r.connection_id
+WHERE pr.is_primary = true
+ORDER BY p.name ASC
+`
+
+type ListPrimaryProjectRepositoriesRow struct {
+	ProjectID          uuid.UUID
+	ProjectName        string
+	ProjectKeyPrefix   string
+	RepositoryID       uuid.UUID
+	ConnectionID       uuid.UUID
+	FullName           string
+	CloneUrl           string
+	BaseBranch         string
+	ConnectionProvider string
+}
+
+// Each project's primary repository: where its issues come from (intake, flag
+// cleanup) and its .factory/ lives (D172).
+func (q *Queries) ListPrimaryProjectRepositories(ctx context.Context) ([]ListPrimaryProjectRepositoriesRow, error) {
+	rows, err := q.db.Query(ctx, listPrimaryProjectRepositories)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPrimaryProjectRepositoriesRow
+	for rows.Next() {
+		var i ListPrimaryProjectRepositoriesRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.ProjectKeyPrefix,
+			&i.RepositoryID,
+			&i.ConnectionID,
+			&i.FullName,
+			&i.CloneUrl,
+			&i.BaseBranch,
+			&i.ConnectionProvider,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectIDsByRepository = `-- name: ListProjectIDsByRepository :many
 SELECT project_id FROM project_repositories WHERE repository_id = $1
 `
@@ -496,6 +639,67 @@ func (q *Queries) ListProjectIDsByRepository(ctx context.Context, repositoryID u
 	return items, nil
 }
 
+const listProjectRepositories = `-- name: ListProjectRepositories :many
+SELECT
+  r.id AS repository_id,
+  r.connection_id,
+  r.full_name,
+  r.clone_url,
+  r.base_branch,
+  pr.is_primary,
+  pr.position,
+  c.provider AS connection_provider,
+  c.name AS connection_name
+FROM project_repositories pr
+JOIN repositories r ON r.id = pr.repository_id
+JOIN git_connections c ON c.id = r.connection_id
+WHERE pr.project_id = $1
+ORDER BY pr.position ASC, pr.is_primary DESC, r.full_name ASC
+`
+
+type ListProjectRepositoriesRow struct {
+	RepositoryID       uuid.UUID
+	ConnectionID       uuid.UUID
+	FullName           string
+	CloneUrl           string
+	BaseBranch         string
+	IsPrimary          bool
+	Position           int32
+	ConnectionProvider string
+	ConnectionName     string
+}
+
+// A project's linked repositories in their declared order (D172).
+func (q *Queries) ListProjectRepositories(ctx context.Context, projectID uuid.UUID) ([]ListProjectRepositoriesRow, error) {
+	rows, err := q.db.Query(ctx, listProjectRepositories, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProjectRepositoriesRow
+	for rows.Next() {
+		var i ListProjectRepositoriesRow
+		if err := rows.Scan(
+			&i.RepositoryID,
+			&i.ConnectionID,
+			&i.FullName,
+			&i.CloneUrl,
+			&i.BaseBranch,
+			&i.IsPrimary,
+			&i.Position,
+			&i.ConnectionProvider,
+			&i.ConnectionName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRepositoriesWithDetails = `-- name: ListRepositoriesWithDetails :many
 SELECT
   r.id,
@@ -509,10 +713,11 @@ SELECT
   c.provider AS connection_provider,
   p.id AS project_id,
   p.name AS project_name,
-  p.key_prefix AS project_key_prefix
+  p.key_prefix AS project_key_prefix,
+  pr.is_primary AS project_primary
 FROM repositories r
 JOIN git_connections c ON c.id = r.connection_id
-LEFT JOIN project_repositories pr ON pr.repository_id = r.id AND pr.is_primary = true
+LEFT JOIN project_repositories pr ON pr.repository_id = r.id
 LEFT JOIN projects p ON p.id = pr.project_id
 ORDER BY r.full_name ASC
 `
@@ -530,6 +735,7 @@ type ListRepositoriesWithDetailsRow struct {
 	ProjectID          *uuid.UUID
 	ProjectName        *string
 	ProjectKeyPrefix   *string
+	ProjectPrimary     *bool
 }
 
 func (q *Queries) ListRepositoriesWithDetails(ctx context.Context) ([]ListRepositoriesWithDetailsRow, error) {
@@ -554,6 +760,7 @@ func (q *Queries) ListRepositoriesWithDetails(ctx context.Context) ([]ListReposi
 			&i.ProjectID,
 			&i.ProjectName,
 			&i.ProjectKeyPrefix,
+			&i.ProjectPrimary,
 		); err != nil {
 			return nil, err
 		}
@@ -573,6 +780,53 @@ ON CONFLICT (key) DO NOTHING
 func (q *Queries) MarkBootstrapApplied(ctx context.Context, key string) error {
 	_, err := q.db.Exec(ctx, markBootstrapApplied, key)
 	return err
+}
+
+const nextProjectRepositoryPosition = `-- name: NextProjectRepositoryPosition :one
+SELECT (COALESCE(max(position), -1) + 1)::integer FROM project_repositories WHERE project_id = $1
+`
+
+// The position after the project's last repository.
+func (q *Queries) NextProjectRepositoryPosition(ctx context.Context, projectID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, nextProjectRepositoryPosition, projectID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const setProjectRepositoryPosition = `-- name: SetProjectRepositoryPosition :execrows
+UPDATE project_repositories SET position = $3 WHERE project_id = $1 AND repository_id = $2
+`
+
+type SetProjectRepositoryPositionParams struct {
+	ProjectID    uuid.UUID
+	RepositoryID uuid.UUID
+	Position     int32
+}
+
+func (q *Queries) SetProjectRepositoryPosition(ctx context.Context, arg SetProjectRepositoryPositionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setProjectRepositoryPosition, arg.ProjectID, arg.RepositoryID, arg.Position)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const unlinkProjectRepository = `-- name: UnlinkProjectRepository :execrows
+DELETE FROM project_repositories WHERE project_id = $1 AND repository_id = $2
+`
+
+type UnlinkProjectRepositoryParams struct {
+	ProjectID    uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+func (q *Queries) UnlinkProjectRepository(ctx context.Context, arg UnlinkProjectRepositoryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unlinkProjectRepository, arg.ProjectID, arg.RepositoryID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const unlinkRepository = `-- name: UnlinkRepository :exec

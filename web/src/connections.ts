@@ -48,6 +48,8 @@ export type Repository = {
   project_id?: string;
   project_name?: string;
   project_key_prefix?: string;
+  /** Whether it is its project's primary repository (D172). */
+  project_primary?: boolean;
   capabilities: ProviderCapabilities;
   warnings?: string[];
   /** The last result of registering this repository's webhook; absent if none was tried. */

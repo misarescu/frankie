@@ -304,13 +304,23 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	pc := &previewcheck.Poller{Store: st, Source: prov, Files: prov, Drivers: acts.Drivers, Starter: previewCheckStarter{c: c},
 		Interval: max(cfg.PollInterval, 30*time.Second), Log: log.With("component", "previewcheck"),
 		ListRepos: func(ctx context.Context) ([]previewcheck.Repo, error) {
-			active, err := st.ListActiveProjectRepos(ctx)
+			linked, err := st.ListLinkedProjectRepos(ctx)
 			if err != nil {
 				return nil, err
 			}
-			out := make([]previewcheck.Repo, 0, len(active))
-			for _, a := range active {
-				out = append(out, previewcheck.Repo{Name: a.FullName, BaseBranch: a.BaseBranch, Provider: a.Provider})
+			primary := map[uuid.UUID]store.ActiveProjectRepo{}
+			for _, a := range linked {
+				if a.Primary {
+					primary[a.ProjectID] = a
+				}
+			}
+			out := make([]previewcheck.Repo, 0, len(linked))
+			for _, a := range linked {
+				r := previewcheck.Repo{Name: a.FullName, BaseBranch: a.BaseBranch, Provider: a.Provider}
+				if p, ok := primary[a.ProjectID]; ok && !a.Primary {
+					r.ConfigRepo, r.ConfigBranch = p.FullName, p.BaseBranch
+				}
+				out = append(out, r)
 			}
 			return out, nil
 		}}
@@ -329,7 +339,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 			Hints:    hintBus,
 			Log:      log.With("component", "intake"),
 			ListProjects: func(ctx context.Context) ([]intake.Project, error) {
-				active, err := st.ListActiveProjectRepos(ctx)
+				active, err := st.ListPrimaryProjectRepos(ctx)
 				if err != nil {
 					return nil, err
 				}
@@ -353,7 +363,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 		fc := &flagcleanup.Poller{Store: st, Source: prov, Label: cfg.IntakeLabel, Interval: max(cfg.PollInterval, 5*time.Minute),
 			Log: log.With("component", "flagcleanup"),
 			ListProjects: func(ctx context.Context) ([]flagcleanup.Project, error) {
-				active, err := st.ListActiveProjectRepos(ctx)
+				active, err := st.ListPrimaryProjectRepos(ctx)
 				if err != nil {
 					return nil, err
 				}

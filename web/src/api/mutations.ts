@@ -8,6 +8,7 @@ import { apiFetch, type APIToken, type Invite, type Role, type User } from "@/au
 import type { ConnectionAuthType, ConnectionTestResult, GitConnection, GitProviderKind, Repository, WebhookResponse } from "@/connections";
 import { putProjectSettings, resumeFlagRollout } from "@/flags";
 import { putProjectMember } from "@/members";
+import { linkRepository, orderRepositories, unlinkRepository } from "@/project-repos";
 import { cancelIssue, completeIssue, retryIssue, startIssues } from "@/issues";
 import type { DiscoverRequest, DiscoverResponse, LookupResponse, ProviderDelete, ProviderKind, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
@@ -17,7 +18,7 @@ import { abort, steer } from "@/steps";
 import { saveChange, type ChangeFile } from "@/workflows";
 import { keys } from "./queries";
 
-export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member";
+export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "project-repositories";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -40,6 +41,8 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
       return [["run"], ["issue"], keys.runs];
     case "project-settings":
       return [["project-settings"], ["flags"]];
+    case "project-repositories":
+      return [keys.projects, keys.repositories, keys.connections, ["project-settings"]];
     case "resume-flag":
       return [["flags"], keys.approvals, keys.runs];
     case "save-workflows":
@@ -325,6 +328,33 @@ export function useSetProjectMember() {
   return useMutation({
     mutationFn: (v: { project: string; userID: string; role: Role | null }) => putProjectMember(apiFetch, v.project, v.userID, v.role),
     onSuccess: () => refresh(qc, staleAfter("project-member")),
+  });
+}
+
+// useLinkProjectRepository, useUnlinkProjectRepository and
+// useOrderProjectRepositories change which repositories a project has and in
+// what order (M15, D172); the project is its key prefix. Admin only.
+export function useLinkProjectRepository() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; repositoryID: string }) => linkRepository(apiFetch, v.project, v.repositoryID),
+    onSuccess: () => refresh(qc, staleAfter("project-repositories")),
+  });
+}
+
+export function useUnlinkProjectRepository() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; repositoryID: string }) => unlinkRepository(apiFetch, v.project, v.repositoryID),
+    onSuccess: () => refresh(qc, staleAfter("project-repositories")),
+  });
+}
+
+export function useOrderProjectRepositories() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; ids: string[] }) => orderRepositories(apiFetch, v.project, v.ids),
+    onSuccess: () => refresh(qc, staleAfter("project-repositories")),
   });
 }
 

@@ -36,6 +36,11 @@ test("M13 D154: saving a project setting refreshes the settings and the flags", 
   expect(k).toContainEqual(["flags"]);
 });
 
+test("M15 D172: changing a project's repositories refreshes the project list, the registered repositories and the history", () => {
+  const k = staleAfter("project-repositories");
+  for (const prefix of [["projects"], ["repositories"], ["connections"], ["project-settings"]]) expect(k).toContainEqual(prefix);
+});
+
 test("M13 D161: resuming a flag's rollout refreshes the flags, the inbox and the runs", () => {
   const k = staleAfter("resume-flag");
   for (const prefix of [["flags"], ["approvals"], ["runs"]]) expect(k).toContainEqual(prefix);

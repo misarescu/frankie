@@ -15,6 +15,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -43,6 +44,9 @@ type ConfigReader interface {
 type Intake struct {
 	Store  *store.Store
 	Source IssueSource
+	// Getter, when set, lets a sync cancel the drafts whose provider issue
+	// closed (D174).
+	Getter IssueGetter
 	// Config, when set, syncs each project's settings from its repo (D64).
 	Config   ConfigReader
 	Projects []Project
@@ -58,6 +62,9 @@ type Intake struct {
 	// the sync on the hint itself may not see the change yet.
 	HintRecheck time.Duration
 	Log         *slog.Logger
+
+	mu     sync.Mutex
+	cursor map[string]int // per repo: where the next closed-draft check resumes
 }
 
 // Run polls until ctx ends. Between polls, a hint that an issue of a project's
@@ -185,6 +192,8 @@ func (in *Intake) syncProject(ctx context.Context, p Project) error {
 	for _, w := range res.Warnings {
 		in.Log.Warn("issue sync", "project", p.Repo, "problem", w)
 	}
-
+	if in.Getter != nil {
+		in.cancelClosedDrafts(ctx, p, t.order)
+	}
 	return nil
 }

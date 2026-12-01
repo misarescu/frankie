@@ -1,0 +1,89 @@
+package intake
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/misarescu/frankie/internal/domain"
+)
+
+// IssueGetter reads one provider issue by ref; domain.ErrExternalIssueGone when
+// the source no longer has it.
+type IssueGetter interface {
+	Get(ctx context.Context, ref string) (domain.ExternalIssue, error)
+}
+
+// closedBy is who a cancel made by intake is recorded as.
+const closedBy = "frankie-intake"
+
+// cancelClosedDrafts cancels the drafts of a project whose provider issue was
+// closed or deleted on the provider (D174). The tree lists only open issues, so
+// a closed one just stops being reported; a draft the tree did not report is
+// asked about with Get, at most closeBatch a pass, resuming where the last pass
+// stopped so open drafts that lost their label never starve the rest. An open
+// issue is left as it is (D60). Only drafts are touched: any later status has a
+// run or a person behind it. A failed Get is logged and retried next pass.
+func (in *Intake) cancelClosedDrafts(ctx context.Context, p Project, reported []string) {
+	cands, err := in.Store.ListDraftsOutsideSource(ctx, p.ID, reported)
+	if err != nil {
+		in.Log.Warn("list drafts outside the source", "project", p.Repo, "error", err)
+		return
+	}
+	if len(cands) == 0 {
+		return
+	}
+	in.mu.Lock()
+	if in.cursor == nil {
+		in.cursor = map[string]int{}
+	}
+	start := in.cursor[p.Repo] % len(cands)
+	in.mu.Unlock()
+	cands = append(slices.Clone(cands[start:]), cands[:start]...)
+	cands = cands[:min(len(cands), closeBatch)]
+
+	for _, is := range cands {
+		reason, err := in.closedReason(ctx, p, is)
+		if err != nil {
+			in.Log.Warn("read source issue of a draft", "issue", is.Key, "ref", is.SourceRef, "error", err)
+			continue
+		}
+		if reason == "" {
+			continue
+		}
+		canceled, err := in.Store.CancelDraftClosedAtSource(ctx, is.ID, closedBy, reason)
+		if err != nil {
+			in.Log.Warn("cancel a draft whose source closed", "issue", is.Key, "error", err)
+			continue
+		}
+		if canceled {
+			in.Log.Info("draft canceled: its source issue is closed", "issue", is.Key, "ref", is.SourceRef)
+		}
+	}
+	in.mu.Lock()
+	in.cursor[p.Repo] = start + len(cands)
+	in.mu.Unlock()
+}
+
+// closedReason is why the draft's provider issue counts as closed, or empty
+// while it is open.
+func (in *Intake) closedReason(ctx context.Context, p Project, is domain.Issue) (string, error) {
+	ext, err := in.Getter.Get(ctx, is.SourceRef)
+	switch {
+	case errors.Is(err, domain.ErrExternalIssueGone):
+		return fmt.Sprintf("deleted on %s", providerName(p)), nil
+	case err != nil:
+		return "", err
+	case ext.Open:
+		return "", nil
+	}
+	return fmt.Sprintf("closed on %s", providerName(p)), nil
+}
+
+func providerName(p Project) string {
+	if p.Provider == "" {
+		return string(domain.GitProviderGitHub)
+	}
+	return string(p.Provider)
+}

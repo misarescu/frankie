@@ -113,3 +113,37 @@ func (s *Store) ListIssuesToCloseAtSource(ctx context.Context, limit int) ([]dom
 func (s *Store) MarkSourceClosed(ctx context.Context, id uuid.UUID) error {
 	return mapErr("mark source closed", s.q.MarkSourceClosed(ctx, id))
 }
+
+// ListDraftsOutsideSource returns a project's drafts with a source ref that is
+// not in reported, the refs the last sync saw (D174), by number.
+func (s *Store) ListDraftsOutsideSource(ctx context.Context, projectID uuid.UUID, reported []string) ([]domain.Issue, error) {
+	rows, err := s.q.ListDraftsOutsideSource(ctx, db.ListDraftsOutsideSourceParams{ProjectID: projectID, Reported: nonNil(reported)})
+	return issuesFromRows("list drafts outside the source", rows, err)
+}
+
+// CancelDraftClosedAtSource cancels one draft whose provider issue is closed
+// (D174), recording by and reason, and marks the provider issue closed so the
+// write-back of D71 has nothing to do. Unlike CancelIssue it touches only this
+// issue: its sub-issues are their own provider issues. It returns false, and
+// changes nothing, when the issue is no longer a draft.
+func (s *Store) CancelDraftClosedAtSource(ctx context.Context, id uuid.UUID, by, reason string) (bool, error) {
+	if by == "" || strings.TrimSpace(reason) == "" {
+		return false, errors.New("store: cancel closed draft: empty closer or reason")
+	}
+	canceled := false
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		row, err := s.lockIssueProject(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		if row.Status != string(domain.IssueDraft) {
+			return nil
+		}
+		if _, err := closeIssue(ctx, q, issueFromRow(row), domain.IssueCanceled, by, strings.TrimSpace(reason)); err != nil {
+			return err
+		}
+		canceled = true
+		return mapErr("mark source closed", q.MarkSourceClosed(ctx, id))
+	})
+	return canceled, err
+}

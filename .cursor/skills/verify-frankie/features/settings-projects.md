@@ -1,6 +1,6 @@
 # Settings > Projects
 
-An administrator sees every project with its repositories in merge order and its issues, renames one, and deletes one whose work is done (D181). Key prefixes never change.
+An administrator sees every project with its repositories in merge order and its issues, renames one, and deletes one whose work is done (D183). Key prefixes never change.
 
 ## Sub-features
 

@@ -22,7 +22,7 @@ import { deleteSummary, issuesText, MAX_PROJECT_NAME, nameProblem } from "@/proj
 
 // ProjectsPage lists every project with its repositories in merge order and its
 // issues, and lets an administrator rename one or delete one whose work is done
-// (D181). A project's key prefix never changes: issue keys use it.
+// (D183). A project's key prefix never changes: issue keys use it.
 export function ProjectsPage() {
   useCrumbs([{ label: "Settings" }, { label: "Projects" }]);
   const me = useQuery(meQuery());

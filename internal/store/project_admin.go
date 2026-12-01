@@ -12,14 +12,14 @@ import (
 	"github.com/misarescu/frankie/internal/store/db"
 )
 
-// SettingProjectName names the rename of a project in a change record (D181).
+// SettingProjectName names the rename of a project in a change record (D183).
 const SettingProjectName = "name"
 
 // MaxProjectNameLen bounds a project's display name.
 const MaxProjectNameLen = 100
 
 // ErrProjectBusy is returned when deleting a project that still has work moving
-// (D181). The error is a *ProjectBusyError that says what.
+// (D183). The error is a *ProjectBusyError that says what.
 var ErrProjectBusy = errors.New("store: the project has work in progress")
 
 // ErrBadProjectName is returned for an empty or too long project name.
@@ -66,7 +66,7 @@ func (e *ProjectBusyError) Error() string {
 func (e *ProjectBusyError) Unwrap() error { return ErrProjectBusy }
 
 // ProjectOverview is what the Settings > Projects page shows of a project
-// beside its repositories (D181).
+// beside its repositories (D183).
 type ProjectOverview struct {
 	ProjectID uuid.UUID
 	// IssuesByStatus counts the project's issues by status.
@@ -187,7 +187,7 @@ func projectBlockers(ctx context.Context, q *db.Queries, id uuid.UUID) (ProjectB
 // (ProjectBlockers); a run that is not active has no workflow left, so no
 // Temporal workflow is orphaned (invariant 8). The repositories of the project
 // are unlinked, not deleted: they stay registered, free to join a project
-// (D181). The project row is locked first, so no issue is created meanwhile.
+// (D183). The project row is locked first, so no issue is created meanwhile.
 func (s *Store) DeleteProject(ctx context.Context, id uuid.UUID) error {
 	return s.inTx(ctx, func(q *db.Queries) error {
 		if _, err := q.LockProjectRow(ctx, id); err != nil {

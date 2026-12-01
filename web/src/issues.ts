@@ -16,7 +16,7 @@ export type Project = {
   base_branch?: string;
   // Every linked repository in the project's order; the primary is also in repository (D172).
   repositories: ProjectRepo[];
-  // What Settings > Projects shows (D181): issues by status, in all and open
+  // What Settings > Projects shows (D183): issues by status, in all and open
   // (not merged, released, failed or canceled), and people with a role override.
   issues_by_status?: Record<string, number>;
   issue_count?: number;

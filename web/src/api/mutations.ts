@@ -420,7 +420,7 @@ export function useOrderProjectRepositories() {
 }
 
 // useRenameProject and useDeleteProject change a project from Settings >
-// Projects (D181); the project is its key prefix. Admin only.
+// Projects (D183); the project is its key prefix. Admin only.
 export function useRenameProject() {
   const qc = useQueryClient();
   return useMutation({

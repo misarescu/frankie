@@ -154,7 +154,7 @@ export const projectsQuery = () => queryOptions({
   staleTime: 5 * 60_000,
 });
 
-// What deleting a project would do and what stops it (D181); never cached, so
+// What deleting a project would do and what stops it (D183); never cached, so
 // the dialog shows the work in progress as it is when it opens.
 export const projectDeletionQuery = (project: string) => queryOptions({
   queryKey: keys.projectDeletion(project),

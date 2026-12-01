@@ -22,7 +22,7 @@ func TestListProjects(t *testing.T) {
 	}
 }
 
-// D181: the project list carries the issue counts and override counts the
+// D183: the project list carries the issue counts and override counts the
 // Settings > Projects page shows.
 func TestListProjectsOverview(t *testing.T) {
 	st, srv, _, _ := testServer(t)
@@ -41,7 +41,7 @@ func TestListProjectsOverview(t *testing.T) {
 	}
 }
 
-// D181: renaming, checking and deleting a project are for a deployment admin;
+// D183: renaming, checking and deleting a project are for a deployment admin;
 // the key prefix stays; a busy project answers 409 with what is in progress; a
 // deleted project is gone and its repositories stay registered.
 func TestProjectAdminAPI(t *testing.T) {

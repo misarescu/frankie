@@ -1,4 +1,4 @@
-// Seeing, renaming and deleting projects (D181): Settings > Projects.
+// Seeing, renaming and deleting projects (D183): Settings > Projects.
 
 import type { Project } from "./issues";
 

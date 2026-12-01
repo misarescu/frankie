@@ -24,7 +24,7 @@ type projectJSON struct {
 	// primary is also in Repository (D172).
 	Repositories []projectLinkJSON `json:"repositories"`
 	// IssuesByStatus, IssueCount, OpenIssues and MemberOverrides feed the
-	// Settings > Projects page (D181); open means not merged, released, failed
+	// Settings > Projects page (D183); open means not merged, released, failed
 	// or canceled.
 	IssuesByStatus  map[domain.IssueStatus]int `json:"issues_by_status"`
 	IssueCount      int                        `json:"issue_count"`
@@ -170,7 +170,7 @@ func (s *Server) projectDeletion(w http.ResponseWriter, r *http.Request) {
 }
 
 // deleteProject deletes a project and its history while no work of it is in
-// progress; its repositories stay registered, unlinked (D181):
+// progress; its repositories stay registered, unlinked (D183):
 // DELETE /api/projects/{project}.
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.projectFromPath(w, r)

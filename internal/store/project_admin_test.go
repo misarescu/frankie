@@ -18,7 +18,7 @@ func countWhere(t *testing.T, s *Store, query string, args ...any) int {
 	return n
 }
 
-// D181: the rename records who did it, keeps the key prefix, refuses a name
+// D183: the rename records who did it, keeps the key prefix, refuses a name
 // another project has and an empty one, and a repeated name records nothing.
 func TestRenameProject(t *testing.T) {
 	s := newTestStore(t)
@@ -49,7 +49,7 @@ func TestRenameProject(t *testing.T) {
 	}
 }
 
-// D181: the overview counts a project's issues by status and its overrides.
+// D183: the overview counts a project's issues by status and its overrides.
 func TestListProjectOverviews(t *testing.T) {
 	s := newTestStore(t)
 	p := mustProject(t, s)
@@ -75,7 +75,7 @@ func TestListProjectOverviews(t *testing.T) {
 	}
 }
 
-// D181: each kind of work in progress refuses the delete, saying what; the
+// D183: each kind of work in progress refuses the delete, saying what; the
 // project and everything of it stays.
 func TestDeleteProjectRefusedWhileBusy(t *testing.T) {
 	ctx := t.Context()
@@ -160,7 +160,7 @@ func TestDeleteProjectRefusedWhileBusy(t *testing.T) {
 	}
 }
 
-// D181: a project whose work ended is deleted with its history, its
+// D183: a project whose work ended is deleted with its history, its
 // repositories stay registered and unlinked, and another project is untouched.
 func TestDeleteProjectPurgesHistory(t *testing.T) {
 	s := newTestStore(t)
@@ -256,7 +256,7 @@ func TestDeleteProjectPurgesHistory(t *testing.T) {
 	}
 }
 
-// D181: a project with no repository and no history is deleted at once.
+// D183: a project with no repository and no history is deleted at once.
 func TestDeleteProjectWithoutRepositories(t *testing.T) {
 	s := newTestStore(t)
 	p := mustProject(t, s)

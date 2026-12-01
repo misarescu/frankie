@@ -22,7 +22,7 @@ type ListProjectIssueCountsRow struct {
 	N         int64
 }
 
-// The Settings > Projects page and the project delete (D181).
+// The Settings > Projects page and the project delete (D183).
 // Issues of every project by status.
 func (q *Queries) ListProjectIssueCounts(ctx context.Context) ([]ListProjectIssueCountsRow, error) {
 	rows, err := q.db.Query(ctx, listProjectIssueCounts)

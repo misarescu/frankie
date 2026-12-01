@@ -30,7 +30,7 @@ test("a spec edit refreshes that issue, the board and the inbox", () => {
   expect(k).toContainEqual(["specs"]);
 });
 
-test("D181: a project rename or delete refreshes the pickers and everything of the project", () => {
+test("D183: a project rename or delete refreshes the pickers and everything of the project", () => {
   const k = staleAfter("project-admin");
   for (const prefix of [["projects"], ["repositories"], ["connections"], ["issues"], ["runs"], ["releases"], ["approvals"]]) expect(k).toContainEqual(prefix);
 });

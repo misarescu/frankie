@@ -554,7 +554,7 @@ type ListDraftsOutsideSourceParams struct {
 }
 
 // Drafts of a project that have a source ref the last sync did not report
-// (D174): their provider issue may have closed. Oldest first, so a rotating
+// (D176): their provider issue may have closed. Oldest first, so a rotating
 // offset reaches all of them.
 func (q *Queries) ListDraftsOutsideSource(ctx context.Context, arg ListDraftsOutsideSourceParams) ([]Issue, error) {
 	rows, err := q.db.Query(ctx, listDraftsOutsideSource, arg.ProjectID, arg.Reported)

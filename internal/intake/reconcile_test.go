@@ -12,7 +12,7 @@ import (
 	"github.com/misarescu/frankie/internal/store/storetest"
 )
 
-// D174: a draft whose provider issue closed or was deleted is canceled with a
+// D176: a draft whose provider issue closed or was deleted is canceled with a
 // reason and nothing is written to the provider; a draft whose issue is open
 // (unlabelled) and every other status stay as they are; a second poll changes
 // nothing.
@@ -84,7 +84,7 @@ func TestPollCancelsDraftsWhoseSourceClosed(t *testing.T) {
 	}
 }
 
-// D174: at most closeBatch provider reads a pass, resuming where the last stopped.
+// D176: at most closeBatch provider reads a pass, resuming where the last stopped.
 func TestPollBoundsClosedDraftChecks(t *testing.T) {
 	s := storetest.New(t)
 	ctx := t.Context()

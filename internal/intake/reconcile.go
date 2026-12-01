@@ -19,7 +19,7 @@ type IssueGetter interface {
 const closedBy = "frankie-intake"
 
 // cancelClosedDrafts cancels the drafts of a project whose provider issue was
-// closed or deleted on the provider (D174). The tree lists only open issues, so
+// closed or deleted on the provider (D176). The tree lists only open issues, so
 // a closed one just stops being reported; a draft the tree did not report is
 // asked about with Get, at most closeBatch a pass, resuming where the last pass
 // stopped so open drafts that lost their label never starve the rest. An open

@@ -115,14 +115,14 @@ func (s *Store) MarkSourceClosed(ctx context.Context, id uuid.UUID) error {
 }
 
 // ListDraftsOutsideSource returns a project's drafts with a source ref that is
-// not in reported, the refs the last sync saw (D174), by number.
+// not in reported, the refs the last sync saw (D176), by number.
 func (s *Store) ListDraftsOutsideSource(ctx context.Context, projectID uuid.UUID, reported []string) ([]domain.Issue, error) {
 	rows, err := s.q.ListDraftsOutsideSource(ctx, db.ListDraftsOutsideSourceParams{ProjectID: projectID, Reported: nonNil(reported)})
 	return issuesFromRows("list drafts outside the source", rows, err)
 }
 
 // CancelDraftClosedAtSource cancels one draft whose provider issue is closed
-// (D174), recording by and reason, and marks the provider issue closed so the
+// (D176), recording by and reason, and marks the provider issue closed so the
 // write-back of D71 has nothing to do. Unlike CancelIssue it touches only this
 // issue: its sub-issues are their own provider issues. It returns false, and
 // changes nothing, when the issue is no longer a draft.

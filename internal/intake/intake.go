@@ -45,7 +45,7 @@ type Intake struct {
 	Store  *store.Store
 	Source IssueSource
 	// Getter, when set, lets a sync cancel the drafts whose provider issue
-	// closed (D174).
+	// closed (D176).
 	Getter IssueGetter
 	// Config, when set, syncs each project's settings from its repo (D64).
 	Config   ConfigReader

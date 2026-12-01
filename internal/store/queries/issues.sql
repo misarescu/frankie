@@ -269,7 +269,7 @@ SELECT * FROM issue_spec_edits WHERE issue_id = @issue_id ORDER BY created_at, i
 UPDATE issue_spec_edits SET note = @note WHERE id = @id;
 
 -- Drafts of a project that have a source ref the last sync did not report
--- (D174): their provider issue may have closed. Oldest first, so a rotating
+-- (D176): their provider issue may have closed. Oldest first, so a rotating
 -- offset reaches all of them.
 -- name: ListDraftsOutsideSource :many
 SELECT * FROM issues

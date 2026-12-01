@@ -192,7 +192,7 @@ func TestIssuesToCloseAtSource(t *testing.T) {
 	}
 }
 
-// D174: a draft whose provider issue closed is canceled on its own, with who
+// D176: a draft whose provider issue closed is canceled on its own, with who
 // and why, and is not left for the write-back; any other status is left alone.
 func TestCancelDraftClosedAtSource(t *testing.T) {
 	s := newTestStore(t)

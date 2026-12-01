@@ -28,6 +28,12 @@ dependencies:
     - web/bun.lock
   run: mise run deps:warm
 
+# The toolchain's mise.toml installs the Antigravity CLI (agy, D168) from Google's
+# bucket, which the concrete profile's package-registry allowlist lacks.
+egress:
+  allow:
+    - storage.googleapis.com
+
 # The factory's own e2e check (D132, D135), run against a preview of it
 # (verify: e2e-suite): it follows the preview's API while the preview builds a
 # todo service in misarescu/frankie-dummy, and passes once that issue merged.

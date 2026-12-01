@@ -68,8 +68,12 @@ func Interpret(ctx workflow.Context, in InterpretInput) (IssueRunResult, error) 
 	} else {
 		it := &interpreter{in: in, run: run, attempts: map[string]int{}, loops: map[string]int{}, findings: map[string]domain.BugFindings{}, pushed: map[string][2]string{},
 			sideHeads: map[string]string{}}
+		it.setupRepos(ctx)
 		out.Reason = it.execute(ctx)
 		out.Succeeded, out.ChangeRequestURL = out.Reason == "", it.changeRequest
+		if it.multi() {
+			out.ChangeRequestURL, out.ChangeRequestURLs = it.reviewURL(), it.changeRequestURLs()
+		}
 		out.Merged = it.merged
 	}
 
@@ -117,6 +121,14 @@ type interpreter struct {
 	// (D128).
 	back    *sentBack
 	dispute *dispute
+	// repos are the run's repositories when the issue spans several (M15,
+	// D175), in the project's declared order; empty for a single repository,
+	// whose state is the fields above. Then session is the primary's and
+	// changeRequest is the primary's.
+	repos []*repoRun
+	// lastPush is the agent step whose session pushed last, in a multi-repository
+	// run: the step a must-fail gate judges (D95, D175).
+	lastPush string
 }
 
 // execute runs the steps and returns why the run failed, or "" on success.
@@ -210,7 +222,11 @@ func (it *interpreter) agent(ctx workflow.Context, s config.Step) string {
 		return reason
 	}
 	disputes := false
-	if reason == "" && !session.Pushed {
+	pushed := session.Pushed
+	if it.multi() {
+		pushed = pushedAny(session)
+	}
+	if reason == "" && !pushed {
 		if disputes = it.canDispute(ctx); !disputes {
 			reason = noChanges
 		}
@@ -219,6 +235,9 @@ func (it *interpreter) agent(ctx workflow.Context, s config.Step) string {
 	switch {
 	case disputes:
 		it.dispute = &dispute{reports: []agentReport{{step: s.ID, role: s.Agent.RoleName(), text: session.Result}}}
+	case reason == "" && it.multi():
+		it.recordPushes(s.ID, session)
+		it.session, it.feedback, it.back = session, "", nil
 	case reason == "":
 		from := cmp.Or(it.session.CommitSHA, it.in.Snapshot.BaseSHA, it.in.Issue.BaseBranch)
 		it.pushed[s.ID] = [2]string{from, session.CommitSHA}
@@ -239,10 +258,15 @@ func (it *interpreter) preserveGate(ctx workflow.Context, pc int, s config.Step)
 		return 0, err.Error()
 	}
 	r := it.pushed[s.Gate.Step]
-	var outcome activities.GateOutcome
-	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), it.a.CheckPreserved, it.in.Issue, activities.PreserveRequest{
+	req := activities.PreserveRequest{
 		RunID: it.run.RunID, StepRunID: stepRunID, Step: s.Gate.Step, From: r[0], To: r[1], Head: it.session.CommitSHA,
-	}).Get(ctx, &outcome)
+	}
+	if it.multi() {
+		req = activities.PreserveRequest{RunID: it.run.RunID, StepRunID: stepRunID, Step: s.Gate.Step, Head: it.session.CommitSHA,
+			Repos: it.preserveRepos(s.Gate.Step)}
+	}
+	var outcome activities.GateOutcome
+	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), it.a.CheckPreserved, it.in.Issue, req).Get(ctx, &outcome)
 	if err != nil {
 		it.finishStep(ctx, stepRunID, false)
 		return 0, "gate could not run: " + err.Error()
@@ -297,7 +321,7 @@ func (it *interpreter) holds(w config.When) bool {
 // reviewer runs one execution of a reviewing agent step on the last pushed
 // commit; its final message is the verdict.
 func (it *interpreter) reviewer(ctx workflow.Context, s config.Step) (activities.Review, string) {
-	if it.session.CommitSHA == "" {
+	if it.session.CommitSHA == "" || (it.multi() && !it.anyPending()) {
 		return activities.Review{}, "no agent step has pushed a commit to review"
 	}
 	session, stepRunID, reason := it.agentSession(ctx, s)
@@ -338,11 +362,17 @@ func (it *interpreter) agentSessionOn(ctx workflow.Context, s config.Step, branc
 	if slices.Contains(s.Inputs, "findings") && step.Contract != config.ContractBugFindings {
 		step.Findings = it.run.Findings
 	}
+	if it.multi() {
+		step.Heads, step.Merged = it.heads(), it.mergedRepos()
+	}
 	run := activities.StartRunResult{RunID: it.run.RunID, StepRunID: stepRunID, Branch: branch, Step: step}
 
 	// A build the step waits for is recorded on the step (D93); runs from
 	// before that resolve the image without a step to record on.
-	if workflow.GetVersion(ctx, "image-build-events", workflow.DefaultVersion, 1) >= 1 {
+	if it.multi() {
+		// One image holding every repository's toolchain (D164).
+		err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, toolchainOptions), it.a.EnsureReposStepImage, it.in.Issue, it.run.RunID, stepRunID, branch).Get(ctx, &run.ToolchainImage)
+	} else if workflow.GetVersion(ctx, "image-build-events", workflow.DefaultVersion, 1) >= 1 {
 		err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, toolchainOptions), it.a.EnsureStepImage, it.in.Issue, it.run.RunID, stepRunID).Get(ctx, &run.ToolchainImage)
 	} else {
 		err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, toolchainOptions), it.a.EnsureToolchainImage, it.in.Issue).Get(ctx, &run.ToolchainImage)
@@ -399,7 +429,9 @@ func (it *interpreter) agentSessionOn(ctx workflow.Context, s config.Step, branc
 // a loop back targets, then judges the group's gate. A group of writers runs
 // them at the same time instead (D122).
 func (it *interpreter) parallel(ctx workflow.Context, pc int, s config.Step, only string) (int, string) {
-	if it.writerCount(s) > 1 && workflow.GetVersion(ctx, "concurrent-writers", workflow.DefaultVersion, 1) >= 1 {
+	// Writers on side branches work in one repository; across several, the
+	// writers of a group run one after another on the issue's branch.
+	if it.writerCount(s) > 1 && !it.multi() && workflow.GetVersion(ctx, "concurrent-writers", workflow.DefaultVersion, 1) >= 1 {
 		return it.writers(ctx, pc, s, only)
 	}
 	var reviews []activities.Review
@@ -457,7 +489,7 @@ func (it *interpreter) gate(ctx workflow.Context, pc int, s config.Step) (int, s
 	default:
 		return 0, fmt.Sprintf("%s gates are not supported here", g.Type)
 	}
-	if it.session.CommitSHA == "" {
+	if it.session.CommitSHA == "" || (it.multi() && !it.anyPending()) {
 		return 0, "no agent step has pushed a commit to check"
 	}
 	stepRunID, err := it.startStep(ctx, s.ID, domain.StepGate)
@@ -469,11 +501,16 @@ func (it *interpreter) gate(ctx workflow.Context, pc int, s config.Step) (int, s
 		// The gate may first build the commit's toolchain and dependency images.
 		opts.StartToCloseTimeout = time.Duration(g.Timeout) + 120*time.Minute
 	}
-	var outcome activities.GateOutcome
-	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, opts), it.a.RunGate, it.in.Issue, activities.GateRequest{
+	req := activities.GateRequest{
 		RunID: it.run.RunID, StepRunID: stepRunID, StepID: s.ID, Commands: g.Run, Timeout: time.Duration(g.Timeout),
 		Branch: it.session.Branch, CommitSHA: it.session.CommitSHA, ExpectFail: g.Expect == config.ExpectFail,
-	}).Get(ctx, &outcome)
+	}
+	if it.multi() {
+		// Each changed repository is checked in its own image (invariant 2).
+		req.Repos = it.gateRepos(g.Expect == config.ExpectFail)
+	}
+	var outcome activities.GateOutcome
+	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, opts), it.a.RunGate, it.in.Issue, req).Get(ctx, &outcome)
 	if err != nil {
 		it.finishStep(ctx, stepRunID, false)
 		return 0, "gate could not run: " + err.Error()
@@ -550,14 +587,22 @@ func (it *interpreter) action(ctx workflow.Context, s config.Step) string {
 	default:
 		return fmt.Sprintf("action %q is not supported yet", s.Action)
 	}
-	if !it.session.Pushed {
+	if it.multi() {
+		if !it.anyChanged() {
+			return "no agent step has pushed a change to open a change request for"
+		}
+	} else if !it.session.Pushed {
 		return "no agent step has pushed a change to open a change request for"
 	}
 	stepRunID, err := it.startStep(ctx, s.ID, domain.StepAction)
 	if err != nil {
 		return err.Error()
 	}
-	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), it.a.OpenChangeRequest, it.in.Issue, it.run, it.session).Get(ctx, &it.changeRequest)
+	if it.multi() {
+		err = it.openChangeRequests(ctx)
+	} else {
+		err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), it.a.OpenChangeRequest, it.in.Issue, it.run, it.session).Get(ctx, &it.changeRequest)
+	}
 	it.finishStep(ctx, stepRunID, err == nil)
 	if err != nil {
 		return "opening the change request failed: " + err.Error()
@@ -584,6 +629,11 @@ func (it *interpreter) adopt(ctx workflow.Context, s config.Step) string {
 	}
 	from := cmp.Or(it.in.Snapshot.BaseSHA, it.in.Issue.BaseBranch)
 	it.pushed[s.ID] = [2]string{from, session.CommitSHA}
+	if it.multi() {
+		// The branch is the primary's (config lives there, D175).
+		primary := it.repos[it.in.Issue.PrimaryIndex()]
+		primary.pushed[s.ID], primary.head = [2]string{primary.startFrom(), session.CommitSHA}, session.CommitSHA
+	}
 	it.session, it.feedback, it.back = session, "", nil
 	return ""
 }
@@ -598,6 +648,9 @@ const queueOutcomeTimeout = 7 * 24 * time.Hour
 func (it *interpreter) enqueue(ctx workflow.Context, pc int, s config.Step) (int, string) {
 	if workflow.GetVersion(ctx, "merge-queue", workflow.DefaultVersion, 1) < 1 {
 		return 0, "this run cannot enqueue its change request"
+	}
+	if it.multi() {
+		return it.enqueueRepos(ctx, pc, s)
 	}
 	if it.changeRequest == "" {
 		return 0, "no change request was opened to enqueue"

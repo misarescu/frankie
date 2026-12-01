@@ -133,10 +133,11 @@ export function BoardTree({ rows, issues, inbox, selected, onSelect, collapsed, 
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-xs whitespace-nowrap hover:underline"
-                    title={`change request #${i.change_request.number}, ${i.change_request.status}`}
+                    title={`change request #${i.change_request.number}, ${i.change_request.status}${(i.change_request.count ?? 1) > 1 ? `; ${i.change_request.count} change requests, one in each repository` : ""}`}
                   >
                     <GitPullRequestIcon className={cn("size-3.5", i.change_request.status === "merged" ? "text-ok" : i.change_request.status === "open" ? "text-primary" : "text-muted-fg")} />
                     #{i.change_request.number}
+                    {(i.change_request.count ?? 1) > 1 && <span className="text-muted-fg">+{(i.change_request.count ?? 1) - 1}</span>}
                   </a>
                 )}
               </td>

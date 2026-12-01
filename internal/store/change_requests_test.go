@@ -154,3 +154,54 @@ func TestRecordChangeRequestClosed(t *testing.T) {
 		t.Errorf("issue = %s, want awaiting_human kept (open question 11)", got.Status)
 	}
 }
+
+// M15 (D175): an issue across repositories has a change request in each, and is
+// merged only when the last of them is; a closed one holds it back.
+func TestRecordChangeRequestMergedWaitsForTheRunsOtherChangeRequests(t *testing.T) {
+	s := newTestStore(t)
+	project := mustProject(t, s)
+	is := mustIssue(t, s, project.ID, domain.IssueQueued)
+	r := mustRun(t, s, is.ID)
+	open := func(repo string, number int) domain.ChangeRequest {
+		cr, err := s.UpsertChangeRequest(t.Context(), NewChangeRequest{IssueID: is.ID, RunID: r.ID, Repo: repo, Number: number,
+			ProviderRef: "https://github.com/" + repo + "/pull/1", Branch: "agent/p-1/x", HeadSHA: "aaa"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cr
+	}
+	web, mobile := open("misarescu/toy", 7), open("misarescu/toy-mobile", 7)
+	// The board shows the latest change request and how many the run opened.
+	if issues, err := s.ListProjectIssues(t.Context(), project.ID); err != nil || len(issues) != 1 || issues[0].LatestChangeRequest.RunCount != 2 {
+		t.Fatalf("board = %+v, %v; want the run's two change requests counted", issues, err)
+	}
+
+	got, err := s.RecordChangeRequestMerged(t.Context(), web.ID, "m1")
+	if err != nil || got.Status != domain.IssueQueued {
+		t.Fatalf("after the first merge: %v, %v; the issue waits for the other change request", got.Status, err)
+	}
+	got, err = s.RecordChangeRequestMerged(t.Context(), mobile.ID, "m2")
+	if err != nil || got.Status != domain.IssueMerged {
+		t.Fatalf("after the last merge: %v, %v; want merged", got.Status, err)
+	}
+
+	// A closed change request holds the issue back: its change never merged,
+	// and the run fails when it cannot be enqueued, which needs the issue not
+	// merged yet.
+	is2 := mustIssue(t, s, mustProject(t, s).ID, domain.IssueQueued)
+	r2 := mustRun(t, s, is2.ID)
+	one, _ := s.UpsertChangeRequest(t.Context(), NewChangeRequest{IssueID: is2.ID, RunID: r2.ID, Repo: "misarescu/a", Number: 1, ProviderRef: "u", Branch: "b", HeadSHA: "h"})
+	two, _ := s.UpsertChangeRequest(t.Context(), NewChangeRequest{IssueID: is2.ID, RunID: r2.ID, Repo: "misarescu/b", Number: 1, ProviderRef: "u", Branch: "b", HeadSHA: "h"})
+	if err := s.RecordChangeRequestClosed(t.Context(), two.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.RecordChangeRequestMerged(t.Context(), one.ID, "m"); err != nil || got.Status != domain.IssueQueued {
+		t.Errorf("with the other closed: %v, %v; want the issue still queued", got.Status, err)
+	}
+
+	// A repository whose closed change request was replaced by a merged one does not hold it back.
+	three, _ := s.UpsertChangeRequest(t.Context(), NewChangeRequest{IssueID: is2.ID, RunID: r2.ID, Repo: "misarescu/b", Number: 2, ProviderRef: "u", Branch: "b", HeadSHA: "h2"})
+	if got, err := s.RecordChangeRequestMerged(t.Context(), three.ID, "m2"); err != nil || got.Status != domain.IssueMerged {
+		t.Errorf("with the closed one replaced and merged: %v, %v; want merged", got.Status, err)
+	}
+}

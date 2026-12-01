@@ -1,6 +1,7 @@
 package activities
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,6 +23,17 @@ type PreserveRequest struct {
 	Step      string
 	From, To  string
 	Head      string
+	// Repos, for an issue across several repositories (M15, D175), are the
+	// commit ranges the kept step wrote in each repository; From, To and Head
+	// above are then unused and the files are named with the repository's directory.
+	Repos []PreserveRepo `json:",omitempty"`
+}
+
+// PreserveRepo is what the kept step wrote in one repository.
+type PreserveRepo struct {
+	Repo     string
+	From, To string
+	Head     string
 }
 
 // CheckPreserved fails when what the kept step wrote (From..To) is gone by
@@ -53,7 +65,7 @@ func (a *Activities) CheckPreserved(ctx context.Context, in IssueRunInput, req P
 	if _, err := a.Store.TransitionStepRun(ctx, id, domain.ExecPending, domain.ExecRunning); err != nil && step.Status != domain.ExecRunning {
 		return GateOutcome{}, err
 	}
-	d, err := a.preserved(ctx, in.Repo, req)
+	d, err := a.preservedIn(ctx, in, req)
 	if err != nil {
 		return GateOutcome{}, err
 	}
@@ -77,6 +89,35 @@ func (a *Activities) CheckPreserved(ctx context.Context, in IssueRunInput, req P
 
 // keptFile is what a kept step wrote in one file: the blocks of lines it
 // added, or the whole file when the provider showed no diff.
+// preservedIn is preserved for the request's repository, or for each of its
+// repositories in an issue across several (M15, D175): the details join the
+// repositories' files and changes, each named with its directory.
+func (a *Activities) preservedIn(ctx context.Context, in IssueRunInput, req PreserveRequest) (domain.PreserveDetails, error) {
+	if len(req.Repos) == 0 {
+		return a.preserved(ctx, in.Repo, req)
+	}
+	dirs := repoDirsByName(in.Repos)
+	joined := domain.PreserveDetails{Step: req.Step}
+	for _, r := range req.Repos {
+		d, err := a.preserved(ctx, r.Repo, PreserveRequest{Step: req.Step, From: r.From, To: r.To, Head: r.Head})
+		if err != nil {
+			return d, fmt.Errorf("%s: %w", r.Repo, err)
+		}
+		dir := dirs[r.Repo]
+		for _, f := range d.Files {
+			joined.Files = append(joined.Files, dir+"/"+f)
+		}
+		for _, c := range d.Changed {
+			c.File = dir + "/" + c.File
+			joined.Changed = append(joined.Changed, c)
+		}
+		if d.Error != "" {
+			joined.Error = cmp.Or(joined.Error, dir+": "+d.Error)
+		}
+	}
+	return joined, nil
+}
+
 type keptFile struct {
 	blocks [][]string
 	whole  bool

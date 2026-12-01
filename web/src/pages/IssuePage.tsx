@@ -29,7 +29,8 @@ function Summary({ issue }: { issue: IssueDetail }) {
   const issues = useQuery({ ...issuesQuery(issue.project), enabled: parent }).data;
   const leaves = parent ? (issues ? leafStatuses(issues, issue.key) : issue.children.map((c) => c.status)) : [];
   const p = progress(leaves);
-  const cr = issue.change_requests.at(-1);
+  const crs = issue.change_requests;
+  const cr = crs.at(-1);
   const waits = issue.depends_on.filter((d) => !isFinished(d.status));
   const own = issue.usage.cost_usd;
   return (
@@ -39,8 +40,11 @@ function Summary({ issue }: { issue: IssueDetail }) {
         : <Stat label="Cost" value={own > 0 ? usd(own) : "-"} sub={`${(issue.usage.input_tokens + issue.usage.output_tokens).toLocaleString("en-US")} tokens`} />}
       {parent
         ? <Stat label="Progress" value={`${p.merged} / ${p.total}`} sub={`issues merged${p.canceled ? `, ${p.canceled} canceled` : ""}`} />
-        : <Stat label="Change request" value={cr ? <a href={cr.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">#{cr.number}</a> : "-"}
-            sub={cr ? statusLabel(cr.status) : "none yet"} />}
+        : crs.length > 1 && new Set(crs.map((c) => c.repo)).size > 1
+          // One in each repository of an issue across several (M15, D175); the overview lists them.
+          ? <Stat label="Change requests" value={crs.length} sub={`${crs.filter((c) => c.status === "merged").length} merged, ${crs.filter((c) => c.status === "open").length} open`} />
+          : <Stat label="Change request" value={cr ? <a href={cr.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">#{cr.number}</a> : "-"}
+              sub={cr ? statusLabel(cr.status) : "none yet"} />}
       <Stat label="Runs" value={issue.runs.length} sub={issue.runs[0] ? `latest: ${statusLabel(issue.runs[0].status)}` : "not started"} />
       <Stat label="Waits for" value={waits.length || "nothing"} tone={waits.length ? "warn" : undefined}
         sub={waits.length ? waits.map((d) => d.key).join(", ") : isFinished(issue.status) ? "finished" : issue.status === "draft" || issue.status === "ready" ? "can start now" : "its dependencies are done"} />

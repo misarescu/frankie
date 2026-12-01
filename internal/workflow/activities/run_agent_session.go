@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -133,7 +134,14 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 			if err != nil {
 				return SessionResult{}, err
 			}
-			prompt = StepPrompt(in, run.Branch, start.Continuing, *run.Step, answers)
+			step := *run.Step
+			if len(in.Repos) > 1 && set.readOnly && slices.Contains(step.Inputs, "diff") {
+				// A reviewer cannot run git in each repository's directory.
+				if step.Diffs, err = a.repoDiffs(ctx, in, run.Branch, step.Merged); err != nil {
+					return SessionResult{}, err
+				}
+			}
+			prompt = StepPrompt(in, run.Branch, start.Continuing, step, answers)
 		}
 		_, err = runner.Prompt(rctx, &runnerv1.PromptRequest{Text: prompt})
 		if ended := podEndedCause(rctx); ended != nil {
@@ -221,7 +229,13 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 		}
 		reason := cmp.Or(budgetReason(done.Status, spend, progress.KeyBudget), done.Reason)
 		pushed := done.Pushed
-		if !pushed && !set.readOnly && done.Status == "succeeded" {
+		if repos != nil && !set.readOnly && done.Status == "succeeded" {
+			// Each repository may end on a retried run's work (D82, D175).
+			if err := a.carriedRepos(ctx, in, run, runID, stepID, repos); err != nil {
+				return SessionResult{}, err
+			}
+			pushed = repos[primaryRepo(in)].Pushed
+		} else if repos == nil && !pushed && !set.readOnly && done.Status == "succeeded" {
 			carried, err := a.carriedOver(ctx, in, runID, stepID, done.CommitSHA)
 			if err != nil {
 				return SessionResult{}, err
@@ -246,20 +260,30 @@ func (a *Activities) carriedOver(ctx context.Context, in IssueRunInput, runID, s
 	if sha == "" {
 		return false, nil
 	}
-	steps, err := a.Store.ListStepRuns(ctx, runID)
-	if err != nil {
+	known, err := a.recordedByAnotherStep(ctx, runID, stepID, sha)
+	if err != nil || known {
 		return false, err
-	}
-	for _, s := range steps {
-		if s.ID != stepID && s.CommitSHA == sha {
-			return false, nil
-		}
 	}
 	files, _, err := a.GitHub.Compare(ctx, in.Repo, in.BaseBranch, sha)
 	if err != nil {
 		return false, err
 	}
 	return len(files) > 0, nil
+}
+
+// recordedByAnotherStep reports whether a step of the run other than stepID
+// recorded sha: a commit the run itself pushed or brought its branch to.
+func (a *Activities) recordedByAnotherStep(ctx context.Context, runID, stepID uuid.UUID, sha string) (bool, error) {
+	steps, err := a.Store.ListStepRuns(ctx, runID)
+	if err != nil {
+		return false, err
+	}
+	for _, s := range steps {
+		if s.ID != stepID && s.CommitSHA == sha {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // sessionSettings is how one agent session runs: the definition's step when

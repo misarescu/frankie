@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -125,6 +126,16 @@ type interpretFixture struct {
 	unchanged func(run activities.StartRunResult) bool
 	// adopted records the branches AdoptBranch took (D169).
 	adopted []string
+	// input, when set, is the issue the run is for instead of testInput; an
+	// issue across several repositories (M15, D175) then has its sessions
+	// report each repository, which pushes unless pushRepo says it does not
+	// (n counts the sessions on the issue's branch, repo is the index).
+	input    *activities.IssueRunInput
+	pushRepo func(n, repo int) bool
+	// opens records the issues change requests were opened for, by URL.
+	opens []activities.IssueRunInput
+	// images records the branches the several-repository image was asked for.
+	images []string
 }
 
 func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpretFixture {
@@ -134,9 +145,13 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 	for _, o := range opts {
 		o(f)
 	}
+	in := testInput
+	if f.input != nil {
+		in = *f.input
+	}
 	a := &activities.Activities{}
 	f.env.RegisterActivity(a)
-	f.env.OnActivity(a.StartWorkflowRun, mock.Anything, testInput, mock.Anything).Return(
+	f.env.OnActivity(a.StartWorkflowRun, mock.Anything, in, mock.Anything).Return(
 		activities.StartRunResult{RunID: testRun.RunID, Branch: testRun.Branch}, nil)
 	f.env.OnActivity(a.StartStep, mock.Anything, mock.Anything).Return(func(_ context.Context, in activities.StepStart) (string, error) {
 		f.mu.Lock()
@@ -150,12 +165,12 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 		f.ended[in.StepRunID] = in.Succeeded
 		return nil
 	})
-	f.env.OnActivity(a.EnsureToolchainImage, mock.Anything, testInput).Return(toolchainRef, nil)
-	f.env.OnActivity(a.EnsureStepImage, mock.Anything, testInput, testRun.RunID, mock.Anything).Return(toolchainRef, nil)
-	f.env.OnActivity(a.LaunchAgentPod, mock.Anything, testInput, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, run activities.StartRunResult) (activities.AgentPod, error) {
+	f.env.OnActivity(a.EnsureToolchainImage, mock.Anything, in).Return(toolchainRef, nil)
+	f.env.OnActivity(a.EnsureStepImage, mock.Anything, in, testRun.RunID, mock.Anything).Return(toolchainRef, nil)
+	f.env.OnActivity(a.LaunchAgentPod, mock.Anything, in, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, run activities.StartRunResult) (activities.AgentPod, error) {
 		return activities.AgentPod{Name: "pod-" + run.StepRunID, IP: "10.0.0.1"}, nil
 	})
-	f.env.OnActivity(a.RunAgentSession, mock.Anything, testInput, mock.Anything, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, run activities.StartRunResult, _ activities.AgentPod) (activities.SessionResult, error) {
+	f.env.OnActivity(a.RunAgentSession, mock.Anything, in, mock.Anything, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, run activities.StartRunResult, _ activities.AgentPod) (activities.SessionResult, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.sessions = append(f.sessions, run)
@@ -192,6 +207,24 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 			return activities.SessionResult{Status: "succeeded", Branch: run.Branch, CommitSHA: f.head,
 				Result: `{"verdict":"pass","findings":[]}`}, nil
 		}
+		if len(in.Repos) > 1 {
+			// Each repository's commit is r<repo>-sha<n>; the primary's is the top level's.
+			res := activities.SessionResult{Status: "succeeded", Branch: run.Branch}
+			for i, r := range in.Repos {
+				pushed := f.pushRepo == nil || f.pushRepo(n, i)
+				sha := run.Step.Heads[i]
+				if pushed {
+					sha = fmt.Sprintf("r%d-sha%d", i, n)
+				}
+				if sha == "" {
+					sha = fmt.Sprintf("r%d-base", i)
+				}
+				res.Repos = append(res.Repos, activities.RepoSessionResult{Repo: r.FullName, Branch: run.Branch, CommitSHA: sha, Pushed: pushed})
+			}
+			p := res.Repos[in.PrimaryIndex()]
+			res.CommitSHA, res.Pushed, f.head = p.CommitSHA, p.Pushed, p.CommitSHA
+			return res, nil
+		}
 		pushed := f.push == nil || f.push(n)
 		if pushed {
 			f.head = fmt.Sprintf("sha%d", n)
@@ -222,14 +255,14 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 		return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true, Summary: "code-reviewer: pass"}, nil
 	})
 	f.env.OnActivity(a.DeleteAgentPod, mock.Anything, mock.Anything).Return(nil)
-	f.env.OnActivity(a.AdoptBranch, mock.Anything, testInput, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, run activities.StartRunResult) (activities.SessionResult, error) {
+	f.env.OnActivity(a.AdoptBranch, mock.Anything, in, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, run activities.StartRunResult) (activities.SessionResult, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.adopted = append(f.adopted, run.Branch)
 		f.head = "cfg1"
 		return activities.SessionResult{Status: "succeeded", Branch: run.Branch, CommitSHA: "cfg1", Pushed: true}, nil
 	})
-	f.env.OnActivity(a.RunGate, mock.Anything, testInput, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, req activities.GateRequest) (activities.GateOutcome, error) {
+	f.env.OnActivity(a.RunGate, mock.Anything, in, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, req activities.GateRequest) (activities.GateOutcome, error) {
 		f.gates = append(f.gates, req)
 		if f.gate != nil {
 			return f.gate(req), nil
@@ -240,7 +273,7 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 		f.loops = append(f.loops, fmt.Sprintf("%s=%d", gate, loops))
 		return nil
 	})
-	f.env.OnActivity(a.DetectProtectedChanges, mock.Anything, testInput, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, req activities.GuardRequest) (guard.Report, error) {
+	f.env.OnActivity(a.DetectProtectedChanges, mock.Anything, in, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, req activities.GuardRequest) (guard.Report, error) {
 		f.guarded = append(f.guarded, req)
 		if f.protect != nil {
 			return f.protect(req), nil
@@ -259,7 +292,19 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 		f.extended = append(f.extended, id)
 		return nil
 	})
-	f.env.OnActivity(a.OpenChangeRequest, mock.Anything, testInput, mock.Anything, mock.Anything).Return("https://github.com/acme/app/pull/9", nil)
+	f.env.OnActivity(a.EnsureReposStepImage, mock.Anything, in, testRun.RunID, mock.Anything, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, _, _, branch string) (string, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.images = append(f.images, branch)
+		return toolchainRef, nil
+	})
+	f.env.OnActivity(a.OpenChangeRequest, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(func(_ context.Context, issue activities.IssueRunInput, _ activities.StartRunResult, _ activities.SessionResult) (string, error) {
+		f.opens = append(f.opens, issue)
+		if len(in.Repos) > 1 {
+			return fmt.Sprintf("https://github.com/%s/pull/9", issue.Repo), nil
+		}
+		return "https://github.com/acme/app/pull/9", nil
+	})
 	f.env.OnActivity(a.EnqueueChangeRequest, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.EnqueueRequest) error {
 		f.enqueued = append(f.enqueued, req)
 		out := QueueOutcome{Kind: QueueOutcomeMerged, MergeSHA: "m3rge"}
@@ -281,18 +326,18 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 		}
 		return activities.FindingsResult{Findings: found}, nil
 	})
-	f.env.OnActivity(a.CheckPreserved, mock.Anything, testInput, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, req activities.PreserveRequest) (activities.GateOutcome, error) {
+	f.env.OnActivity(a.CheckPreserved, mock.Anything, in, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, req activities.PreserveRequest) (activities.GateOutcome, error) {
 		f.preserved = append(f.preserved, req)
 		if f.preserve != nil {
 			return f.preserve(req), nil
 		}
 		return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true}, nil
 	})
-	f.env.OnActivity(a.CloseChangeRequest, mock.Anything, testInput, mock.Anything, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, _, comment string) error {
+	f.env.OnActivity(a.CloseChangeRequest, mock.Anything, in, mock.Anything, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, _, comment string) error {
 		f.closedCR = append(f.closedCR, comment)
 		return nil
 	})
-	f.env.OnActivity(a.LeaveQueue, mock.Anything, testInput.IssueID).Return(func(context.Context, string) error {
+	f.env.OnActivity(a.LeaveQueue, mock.Anything, in.IssueID).Return(func(context.Context, string) error {
 		f.left++
 		return nil
 	})
@@ -344,7 +389,11 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 
 func (f *interpretFixture) run(t *testing.T, snap snapshot.Snapshot) IssueRunResult {
 	t.Helper()
-	f.env.ExecuteWorkflow(Interpret, InterpretInput{Issue: testInput, Snapshot: snap})
+	issue := testInput
+	if f.input != nil {
+		issue = *f.input
+	}
+	f.env.ExecuteWorkflow(Interpret, InterpretInput{Issue: issue, Snapshot: snap})
 	if !f.env.IsWorkflowCompleted() {
 		t.Fatal("workflow did not complete")
 	}
@@ -529,6 +578,7 @@ var interpretHistories = []struct{ file, what string }{
 	{"testdata/interpret_concurrent_writers.json", "M7: concurrent-writers version, two writers at once, the side branch merged, a loop back to the coder"},
 	{"testdata/interpret_preview_gate.json", "M7: preview-gate version, a head fails its suite in a preview, the next passes and merges"},
 	{"testdata/interpret_disputed_tests.json", "M7: disputed-changes version, the coder sent back changes nothing, the test writer fixes its tests"},
+	{"testdata/interpret_multi_repo.json", "M15: multi-repo version, a change in both repositories of a project, each gated in its own image, approved as protected and merged through each repository's queue"},
 	{"testdata/interpret_config_change.json", "M14: config-change version, a branch the control plane wrote is checked, approved as a protected change and merged"},
 	{"testdata/interpret_open_issue.json", "M15: open-issue version, a coder whose role opens follow-up issues runs with the tool"},
 }
@@ -941,7 +991,7 @@ func TestInterpretBugGates(t *testing.T) {
 		if g := f.gates[0]; g.StepID != "shows-bug" || !g.ExpectFail || g.CommitSHA != "sha2" || f.gates[1].ExpectFail {
 			t.Errorf("gates = %+v", f.gates)
 		}
-		if len(f.preserved) != 1 || f.preserved[0] != (activities.PreserveRequest{RunID: testRun.RunID, StepRunID: "sr-keeps-test-1",
+		if len(f.preserved) != 1 || !reflect.DeepEqual(f.preserved[0], activities.PreserveRequest{RunID: testRun.RunID, StepRunID: "sr-keeps-test-1",
 			Step: "reproduce", From: "base", To: "sha2", Head: "sha3"}) {
 			t.Errorf("preserve = %+v", f.preserved)
 		}

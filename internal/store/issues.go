@@ -232,6 +232,7 @@ func issueFromRow(r db.Issue) domain.Issue {
 		SpecFeedback:       r.SpecFeedback,
 		FlagName:           r.FlagName,
 		SpecProposal:       proposalFromRow(r.SpecProposal),
+		PlanProposal:       planFromRow(r.PlanProposal),
 		ClosedAt:           r.ClosedAt,
 		ClosedBy:           deref(r.ClosedBy),
 		CloseReason:        r.CloseReason,

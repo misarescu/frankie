@@ -43,6 +43,14 @@ type IssueRunInput struct {
 	// ancestors', as they stood when the run started; only refinement passes
 	// them, so the refiner writes the spec against what they deliver (M5.1).
 	Dependencies []IssueDependency `json:",omitempty"`
+	// PlanFeedback is why a person sent the epic's last breakdown back, and
+	// PlanPrevious that breakdown as JSON, so the planner revises it; only
+	// planning passes them (D178).
+	PlanFeedback string `json:",omitempty"`
+	PlanPrevious string `json:",omitempty"`
+	// Children are the epic's issues that exist, so the planner plans what is
+	// missing; only planning passes them (D178).
+	Children []ExistingIssue `json:",omitempty"`
 	// EgressAllow are the hosts the project adds to the platform's egress
 	// list, from its snapshot (D80); the run's agent, gate and build pods get
 	// a token for them.
@@ -69,6 +77,14 @@ type RepoRef struct {
 	// Primary marks the project's primary repository: Repo of IssueRunInput,
 	// where the issue lives and whose results SessionResult reports at its top level.
 	Primary bool `json:",omitempty"`
+}
+
+// ExistingIssue is an issue the epic being planned already has under it.
+type ExistingIssue struct {
+	Key    string
+	Type   string
+	Title  string
+	Status string
 }
 
 // IssueDependency is an issue another one depends on, as refinement sees it.

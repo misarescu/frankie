@@ -82,6 +82,9 @@ type Server struct {
 	// IssueWriter overrides the writer over Router for POST
 	// /api/projects/{project}/issues (D174); tests set it.
 	IssueWriter issueWriter
+	// PlanWriter overrides the writer over Router for an approved plan's issues
+	// (D178); tests set it.
+	PlanWriter planWriter
 	// IntakeLabel is the label every issue Frankie writes carries, so the
 	// intake sync takes it in (D174); empty writes none.
 	IntakeLabel string
@@ -93,6 +96,8 @@ type Server struct {
 	// Rollouts starts a flag's rollout when a member resumes it (D161); nil
 	// without Temporal.
 	Rollouts activities.RolloutStarter
+	// Planner starts an epic's planning (D178); nil without Temporal.
+	Planner PlanStarter
 	// Providers registers saved model providers' models with the gateway
 	// (D166); nil leaves a save unregistered, which it reports.
 	Providers ProviderSync
@@ -197,6 +202,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/issues", s.requireRead(true, s.listIssues))
 	mux.HandleFunc("GET /api/issues/{key}", s.requireRead(true, s.getIssue))
 	mux.HandleFunc("GET /api/specs", s.requireAuth(domain.RoleViewer, s.listSpecs))
+	mux.HandleFunc("GET /api/plans", s.requireAuth(domain.RoleViewer, s.listPlans))
 	mux.HandleFunc("GET /api/projects/{project}/merge-queue", s.requireAuth(domain.RoleViewer, s.getMergeQueue))
 	mux.HandleFunc("GET /api/projects/{project}/flags", s.requireAuth(domain.RoleViewer, s.listFlags))
 	mux.HandleFunc("GET /api/projects/{project}/settings", s.requireAuth(domain.RoleViewer, s.getProjectSettings))
@@ -223,5 +229,9 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/issues/{key}/cancel", s.requireProject(domain.RoleMember, locateByIssueKey, s.cancelIssue))
 	mux.HandleFunc("POST /api/issues/{key}/spec", s.requireProject(domain.RoleMember, locateByIssueKey, s.decideSpec))
 	mux.HandleFunc("PUT /api/issues/{key}/spec", s.requireProject(domain.RoleMember, locateByIssueKey, s.editSpec))
+	mux.HandleFunc("POST /api/issues/{key}/plan", s.requireProject(domain.RoleMember, locateByIssueKey, s.startPlan))
+	mux.HandleFunc("PUT /api/issues/{key}/plan", s.requireProject(domain.RoleMember, locateByIssueKey, s.editPlan))
+	mux.HandleFunc("POST /api/issues/{key}/plan/decision", s.requireProject(domain.RoleMember, locateByIssueKey, s.decidePlan))
+	mux.HandleFunc("POST /api/projects/{project}/ideas", s.requireProject(domain.RoleMember, locateByPrefix, s.planIdea))
 	mux.HandleFunc("POST /api/questions/{id}/answer", s.requireProject(domain.RoleMember, locateByQuestion, s.answerQuestion))
 }

@@ -1,9 +1,10 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { CheckCheckIcon, RotateCwIcon } from "lucide-react";
-import { approvalsQuery, projectsQuery, questionsQuery, releasesQuery, runsQuery, specsQuery } from "@/api/queries";
+import { approvalsQuery, plansQuery, projectsQuery, questionsQuery, releasesQuery, runsQuery, specsQuery } from "@/api/queries";
 import { GateCard, QuestionCard, SpecCard } from "@/components/app/approvals-cards";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
+import { PlanCard } from "@/components/app/plan-card";
 import { PageHeader } from "@/components/app/PageHeader";
 import { useCurrentProject } from "@/components/app/project";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
@@ -33,10 +34,12 @@ export function ApprovalsPage() {
   const gates = useQuery(approvalsQuery());
   const questions = useQuery(questionsQuery());
   const specs = useQuery(specsQuery());
+  const plans = useQuery(plansQuery());
   const parts = [
     { q: questions, what: "the agents' questions" },
     { q: gates, what: "the gates" },
     { q: specs, what: "the specs" },
+    { q: plans, what: "the plans" },
   ];
 
   // A release gate links to its release: found by its run, else by commit.
@@ -49,7 +52,7 @@ export function ApprovalsPage() {
   const releases = releasesRead.flatMap((r) => r.data ?? []);
   const findingRelease = runsRead.isPending || projectsRead.isPending || releasesRead.some((r) => r.isPending);
 
-  const items = inboxItems(questions.data ?? [], gates.data ?? [], specs.data ?? []);
+  const items = inboxItems(questions.data ?? [], gates.data ?? [], specs.data ?? [], plans.data ?? []);
   const counts = inboxCounts(items);
   const shown = ofKind(items, kind);
   const filter: Filter = kind ?? "all";
@@ -57,7 +60,7 @@ export function ApprovalsPage() {
   const empty = emptyInbox(kind);
 
   const options: { value: Filter; label: string }[] = [
-    { value: "all", label: "All" }, { value: "gate", label: "Gates" }, { value: "question", label: "Questions" }, { value: "spec", label: "Specs" },
+    { value: "all", label: "All" }, { value: "gate", label: "Gates" }, { value: "question", label: "Questions" }, { value: "spec", label: "Specs" }, { value: "plan", label: "Plans" },
   ];
   const header = (
     <PageHeader
@@ -105,6 +108,8 @@ export function ApprovalsPage() {
             return <QuestionCard key={i.id} question={i.question} />;
           case "spec":
             return <SpecCard key={i.id} spec={i.spec} />;
+          case "plan":
+            return <PlanCard key={i.id} plan={i.plan} />;
           case "gate": {
             const id = releaseOf(i.approval, runs, releases);
             const rel = releases.find((r) => r.id === id);

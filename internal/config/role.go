@@ -42,6 +42,11 @@ const ContractReviewVerdict = "review-verdict"
 // refinement runs such a role, never a workflow definition.
 const ContractRefinedSpec = "refined-spec"
 
+// ContractIssueBreakdown is the output contract of the planner role: a
+// domain.IssueBreakdown, described by roles/schemas/issue-breakdown.json
+// (D178). Only planning runs such a role, never a workflow definition.
+const ContractIssueBreakdown = "issue-breakdown"
+
 // roleFile is a role as written in roles/<name>.yaml or .factory/roles/<name>.yaml.
 type roleFile struct {
 	Name             string          `json:"name"`
@@ -64,7 +69,7 @@ type outputContract struct {
 // limited to commands that do not change the workspace.
 var roleTools = []string{"read", "grep", "glob", "edit", "write", "bash", "bash:readonly", "web-fetch"}
 
-var outputContracts = []string{ContractReviewVerdict, ContractRefinedSpec, ContractBugFindings}
+var outputContracts = []string{ContractReviewVerdict, ContractRefinedSpec, ContractBugFindings, ContractIssueBreakdown}
 
 // ContractBugFindings is the output contract of an investigating role: a
 // domain.BugFindings, described by roles/schemas/bug-findings.json (D94). Its
@@ -187,18 +192,32 @@ type RoleLookup func(name string) (Role, error)
 // model suits the step's harness, and reviewer roles (those returning a
 // verdict) sit exactly in parallel groups judged by an agent-verdict gate. It
 // returns the roles the workflow uses, by name, for the run's snapshot. A role
-// returning a refined spec belongs to refinement and is rejected here.
+// returning a refined spec or an issue breakdown belongs to refinement or
+// planning and is rejected here.
 func ResolveRoles(w Workflow, lookup RoleLookup) (map[string]Role, error) {
-	return resolveRoles(w, lookup, false)
+	return resolveRoles(w, lookup, "")
 }
 
 // ResolveRefinementRoles is ResolveRoles for the refinement definition (D65):
 // its agent steps must use a role returning a refined spec.
 func ResolveRefinementRoles(w Workflow, lookup RoleLookup) (map[string]Role, error) {
-	return resolveRoles(w, lookup, true)
+	return resolveRoles(w, lookup, ContractRefinedSpec)
 }
 
-func resolveRoles(w Workflow, lookup RoleLookup, refinement bool) (map[string]Role, error) {
+// ResolvePlanRoles is ResolveRoles for the planning definition (D178): its
+// agent steps must use a role returning an issue breakdown.
+func ResolvePlanRoles(w Workflow, lookup RoleLookup) (map[string]Role, error) {
+	return resolveRoles(w, lookup, ContractIssueBreakdown)
+}
+
+// ownContracts are the output contracts of roles that only one built-in run
+// executes, not a workflow definition: refinement (D65) and planning (D178).
+var ownContracts = map[string]string{ContractRefinedSpec: "refinement", ContractIssueBreakdown: "planning"}
+
+// resolveRoles checks the roles of a workflow; own is the contract every role
+// must return when the definition is refinement's or planning's, and empty for
+// a workflow, where no role may return one.
+func resolveRoles(w Workflow, lookup RoleLookup, own string) (map[string]Role, error) {
 	out := map[string]Role{}
 	var errs []error
 	check := func(path string, s Step, verdictGroup bool) {
@@ -236,12 +255,12 @@ func resolveRoles(w Workflow, lookup RoleLookup, refinement bool) (map[string]Ro
 				errs = append(errs, fmt.Errorf("%s.agent: role %s defaults to %s, which harness %s cannot use (%w); set a model", path, name, r.DefaultModel, harness, err))
 			}
 		}
-		refiner := r.OutputContract == ContractRefinedSpec
+		used, ownRun := ownContracts[r.OutputContract]
 		switch reviewer := r.OutputContract == ContractReviewVerdict; {
-		case refinement && !refiner:
-			errs = append(errs, fmt.Errorf("%s.agent.role: %s does not return a refined spec, so refinement cannot use it", path, name))
-		case !refinement && refiner:
-			errs = append(errs, fmt.Errorf("%s.agent.role: %s returns a refined spec; only refinement runs it, not a workflow", path, name))
+		case own != "" && r.OutputContract != own:
+			errs = append(errs, fmt.Errorf("%s.agent.role: %s does not return %s, so %s cannot use it", path, name, contractNouns[own], ownContracts[own]))
+		case own == "" && ownRun:
+			errs = append(errs, fmt.Errorf("%s.agent.role: %s returns %s; only %s runs it, not a workflow", path, name, contractNouns[r.OutputContract], used))
 		case verdictGroup && !reviewer:
 			errs = append(errs, fmt.Errorf("%s.agent.role: %s does not return a review verdict, so an agent-verdict gate cannot judge it", path, name))
 		case !verdictGroup && reviewer:
@@ -272,7 +291,7 @@ func resolveRoles(w Workflow, lookup RoleLookup, refinement bool) (map[string]Ro
 			}
 		}
 	}
-	if !refinement {
+	if own == "" {
 		errs = append(errs, checkConditions(w, out)...)
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -280,6 +299,9 @@ func resolveRoles(w Workflow, lookup RoleLookup, refinement bool) (map[string]Ro
 	}
 	return out, nil
 }
+
+// contractNouns say what an own contract returns, for messages.
+var contractNouns = map[string]string{ContractRefinedSpec: "a refined spec", ContractIssueBreakdown: "an issue breakdown"}
 
 // checkConditions checks each `when` against the role of the step it reads:
 // that step returns a contract with the field, and the value has its kind (D94).

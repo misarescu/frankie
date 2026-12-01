@@ -166,6 +166,7 @@ type Issue struct {
 	SourceClosedAt     *time.Time
 	SourceUpdatedAt    *time.Time
 	FlagName           string
+	PlanProposal       []byte
 }
 
 type IssueDependency struct {

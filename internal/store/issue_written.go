@@ -25,6 +25,15 @@ type WrittenIssue struct {
 	// SourceUpdatedAt is the source issue's updated_at, kept as the precondition
 	// of an in-page edit (D153); zero when unknown.
 	SourceUpdatedAt time.Time
+	// Plan names the item of an epic's plan this issue is, when the planner's
+	// breakdown wrote it (D178); recorded with the issue in one transaction.
+	Plan *PlanTag
+}
+
+// PlanTag says which item of which epic's plan an issue was written for.
+type PlanTag struct {
+	EpicID uuid.UUID
+	ItemID string
 }
 
 // CheckNewIssue reports whether an issue of type typ could be added under parentID
@@ -79,6 +88,9 @@ func (s *Store) RecordWrittenIssue(ctx context.Context, in WrittenIssue) (is dom
 		ref := in.SourceRef
 		if row, err := q.GetIssueBySourceRef(ctx, db.GetIssueBySourceRefParams{ProjectID: in.ProjectID, SourceRef: &ref}); err == nil {
 			is = issueFromRow(row)
+			if in.Plan != nil {
+				return tagPlanItem(ctx, q, in.Plan, is)
+			}
 			return nil
 		} else if err = mapErr("get issue by source ref", err); !errors.Is(err, ErrNotFound) {
 			return err
@@ -107,6 +119,9 @@ func (s *Store) RecordWrittenIssue(ctx context.Context, in WrittenIssue) (is dom
 			}
 		}
 		is, created = issueFromRow(row), true
+		if in.Plan != nil {
+			return tagPlanItem(ctx, q, in.Plan, is)
+		}
 		return nil
 	})
 	return is, created, err

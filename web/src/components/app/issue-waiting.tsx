@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLinkIcon, FileTextIcon, MessageCircleQuestionIcon, ShieldAlertIcon } from "lucide-react";
+import { ExternalLinkIcon, FileTextIcon, ListTreeIcon, MessageCircleQuestionIcon, ShieldAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { approvalsQuery, questionsQuery } from "@/api/queries";
 import { AppLink } from "@/components/app/AppLink";
@@ -8,6 +8,7 @@ import { InboxAlert } from "@/components/app/states";
 import { SpecEditable } from "@/components/app/spec-editor";
 import { Button } from "@/components/ui/button";
 import { formatWhen, shortSHA } from "@/format";
+import { planCounts, planWaits } from "@/plan";
 import type { IssueDetail } from "@/issues";
 import { editedNote } from "@/spec-edit";
 import { paths, type ApprovalKind } from "@/paths";
@@ -40,7 +41,13 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
   const questions = (questionsRead.data ?? []).filter((q) => q.issue_key === issue.key);
   const proposal = issue.status === "refining" ? issue.spec_proposal : undefined;
   const alert = <InboxAlert reads={[approvalsRead, questionsRead]} />;
-  if (gates.length === 0 && questions.length === 0 && !proposal) return alert;
+  // The planner's breakdown of an epic (D178): while it runs, while it waits
+  // in the inbox, and after it was sent back.
+  const plan = issue.plan;
+  const planning = issue.planning === true;
+  const planRun = issue.runs.find((r) => r.workflow.startsWith("plan@"));
+  const planBanner = planning || planWaits(plan) || plan?.state === "rejected";
+  if (gates.length === 0 && questions.length === 0 && !proposal && !planBanner) return alert;
   return (
     <div className="space-y-3">
       {alert}
@@ -68,6 +75,30 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
           <div className="pt-1"><QuestionAnswer question={q}>{openInbox("question")}</QuestionAnswer></div>
         </Banner>
       ))}
+      {planning && (
+        <Banner icon={<ListTreeIcon className="size-4" />} title="The planner is breaking this epic down">
+          <p className="text-[13px] text-muted-fg">
+            Its proposal waits in Approvals for you to edit and approve. Nothing is written until you do.
+            {planRun && <> <AppLink href={paths.run(planRun.id)} className="text-primary hover:underline">Watch the run</AppLink>.</>}
+          </p>
+        </Banner>
+      )}
+      {!planning && plan && planWaits(plan) && (
+        <Banner icon={<ListTreeIcon className="size-4" />} title={plan.state === "approving" ? "A plan is being written" : "A plan waits for approval"}>
+          <p className="text-[13px] text-muted-fg [overflow-wrap:anywhere]">
+            {planCounts(plan.items)}.{plan.summary && <> {plan.summary}</>}
+            {plan.edited_by && <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-xs text-fg">edited by {plan.edited_by}</span>}
+          </p>
+          {plan.write_error && <p className="text-xs text-bad [overflow-wrap:anywhere]">The last approval stopped: {plan.write_error}</p>}
+          <div className="pt-1">{openInbox("plan")}</div>
+        </Banner>
+      )}
+      {!planning && plan?.state === "rejected" && (
+        <Banner icon={<ListTreeIcon className="size-4" />} title="The plan was sent back">
+          <p className="text-[13px] text-muted-fg [overflow-wrap:anywhere]">{plan.feedback}</p>
+          <p className="text-xs text-muted-fg">The planner did not start again; press Plan again to run it with this feedback.</p>
+        </Banner>
+      )}
       {proposal && (
         <Banner icon={<FileTextIcon className="size-4" />} title="A refined spec waits for approval">
           {proposal.summary && (

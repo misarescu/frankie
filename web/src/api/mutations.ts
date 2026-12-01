@@ -10,6 +10,7 @@ import { putProjectSettings, resumeFlagRollout } from "@/flags";
 import { putProjectMember } from "@/members";
 import { linkRepository, orderRepositories, unlinkRepository } from "@/project-repos";
 import { createIssue, type NewIssue } from "@/issue-write";
+import { decidePlan, editPlan, planIdea, startPlan, type PlanDecision, type PlanItem } from "@/plan";
 import { cancelIssue, completeIssue, retryIssue, startIssues } from "@/issues";
 import type { DiscoverRequest, DiscoverResponse, LookupResponse, ProviderDelete, ProviderKind, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
@@ -19,7 +20,7 @@ import { abort, steer } from "@/steps";
 import { saveChange, type ChangeFile } from "@/workflows";
 import { keys } from "./queries";
 
-export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "project-repositories";
+export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "project-repositories" | "start-plan" | "edit-plan" | "decide-plan" | "plan-idea";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -31,6 +32,13 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
     case "complete":
     case "cancel":
       return [["issues"], ["issue"], keys.runs, keys.specs];
+    case "start-plan":
+    case "plan-idea":
+      return [["issues"], ["issue"], keys.runs, keys.plans];
+    case "edit-plan":
+      return [keys.plans, ...issue];
+    case "decide-plan":
+      return [keys.plans, ["issue"], ["issues"], keys.runs];
     case "decide-gate":
       return [keys.approvals, ["issue"], ["issues"], keys.runs, ["run"], ["release"], ["releases"]];
     case "answer":
@@ -245,6 +253,43 @@ export function useCreateIssue(prefix: string) {
   return useMutation({
     mutationFn: (issue: NewIssue) => createIssue(apiFetch, prefix, issue),
     onSuccess: () => refresh(qc, staleAfter("create-issue")),
+  });
+}
+
+// useStartPlan asks the planner to break an epic down (D178); its proposal
+// then waits in the approvals inbox. The run starts a moment after the reply.
+export function useStartPlan() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => startPlan(apiFetch, key),
+    onSuccess: () => refresh(qc, staleAfter("start-plan"), true),
+  });
+}
+
+// usePlanIdea writes a rough idea as an epic to the git host and plans it (D178).
+export function usePlanIdea(prefix: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (idea: string) => planIdea(apiFetch, prefix, idea),
+    onSuccess: () => refresh(qc, staleAfter("plan-idea"), true),
+  });
+}
+
+// useEditPlan saves a person's changes to a proposal before they decide on it.
+export function useEditPlan() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { key: string; items: PlanItem[] }) => editPlan(apiFetch, v.key, v.items),
+    onSuccess: (_, v) => refresh(qc, staleAfter("edit-plan", v.key)),
+  });
+}
+
+// useDecidePlan approves a plan, which writes its issues, or sends it back.
+export function useDecidePlan() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { key: string; decision: PlanDecision; feedback: string }) => decidePlan(apiFetch, v.key, v.decision, v.feedback),
+    onSuccess: (_, v) => refresh(qc, staleAfter("decide-plan", v.key), v.decision === "reject"),
   });
 }
 

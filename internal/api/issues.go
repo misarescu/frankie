@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -210,6 +211,11 @@ type issueDetailJSON struct {
 	TotalCostUSD float64 `json:"total_cost_usd"`
 	// Flag is the feature flag the issue's change ships behind (D159).
 	Flag string `json:"flag,omitempty"`
+	// Plan is the planner's breakdown of an epic while it waits for a person,
+	// is being written or was sent back; Planning is true while the planner
+	// runs (D178).
+	Plan     *planJSON `json:"plan,omitempty"`
+	Planning bool      `json:"planning,omitempty"`
 }
 
 // getIssue returns one issue with its relations, runs and usage: GET /api/issues/{key}.
@@ -240,7 +246,7 @@ func (s *Server) issueDetail(ctx context.Context, is domain.Issue) (issueDetailJ
 		SourceRef: is.SourceRef, Flag: is.FlagName, CreatedBy: is.CreatedBy, CreatedAt: is.CreatedAt, UpdatedAt: is.UpdatedAt,
 		StartRequestedAt: is.StartRequestedAt, StartRequestedBy: is.StartRequestedBy,
 		SpecApprovedAt: is.SpecApprovedAt, SpecApprovedBy: is.SpecApprovedBy, SpecFeedback: is.SpecFeedback,
-		SpecRejectedAt: is.SpecRejectedAt, SpecProposal: is.SpecProposal, ClosedAt: is.ClosedAt, ClosedBy: is.ClosedBy, CloseReason: is.CloseReason}
+		SpecRejectedAt: is.SpecRejectedAt, SpecProposal: is.SpecProposal, Plan: planOf(is.PlanProposal), ClosedAt: is.ClosedAt, ClosedBy: is.ClosedBy, CloseReason: is.CloseReason}
 	p, err := s.Store.GetProject(ctx, is.ProjectID)
 	if err != nil {
 		return out, err
@@ -302,6 +308,9 @@ func (s *Server) issueDetail(ctx context.Context, is domain.Issue) (issueDetailJ
 	for i, run := range runs {
 		out.Runs[i] = issueRunJSON{ID: run.ID, Status: string(run.Status), Workflow: run.WorkflowVersion, CreatedAt: run.CreatedAt,
 			StartedAt: run.StartedAt, FinishedAt: run.FinishedAt, CostUSD: run.CostUSD}
+		if strings.HasPrefix(run.WorkflowVersion, "plan@") && (run.Status == domain.ExecRunning || run.Status == domain.ExecPending) {
+			out.Planning = true
+		}
 	}
 	live, err := s.Store.ListActiveRunsUnder(ctx, is.ID)
 	if err != nil {

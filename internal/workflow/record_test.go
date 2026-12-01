@@ -167,6 +167,10 @@ func (s *stubActivities) LaunchAgentPod(_ context.Context, _ activities.IssueRun
 }
 
 func (s *stubActivities) RunAgentSession(_ context.Context, _ activities.IssueRunInput, run activities.StartRunResult, _ activities.AgentPod) (activities.SessionResult, error) {
+	if run.Step.Contract == config.ContractIssueBreakdown { // the planner reads the base branch
+		return activities.SessionResult{Status: "succeeded", Branch: run.Branch,
+			Result: `{"summary":"search in two steps","items":[{"id":"s1","type":"story","title":"Search","body":"Find books."},{"id":"t1","type":"task","title":"Index titles","body":"Index.","parent":"s1"}]}`}, nil
+	}
 	if run.Step.Contract == config.ContractRefinedSpec { // the refiner reads the base branch
 		return activities.SessionResult{Status: "succeeded", Branch: run.Branch,
 			Result: `{"spec":"Add a search box above the book list.","acceptance_criteria":["typing filters the list by title"]}`}, nil
@@ -235,6 +239,53 @@ func (s *stubActivities) StartRefinement(context.Context, activities.IssueRunInp
 
 func (s *stubActivities) FinishRefinement(context.Context, activities.RefinementOutcome) (string, error) {
 	return "", nil
+}
+
+func (s *stubActivities) StartPlan(context.Context, activities.IssueRunInput, snapshot.Snapshot) (activities.StartRunResult, error) {
+	return activities.StartRunResult{RunID: testRun.RunID, Branch: testRun.Branch}, nil
+}
+
+func (s *stubActivities) FinishPlan(context.Context, activities.PlanOutcome) (string, error) {
+	return "", nil
+}
+
+// TestRecordPlanHistories records Plan (D178), like TestRecordRefineHistories:
+//
+//	FRANKIE_RECORD_TEMPORAL=localhost:7266 mise exec -- go test -tags record ./internal/workflow -run TestRecordPlanHistories
+func TestRecordPlanHistories(t *testing.T) {
+	addr := os.Getenv("FRANKIE_RECORD_TEMPORAL")
+	if addr == "" {
+		t.Skip("FRANKIE_RECORD_TEMPORAL is not set")
+	}
+	c, err := client.Dial(client.Options{HostPort: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	// The planner returns a breakdown, which waits for a decision.
+	const file = "plan_proposal_recorded.json"
+	if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != file {
+		t.Skip("not selected")
+	}
+	queue := fmt.Sprintf("record-plan-%d", time.Now().UnixNano())
+	w := worker.New(c, queue, worker.Options{})
+	w.RegisterWorkflow(Plan)
+	w.RegisterActivity(&stubActivities{opened: make(chan string, 1)})
+	if err := w.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer w.Stop()
+	run, err := c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{ID: "plan-gc-1-" + queue, TaskQueue: queue},
+		Plan, PlanInput{Issue: testInput, Snapshot: planSnapshot(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out PlanResult
+	if err := run.Get(t.Context(), &out); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("result: %+v", out)
+	writeHistory(t, c, run, file)
 }
 
 // TestRecordRefineHistories records Refine (D66), like TestRecordInterpretHistories:

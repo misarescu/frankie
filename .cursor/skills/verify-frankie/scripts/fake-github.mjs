@@ -57,7 +57,14 @@ const issues = new Map(
     [103, "Soft-delete todos", "Deleting a todo marks it deleted instead of removing the row."],
   ].map(([number, title, body]) => [number, { number, title, body, state: "open", updated_at: t0, comments: [], labels: ["factory"] }]),
 );
-const SEEDED_ISSUES = issues.size;
+// The epics of scripts/seed-plan.sql (vfy-27 to vfy-29), which the planner's
+// breakdown is written under (M15, D178).
+for (const [number, title, body] of [
+  [150, "Share todo lists with a team", "A person can invite teammates to a todo list and they all see the same todos.\n\nTouches `internal/todo/` and `web/src/lists/`."],
+  [151, "Todo reminders by email", "Send a reminder email the morning a todo is due."],
+  [152, "Offline mode for the todo app", "The app keeps working without a network and syncs when it is back."],
+]) issues.set(number, { number, title, body, state: "open", updated_at: t0, comments: [], labels: ["factory", "epic"] });
+const SEEDED = new Set(issues.keys());
 let nextIssue = 104;
 // GitHub's numeric id of an issue, which the sub-issue and dependency calls name.
 const idOf = (i) => 9000 + i.number;
@@ -241,7 +248,7 @@ http
         main = sha(1);
         branches.clear();
         pulls.length = 0;
-        for (const n of [...issues.keys()]) if (n > 100 + SEEDED_ISSUES) issues.delete(n);
+        for (const n of [...issues.keys()]) if (!SEEDED.has(n)) issues.delete(n);
         nextIssue = 104;
         return json(res, 200, { main });
       }

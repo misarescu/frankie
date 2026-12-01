@@ -1,0 +1,36 @@
+{
+  "name": "planner-approve",
+  "viewports": ["desktop"],
+  "themes": ["light"],
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "setup": [
+    {"request": {"method": "POST", "url": "${FAKE_GH}/_control/reset", "json": {}, "status": 200}}
+  ],
+  "steps": [
+    {"goto": "/approvals?kind=plan"},
+    {"expectPresent": {"role": "heading", "name": "Approve the plan of vfy-27"}},
+    {"fill": {"label": "Title of t3"}, "value": "Invite dialog on the list page, with errors"},
+    {"click": {"role": "button", "name": "Edit description, blockers and flag", "nth": 3}},
+    {"check": {"role": "checkbox", "name": "t3 waits for t1"}},
+    {"click": {"role": "button", "name": "Remove t4"}},
+    {"expectPresent": {"role": "button", "name": "Approve and write 4 issues"}},
+    {"screenshot": "before-approve", "full": true},
+    {"click": {"role": "button", "name": "Approve and write 4 issues"}},
+    {"expectAbsent": {"role": "heading", "name": "Approve the plan of vfy-27"}, "note": "the plan leaves the inbox once its issues are written"},
+    {"expectPresent": {"role": "heading", "name": "Approve the plan of vfy-29"}, "note": "the other plan still waits"},
+    {"screenshot": "after-approve", "full": true},
+    {"request": {"method": "GET", "url": "${FAKE_GH}/_control/state", "status": 200,
+                 "bodyIncludes": ["\"title\":\"Invite a teammate to a todo list\"", "\"labels\":[\"story\"]", "\"title\":\"Store list members\"",
+                                  "\"title\":\"Invite dialog on the list page, with errors\"", "\"parent\":150", "\"blockedBy\":[105]", "\"blockedBy\":[106,105]"]},
+     "note": "the fake GitHub got the story under the epic, the tasks under the story, each blocker, in dependency order; the removed task was not written"},
+
+    {"goto": "/issues/vfy-27?tab=issues"},
+    {"expectPresent": {"role": "row"}, "hasText": "Invite a teammate to a todo list"},
+    {"expectPresent": {"role": "row"}, "hasText": "Invite dialog on the list page, with errors"},
+    {"expectPresent": {"role": "row"}, "hasText": "vfy-31, vfy-32", "note": "the last task waits for the other two, as the person set it"},
+    {"expectAbsent": {"text": "Document sharing in the README"}},
+    {"expectAbsent": {"role": "region", "name": "A plan waits for approval"}},
+    {"screenshot": "epic-children", "full": true}
+  ]
+}

@@ -26,4 +26,5 @@ test("paths", () => {
   expect(paths.release("rel-1")).toBe("/releases/rel-1");
   expect(paths.approvals()).toBe("/approvals");
   expect(paths.approvals("spec")).toBe("/approvals?kind=spec");
+  expect(paths.approvals("plan")).toBe("/approvals?kind=plan");
 });

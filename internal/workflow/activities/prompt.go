@@ -107,6 +107,7 @@ func StepPrompt(in IssueRunInput, branch string, continuing bool, s AgentStep, a
 		b.WriteString(f)
 		b.WriteString("\n")
 	}
+	writePlanContext(&b, in)
 	if has("findings") && strings.TrimSpace(s.Findings) != "" {
 		b.WriteString("\nWhat the investigation of this bug found:\n\n")
 		b.WriteString(strings.TrimRight(s.Findings, "\n"))
@@ -123,6 +124,27 @@ func StepPrompt(in IssueRunInput, branch string, continuing bool, s AgentStep, a
 		b.WriteString("\nWhen you are done, summarize what you did and how you verified it.")
 	}
 	return b.String()
+}
+
+// writePlanContext tells the planner what the epic already has and what a
+// person said about its last breakdown (D178).
+func writePlanContext(b *strings.Builder, in IssueRunInput) {
+	if len(in.Children) > 0 {
+		b.WriteString("\nThe epic already has these issues. Plan what is missing; do not repeat them:\n")
+		for _, c := range in.Children {
+			fmt.Fprintf(b, "- %s (%s, %s): %s\n", c.Key, c.Type, strings.ReplaceAll(c.Status, "_", " "), strings.TrimSpace(c.Title))
+		}
+	}
+	if f := strings.TrimSpace(in.PlanFeedback); f != "" {
+		b.WriteString("\nAn earlier breakdown of this epic was sent back. Address this:\n\n")
+		b.WriteString(f)
+		b.WriteString("\n")
+		if prev := strings.TrimSpace(in.PlanPrevious); prev != "" {
+			b.WriteString("\nThe breakdown that was sent back, which you may keep in part:\n\n")
+			b.WriteString(prev)
+			b.WriteString("\n")
+		}
+	}
 }
 
 // writeFlag names the issue's feature flag (D159): the change ships behind it.

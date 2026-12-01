@@ -194,6 +194,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	var signaler api.Signaler // stays nil without Temporal: decisions are refused
 	var queries workflow.QueueQuerier
 	var rollouts activities.RolloutStarter // nil without Temporal: a rollout cannot be resumed
+	var planner api.PlanStarter            // nil without Temporal: an epic cannot be planned
 	if cfg.TemporalAddress != "" {
 		c, stop, err := startWorkflows(ctx, cfg, st, signer, connRouter, hintBus, log)
 		if err != nil {
@@ -201,6 +202,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		}
 		defer stop()
 		signaler, queries, rollouts = c, c, flagRolloutStarter{c: c}
+		planner = planStarter{c: c, files: connRouter, egressAllowed: cfg.EgressProjectAllow}
 	}
 
 	hub := api.NewHub(cfg.DatabaseURL, log.With("component", "events"))
@@ -209,7 +211,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	apiSrv := &api.Server{
 		Store: st, Hub: hub, Log: log, Signaler: signaler, Auth: authCfg,
 		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
-		Router: connRouter, IntakeLabel: cfg.IntakeLabel, Secrets: credBox, Webhooks: registrar, Queries: queries, Checks: connRouter, Rollouts: rollouts,
+		Router: connRouter, IntakeLabel: cfg.IntakeLabel, Secrets: credBox, Webhooks: registrar, Queries: queries, Checks: connRouter, Rollouts: rollouts, Planner: planner,
 		Providers: provSvc, Catalog: catalog, DefaultModel: cfg.Models.Default,
 		// The workflow and role editor (D169) reads and writes through the
 		// project's connection, and checks models against the providers in

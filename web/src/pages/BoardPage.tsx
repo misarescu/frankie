@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { AlertTriangleIcon, CheckCheckIcon, GitForkIcon, InboxIcon, ListTreeIcon, PlayIcon, PlusIcon } from "lucide-react";
+import { AlertTriangleIcon, CheckCheckIcon, GitForkIcon, InboxIcon, ListTreeIcon, PlayIcon, PlusIcon, WandSparklesIcon } from "lucide-react";
 import { useState } from "react";
-import { approvalsQuery, issuesQuery, meQuery, questionsQuery, releasesQuery, runsQuery, specsQuery } from "@/api/queries";
+import { approvalsQuery, issuesQuery, meQuery, plansQuery, questionsQuery, releasesQuery, runsQuery, specsQuery } from "@/api/queries";
 import { useStartIssues } from "@/api/mutations";
 import { canOperate, effectiveRole } from "@/auth";
 import { BoardGraph } from "@/components/app/board-graph";
 import { NewIssueDialog } from "@/components/app/new-issue-dialog";
+import { PlanIdeaDialog } from "@/components/app/plan-idea-dialog";
 import { StartReplyPanel } from "@/components/app/StartReplyPanel";
 import { BoardTree } from "@/components/app/board-tree";
 import { AppLink } from "@/components/app/AppLink";
@@ -23,7 +24,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { boardRows, boardSummary, graphIssues, type Inbox } from "@/board";
 import { projectCrumb } from "@/crumbs";
-import { canWriteIssues } from "@/issue-write";
+import { canWriteIssues, relationsSupported } from "@/issue-write";
 import type { Project, StartReply } from "@/issues";
 import { paths } from "@/paths";
 import { usd } from "@/steps";
@@ -48,6 +49,7 @@ function Board({ project }: { project: Project }) {
   const approvals = useQuery(approvalsQuery());
   const questions = useQuery(questionsQuery());
   const specs = useQuery(specsQuery());
+  const plans = useQuery(plansQuery());
   const runs = useQuery(runsQuery());
   const releases = useQuery(releasesQuery(project.name));
   const me = useQuery(meQuery());
@@ -56,10 +58,11 @@ function Board({ project }: { project: Project }) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [reply, setReply] = useState<StartReply | null>(null);
   const [writing, setWriting] = useState(false);
+  const [planning, setPlanning] = useState(false);
   const start = useStartIssues();
 
   const inbox: Inbox | undefined = approvals.data && questions.data && specs.data
-    ? { approvals: approvals.data, questions: questions.data, specs: specs.data }
+    ? { approvals: approvals.data, questions: questions.data, specs: specs.data, plans: plans.data }
     : undefined;
   const flip = (set: ReadonlySet<string>, key: string, on: boolean) => {
     const next = new Set(set);
@@ -96,6 +99,12 @@ function Board({ project }: { project: Project }) {
               <NewIssueDialog project={project} issues={issues.data ?? []} open={writing} onOpenChange={setWriting} />
             </>
           )}
+          {writable && canWriteIssues(project) && relationsSupported(project) && (
+            <>
+              <Button variant="outline" onClick={() => setPlanning(true)}><WandSparklesIcon className="size-3.5" />Plan from idea</Button>
+              <PlanIdeaDialog project={project} open={planning} onOpenChange={setPlanning} />
+            </>
+          )}
           {writable && (
             <Button disabled={selected.size === 0 || start.isPending} onClick={startSelected}>
               <PlayIcon className="size-3.5" />
@@ -116,7 +125,7 @@ function Board({ project }: { project: Project }) {
   const rows = boardRows(all, { finished, collapsed });
   const summary = boardSummary(project, all, inbox, runs.data && releases.data ? { runs: runs.data, releases: releases.data } : undefined);
   const hiddenFinished = !finished && rows.length === 0 && all.length > 0;
-  const counting = [approvals, questions, specs, runs, releases].some((q) => q.isPending);
+  const counting = [approvals, questions, specs, plans, runs, releases].some((q) => q.isPending);
 
   return (
     <div className="space-y-5">
@@ -134,11 +143,11 @@ function Board({ project }: { project: Project }) {
           <div className="min-w-0 [overflow-wrap:anywhere]">Could not refresh the issues ({issues.error.message}); showing what was loaded last.</div>
         </Alert>
       )}
-      <InboxAlert reads={[approvals, questions, specs]} />
+      <InboxAlert reads={[approvals, questions, specs, plans]} />
       <Card className="grid grid-cols-2 sm:grid-cols-4 sm:divide-x sm:divide-line">
         <Stat label="Running" value={summary.running} sub="issues with a run going" tone={summary.running ? "primary" : undefined} />
         <AppLink href={paths.approvals()} className="rounded-lg hover:bg-hover">
-          <Stat label="Waiting for you" value={summary.waiting ?? (counting ? <Skeleton className="mt-1 h-5 w-6" /> : "-")} sub="gates, questions, specs" tone={summary.waiting ? "warn" : undefined} />
+          <Stat label="Waiting for you" value={summary.waiting ?? (counting ? <Skeleton className="mt-1 h-5 w-6" /> : "-")} sub="gates, questions, specs, plans" tone={summary.waiting ? "warn" : undefined} />
         </AppLink>
         <Stat label="Merged" value={summary.merged} sub="merged or released" />
         <Stat label="Spent" value={usd(summary.spent)} sub="all issues, rolled up" />

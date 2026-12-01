@@ -5,6 +5,7 @@ import type { GitProviderKind } from "./connections";
 import type { LiveRunRef } from "./live";
 import type { ProjectRepo } from "./project-repos";
 import type { SpecEditLog, SpecEditState } from "./spec-edit";
+import type { Plan } from "./plan";
 
 export type Project = {
   id: string;
@@ -72,6 +73,10 @@ export type IssueDetail = {
   // failed, and it waits until someone asks again (D64, D66).
   spec_rejected_at?: string;
   spec_proposal?: RefinedSpec;
+  // The planner's breakdown of an epic while it waits, is written or was sent
+  // back; planning is true while the planner runs (D178).
+  plan?: Plan;
+  planning?: boolean;
   // The provider issue's updated_at the spec was read at: an edit of a draft
   // carries it back (D153). spec_edit is how the spec may be edited now and
   // spec_edits the edits made in the page; an older control plane sends neither.

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
-import { approvalsQuery, meQuery, questionsQuery, specsQuery } from "@/api/queries";
+import { approvalsQuery, meQuery, plansQuery, questionsQuery, specsQuery } from "@/api/queries";
 import { isAdmin } from "@/auth";
 import { AccountMenu } from "@/components/app/AccountMenu";
 import { AppLink } from "@/components/app/AppLink";
@@ -9,12 +9,13 @@ import { useCurrentProject } from "@/components/app/project";
 import { ProjectSwitcher } from "@/components/app/ProjectSwitcher";
 import { cn } from "@/lib/utils";
 
-// useWaiting counts what waits for a person: human gates, questions and specs.
+// useWaiting counts what waits for a person: human gates, questions, specs and plans.
 export function useWaiting(): number {
   const gates = useQuery(approvalsQuery()).data?.length ?? 0;
   const questions = useQuery(questionsQuery()).data?.length ?? 0;
   const specs = useQuery(specsQuery()).data?.length ?? 0;
-  return gates + questions + specs;
+  const plans = useQuery(plansQuery()).data?.length ?? 0;
+  return gates + questions + specs + plans;
 }
 
 // Sidebar: the project switcher, the pages, settings links and, at its foot,

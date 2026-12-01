@@ -26,6 +26,14 @@ steps:
 // `.factory/roles/refiner.yaml` when it has one, else the built-in) and the
 // project's issue budget, all read at the head of baseBranch.
 func ResolveRefinement(ctx context.Context, r FileReader, repo, baseBranch string) (Snapshot, error) {
+	return resolveOwn(ctx, r, repo, baseBranch, refinementDefinition, config.ResolveRefinementRoles)
+}
+
+// resolveOwn snapshots a built-in one-step definition (refinement's or
+// planning's): the definition, its role resolved by resolveRoles, and the
+// project's issue budget and egress hosts, all read at the head of baseBranch.
+func resolveOwn(ctx context.Context, r FileReader, repo, baseBranch, definition string,
+	resolveRoles func(config.Workflow, config.RoleLookup) (map[string]config.Role, error)) (Snapshot, error) {
 	rd, err := open(ctx, r, repo, baseBranch)
 	if err != nil {
 		return Snapshot{}, err
@@ -34,13 +42,13 @@ func ResolveRefinement(ctx context.Context, r FileReader, repo, baseBranch strin
 	if err != nil {
 		return Snapshot{}, err
 	}
-	w, err := config.ParseWorkflow([]byte(refinementDefinition))
+	w, err := config.ParseWorkflow([]byte(definition))
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("snapshot: refinement definition: %w", err) // a platform bug, not the repo's
+		return Snapshot{}, fmt.Errorf("snapshot: built-in definition: %w", err) // a platform bug, not the repo's
 	}
 	s := Snapshot{Workflow: w, Source: "built-in", BaseSHA: rd.sha, IssueBudgetUSD: project.Budgets.IssueUSD,
 		EgressAllow: project.Egress.Allow}
-	if s.Roles, err = rolesResult(config.ResolveRefinementRoles(w, rd.roleLookup())); err != nil {
+	if s.Roles, err = rolesResult(resolveRoles(w, rd.roleLookup())); err != nil {
 		return Snapshot{}, err
 	}
 	s.Workflow = config.ApplyRoleDefaults(s.Workflow, s.Roles)

@@ -61,6 +61,9 @@ type Request struct {
 	// CreatedBy is who the issue is attributed to: the person's name, or the
 	// agent's.
 	CreatedBy string
+	// Plan names the item of an epic's plan this issue is written for (D178);
+	// the store records it with the issue.
+	Plan *store.PlanTag
 }
 
 // Result is a written issue. Warning is set when the source took the issue but
@@ -110,7 +113,7 @@ func (w *Writer) Write(ctx context.Context, req Request) (Result, error) {
 		NewIssue: store.NewIssue{ProjectID: req.ProjectID, ParentID: parentID, Type: req.Type, Title: cmpOr(created.Title, req.Title),
 			Spec: created.Body, SourceRef: created.Ref, Labels: labels, CreatedBy: req.CreatedBy,
 			FileHints: domain.ExtractFileHints(created.Body)},
-		BlockedBy: blockerIDs, SourceUpdatedAt: created.UpdatedAt,
+		BlockedBy: blockerIDs, SourceUpdatedAt: created.UpdatedAt, Plan: req.Plan,
 	}
 	res.Issue, _, err = w.Store.RecordWrittenIssue(ctx, written)
 	if err != nil {

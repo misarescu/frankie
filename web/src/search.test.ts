@@ -14,6 +14,7 @@ test("issue, runs and approvals search drop unknown values", () => {
   expect(runsSearch({ status: "failed" }).status).toBe("failed");
   expect(runsSearch({ status: "done" }).status).toBeUndefined();
   expect(approvalsSearch({ kind: "question" }).kind).toBe("question");
+  expect(approvalsSearch({ kind: "plan" }).kind).toBe("plan");
   expect(approvalsSearch({ kind: 3 }).kind).toBeUndefined();
 });
 

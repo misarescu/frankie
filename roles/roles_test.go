@@ -191,6 +191,87 @@ func TestRefinedSpecSchemaMatchesParser(t *testing.T) {
 	}
 }
 
+// D178: the planner is read-only, returns an issue breakdown, and is told the format.
+func TestPlannerReturnsAnIssueBreakdown(t *testing.T) {
+	r, err := Get("planner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.OutputContract != config.ContractIssueBreakdown {
+		t.Errorf("contract = %q", r.OutputContract)
+	}
+	if slices.ContainsFunc(r.AllowedTools, func(t string) bool { return t == "edit" || t == "write" || t == "bash" }) {
+		t.Errorf("the planner must not change the workspace: tools = %v", r.AllowedTools)
+	}
+	schema, _ := ContractSchema(config.ContractIssueBreakdown)
+	if !strings.HasSuffix(r.SystemPrompt, string(schema)) {
+		t.Error("the platform's contract instructions are not appended")
+	}
+	for _, want := range []string{"`blocked_by`", "`flags: {enabled: true}`", "Never emit an epic", "sent back"} {
+		if !strings.Contains(r.SystemPrompt, want) {
+			t.Errorf("planner prompt lacks %q", want)
+		}
+	}
+}
+
+// The JSON Schema shown to the planner and the Go parser must agree.
+func TestIssueBreakdownSchemaMatchesParser(t *testing.T) {
+	raw, err := ContractSchema(config.ContractIssueBreakdown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Required   []string `json:"required"`
+		Properties struct {
+			Summary struct {
+				MaxLength int `json:"maxLength"`
+			} `json:"summary"`
+			Items struct {
+				MaxItems int `json:"maxItems"`
+				Items    struct {
+					Required   []string `json:"required"`
+					Properties map[string]struct {
+						MaxLength int      `json:"maxLength"`
+						MaxItems  int      `json:"maxItems"`
+						Pattern   string   `json:"pattern"`
+						Enum      []string `json:"enum"`
+					} `json:"properties"`
+				} `json:"items"`
+			} `json:"items"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	item := s.Properties.Items.Items
+	if !slices.Equal(s.Required, []string{"items"}) || !slices.Equal(item.Required, []string{"id", "type", "title", "body"}) {
+		t.Errorf("required = %v and %v", s.Required, item.Required)
+	}
+	if keys := slices.Sorted(maps.Keys(item.Properties)); !slices.Equal(keys, []string{"blocked_by", "body", "flag", "id", "parent", "title", "type"}) {
+		t.Errorf("item properties = %v, the parser knows blocked_by, body, flag, id, parent, title, type", keys)
+	}
+	if s.Properties.Items.MaxItems != domain.MaxPlanItems || item.Properties["title"].MaxLength != domain.MaxPlanItemTitle ||
+		item.Properties["body"].MaxLength != domain.MaxPlanItemBody || s.Properties.Summary.MaxLength != domain.MaxPlanSummary {
+		t.Errorf("the schema's limits are not the parser's: %+v", s.Properties)
+	}
+	if !slices.Equal(item.Properties["type"].Enum, []string{"story", "task", "bug"}) {
+		t.Errorf("types = %v", item.Properties["type"].Enum)
+	}
+	// The id and flag patterns accept what the parser accepts.
+	idRE, flagRE := regexp.MustCompile(item.Properties["id"].Pattern), regexp.MustCompile(item.Properties["flag"].Pattern)
+	for _, id := range []string{"t1", "s-1", "a_b", "A", "1a", "-a", strings.Repeat("a", 25)} {
+		_, err := domain.ParseIssueBreakdown([]byte(`{"items":[{"id":"` + id + `","type":"task","title":"T","body":""}]}`))
+		if got := idRE.MatchString(id); got != (err == nil) {
+			t.Errorf("id %q: the schema says %v, the parser says %v", id, got, err)
+		}
+	}
+	for _, key := range []string{"new-ui", "a", "New UI", "1a", strings.Repeat("a", 64)} {
+		if got, want := flagRE.MatchString(key), domain.ValidFlagKey(key); got != want {
+			t.Errorf("flag %q: the schema says %v, the parser %v", key, got, want)
+		}
+	}
+}
+
 // M6 (D96): the investigator only reads and returns findings; the reproducer
 // writes code; the bug reviewer returns a verdict.
 func TestBugRoles(t *testing.T) {

@@ -193,6 +193,30 @@ func TestResolveRefinementRoles(t *testing.T) {
 	}
 }
 
+var plannerRole = Role{Name: "planner", Version: 1, SystemPrompt: "x", AllowedTools: []string{"read", "grep"}, OutputContract: ContractIssueBreakdown}
+
+// D178: planning runs only a role returning an issue breakdown, and no
+// workflow or refinement runs one.
+func TestResolvePlanRoles(t *testing.T) {
+	plan, err := ParseWorkflow([]byte("name: plan\nversion: 1\nsteps:\n  - id: plan\n    agent: {role: planner}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ResolvePlanRoles(plan, lookupIn(plannerRole))
+	if err != nil || got["planner"].OutputContract != ContractIssueBreakdown {
+		t.Fatalf("ResolvePlanRoles = %+v, %v", got, err)
+	}
+	if _, err := ResolvePlanRoles(plan, lookupIn(Role{Name: "planner", Version: 1, SystemPrompt: "x", OutputContract: ContractRefinedSpec})); err == nil || !strings.Contains(err.Error(), "does not return an issue breakdown") {
+		t.Errorf("a refiner as planner: err = %v", err)
+	}
+	if _, err := ResolveRefinementRoles(plan, lookupIn(plannerRole)); err == nil || !strings.Contains(err.Error(), "does not return a refined spec") {
+		t.Errorf("a planner as refiner: err = %v", err)
+	}
+	if _, err := ResolveRoles(plan, lookupIn(plannerRole)); err == nil || !strings.Contains(err.Error(), "only planning runs it") {
+		t.Errorf("a planner in a workflow: err = %v", err)
+	}
+}
+
 var investigatorRole = Role{Name: "bug-investigator", Version: 1, SystemPrompt: "x", AllowedTools: []string{"read"}, OutputContract: ContractBugFindings}
 
 // M6 (D94): a step can be conditional on an investigation's findings; the

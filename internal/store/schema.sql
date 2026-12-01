@@ -57,6 +57,9 @@ CREATE TABLE issues (
   spec_feedback       text        NOT NULL DEFAULT '',
   -- The refiner's result (a domain.RefinedSpec) while it waits for approval (D66).
   spec_proposal       jsonb,
+  -- The planner's breakdown of an epic (a domain.PlanProposal) while it waits
+  -- for a person, is written to the git host, or was sent back (D178).
+  plan_proposal       jsonb,
   -- The feature flag the issue's change ships behind (D159): the first
   -- `Flag: <key>` line of the provider issue's text, or the refiner's flag.
   -- Empty for a bug and for an issue without one.

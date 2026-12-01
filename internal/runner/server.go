@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -30,6 +31,10 @@ func prepareWorkspace(ctx context.Context, cfg workspace.Config) (publisher, err
 	return workspace.Prepare(ctx, cfg)
 }
 
+func prepareWorkspaces(ctx context.Context, cfgs []workspace.Config) (publisher, error) {
+	return workspace.PrepareSet(ctx, cfgs)
+}
+
 var protoEventTypes = map[domain.EventType]runnerv1.EventType{
 	domain.EventAssistantMessage: runnerv1.EventType_EVENT_TYPE_ASSISTANT_MESSAGE,
 	domain.EventToolCall:         runnerv1.EventType_EVENT_TYPE_TOOL_CALL,
@@ -48,10 +53,14 @@ type Server struct {
 
 	harnesses map[runnerv1.Harness]Harness
 	workdir   string
-	now       func() time.Time
-	tick      time.Duration // watchdog resolution
+	// root holds the checkouts of a request with several workspaces, and is the
+	// harness's directory then; workdir is the one checkout of a request with one.
+	root string
+	now  func() time.Time
+	tick time.Duration // watchdog resolution
 
 	prepare        func(context.Context, workspace.Config) (publisher, error)
+	prepareAll     func(context.Context, []workspace.Config) (publisher, error)
 	publishTimeout time.Duration
 
 	mu        sync.Mutex
@@ -63,10 +72,12 @@ type Server struct {
 	questions *questions // nil unless the session offers ask_human
 }
 
-// NewServer returns a runner whose harness works in workdir.
+// NewServer returns a runner whose harness works in workdir, or, when a
+// request has several workspaces, in workdir's parent with a checkout in each
+// of its subdirectories.
 func NewServer(workdir string, harnesses map[runnerv1.Harness]Harness) *Server {
-	return &Server{harnesses: harnesses, workdir: workdir, now: time.Now, tick: time.Second,
-		prepare: prepareWorkspace, publishTimeout: 10 * time.Minute}
+	return &Server{harnesses: harnesses, workdir: workdir, root: filepath.Dir(workdir), now: time.Now, tick: time.Second,
+		prepare: prepareWorkspace, prepareAll: prepareWorkspaces, publishTimeout: 10 * time.Minute}
 }
 
 // Start launches the harness session.
@@ -102,14 +113,19 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 	}()
 
 	var ws publisher
-	if w := req.GetWorkspace(); w != nil {
-		ws, err = s.prepare(ctx, workspace.Config{
-			Dir: s.workdir, CloneURL: w.GetCloneUrl(), Token: w.GetToken(),
-			BaseRef: w.GetBaseRef(), Branch: w.GetBranch(), CommitMessage: w.GetCommitMessage(),
-			AuthorName: w.GetAuthorName(), AuthorEmail: w.GetAuthorEmail(),
-			ReadOnly: w.GetReadOnly(), CompareRef: w.GetCompareRef(),
-		})
+	workdir := s.workdir
+	switch {
+	case len(req.GetWorkspaces()) > 0:
+		cfgs, err := workspaceConfigs(s.root, req.GetWorkspaces())
 		if err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "workspaces: %v", err)
+		}
+		if ws, err = s.prepareAll(ctx, cfgs); err != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "prepare workspace: %v", err)
+		}
+		workdir = s.root
+	case req.GetWorkspace() != nil:
+		if ws, err = s.prepare(ctx, workspaceConfig(s.workdir, req.GetWorkspace())); err != nil {
 			return nil, status.Errorf(codes.FailedPrecondition, "prepare workspace: %v", err)
 		}
 	}
@@ -122,7 +138,7 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 		log.Append(t, p)
 	}
 	cfg := SessionConfig{
-		Workdir:      s.workdir,
+		Workdir:      workdir,
 		Model:        req.GetModel(),
 		SystemPrompt: req.GetSystemPrompt(),
 		Env:          req.GetEnv(),
@@ -176,6 +192,7 @@ func (s *Server) publish(ws publisher, log *EventLog, d Done) Done {
 	ctx, cancel := context.WithTimeout(context.Background(), s.publishTimeout)
 	defer cancel()
 	res, err := ws.Publish(ctx)
+	d.Repos = res.Repos // also after a failed push: which repositories did get pushed
 	if err != nil {
 		log.Append(domain.EventError, Error{Message: "publishing the workspace failed", Detail: err.Error()})
 		d.Status, d.Reason = DoneFailed, "push failed: "+err.Error()
@@ -189,6 +206,29 @@ func (s *Server) publish(ws publisher, log *EventLog, d Done) Done {
 	}
 	d.CommitSHA, d.Pushed = res.CommitSHA, res.Pushed
 	return d
+}
+
+// workspaceConfig is the checkout of one workspace in dir.
+func workspaceConfig(dir string, w *runnerv1.Workspace) workspace.Config {
+	return workspace.Config{
+		Dir: dir, CloneURL: w.GetCloneUrl(), Token: w.GetToken(),
+		BaseRef: w.GetBaseRef(), Branch: w.GetBranch(), CommitMessage: w.GetCommitMessage(),
+		AuthorName: w.GetAuthorName(), AuthorEmail: w.GetAuthorEmail(),
+		ReadOnly: w.GetReadOnly(), CompareRef: w.GetCompareRef(),
+	}
+}
+
+// workspaceConfigs is the checkouts of several workspaces, each in its dir
+// under root.
+func workspaceConfigs(root string, ws []*runnerv1.Workspace) ([]workspace.Config, error) {
+	cfgs := make([]workspace.Config, 0, len(ws))
+	for i, w := range ws {
+		if err := workspace.ValidDir(w.GetDir()); err != nil {
+			return nil, fmt.Errorf("workspace %d: %w", i, err)
+		}
+		cfgs = append(cfgs, workspaceConfig(filepath.Join(root, w.GetDir()), w))
+	}
+	return cfgs, nil
 }
 
 // durationArg converts an optional, non-negative Duration field; unset means zero.

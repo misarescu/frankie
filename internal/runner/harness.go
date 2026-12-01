@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/runner/workspace"
 )
 
 // ErrSessionFinished is returned when a message is sent after the session stopped accepting input.
@@ -154,5 +155,9 @@ type (
 		Branch    string `json:"branch,omitempty"`
 		CommitSHA string `json:"commit_sha,omitempty"`
 		Pushed    bool   `json:"pushed,omitempty"`
+		// Repos is set when the session had several workspaces (M15): what
+		// happened in each, in the order of the request. Branch and CommitSHA
+		// are then the first one's, and Pushed is true when any was pushed.
+		Repos []workspace.RepoResult `json:"repos,omitempty"`
 	}
 )

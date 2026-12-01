@@ -104,14 +104,6 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 				}
 			}
 		}()
-		start, err := a.startPoint(ctx, in, run.Branch)
-		if err != nil {
-			return SessionResult{}, err
-		}
-		token, err := a.Signer.Issue(a.sessionGrant(in, run, set), set.timeout+10*time.Minute)
-		if err != nil {
-			return SessionResult{}, err
-		}
 		api, err := a.apiOfModel(ctx, set.model)
 		if err != nil {
 			return SessionResult{}, err
@@ -119,7 +111,11 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 		if set.beta, err = a.betaOfModel(ctx, set.model); err != nil {
 			return SessionResult{}, err
 		}
-		_, err = runner.Start(rctx, a.startRequest(in, run, set, harness, api, start, token, vkey))
+		req, start, err := a.sessionStart(ctx, in, run, set, harness, api, vkey)
+		if err != nil {
+			return SessionResult{}, err
+		}
+		_, err = runner.Start(rctx, req)
 		if ended := podEndedCause(rctx); ended != nil {
 			return lostRunner(ended), nil
 		}
@@ -195,9 +191,17 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 			Status, Reason, Result, Branch string
 			CommitSHA                      string `json:"commit_sha"`
 			Pushed                         bool
+			Repos                          []repoOutcome
 		}
 		if err := json.Unmarshal(e.GetPayload(), &done); err != nil {
 			return SessionResult{}, temporal.NewNonRetryableApplicationError("bad done payload", "runner", err)
+		}
+		// A multi-repository session reports the primary's outcome at the top
+		// level, so what reads Branch, CommitSHA and Pushed keeps working.
+		repos := repoResults(in, done.Repos)
+		if repos != nil {
+			p := repos[primaryRepo(in)]
+			done.Branch, done.CommitSHA, done.Pushed = p.Branch, p.CommitSHA, p.Pushed
 		}
 		// Read the key's spend before revoking it: the gateway forgets a deleted key.
 		var spend float64
@@ -224,7 +228,7 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 				pushed = true
 			}
 		}
-		return SessionResult{Status: done.Status, Reason: reason, Result: done.Result, Branch: done.Branch, CommitSHA: done.CommitSHA, Pushed: pushed}, nil
+		return SessionResult{Status: done.Status, Reason: reason, Result: done.Result, Branch: done.Branch, CommitSHA: done.CommitSHA, Pushed: pushed, Repos: repos}, nil
 	}
 }
 
@@ -285,6 +289,31 @@ func (a *Activities) sessionGrant(in IssueRunInput, run StartRunResult, set sess
 	return gitproxy.Grant{Repo: in.Repo, IssueKey: in.IssueKey, StepRunID: run.StepRunID, ReadOnly: set.readOnly}
 }
 
+// sessionStart is the runner's Start for the session and the start point its
+// prompt is written for. An issue with several repositories (M15) gets one
+// workspace and one git proxy token per repository; any other gets the single
+// workspace and token it always had.
+func (a *Activities) sessionStart(ctx context.Context, in IssueRunInput, run StartRunResult, set sessionSettings, harness runnerv1.Harness, api config.API, vkey string) (*runnerv1.StartRequest, StartPoint, error) {
+	if len(in.Repos) > 1 {
+		workspaces, start, err := a.repoWorkspaces(ctx, in, run, set)
+		if err != nil {
+			return nil, StartPoint{}, err
+		}
+		req := a.startRequest(in, run, set, harness, api, start, "", vkey)
+		withRepos(req, in, workspaces)
+		return req, start, nil
+	}
+	start, err := a.startPoint(ctx, in, run.Branch)
+	if err != nil {
+		return nil, StartPoint{}, err
+	}
+	token, err := a.Signer.Issue(a.sessionGrant(in, run, set), set.timeout+10*time.Minute)
+	if err != nil {
+		return nil, StartPoint{}, err
+	}
+	return a.startRequest(in, run, set, harness, api, start, token, vkey), start, nil
+}
+
 // startRequest is the runner's Start for the session. Credentials travel only
 // here, over gRPC, never in the pod spec or the workflow history.
 func (a *Activities) startRequest(in IssueRunInput, run StartRunResult, set sessionSettings, harness runnerv1.Harness, api config.API, start StartPoint, token, vkey string) *runnerv1.StartRequest {
@@ -313,15 +342,20 @@ func (a *Activities) startRequest(in IssueRunInput, run StartRunResult, set sess
 		Gateway:      &runnerv1.Gateway{BaseUrl: a.Agent.GatewayURL, ApiKey: vkey, Api: modelAPI(api)},
 		Timeout:      durationpb.New(set.timeout),
 		IdleTimeout:  durationpb.New(a.Agent.IdleTimeout),
-		Workspace: &runnerv1.Workspace{
-			CloneUrl: strings.TrimSuffix(a.Agent.GitProxyURL, "/") + "/git/" + in.Repo + ".git", Token: token,
-			BaseRef: start.CloneRef, Branch: run.Branch, CommitMessage: in.IssueKey + ": " + in.Title,
-			AuthorName: a.Agent.AuthorName, AuthorEmail: a.Agent.AuthorEmail,
-			// Reviewers cannot push: their workspace is read-only as well as their token.
-			ReadOnly: set.readOnly, CompareRef: in.BaseBranch,
-		},
+		Workspace:    a.workspace(in, run, set, start, token),
 		AllowedTools: set.allowedTools,
 		AskHuman:     set.askHuman,
+	}
+}
+
+// workspace is the git checkout of in.Repo for the runner.
+func (a *Activities) workspace(in IssueRunInput, run StartRunResult, set sessionSettings, start StartPoint, token string) *runnerv1.Workspace {
+	return &runnerv1.Workspace{
+		CloneUrl: strings.TrimSuffix(a.Agent.GitProxyURL, "/") + "/git/" + in.Repo + ".git", Token: token,
+		BaseRef: start.CloneRef, Branch: run.Branch, CommitMessage: in.IssueKey + ": " + in.Title,
+		AuthorName: a.Agent.AuthorName, AuthorEmail: a.Agent.AuthorEmail,
+		// Reviewers cannot push: their workspace is read-only as well as their token.
+		ReadOnly: set.readOnly, CompareRef: in.BaseBranch,
 	}
 }
 

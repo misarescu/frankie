@@ -91,6 +91,12 @@ message StartRequest {
   // ask_human call emits EVENT_TYPE_QUESTION and waits for Answer. While a
   // question waits, the idle timeout does not run; the wall-clock one does.
   bool ask_human = 12;
+  // Several git workspaces (M15), one per repository the issue changes. When
+  // set, it replaces workspace: each is cloned into <root>/<dir> (root is the
+  // parent of the runner's workdir, /workspace in a pod) and the harness works
+  // in root, which is not itself a git repository. Every entry needs a dir.
+  // Unset: workspace applies as before.
+  repeated Workspace workspaces = 13;
 }
 
 // Workspace is the step's git checkout (FR-SB-6). Start clones base_ref through
@@ -119,6 +125,10 @@ message Workspace {
   // diff its branch against it (e.g. the issue's base branch when base_ref is
   // the agent branch). Empty or equal to base_ref: nothing extra is fetched.
   string compare_ref = 9;
+  // Directory name under the workspace root, one path segment, unique within
+  // StartRequest.workspaces. Required there; ignored in StartRequest.workspace,
+  // which is cloned into the runner's workdir.
+  string dir = 10;
 }
 
 message StartResponse {
@@ -186,10 +196,17 @@ enum EventType {
   // Last event of every session.
   // payload: {"status": "succeeded"|"failed"|"aborted"|"timeout", "reason": string,
   //           "result": string, "harness_session_id": string, "exit_code": int,
-  //           "branch": string, "commit_sha": string, "pushed": bool}
+  //           "branch": string, "commit_sha": string, "pushed": bool,
+  //           "repos": [{"dir": string, "branch": string, "commit_sha": string,
+  //                      "pushed": bool}]}
   // With a workspace and status succeeded: branch is set, pushed tells whether the
   // session changed anything, and commit_sha is the pushed head (or the base
   // commit when nothing changed). A failed push turns the status into failed.
+  // With StartRequest.workspaces, repos lists every workspace in request order
+  // with its own branch, commit_sha and pushed (also on a failed push, for the
+  // repositories that were pushed), and the top-level branch and commit_sha are
+  // the first workspace's and pushed is true when any repository was pushed.
+  // Each file_diff path is then prefixed with <dir>/.
   EVENT_TYPE_DONE = 8;
   // The agent asked a person (ask-human tool) and waits for Answer.
   // payload: {"question_id": string, "question": string}

@@ -44,7 +44,10 @@ func run(t *testing.T, dir string, args ...string) string {
 
 // newUpstream serves a bare repo seeded with main, accepting only the step token,
 // standing in for the control plane git proxy.
-func newUpstream(t *testing.T) *upstream {
+func newUpstream(t *testing.T) *upstream { return newNamedUpstream(t, "toy") }
+
+// newNamedUpstream is newUpstream for a repo called name.
+func newNamedUpstream(t *testing.T, name string) *upstream {
 	t.Helper()
 	isolateGit(t)
 	gitPath, err := exec.LookPath("git")
@@ -52,12 +55,12 @@ func newUpstream(t *testing.T) *upstream {
 		t.Fatalf("git is required: %v", err)
 	}
 	root := t.TempDir()
-	u := &upstream{bare: filepath.Join(root, "toy.git")}
+	u := &upstream{bare: filepath.Join(root, name+".git")}
 	run(t, root, "init", "--bare", "-b", "main", u.bare)
 	run(t, u.bare, "config", "http.receivepack", "true")
 	seed := t.TempDir()
 	run(t, seed, "init", "-b", "main")
-	writeFile(t, seed, "README.md", "toy\n")
+	writeFile(t, seed, "README.md", name+"\n")
 	run(t, seed, "add", ".")
 	run(t, seed, "commit", "-m", "seed")
 	run(t, seed, "push", u.bare, "main")
@@ -77,7 +80,7 @@ func newUpstream(t *testing.T) *upstream {
 		backend.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	u.url = srv.URL + "/toy.git"
+	u.url = srv.URL + "/" + name + ".git"
 	return u
 }
 

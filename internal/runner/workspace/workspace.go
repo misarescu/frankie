@@ -87,6 +87,8 @@ type Result struct {
 	Pushed    bool
 	Diffs     []FileDiff
 	Truncated bool // more than maxDiffFiles files changed
+	// Repos is set by a Set: what happened in each of its repositories.
+	Repos []RepoResult
 }
 
 // Prepare clones BaseRef into Dir and checks out Branch from it.

@@ -56,6 +56,19 @@ type IssueRunInput struct {
 	// Flag is the feature flag the issue's change ships behind (D159); the
 	// coder wraps the change in it and the reviewer checks the wrap.
 	Flag string `json:",omitempty"`
+	// Repos are the repositories the issue may change, in the project's declared
+	// order (M15): every agent step works in all of them. Empty or one element
+	// is a single-repository issue, which runs on Repo and BaseBranch alone.
+	Repos []RepoRef `json:",omitempty"`
+}
+
+// RepoRef is one repository of a multi-repository issue.
+type RepoRef struct {
+	FullName   string // e.g. misarescu/Goodreads-Clone
+	BaseBranch string
+	// Primary marks the project's primary repository: Repo of IssueRunInput,
+	// where the issue lives and whose results SessionResult reports at its top level.
+	Primary bool `json:",omitempty"`
 }
 
 // IssueDependency is an issue another one depends on, as refinement sees it.
@@ -195,6 +208,18 @@ type SessionResult struct {
 	Status    string // succeeded | failed | aborted | timeout
 	Reason    string
 	Result    string // the agent's final message
+	Branch    string
+	CommitSHA string
+	Pushed    bool
+	// Repos is each repository's outcome of a session that worked in several
+	// (M15), in the order of IssueRunInput.Repos. Branch, CommitSHA and Pushed
+	// above are then the primary repository's. Empty for a single repository.
+	Repos []RepoSessionResult `json:",omitempty"`
+}
+
+// RepoSessionResult is a session's outcome in one repository.
+type RepoSessionResult struct {
+	Repo      string
 	Branch    string
 	CommitSHA string
 	Pushed    bool

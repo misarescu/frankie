@@ -18,6 +18,7 @@ import (
 
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/gateway"
+	"github.com/misarescu/frankie/internal/modelcatalog"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
 )
@@ -41,7 +42,9 @@ type Service struct {
 	Box *secrets.Box
 	// Gateway registers the models; nil when the gateway is not configured.
 	Gateway ModelSyncer
-	Log     *slog.Logger
+	// Prices answers what each model costs; nil keeps the stored prices as they are.
+	Prices PriceCatalog
+	Log    *slog.Logger
 	// Retry is how soon Run tries again after a failure; default 15 seconds.
 	Retry time.Duration
 
@@ -71,6 +74,20 @@ func Profiles(rows []store.ModelProvider, withKeyOnly bool) config.Providers {
 		prof := config.Provider{Name: p.Name, Kind: p.Kind}
 		for _, m := range p.Models {
 			prof.Models = append(prof.Models, m.ID)
+			window := 0
+			if m.ContextWindow != nil {
+				window = *m.ContextWindow
+				if prof.Windows == nil {
+					prof.Windows = map[string]int{}
+				}
+				prof.Windows[m.ID] = window
+			}
+			if label := modelcatalog.VariantLabel(m.DisplayName, m.Upstream(), m.ReasoningEffort, window); label != m.ID {
+				if prof.Labels == nil {
+					prof.Labels = map[string]string{}
+				}
+				prof.Labels[m.ID] = label
+			}
 		}
 		out = append(out, prof)
 	}
@@ -102,10 +119,19 @@ func (s *Service) Reconcile(ctx context.Context) (gateway.SyncResult, error) {
 			return gateway.SyncResult{}, fmt.Errorf("providers: open the key of %s: %w", p.Name, err)
 		}
 		for _, m := range p.Models {
-			want = append(want, gateway.ModelSpec{
-				Name: m.ID, Model: p.Kind + "/" + m.ID, APIKey: string(key), APIBase: p.APIBase,
+			spec := gateway.ModelSpec{
+				Name: m.ID, Model: p.Kind + "/" + m.Upstream(), APIKey: string(key), APIBase: p.APIBase,
 				InputUSDPerMTok: m.InputUSDPerMTok, OutputUSDPerMTok: m.OutputUSDPerMTok, RPM: m.RPM, TPM: m.TPM,
-			})
+				ReasoningEffort: m.ReasoningEffort,
+			}
+			// The header covers a client that sends no beta of its own; Claude
+			// Code does, so its step also gets the beta in its environment.
+			if m.ContextWindow != nil {
+				if beta := config.ContextBeta(p.Kind, *m.ContextWindow); beta != "" {
+					spec.Headers = map[string]string{"anthropic-beta": beta}
+				}
+			}
+			want = append(want, spec)
 		}
 	}
 	return s.Gateway.SyncModels(ctx, want)

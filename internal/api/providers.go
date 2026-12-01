@@ -15,6 +15,7 @@ import (
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/gateway"
+	"github.com/misarescu/frankie/internal/modelcatalog"
 	"github.com/misarescu/frankie/internal/providers"
 	"github.com/misarescu/frankie/internal/store"
 )
@@ -31,13 +32,22 @@ const providerSyncTimeout = 30 * time.Second
 
 var providerNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,62}$`)
 
+// providerModelJSON is a model variant (D170). The prices are the catalog's,
+// with where they came from; nothing here is typed by a person.
 type providerModelJSON struct {
-	ID               string   `json:"id"`
-	Ref              string   `json:"ref,omitempty"`
-	InputUSDPerMTok  *float64 `json:"input_usd_per_mtok"`
-	OutputUSDPerMTok *float64 `json:"output_usd_per_mtok"`
-	RPM              *int     `json:"rpm"`
-	TPM              *int     `json:"tpm"`
+	ID               string     `json:"id"` // the variant's id, served by the gateway under this name
+	Ref              string     `json:"ref,omitempty"`
+	Label            string     `json:"label"`
+	UpstreamID       string     `json:"upstream_id"`
+	DisplayName      string     `json:"display_name,omitempty"`
+	ReasoningEffort  string     `json:"reasoning_effort,omitempty"`
+	ContextWindow    *int       `json:"context_window"`
+	InputUSDPerMTok  *float64   `json:"input_usd_per_mtok"`
+	OutputUSDPerMTok *float64   `json:"output_usd_per_mtok"`
+	PriceSource      string     `json:"price_source,omitempty"`
+	PriceFetchedAt   *time.Time `json:"price_fetched_at,omitempty"`
+	RPM              *int       `json:"rpm"`
+	TPM              *int       `json:"tpm"`
 }
 
 // providerJSON never carries the API key, only whether one is stored.
@@ -68,8 +78,14 @@ func providerView(p store.ModelProvider) providerJSON {
 	out := providerJSON{ID: p.ID, Kind: p.Kind, Name: p.Name, API: api, APIBase: p.APIBase, HasKey: p.HasKey(),
 		Models: make([]providerModelJSON, len(p.Models)), CreatedBy: p.CreatedBy, UpdatedBy: p.UpdatedBy, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
 	for i, m := range p.Models {
-		out.Models[i] = providerModelJSON{ID: m.ID, Ref: p.Kind + "/" + m.ID, InputUSDPerMTok: m.InputUSDPerMTok,
-			OutputUSDPerMTok: m.OutputUSDPerMTok, RPM: m.RPM, TPM: m.TPM}
+		window := 0
+		if m.ContextWindow != nil {
+			window = *m.ContextWindow
+		}
+		out.Models[i] = providerModelJSON{ID: m.ID, Ref: p.Kind + "/" + m.ID, Label: modelcatalog.VariantLabel(m.DisplayName, m.Upstream(), m.ReasoningEffort, window),
+			UpstreamID: m.Upstream(), DisplayName: m.DisplayName, ReasoningEffort: m.ReasoningEffort, ContextWindow: m.ContextWindow,
+			InputUSDPerMTok: m.InputUSDPerMTok, OutputUSDPerMTok: m.OutputUSDPerMTok, PriceSource: m.PriceSource, PriceFetchedAt: m.PriceFetchedAt,
+			RPM: m.RPM, TPM: m.TPM}
 	}
 	return out
 }
@@ -100,32 +116,6 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) {
 		models = []config.ServedModel{}
 	}
 	writeJSONStatus(w, http.StatusOK, map[string]any{"models": models, "default": s.DefaultModel})
-}
-
-// modelRequest is a model as the API takes it.
-type modelRequest struct {
-	ID               string   `json:"id"`
-	InputUSDPerMTok  *float64 `json:"input_usd_per_mtok"`
-	OutputUSDPerMTok *float64 `json:"output_usd_per_mtok"`
-	RPM              *int     `json:"rpm"`
-	TPM              *int     `json:"tpm"`
-}
-
-func storeModels(in []modelRequest) ([]store.ProviderModel, error) {
-	out := make([]store.ProviderModel, len(in))
-	for i, m := range in {
-		id := strings.TrimSpace(m.ID)
-		switch {
-		case m.InputUSDPerMTok != nil && *m.InputUSDPerMTok < 0, m.OutputUSDPerMTok != nil && *m.OutputUSDPerMTok < 0:
-			return nil, fmt.Errorf("models[%d] (%s): a price cannot be negative", i, id)
-		case m.RPM != nil && *m.RPM <= 0, m.TPM != nil && *m.TPM <= 0:
-			return nil, fmt.Errorf("models[%d] (%s): rpm and tpm must be positive", i, id)
-		case (m.InputUSDPerMTok == nil) != (m.OutputUSDPerMTok == nil):
-			return nil, fmt.Errorf("models[%d] (%s): give both prices or neither", i, id)
-		}
-		out[i] = store.ProviderModel{ID: id, InputUSDPerMTok: m.InputUSDPerMTok, OutputUSDPerMTok: m.OutputUSDPerMTok, RPM: m.RPM, TPM: m.TPM}
-	}
-	return out, nil
 }
 
 // validateProviderSet checks the providers as they would stand after a save,
@@ -203,9 +193,9 @@ func (s *Server) createProvider(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	models, err := storeModels(req.Models)
+	models, err := s.resolveModels(r.Context(), req.Kind, nil, req.Models)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeModelError(w, err)
 		return
 	}
 	cand := store.ModelProvider{Kind: req.Kind, Name: name, Models: models}
@@ -299,8 +289,8 @@ func (s *Server) updateProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	models := cur.Models
 	if req.Models != nil {
-		if models, err = storeModels(*req.Models); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if models, err = s.resolveModels(r.Context(), cur.Kind, cur.Models, *req.Models); err != nil {
+			writeModelError(w, err)
 			return
 		}
 	}

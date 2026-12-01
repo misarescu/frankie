@@ -18,13 +18,37 @@ import (
 // back on restart.
 const helmProvidersBootstrapKey = "helm_providers"
 
-// ProviderModel is one model a provider serves, with the prices and limits
-// the gateway needs for it (D48, D53). A nil price or limit is unset.
+// ProviderModel is one selectable model a provider serves (D170): an upstream
+// model with a reasoning effort and a context window, the prices and limits the
+// gateway needs for it (D48, D53). A nil price, limit, effort or window is
+// unset.
 type ProviderModel struct {
-	ID                                string // the model id, unique across providers
+	ID                                string // the variant's id, unique across providers; the gateway serves it by this name
 	InputUSDPerMTok, OutputUSDPerMTok *float64
 	RPM, TPM                          *int
+	// UpstreamID is the id the provider knows the model by; empty means ID.
+	UpstreamID  string
+	DisplayName string
+	// ReasoningEffort is "" for the model's own default.
+	ReasoningEffort string
+	// ContextWindow is the window the variant asks for; nil is the model's default.
+	ContextWindow *int
+	// PriceSource names the catalog the prices came from; empty on a price a
+	// Helm seed or an earlier version set.
+	PriceSource    string
+	PriceFetchedAt *time.Time
 }
+
+// Upstream is the id the provider knows the model by.
+func (m ProviderModel) Upstream() string {
+	if m.UpstreamID != "" {
+		return m.UpstreamID
+	}
+	return m.ID
+}
+
+// Priced reports whether both prices are set.
+func (m ProviderModel) Priced() bool { return m.InputUSDPerMTok != nil && m.OutputUSDPerMTok != nil }
 
 // ModelProvider is a model provider (D166). Its API key stays sealed here;
 // handlers must never serialize SealedKey.
@@ -99,8 +123,14 @@ func intPtr(v *int32) *int {
 
 func addModels(ctx context.Context, q *db.Queries, id uuid.UUID, models []ProviderModel) error {
 	for _, m := range models {
+		upstream := ""
+		if m.UpstreamID != m.ID {
+			upstream = m.UpstreamID
+		}
 		err := q.AddModelProviderModel(ctx, db.AddModelProviderModelParams{ProviderID: id, ModelID: m.ID,
-			InputUsdPerMtok: m.InputUSDPerMTok, OutputUsdPerMtok: m.OutputUSDPerMTok, Rpm: int32Ptr(m.RPM), Tpm: int32Ptr(m.TPM)})
+			InputUsdPerMtok: m.InputUSDPerMTok, OutputUsdPerMtok: m.OutputUSDPerMTok, Rpm: int32Ptr(m.RPM), Tpm: int32Ptr(m.TPM),
+			UpstreamID: optString(upstream), DisplayName: optString(m.DisplayName), ReasoningEffort: optString(m.ReasoningEffort),
+			ContextWindow: int32Ptr(m.ContextWindow), PriceSource: optString(m.PriceSource), PriceFetchedAt: m.PriceFetchedAt})
 		if err != nil {
 			return mapErr("add provider model "+m.ID, err)
 		}
@@ -149,7 +179,9 @@ func listProviders(ctx context.Context, q *db.Queries) ([]ModelProvider, error) 
 	byProvider := map[uuid.UUID][]ProviderModel{}
 	for _, m := range models {
 		byProvider[m.ProviderID] = append(byProvider[m.ProviderID], ProviderModel{ID: m.ModelID,
-			InputUSDPerMTok: m.InputUsdPerMtok, OutputUSDPerMTok: m.OutputUsdPerMtok, RPM: intPtr(m.Rpm), TPM: intPtr(m.Tpm)})
+			InputUSDPerMTok: m.InputUsdPerMtok, OutputUSDPerMTok: m.OutputUsdPerMtok, RPM: intPtr(m.Rpm), TPM: intPtr(m.Tpm),
+			UpstreamID: deref(m.UpstreamID), DisplayName: deref(m.DisplayName), ReasoningEffort: deref(m.ReasoningEffort),
+			ContextWindow: intPtr(m.ContextWindow), PriceSource: deref(m.PriceSource), PriceFetchedAt: m.PriceFetchedAt})
 	}
 	out := make([]ModelProvider, len(rows))
 	for i, r := range rows {
@@ -281,4 +313,13 @@ func (s *Store) SeedModelProvidersOnce(ctx context.Context, seeds []NewModelProv
 		return nil
 	})
 	return added, err
+}
+
+// SetModelPrice records the catalog's price for the variant served as modelID,
+// with where it came from and when. It is what the daily refresh and a save
+// write; nothing else changes the prices of a row.
+func (s *Store) SetModelPrice(ctx context.Context, modelID string, in, out float64, source string, at time.Time) error {
+	err := s.q.SetModelProviderModelPrice(ctx, db.SetModelProviderModelPriceParams{ModelID: modelID,
+		InputUsdPerMtok: &in, OutputUsdPerMtok: &out, PriceSource: optString(source), PriceFetchedAt: &at})
+	return mapErr("set model price "+modelID, err)
 }

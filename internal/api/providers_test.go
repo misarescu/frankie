@@ -42,25 +42,26 @@ func (f *fakeSync) count() int {
 }
 
 type providerEnv struct {
-	t      *testing.T
-	st     *store.Store
-	box    *secrets.Box
-	sync   *fakeSync
-	logs   *bytes.Buffer
-	srv    *httptest.Server
-	admin  string
-	member string
-	viewer string
+	t       *testing.T
+	st      *store.Store
+	box     *secrets.Box
+	sync    *fakeSync
+	catalog *fakeCatalog
+	logs    *bytes.Buffer
+	srv     *httptest.Server
+	admin   string
+	member  string
+	viewer  string
 }
 
 func newProviderEnv(t *testing.T, withKey bool) *providerEnv {
 	t.Helper()
-	e := &providerEnv{t: t, st: storetest.New(t), sync: &fakeSync{}, logs: &bytes.Buffer{}}
+	e := &providerEnv{t: t, st: storetest.New(t), sync: &fakeSync{}, catalog: &fakeCatalog{}, logs: &bytes.Buffer{}}
 	e.box, _ = secrets.NewBox([]byte("0123456789abcdef0123456789abcdef"))
 	_, e.admin = createUserWithToken(t, e.st, "admin", "secret-pass-1", domain.RoleAdmin)
 	_, e.member = createUserWithToken(t, e.st, "member", "secret-pass-2", domain.RoleMember)
 	_, e.viewer = createUserWithToken(t, e.st, "viewer", "secret-pass-3", domain.RoleViewer)
-	s := &Server{Store: e.st, Log: slog.New(slog.NewTextHandler(e.logs, nil)), Providers: e.sync, DefaultModel: "anthropic/claude-sonnet-5-5"}
+	s := &Server{Store: e.st, Log: slog.New(slog.NewTextHandler(e.logs, nil)), Providers: e.sync, Catalog: e.catalog, DefaultModel: "anthropic/claude-sonnet-5-5"}
 	if withKey {
 		s.Secrets = e.box
 	}
@@ -116,7 +117,7 @@ func (e *providerEnv) create(body string) providerReply {
 }
 
 const anthropicBody = `{"kind":"anthropic","name":"anthropic","api_key":"sk-ant-super-secret","models":[
-	{"id":"claude-sonnet-5-5"},{"id":"claude-opus-5-5","input_usd_per_mtok":5,"output_usd_per_mtok":25,"rpm":50}]}`
+	{"id":"claude-sonnet-5-5"},{"id":"claude-opus-5-5","rpm":50}]}`
 
 func TestProvidersAPIAuthorization(t *testing.T) { // M14, D166, D146
 	e := newProviderEnv(t, true)
@@ -195,8 +196,9 @@ func TestProvidersAPIValidatesAtSaveTime(t *testing.T) { // M14, D166
 		"model id malformed":                       {`{"kind":"openai","name":"o","api_key":"k","models":` + model("has space") + `}`, "is not a model id"},
 		"model of another provider":                {`{"kind":"openai","name":"o","api_key":"k","models":` + model("claude-opus-5-5") + `}`, "also served by"},
 		"model twice":                              {`{"kind":"openai","name":"o","api_key":"k","models":[{"id":"m"},{"id":"m"}]}`, "also served by"},
-		"negative price":                           {`{"kind":"openai","name":"o","api_key":"k","models":[{"id":"m","input_usd_per_mtok":-1,"output_usd_per_mtok":1}]}`, "negative"},
-		"one price":                                {`{"kind":"openai","name":"o","api_key":"k","models":[{"id":"m","input_usd_per_mtok":1}]}`, "both prices"},
+		"no catalog has a price":                   {`{"kind":"openai","name":"o","api_key":"k","models":[{"id":"unpriced-m"}]}`, "no catalog has a price"},
+		"unknown effort":                           {`{"kind":"openai","name":"o","api_key":"k","models":[{"upstream_id":"m","reasoning_effort":"turbo"}]}`, "reasoning effort"},
+		"effort without an upstream model":         {`{"kind":"openai","name":"o","api_key":"k","models":[{"id":"m","reasoning_effort":"high"}]}`, "upstream model"},
 		"zero rpm":                                 {`{"kind":"openai","name":"o","api_key":"k","models":[{"id":"m","rpm":0}]}`, "rpm and tpm"},
 		"not JSON":                                 {`{`, "invalid JSON"},
 	} {
@@ -342,7 +344,7 @@ func TestProvidersAPISaveStandsWhenTheGatewayIsDown(t *testing.T) { // M14, D166
 	}
 	// A control plane with no registration at all says so rather than claiming success.
 	e2 := newProviderEnv(t, true)
-	s2 := &Server{Store: e2.st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Secrets: e2.box}
+	s2 := &Server{Store: e2.st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Secrets: e2.box, Catalog: e2.catalog}
 	mux := http.NewServeMux()
 	s2.Register(mux)
 	srv := httptest.NewServer(mux)

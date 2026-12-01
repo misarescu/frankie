@@ -176,6 +176,33 @@ func TestAPIOfModelReadsTheCurrentProviders(t *testing.T) {
 	}
 }
 
+// D170: a 1M context window needs Anthropic's beta, which Claude Code gets in
+// its environment because its own anthropic-beta header replaces the gateway's.
+func TestStartRequestAddsTheContextBetaForClaudeCode(t *testing.T) {
+	a := &Activities{Agent: AgentConfig{Model: "claude-sonnet-5-5", SessionTimeout: time.Hour, GatewayURL: "http://gw:4000"},
+		Providers: config.StaticProviders{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5", "claude-sonnet-5-5-1m"},
+			Windows: map[string]int{"claude-sonnet-5-5-1m": 1_000_000}}}}
+	for model, want := range map[string]string{"claude-sonnet-5-5": "", "claude-sonnet-5-5-1m": "context-1m-2025-08-07"} {
+		run := testRun
+		run.Step = &AgentStep{StepID: "implement", Model: model}
+		set := a.sessionSettings(run)
+		var err error
+		if set.beta, err = a.betaOfModel(t.Context(), set.model); err != nil {
+			t.Fatal(err)
+		}
+		req := a.startRequest(testInput, run, set, runnerv1.Harness_HARNESS_CLAUDE_CODE, config.APIAnthropic, StartPoint{CloneRef: "main"}, "tok", "vkey")
+		if got := req.GetEnv()["ANTHROPIC_BETAS"]; got != want {
+			t.Errorf("%s: ANTHROPIC_BETAS = %q, want %q", model, got, want)
+		}
+	}
+	if beta, err := (&Activities{}).betaOfModel(t.Context(), "m"); err != nil || beta != "" {
+		t.Errorf("no source: %q, %v", beta, err)
+	}
+	if _, err := (&Activities{Providers: &changingProviders{err: errors.New("down")}}).betaOfModel(t.Context(), "m"); err == nil {
+		t.Error("a failing provider read was hidden")
+	}
+}
+
 type changingProviders struct {
 	ps  config.Providers
 	err error

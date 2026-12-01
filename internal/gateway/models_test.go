@@ -128,6 +128,59 @@ func TestSyncModelsRegistersWhatIsWanted(t *testing.T) { // M14, D166
 	}
 }
 
+// A variant's effort and extra headers are deployment parameters, and part of
+// the id so that changing one swaps the model without a gap (D170).
+func TestSyncModelsSendsEffortAndHeaders(t *testing.T) { // M14, D170
+	g, c := newStateGateway(t)
+	spec := ModelSpec{Name: "claude-sonnet-5-5-high-1m", Model: "anthropic/claude-sonnet-5-5", APIKey: "k", ReasoningEffort: "high",
+		Headers: map[string]string{"anthropic-beta": "context-1m-2025-08-07"}}
+	if _, err := c.SyncModels(t.Context(), []ModelSpec{spec}); err != nil {
+		t.Fatal(err)
+	}
+	params := g.models[c.ModelID(spec)]["litellm_params"].(map[string]any)
+	headers, _ := params["extra_headers"].(map[string]any)
+	if params["model"] != "anthropic/claude-sonnet-5-5" || params["reasoning_effort"] != "high" || headers["anthropic-beta"] != "context-1m-2025-08-07" {
+		t.Errorf("litellm_params = %v", params)
+	}
+	plain := ModelSpec{Name: "a", Model: "anthropic/a", APIKey: "k"}
+	for name, other := range map[string]ModelSpec{
+		"effort":  {Name: "a", Model: "anthropic/a", APIKey: "k", ReasoningEffort: "low"},
+		"headers": {Name: "a", Model: "anthropic/a", APIKey: "k", Headers: map[string]string{"x": "y"}},
+	} {
+		if c.ModelID(plain) == c.ModelID(other) {
+			t.Errorf("changing the %s keeps the id", name)
+		}
+	}
+	if _, err := c.SyncModels(t.Context(), []ModelSpec{plain}); err != nil {
+		t.Fatal(err)
+	}
+	p := g.models[c.ModelID(plain)]["litellm_params"].(map[string]any)
+	for _, k := range []string{"reasoning_effort", "extra_headers"} {
+		if _, set := p[k]; set {
+			t.Errorf("unset %s was sent: %v", k, p)
+		}
+	}
+}
+
+func TestCostMapReadsTheGatewaysPublicTable(t *testing.T) { // M14, D170
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/public/litellm_model_cost_map" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"claude-sonnet-4-5":{"input_cost_per_token":3e-06}}`))
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, "sk-master")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := c.CostMap(t.Context())
+	if err != nil || !strings.Contains(string(raw), "claude-sonnet-4-5") {
+		t.Errorf("CostMap = %s, %v", raw, err)
+	}
+}
+
 func TestSyncModelsIsIdempotent(t *testing.T) { // M14, D166
 	g, c := newStateGateway(t)
 	want := []ModelSpec{{Name: "a", Model: "anthropic/a", APIKey: "k"}, {Name: "b", Model: "openai/b", APIKey: "k"}}

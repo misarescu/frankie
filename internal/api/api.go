@@ -90,6 +90,9 @@ type Server struct {
 	// Providers registers saved model providers' models with the gateway
 	// (D166); nil leaves a save unregistered, which it reports.
 	Providers ProviderSync
+	// Catalog lists the models a provider offers and prices them (D170); nil
+	// refuses to discover models and to save a model that has no stored price.
+	Catalog ModelCatalog
 	// DefaultModel is the platform default model ref (agent.model). Its
 	// provider cannot be deleted or lose it.
 	DefaultModel string
@@ -153,6 +156,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/providers", s.requireAuth(domain.RoleAdmin, s.createProvider))
 	mux.HandleFunc("PUT /api/providers/{id}", s.requireAuth(domain.RoleAdmin, s.updateProvider))
 	mux.HandleFunc("DELETE /api/providers/{id}", s.requireAuth(domain.RoleAdmin, s.deleteProvider))
+	mux.HandleFunc("POST /api/providers/discover", s.requireAuth(domain.RoleAdmin, s.discoverModels))
+	mux.HandleFunc("POST /api/providers/lookup", s.requireAuth(domain.RoleAdmin, s.lookupModel))
 	mux.HandleFunc("GET /api/models", s.requireAuth(domain.RoleViewer, s.listModels))
 
 	// Administrator git connections & repositories (admin only, M11).

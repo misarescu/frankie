@@ -123,6 +123,52 @@ func TestReconcileRegistersEveryKeyedModel(t *testing.T) { // M14, D166
 	}
 }
 
+// A variant is served under its own name, calls the upstream model, and carries
+// its effort and, for a 1M window, Anthropic's beta (D170).
+func TestReconcileServesVariantsWithEffortAndWindow(t *testing.T) { // M14, D170
+	svc, gw, box := newService(t)
+	ctx := t.Context()
+	window := 1_000_000
+	if _, err := svc.Store.CreateModelProvider(ctx, store.NewModelProvider{Kind: "anthropic", Name: "anthropic", SealedKey: seal(t, box, "sk-ant"), Models: []store.ProviderModel{
+		{ID: "claude-sonnet-5-5-high-1m", UpstreamID: "claude-sonnet-5-5", DisplayName: "Claude Sonnet 5.5", ReasoningEffort: "high", ContextWindow: &window,
+			InputUSDPerMTok: f64(6), OutputUSDPerMTok: f64(22.5), PriceSource: "litellm"},
+		{ID: "claude-sonnet-5-5-low", UpstreamID: "claude-sonnet-5-5", DisplayName: "Claude Sonnet 5.5", ReasoningEffort: "low"},
+		{ID: "claude-opus-5-5"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]gateway.ModelSpec{}
+	for _, s := range gw.last() {
+		by[s.Name] = s
+	}
+	long := by["claude-sonnet-5-5-high-1m"]
+	if long.Model != "anthropic/claude-sonnet-5-5" || long.ReasoningEffort != "high" || long.Headers["anthropic-beta"] != "context-1m-2025-08-07" || *long.InputUSDPerMTok != 6 {
+		t.Errorf("1M variant = %+v", long)
+	}
+	low := by["claude-sonnet-5-5-low"]
+	if low.Model != "anthropic/claude-sonnet-5-5" || low.ReasoningEffort != "low" || len(low.Headers) != 0 {
+		t.Errorf("low variant = %+v", low)
+	}
+	if opus := by["claude-opus-5-5"]; opus.Model != "anthropic/claude-opus-5-5" || opus.ReasoningEffort != "" || len(opus.Headers) != 0 {
+		t.Errorf("model from before variants = %+v", opus)
+	}
+
+	ps, err := svc.Providers(ctx)
+	if err != nil || !ps.Serves("anthropic/claude-sonnet-5-5-high-1m") || ps.BetaOf("claude-sonnet-5-5-high-1m") != "context-1m-2025-08-07" || ps.BetaOf("claude-sonnet-5-5-low") != "" {
+		t.Errorf("Providers = %+v, %v", ps, err)
+	}
+	labels := map[string]string{}
+	for _, m := range ps.Models() {
+		labels[m.Model] = m.Label
+	}
+	if labels["claude-sonnet-5-5-high-1m"] != "Claude Sonnet 5.5 - High, 1M" || labels["claude-sonnet-5-5-low"] != "Claude Sonnet 5.5 - Low" || labels["claude-opus-5-5"] != "" {
+		t.Errorf("labels = %v", labels)
+	}
+}
+
 func TestReconcileWithoutWhatItNeeds(t *testing.T) { // M14, D166
 	svc, _, box := newService(t)
 	svc.Gateway = nil

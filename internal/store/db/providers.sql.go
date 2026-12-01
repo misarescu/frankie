@@ -7,13 +7,15 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
 
 const addModelProviderModel = `-- name: AddModelProviderModel :exec
-INSERT INTO model_provider_models (provider_id, model_id, input_usd_per_mtok, output_usd_per_mtok, rpm, tpm)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO model_provider_models (provider_id, model_id, input_usd_per_mtok, output_usd_per_mtok, rpm, tpm,
+  upstream_id, display_name, reasoning_effort, context_window, price_source, price_fetched_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 `
 
 type AddModelProviderModelParams struct {
@@ -23,6 +25,12 @@ type AddModelProviderModelParams struct {
 	OutputUsdPerMtok *float64
 	Rpm              *int32
 	Tpm              *int32
+	UpstreamID       *string
+	DisplayName      *string
+	ReasoningEffort  *string
+	ContextWindow    *int32
+	PriceSource      *string
+	PriceFetchedAt   *time.Time
 }
 
 func (q *Queries) AddModelProviderModel(ctx context.Context, arg AddModelProviderModelParams) error {
@@ -33,6 +41,12 @@ func (q *Queries) AddModelProviderModel(ctx context.Context, arg AddModelProvide
 		arg.OutputUsdPerMtok,
 		arg.Rpm,
 		arg.Tpm,
+		arg.UpstreamID,
+		arg.DisplayName,
+		arg.ReasoningEffort,
+		arg.ContextWindow,
+		arg.PriceSource,
+		arg.PriceFetchedAt,
 	)
 	return err
 }
@@ -119,7 +133,7 @@ func (q *Queries) GetModelProvider(ctx context.Context, id uuid.UUID) (ModelProv
 }
 
 const listModelProviderModels = `-- name: ListModelProviderModels :many
-SELECT provider_id, model_id, input_usd_per_mtok, output_usd_per_mtok, rpm, tpm FROM model_provider_models ORDER BY provider_id, model_id
+SELECT provider_id, model_id, input_usd_per_mtok, output_usd_per_mtok, rpm, tpm, upstream_id, display_name, reasoning_effort, context_window, price_source, price_fetched_at FROM model_provider_models ORDER BY provider_id, model_id
 `
 
 func (q *Queries) ListModelProviderModels(ctx context.Context) ([]ModelProviderModel, error) {
@@ -138,6 +152,12 @@ func (q *Queries) ListModelProviderModels(ctx context.Context) ([]ModelProviderM
 			&i.OutputUsdPerMtok,
 			&i.Rpm,
 			&i.Tpm,
+			&i.UpstreamID,
+			&i.DisplayName,
+			&i.ReasoningEffort,
+			&i.ContextWindow,
+			&i.PriceSource,
+			&i.PriceFetchedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -181,6 +201,31 @@ func (q *Queries) ListModelProviders(ctx context.Context) ([]ModelProvider, erro
 		return nil, err
 	}
 	return items, nil
+}
+
+const setModelProviderModelPrice = `-- name: SetModelProviderModelPrice :exec
+UPDATE model_provider_models
+SET input_usd_per_mtok = $2, output_usd_per_mtok = $3, price_source = $4, price_fetched_at = $5
+WHERE model_id = $1
+`
+
+type SetModelProviderModelPriceParams struct {
+	ModelID          string
+	InputUsdPerMtok  *float64
+	OutputUsdPerMtok *float64
+	PriceSource      *string
+	PriceFetchedAt   *time.Time
+}
+
+func (q *Queries) SetModelProviderModelPrice(ctx context.Context, arg SetModelProviderModelPriceParams) error {
+	_, err := q.db.Exec(ctx, setModelProviderModelPrice,
+		arg.ModelID,
+		arg.InputUsdPerMtok,
+		arg.OutputUsdPerMtok,
+		arg.PriceSource,
+		arg.PriceFetchedAt,
+	)
+	return err
 }
 
 const updateModelProvider = `-- name: UpdateModelProvider :one

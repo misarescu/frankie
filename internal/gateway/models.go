@@ -29,6 +29,12 @@ type ModelSpec struct {
 	// model's spend is zero and budgets never apply to it (D53).
 	InputUSDPerMTok, OutputUSDPerMTok *float64
 	RPM, TPM                          *int
+	// ReasoningEffort is the deployment's reasoning level ("low", "medium",
+	// "high", ...); empty leaves the model's own default (D170).
+	ReasoningEffort string
+	// Headers are sent to the provider with every call, e.g. Anthropic's beta
+	// header for a 1M context window (D170).
+	Headers map[string]string
 }
 
 // SyncResult is what a sync changed.
@@ -46,7 +52,9 @@ func (c *Client) ModelID(spec ModelSpec) string {
 		Name, Model, APIKey, APIBase string
 		In, Out                      *float64
 		RPM, TPM                     *int
-	}{spec.Name, spec.Model, spec.APIKey, spec.APIBase, spec.InputUSDPerMTok, spec.OutputUSDPerMTok, spec.RPM, spec.TPM})
+		Effort                       string
+		Headers                      map[string]string
+	}{spec.Name, spec.Model, spec.APIKey, spec.APIBase, spec.InputUSDPerMTok, spec.OutputUSDPerMTok, spec.RPM, spec.TPM, spec.ReasoningEffort, spec.Headers})
 	mac := hmac.New(sha256.New, []byte(c.masterKey))
 	mac.Write(canon)
 	return OwnedPrefix + hex.EncodeToString(mac.Sum(nil)[:12])
@@ -89,6 +97,18 @@ func (c *Client) SyncModels(ctx context.Context, want []ModelSpec) (SyncResult, 
 	return res, errors.Join(errs...)
 }
 
+// CostMap is LiteLLM's cost map: the prices and capabilities of the models it
+// knows, as one JSON object of model name to entry. It is the table the
+// gateway bills spend with when a model carries no price of its own, so a
+// price read from it matches what a budget is charged (D170). About 3 MB.
+func (c *Client) CostMap(ctx context.Context) ([]byte, error) {
+	var raw json.RawMessage
+	if err := c.get(ctx, "/public/litellm_model_cost_map", &raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
 // ownedModelIDs lists the ids of the models Frankie registered.
 func (c *Client) ownedModelIDs(ctx context.Context) ([]string, error) {
 	var out struct {
@@ -120,6 +140,12 @@ func (c *Client) addModel(ctx context.Context, id string, spec ModelSpec) error 
 	}
 	if spec.OutputUSDPerMTok != nil {
 		params["output_cost_per_token"] = *spec.OutputUSDPerMTok / 1e6
+	}
+	if spec.ReasoningEffort != "" {
+		params["reasoning_effort"] = spec.ReasoningEffort
+	}
+	if len(spec.Headers) > 0 {
+		params["extra_headers"] = spec.Headers
 	}
 	if spec.RPM != nil {
 		params["rpm"] = *spec.RPM

@@ -30,6 +30,18 @@ test("M14 D169: a harness is offered the models of the APIs it speaks, by provid
   expect(modelsFor([], harnesses[0])).toEqual([]);
 });
 
+// D170: a variant is one entry with its effort in the label, and a model from
+// before variants has none.
+test("M14 D170: the picker lists each variant with its label", () => {
+  const variants = [
+    { ref: "anthropic/claude-opus-5-5-medium", model: "claude-opus-5-5-medium", label: "Claude Opus 5.5 - Medium", provider: "anthropic", kind: "anthropic", api: "anthropic" },
+    { ref: "anthropic/claude-opus-5-5-high-1m", model: "claude-opus-5-5-high-1m", label: "Claude Opus 5.5 - High, 1M", provider: "anthropic", kind: "anthropic", api: "anthropic" },
+    { ref: "anthropic/claude-haiku-4-5", model: "claude-haiku-4-5", provider: "anthropic", kind: "anthropic", api: "anthropic" },
+  ];
+  const [group] = modelsFor(variants, harnesses[0]);
+  expect(group?.models.map((m) => m.label || m.model)).toEqual(["claude-haiku-4-5", "Claude Opus 5.5 - High, 1M", "Claude Opus 5.5 - Medium"]);
+});
+
 const role = `# The coder.
 name: coder
 version: 3

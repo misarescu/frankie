@@ -8,9 +8,10 @@ import {
   useCreateConnection, useCreateRepository, useDeleteConnection, useDeleteRepository,
   useRegisterWebhooks, useRotateWebhookSecret, useTestConnection, useUpdateConnection, useUpdateRepository,
 } from "@/api/mutations";
-import { connectionRemoteReposQuery, connectionsQuery, meQuery, projectsQuery, repositoriesQuery } from "@/api/queries";
+import { connectionRemoteReposQuery, connectionsQuery, meQuery, projectsQuery, repositoriesQuery, settingsChangesQuery } from "@/api/queries";
 import { isAdmin } from "@/auth";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
+import { ConfirmDestructive } from "@/components/app/ConfirmDestructive";
 import { PageHeader } from "@/components/app/PageHeader";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
@@ -23,8 +24,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import {
-  authTypeLabel, defaultBaseURL, lastDeliveryLabel, registeredHook, providerLabel, suggestKeyPrefix, webhookFailures, webhookState,
-  type ConnectionAuthType, type ConnectionTestResult, type GitConnection, type GitProviderKind, type Repository,
+  authTypeLabel, defaultBaseURL, deleteConnectionConfirmation, deleteRepositoryConfirmation, lastDeliveryLabel, rotateSecretConfirmation, settingsChangeLabel, registeredHook, providerLabel, suggestKeyPrefix, webhookFailures, webhookState,
+  type Confirmation, type ConnectionAuthType, type ConnectionTestResult, type GitConnection, type GitProviderKind, type Repository,
   type WebhookResponse,
 } from "@/connections";
 
@@ -40,6 +41,9 @@ export function ConnectionsPage() {
   const connections = useQuery({ ...connectionsQuery(), enabled: admin });
   const repositories = useQuery({ ...repositoriesQuery(), enabled: admin });
   const projects = useQuery({ ...projectsQuery(), enabled: admin });
+  const changes = useQuery({ ...settingsChangesQuery(), enabled: admin });
+  // The destructive action waiting for a confirmation (D181): nothing is deleted or rotated on the first click.
+  const [confirming, setConfirming] = useState<{ confirmation: Confirmation; run: () => void } | null>(null);
 
   const createConn = useCreateConnection();
   const updateConn = useUpdateConnection();
@@ -381,7 +385,10 @@ export function ConnectionsPage() {
                                 </Button>
                               )}
                               {c.webhook_supported && (
-                                <Button size="sm" variant="outline" onClick={() => runRotate(c)} disabled={rotateSecret.isPending}
+                                <Button size="sm" variant="outline" disabled={rotateSecret.isPending}
+                                  onClick={() => (c.webhook_secret_set
+                                    ? setConfirming({ confirmation: rotateSecretConfirmation(c), run: () => runRotate(c) })
+                                    : runRotate(c))}
                                   title="Generate a new webhook secret and register it">
                                   {c.webhook_secret_set ? "Rotate secret" : "Generate secret"}
                                 </Button>
@@ -403,7 +410,10 @@ export function ConnectionsPage() {
                               aria-label={`Delete ${c.name}`}
                               disabled={c.repository_count > 0 || deleteConn.isPending}
                               title={c.repository_count > 0 ? "Remove repositories using this connection first" : "Delete connection"}
-                              onClick={() => deleteConn.mutate(c.id, { onSuccess: () => toast(`Deleted connection ${c.name}.`) })}
+                              onClick={() => setConfirming({
+                                confirmation: deleteConnectionConfirmation(c),
+                                run: () => deleteConn.mutate(c.id, { onSuccess: () => toast(`Deleted connection ${c.name}.`) }),
+                              })}
                             >
                               <Trash2Icon className="size-3.5" />
                             </Button>
@@ -494,7 +504,10 @@ export function ConnectionsPage() {
                             variant="ghost"
                             aria-label={`Remove ${r.full_name}`}
                             disabled={deleteRepo.isPending}
-                            onClick={() => deleteRepo.mutate(r.id, { onSuccess: () => toast(`Removed repository ${r.full_name}.`) })}
+                            onClick={() => setConfirming({
+                              confirmation: deleteRepositoryConfirmation(r),
+                              run: () => deleteRepo.mutate(r.id, { onSuccess: () => toast(`Removed repository ${r.full_name}.`) }),
+                            })}
                           >
                             <Trash2Icon className="size-3.5" />
                           </Button>
@@ -508,6 +521,37 @@ export function ConnectionsPage() {
           )}
         </CardContent>
       </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Recent changes</CardTitle>
+          <CardDescription>Who added, edited or deleted a connection or repository, and rotated a webhook secret.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {changes.isPending ? (
+            <LoadingState rows={2} />
+          ) : changes.isError ? (
+            <ErrorState what="recent changes" error={changes.error} onRetry={() => void changes.refetch()} />
+          ) : changes.data.length === 0 ? (
+            <p className="text-sm text-muted-fg">No changes recorded yet.</p>
+          ) : (
+            <ul className="space-y-1.5 text-sm" data-testid="recent-changes">
+              {changes.data.map((c) => (
+                <li key={c.id} className="flex flex-wrap justify-between gap-x-4">
+                  <span>{settingsChangeLabel(c)}</span>
+                  <span className="text-xs text-muted-fg">{new Date(c.created_at).toLocaleString()}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <ConfirmDestructive
+        confirmation={confirming?.confirmation ?? null}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => { const run = confirming?.run; setConfirming(null); run?.(); }}
+      />
 
       {/* The answer of rotating a secret or registering webhooks */}
       <Dialog open={webhookResult !== null} onOpenChange={(open) => { if (!open) setWebhookResult(null); }}>

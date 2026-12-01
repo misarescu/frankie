@@ -393,6 +393,15 @@ type Session struct {
 	CreatedAt  time.Time
 }
 
+type SettingsChange struct {
+	ID        uuid.UUID
+	Kind      string
+	Subject   string
+	Actor     string
+	Detail    []byte
+	CreatedAt time.Time
+}
+
 type StepRun struct {
 	ID           uuid.UUID
 	RunID        uuid.UUID

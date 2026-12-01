@@ -5,7 +5,7 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import type { Approval } from "@/approvals";
 import { apiFetch, notifyUnauthorized, type APIToken, type AuthProviders, type Invite, type InvitePreview, type User } from "@/auth";
-import type { GitConnection, RemoteRepository, Repository } from "@/connections";
+import type { GitConnection, RemoteRepository, Repository, SettingsChange } from "@/connections";
 import type { ModelProvider } from "@/providers";
 import type { RunEvent, RunSummary } from "@/events";
 import type { Flags, ProjectSettings } from "@/flags";
@@ -30,6 +30,7 @@ export const keys = {
   invites: ["invites"] as const,
   connections: ["connections"] as const,
   modelProviders: ["model-providers"] as const,
+  settingsChanges: ["connections", "changes"] as const,
   connectionRepos: (id: string) => ["connections", id, "repositories"] as const,
   repositories: ["repositories"] as const,
   projects: ["projects"] as const,
@@ -141,6 +142,11 @@ export const connectionRemoteReposQuery = (id: string) => queryOptions({
 export const modelProvidersQuery = () => queryOptions({
   queryKey: keys.modelProviders,
   queryFn: () => getJSON<ModelProvider[]>("/api/providers"),
+});
+
+export const settingsChangesQuery = () => queryOptions({
+  queryKey: keys.settingsChanges,
+  queryFn: () => getJSON<SettingsChange[]>("/api/settings/changes"),
 });
 
 export const repositoriesQuery = () => queryOptions({

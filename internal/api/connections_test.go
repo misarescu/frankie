@@ -202,6 +202,43 @@ func TestConnectionsAndRepositoriesAPI(t *testing.T) {
 	if status, body := doReq(adminTok, http.MethodDelete, "/api/connections/"+createdConn.ID.String(), ""); status != http.StatusNoContent {
 		t.Fatalf("DELETE /api/connections = %d: %s", status, body)
 	}
+
+	// D181: every change is recorded with who made it, and the record outlives
+	// the repository and the connection.
+	if status, _ := doReq(memberTok, http.MethodGet, "/api/settings/changes", ""); status != http.StatusForbidden {
+		t.Fatalf("member GET /api/settings/changes = %d, want 403", status)
+	}
+	status, body = doReq(adminTok, http.MethodGet, "/api/settings/changes", "")
+	if status != http.StatusOK {
+		t.Fatalf("GET /api/settings/changes = %d: %s", status, body)
+	}
+	var changes []struct {
+		Kind    string         `json:"kind"`
+		Subject string         `json:"subject"`
+		Actor   string         `json:"actor"`
+		Detail  map[string]any `json:"detail"`
+	}
+	if err := json.Unmarshal(body, &changes); err != nil {
+		t.Fatal(err)
+	}
+	byKind := map[string]int{}
+	for _, c := range changes {
+		byKind[c.Kind]++
+		if c.Actor != "admin" {
+			t.Errorf("change %s actor = %q, want admin", c.Kind, c.Actor)
+		}
+		if c.Kind == "repository.deleted" && (c.Subject != "acme/squash-app" || c.Detail["project_key"] == "") {
+			t.Errorf("repository.deleted = %+v, want the full name and project key", c)
+		}
+	}
+	for _, kind := range []string{"connection.created", "repository.created", "repository.deleted", "connection.deleted"} {
+		if byKind[kind] != 1 {
+			t.Errorf("changes of kind %s = %d, want 1 (all: %v)", kind, byKind[kind], byKind)
+		}
+	}
+	if len(changes) == 0 || changes[0].Kind != "connection.deleted" {
+		t.Errorf("newest change = %+v, want connection.deleted first", changes)
+	}
 }
 
 // A connection and a repository tell when a delivery was last accepted (D155).

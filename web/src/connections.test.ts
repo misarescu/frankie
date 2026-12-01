@@ -68,3 +68,57 @@ test("a registered hook shows only while the repository is on a token connection
   expect(registeredHook({ connection_id: "app", webhook: hook }, conns)).toBeUndefined();
   expect(registeredHook({ connection_id: "gone", webhook: hook }, conns)).toBeUndefined();
 });
+
+import { confirmationMatches, deleteConnectionConfirmation, deleteRepositoryConfirmation, rotateSecretConfirmation, settingsChangeLabel } from "./connections";
+import type { GitConnection, Repository } from "./connections";
+
+const repo = (over: Partial<Repository> = {}) => ({
+  id: "r1", connection_id: "c1", connection_name: "main", provider: "gitlab", full_name: "mischu-group/mischu-project",
+  clone_url: "", base_branch: "main", project_id: "p1", project_name: "Mischu", project_key_prefix: "mp", project_primary: true,
+  project_issue_count: 3, project_release_count: 1, project_repository_count: 1, capabilities: {}, created_at: "", updated_at: "", ...over,
+}) as unknown as Repository;
+
+test("deleting a repository names it, its project and the issue count, and asks to type its name when issues exist (D181)", () => {
+  const c = deleteRepositoryConfirmation(repo());
+  const text = c.lines.join(" ");
+  expect(text).toContain("mischu-group/mischu-project");
+  expect(text).toContain("Mischu (MP) has 3 issues and 1 release");
+  expect(text).toContain("The project is kept");
+  expect(c.typeToConfirm).toBe("mischu-group/mischu-project");
+  expect(c.blocked).toBe(false);
+});
+
+test("the last repository of an empty project says the project goes with it and needs no typing", () => {
+  const c = deleteRepositoryConfirmation(repo({ project_issue_count: 0, project_release_count: 0 }));
+  expect(c.lines.join(" ")).toContain("the project Mischu (MP) is deleted too");
+  expect(c.typeToConfirm).toBeNull();
+});
+
+test("a primary repository with siblings is refused before the click (D172)", () => {
+  const c = deleteRepositoryConfirmation(repo({ project_repository_count: 3 }));
+  expect(c.blocked).toBe(true);
+  expect(c.lines.join(" ")).toContain("which has 2 other repositories");
+});
+
+test("a non-primary repository says the project keeps the others", () => {
+  const c = deleteRepositoryConfirmation(repo({ project_primary: false, project_repository_count: 2 }));
+  expect(c.blocked).toBe(false);
+  expect(c.lines.join(" ")).toContain("keeps its other 1 repository");
+});
+
+test("a connection with repositories cannot be deleted; rotating warns the old secret stops", () => {
+  const conn = { id: "c", name: "gl", provider: "gitlab", repository_count: 2, webhook_automatic: true } as unknown as GitConnection;
+  expect(deleteConnectionConfirmation(conn).blocked).toBe(true);
+  expect(deleteConnectionConfirmation({ ...conn, repository_count: 0 }).blocked).toBe(false);
+  expect(rotateSecretConfirmation(conn).lines[0]).toContain("stops working immediately");
+});
+
+test("typing must match the full name exactly, ignoring surrounding space", () => {
+  expect(confirmationMatches("a/b", " a/b ")).toBe(true);
+  expect(confirmationMatches("a/b", "a/B")).toBe(false);
+  expect(confirmationMatches(null, "")).toBe(true);
+});
+
+test("a change reads as who did what to what", () => {
+  expect(settingsChangeLabel({ id: "1", kind: "repository.deleted", subject: "a/b", actor: "mihai", detail: {}, created_at: "" })).toBe("mihai deleted repository a/b");
+});

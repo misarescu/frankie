@@ -506,6 +506,7 @@ export function useUpdateConnection() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.connections });
       void qc.invalidateQueries({ queryKey: keys.repositories });
+      void qc.invalidateQueries({ queryKey: keys.settingsChanges });
     },
   });
 }
@@ -537,6 +538,7 @@ function useWebhookAction(path: "webhook-secret" | "webhooks/register") {
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: keys.connections });
       void qc.invalidateQueries({ queryKey: keys.repositories });
+      void qc.invalidateQueries({ queryKey: keys.settingsChanges });
     },
   });
 }
@@ -557,6 +559,7 @@ export function useCreateRepository() {
     }) => jsonRequest<Repository>(apiFetch, "/api/repositories", "POST", v),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.repositories });
+      void qc.invalidateQueries({ queryKey: keys.settingsChanges });
       void qc.invalidateQueries({ queryKey: keys.connections });
       void qc.invalidateQueries({ queryKey: keys.projects });
     },
@@ -574,6 +577,7 @@ export function useUpdateRepository() {
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.repositories });
+      void qc.invalidateQueries({ queryKey: keys.settingsChanges });
       void qc.invalidateQueries({ queryKey: keys.projects });
     },
   });
@@ -585,6 +589,7 @@ export function useDeleteRepository() {
     mutationFn: (id: string) => jsonRequest<void>(apiFetch, `/api/repositories/${encodeURIComponent(id)}`, "DELETE"),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.repositories });
+      void qc.invalidateQueries({ queryKey: keys.settingsChanges });
       void qc.invalidateQueries({ queryKey: keys.connections });
       void qc.invalidateQueries({ queryKey: keys.projects });
     },

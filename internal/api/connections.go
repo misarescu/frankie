@@ -81,19 +81,24 @@ func (s *Server) connectionBase(r store.GitConnectionRecord) connectionJSON {
 }
 
 type repositoryJSON struct {
-	ID               uuid.UUID                   `json:"id"`
-	ConnectionID     uuid.UUID                   `json:"connection_id"`
-	ConnectionName   string                      `json:"connection_name"`
-	Provider         domain.GitProviderKind      `json:"provider"`
-	FullName         string                      `json:"full_name"`
-	CloneURL         string                      `json:"clone_url"`
-	BaseBranch       string                      `json:"base_branch"`
-	ProjectID        *uuid.UUID                  `json:"project_id,omitempty"`
-	ProjectName      string                      `json:"project_name,omitempty"`
-	ProjectKeyPrefix string                      `json:"project_key_prefix,omitempty"`
-	ProjectPrimary   bool                        `json:"project_primary,omitempty"`
-	Capabilities     domain.ProviderCapabilities `json:"capabilities"`
-	Warnings         []string                    `json:"warnings,omitempty"`
+	ID               uuid.UUID              `json:"id"`
+	ConnectionID     uuid.UUID              `json:"connection_id"`
+	ConnectionName   string                 `json:"connection_name"`
+	Provider         domain.GitProviderKind `json:"provider"`
+	FullName         string                 `json:"full_name"`
+	CloneURL         string                 `json:"clone_url"`
+	BaseBranch       string                 `json:"base_branch"`
+	ProjectID        *uuid.UUID             `json:"project_id,omitempty"`
+	ProjectName      string                 `json:"project_name,omitempty"`
+	ProjectKeyPrefix string                 `json:"project_key_prefix,omitempty"`
+	ProjectPrimary   bool                   `json:"project_primary,omitempty"`
+	// What deleting the repository touches (the project is removed with its
+	// last repository only when it has no issues and no releases).
+	ProjectIssueCount      int64                       `json:"project_issue_count"`
+	ProjectReleaseCount    int64                       `json:"project_release_count"`
+	ProjectRepositoryCount int64                       `json:"project_repository_count"`
+	Capabilities           domain.ProviderCapabilities `json:"capabilities"`
+	Warnings               []string                    `json:"warnings,omitempty"`
 	// Webhook is the last result of registering this repository's webhook
 	// (D155); absent when none was tried.
 	Webhook *webhookJSON `json:"webhook,omitempty"`
@@ -113,21 +118,24 @@ type webhookJSON struct {
 
 func toRepositoryJSON(r store.RepositoryDetail, warnings []string) repositoryJSON {
 	return repositoryJSON{
-		ID:               r.ID,
-		ConnectionID:     r.ConnectionID,
-		ConnectionName:   r.ConnectionName,
-		Provider:         r.ConnectionProvider,
-		FullName:         r.FullName,
-		CloneURL:         r.CloneURL,
-		BaseBranch:       r.BaseBranch,
-		ProjectID:        r.ProjectID,
-		ProjectName:      r.ProjectName,
-		ProjectKeyPrefix: r.ProjectKeyPrefix,
-		ProjectPrimary:   r.ProjectPrimary,
-		Capabilities:     domain.CapabilitiesFor(r.ConnectionProvider),
-		Warnings:         warnings,
-		CreatedAt:        r.CreatedAt,
-		UpdatedAt:        r.UpdatedAt,
+		ID:                     r.ID,
+		ConnectionID:           r.ConnectionID,
+		ConnectionName:         r.ConnectionName,
+		Provider:               r.ConnectionProvider,
+		FullName:               r.FullName,
+		CloneURL:               r.CloneURL,
+		BaseBranch:             r.BaseBranch,
+		ProjectID:              r.ProjectID,
+		ProjectName:            r.ProjectName,
+		ProjectKeyPrefix:       r.ProjectKeyPrefix,
+		ProjectPrimary:         r.ProjectPrimary,
+		ProjectIssueCount:      r.ProjectIssueCount,
+		ProjectReleaseCount:    r.ProjectReleaseCount,
+		ProjectRepositoryCount: r.ProjectRepositoryCount,
+		Capabilities:           domain.CapabilitiesFor(r.ConnectionProvider),
+		Warnings:               warnings,
+		CreatedAt:              r.CreatedAt,
+		UpdatedAt:              r.UpdatedAt,
 	}
 }
 
@@ -264,6 +272,7 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	s.recordChange(r, "connection.created", rec.Name, map[string]any{"provider": rec.Provider})
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(s.connectionView(rec))
@@ -386,6 +395,7 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	s.recordChange(r, "connection.updated", updated.Name, map[string]any{"previous_name": cur.Name, "provider": updated.Provider})
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(s.connectionView(updated))
 }
@@ -394,6 +404,15 @@ func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		http.Error(w, "invalid connection id", http.StatusBadRequest)
+		return
+	}
+	cur, err := s.Store.GetGitConnection(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "connection not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
 	err = s.Store.DeleteGitConnection(r.Context(), id)
@@ -405,6 +424,7 @@ func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		http.Error(w, "store error", http.StatusInternalServerError)
 	default:
+		s.recordChange(r, "connection.deleted", cur.Name, map[string]any{"provider": cur.Provider})
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -593,6 +613,7 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	s.recordChange(r, "repository.created", detail.FullName, repositoryChangeDetail(detail))
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(toRepositoryJSON(detail, warnings))
@@ -666,6 +687,7 @@ func (s *Server) updateRepository(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	s.recordChange(r, "repository.updated", detail.FullName, repositoryChangeDetail(detail))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(toRepositoryJSON(detail, warnings))
 }
@@ -676,6 +698,15 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid repository id", http.StatusBadRequest)
 		return
 	}
+	var before store.RepositoryDetail
+	if all, err := s.Store.ListRepositories(r.Context()); err == nil {
+		for _, d := range all {
+			if d.ID == id {
+				before = d
+				break
+			}
+		}
+	}
 	err = s.Store.DeleteRepository(r.Context(), id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -685,8 +716,55 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		http.Error(w, "store error", http.StatusInternalServerError)
 	default:
+		s.recordChange(r, "repository.deleted", before.FullName, repositoryChangeDetail(before))
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// repositoryChangeDetail is what a change record keeps of a repository, so it
+// reads after the repository and its project are gone.
+func repositoryChangeDetail(d store.RepositoryDetail) map[string]any {
+	return map[string]any{
+		"repository_id": d.ID, "connection": d.ConnectionName,
+		"project_key": d.ProjectKeyPrefix, "project_name": d.ProjectName, "project_primary": d.ProjectPrimary,
+		"project_issues": d.ProjectIssueCount, "project_releases": d.ProjectReleaseCount,
+	}
+}
+
+// recordChange writes an admin change to the settings_changes table and the
+// log, with the signed-in person (D144-D147, D181). A failed write is logged
+// and does not fail the change that already happened.
+func (s *Server) recordChange(r *http.Request, kind, subject string, detail map[string]any) {
+	by := actorName(r)
+	s.Log.Info(strings.ReplaceAll(kind, ".", " "), "subject", subject, "by", by)
+	if err := s.Store.RecordSettingsChange(r.Context(), kind, subject, by, detail); err != nil {
+		s.Log.Error("record settings change", "kind", kind, "subject", subject, "by", by, "error", err)
+	}
+}
+
+type settingsChangeJSON struct {
+	ID        uuid.UUID      `json:"id"`
+	Kind      string         `json:"kind"`
+	Subject   string         `json:"subject"`
+	Actor     string         `json:"actor"`
+	Detail    map[string]any `json:"detail"`
+	CreatedAt time.Time      `json:"created_at"`
+}
+
+// GET /api/settings/changes lists the latest admin changes to connections and
+// repositories, newest first.
+func (s *Server) listSettingsChanges(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.Store.ListSettingsChanges(r.Context())
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	out := make([]settingsChangeJSON, len(rows))
+	for i, c := range rows {
+		out[i] = settingsChangeJSON{ID: c.ID, Kind: c.Kind, Subject: c.Subject, Actor: c.Actor, Detail: c.Detail, CreatedAt: c.CreatedAt}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 func (s *Server) validateRepoCapabilities(ctx context.Context, conn store.GitConnectionRecord, fullName, baseBranch string) ([]string, error) {

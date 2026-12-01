@@ -2,6 +2,7 @@ package images
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -289,6 +290,10 @@ func TestKubeBuilderFailureCarriesTheBuildLog(t *testing.T) {
 		"install not started": {true, nil, "last lines of the build log (install):\nfake logs"},
 		"push failed":         {true, installed, "last lines of the build log (push):\nfake logs"},
 		"pod gone":            {false, nil, "(no build log: the build pod is gone)"},
+		"later init failed": {true, []corev1.ContainerStatus{
+			{Name: "first", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 0}}},
+			{Name: "second", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 2}}},
+		}, "last lines of the build log (second):\nfake logs"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			kube := fake.NewClientset()
@@ -307,6 +312,23 @@ func TestKubeBuilderFailureCarriesTheBuildLog(t *testing.T) {
 				t.Fatalf("err = %v, want the failure and %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// A pod that cannot be listed is reported as such, not as a pod that is gone.
+func TestKubeBuilderFailureLogLookupErrorSaysWhatFailed(t *testing.T) {
+	kube := fake.NewClientset()
+	kube.PrependReactor("create", "jobs", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		j := a.(k8stesting.CreateAction).GetObject().(*batchv1.Job)
+		finishJob(kube, j, batchv1.JobFailed, "BackoffLimitExceeded")
+		return false, j, nil
+	})
+	kube.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("pods is forbidden")
+	})
+	_, err := newBuilder(kube).Build(context.Background(), testRequest())
+	if err == nil || !strings.Contains(err.Error(), "no build log: list the build pods: pods is forbidden") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

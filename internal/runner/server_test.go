@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	runnerv1 "github.com/misarescu/frankie/gen/frankie/runner/v1"
@@ -461,6 +462,126 @@ func TestRunnerWorkspacePrepareFailure(t *testing.T) {
 	}
 	if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE}); err != nil {
 		t.Errorf("Start after a failed prepare: %v", err)
+	}
+}
+
+// newWorkspacesRunner returns a runner whose workdir is /workspace/repo, as in
+// a pod, and whose workspace preparation is faked.
+func newWorkspacesRunner(t *testing.T, pub *fakePublisher) (runnerv1.RunnerServiceClient, *fakeHarness, *[]workspace.Config) {
+	t.Helper()
+	h := &fakeHarness{}
+	srv := NewServer("/workspace/repo", map[runnerv1.Harness]Harness{runnerv1.Harness_HARNESS_CLAUDE_CODE: h})
+	srv.tick = 10 * time.Millisecond
+	var prepared []workspace.Config
+	srv.prepare = func(_ context.Context, cfg workspace.Config) (publisher, error) {
+		prepared = append(prepared, cfg)
+		return pub, nil
+	}
+	srv.prepareAll = func(_ context.Context, cfgs []workspace.Config) (publisher, error) {
+		prepared, pub.cfg = cfgs, cfgs[0]
+		return pub, nil
+	}
+	return newTestClient(t, srv), h, &prepared
+}
+
+func workspaceIn(dir string) *runnerv1.Workspace {
+	w := proto.Clone(testWorkspace).(*runnerv1.Workspace)
+	w.Dir, w.CloneUrl = dir, "http://controlplane:8081/git/misarescu/"+dir+".git"
+	return w
+}
+
+// M15: with several workspaces each is cloned under the workspace root, the
+// harness works in the root, and done lists each repository.
+func TestRunnerWorkspacesAreCheckedOutSideBySide(t *testing.T) {
+	pub := &fakePublisher{res: workspace.Result{CommitSHA: "api1", Pushed: true, Repos: []workspace.RepoResult{
+		{Dir: "api", Branch: "agent/frk-42/fix", CommitSHA: "api1", Pushed: true},
+		{Dir: "web", Branch: "agent/frk-42/fix", CommitSHA: "web0"}}}}
+	c, h, prepared := newWorkspacesRunner(t, pub)
+	req := &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE,
+		Workspaces: []*runnerv1.Workspace{workspaceIn("api"), workspaceIn("web")}}
+	if _, err := c.Start(t.Context(), req); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if _, err := c.Prompt(t.Context(), &runnerv1.PromptRequest{Text: "fix it"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*prepared) != 2 || (*prepared)[0].Dir != "/workspace/api" || (*prepared)[1].Dir != "/workspace/web" ||
+		(*prepared)[1].CloneURL != "http://controlplane:8081/git/misarescu/web.git" || (*prepared)[1].CompareRef != "main" {
+		t.Errorf("prepared = %+v", *prepared)
+	}
+	if h.cfg.Workdir != "/workspace" {
+		t.Errorf("harness workdir = %q, want the root", h.cfg.Workdir)
+	}
+
+	h.sessions[0].finish(DoneSucceeded, "")
+	d := donePayload(t, readAll(t, c, 0))
+	want := []workspace.RepoResult{{Dir: "api", Branch: "agent/frk-42/fix", CommitSHA: "api1", Pushed: true}, {Dir: "web", Branch: "agent/frk-42/fix", CommitSHA: "web0"}}
+	if d.Status != DoneSucceeded || d.Branch != "agent/frk-42/fix" || d.CommitSHA != "api1" || !d.Pushed || !slices.Equal(d.Repos, want) {
+		t.Errorf("done = %+v", d)
+	}
+}
+
+// The old single workspace keeps working in the runner's workdir, whatever
+// the root is.
+func TestRunnerSingleWorkspaceKeepsItsWorkdir(t *testing.T) {
+	c, h, prepared := newWorkspacesRunner(t, &fakePublisher{})
+	if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, Workspace: testWorkspace}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*prepared) != 1 || (*prepared)[0].Dir != "/workspace/repo" || h.cfg.Workdir != "/workspace/repo" {
+		t.Errorf("prepared %+v, harness workdir %q", *prepared, h.cfg.Workdir)
+	}
+	h.sessions[0].finish(DoneSucceeded, "")
+	if d := donePayload(t, readAll(t, c, 0)); d.Repos != nil {
+		t.Errorf("done lists repositories for a single workspace: %+v", d)
+	}
+}
+
+// A request that carries both gets the several.
+func TestRunnerWorkspacesWinOverWorkspace(t *testing.T) {
+	c, h, prepared := newWorkspacesRunner(t, &fakePublisher{})
+	req := &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, Workspace: testWorkspace,
+		Workspaces: []*runnerv1.Workspace{workspaceIn("api")}}
+	if _, err := c.Start(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	if len(*prepared) != 1 || (*prepared)[0].Dir != "/workspace/api" || h.cfg.Workdir != "/workspace" {
+		t.Errorf("prepared %+v, harness workdir %q", *prepared, h.cfg.Workdir)
+	}
+}
+
+func TestRunnerRefusesWorkspacesWithoutAUsableDir(t *testing.T) {
+	for name, dir := range map[string]string{"empty": "", "parent": "..", "nested": "a/b"} {
+		t.Run(name, func(t *testing.T) {
+			c, _, prepared := newWorkspacesRunner(t, &fakePublisher{})
+			_, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE,
+				Workspaces: []*runnerv1.Workspace{workspaceIn("api"), workspaceIn(dir)}})
+			wantCode(t, err, codes.InvalidArgument)
+			if len(*prepared) != 0 {
+				t.Errorf("prepared %+v before refusing", *prepared)
+			}
+			if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE}); err != nil {
+				t.Errorf("Start after a refused request: %v", err)
+			}
+		})
+	}
+}
+
+// A push that failed in one repository fails the session, and done still says
+// which repositories were pushed.
+func TestRunnerPartialPushFailureStillListsTheRepositories(t *testing.T) {
+	pub := &fakePublisher{err: errors.New("web: non-fast-forward"), res: workspace.Result{Repos: []workspace.RepoResult{
+		{Dir: "api", CommitSHA: "api1", Pushed: true}, {Dir: "web", CommitSHA: "web0"}}}}
+	c, h, _ := newWorkspacesRunner(t, pub)
+	req := &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE,
+		Workspaces: []*runnerv1.Workspace{workspaceIn("api"), workspaceIn("web")}}
+	if _, err := c.Start(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	h.sessions[0].finish(DoneSucceeded, "")
+	d := donePayload(t, readAll(t, c, 0))
+	if d.Status != DoneFailed || !strings.Contains(d.Reason, "web: non-fast-forward") || len(d.Repos) != 2 || !d.Repos[0].Pushed {
+		t.Errorf("done = %+v", d)
 	}
 }
 

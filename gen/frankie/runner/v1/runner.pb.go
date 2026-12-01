@@ -165,11 +165,18 @@ const (
 	// payload: {"status": "succeeded"|"failed"|"aborted"|"timeout", "reason": string,
 	//
 	//	"result": string, "harness_session_id": string, "exit_code": int,
-	//	"branch": string, "commit_sha": string, "pushed": bool}
+	//	"branch": string, "commit_sha": string, "pushed": bool,
+	//	"repos": [{"dir": string, "branch": string, "commit_sha": string,
+	//	           "pushed": bool}]}
 	//
 	// With a workspace and status succeeded: branch is set, pushed tells whether the
 	// session changed anything, and commit_sha is the pushed head (or the base
 	// commit when nothing changed). A failed push turns the status into failed.
+	// With StartRequest.workspaces, repos lists every workspace in request order
+	// with its own branch, commit_sha and pushed (also on a failed push, for the
+	// repositories that were pushed), and the top-level branch and commit_sha are
+	// the first workspace's and pushed is true when any repository was pushed.
+	// Each file_diff path is then prefixed with <dir>/.
 	EventType_EVENT_TYPE_DONE EventType = 8
 	// The agent asked a person (ask-human tool) and waits for Answer.
 	// payload: {"question_id": string, "question": string}
@@ -328,7 +335,13 @@ type StartRequest struct {
 	// Offer the agent the ask-human tool: an MCP server in the runner whose
 	// ask_human call emits EVENT_TYPE_QUESTION and waits for Answer. While a
 	// question waits, the idle timeout does not run; the wall-clock one does.
-	AskHuman      bool `protobuf:"varint,12,opt,name=ask_human,json=askHuman,proto3" json:"ask_human,omitempty"`
+	AskHuman bool `protobuf:"varint,12,opt,name=ask_human,json=askHuman,proto3" json:"ask_human,omitempty"`
+	// Several git workspaces (M15), one per repository the issue changes. When
+	// set, it replaces workspace: each is cloned into <root>/<dir> (root is the
+	// parent of the runner's workdir, /workspace in a pod) and the harness works
+	// in root, which is not itself a git repository. Every entry needs a dir.
+	// Unset: workspace applies as before.
+	Workspaces    []*Workspace `protobuf:"bytes,13,rep,name=workspaces,proto3" json:"workspaces,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -447,6 +460,13 @@ func (x *StartRequest) GetAskHuman() bool {
 	return false
 }
 
+func (x *StartRequest) GetWorkspaces() []*Workspace {
+	if x != nil {
+		return x.Workspaces
+	}
+	return nil
+}
+
 // Workspace is the step's git checkout (FR-SB-6). Start clones base_ref through
 // the control plane git proxy and checks out branch; when the session succeeds
 // the runner commits any remaining changes, pushes branch, and reports the commit
@@ -473,7 +493,11 @@ type Workspace struct {
 	// Branch fetched as origin/<compare_ref> next to base_ref, so the agent can
 	// diff its branch against it (e.g. the issue's base branch when base_ref is
 	// the agent branch). Empty or equal to base_ref: nothing extra is fetched.
-	CompareRef    string `protobuf:"bytes,9,opt,name=compare_ref,json=compareRef,proto3" json:"compare_ref,omitempty"`
+	CompareRef string `protobuf:"bytes,9,opt,name=compare_ref,json=compareRef,proto3" json:"compare_ref,omitempty"`
+	// Directory name under the workspace root, one path segment, unique within
+	// StartRequest.workspaces. Required there; ignored in StartRequest.workspace,
+	// which is cloned into the runner's workdir.
+	Dir           string `protobuf:"bytes,10,opt,name=dir,proto3" json:"dir,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -567,6 +591,13 @@ func (x *Workspace) GetReadOnly() bool {
 func (x *Workspace) GetCompareRef() string {
 	if x != nil {
 		return x.CompareRef
+	}
+	return ""
+}
+
+func (x *Workspace) GetDir() string {
+	if x != nil {
+		return x.Dir
 	}
 	return ""
 }
@@ -1112,7 +1143,7 @@ const file_frankie_runner_v1_runner_proto_rawDesc = "" +
 	"\aGateway\x12\x19\n" +
 	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12\x17\n" +
 	"\aapi_key\x18\x02 \x01(\tR\x06apiKey\x12-\n" +
-	"\x03api\x18\x03 \x01(\x0e2\x1b.frankie.runner.v1.ModelAPIR\x03api\"\xd7\x04\n" +
+	"\x03api\x18\x03 \x01(\x0e2\x1b.frankie.runner.v1.ModelAPIR\x03api\"\x95\x05\n" +
 	"\fStartRequest\x12\x1e\n" +
 	"\vstep_run_id\x18\x01 \x01(\tR\tstepRunId\x124\n" +
 	"\aharness\x18\x02 \x01(\x0e2\x1a.frankie.runner.v1.HarnessR\aharness\x12\x14\n" +
@@ -1126,10 +1157,13 @@ const file_frankie_runner_v1_runner_proto_rawDesc = "" +
 	"\rallowed_tools\x18\n" +
 	" \x03(\tR\fallowedTools\x124\n" +
 	"\agateway\x18\v \x01(\v2\x1a.frankie.runner.v1.GatewayR\agateway\x12\x1b\n" +
-	"\task_human\x18\f \x01(\bR\baskHuman\x1a6\n" +
+	"\task_human\x18\f \x01(\bR\baskHuman\x12<\n" +
+	"\n" +
+	"workspaces\x18\r \x03(\v2\x1c.frankie.runner.v1.WorkspaceR\n" +
+	"workspaces\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9a\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xac\x02\n" +
 	"\tWorkspace\x12\x1b\n" +
 	"\tclone_url\x18\x01 \x01(\tR\bcloneUrl\x12\x14\n" +
 	"\x05token\x18\x02 \x01(\tR\x05token\x12\x19\n" +
@@ -1141,7 +1175,9 @@ const file_frankie_runner_v1_runner_proto_rawDesc = "" +
 	"\fauthor_email\x18\a \x01(\tR\vauthorEmail\x12\x1b\n" +
 	"\tread_only\x18\b \x01(\bR\breadOnly\x12\x1f\n" +
 	"\vcompare_ref\x18\t \x01(\tR\n" +
-	"compareRef\".\n" +
+	"compareRef\x12\x10\n" +
+	"\x03dir\x18\n" +
+	" \x01(\tR\x03dir\".\n" +
 	"\rStartResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"#\n" +
@@ -1246,26 +1282,27 @@ var file_frankie_runner_v1_runner_proto_depIdxs = []int32{
 	19, // 4: frankie.runner.v1.StartRequest.idle_timeout:type_name -> google.protobuf.Duration
 	5,  // 5: frankie.runner.v1.StartRequest.workspace:type_name -> frankie.runner.v1.Workspace
 	3,  // 6: frankie.runner.v1.StartRequest.gateway:type_name -> frankie.runner.v1.Gateway
-	17, // 7: frankie.runner.v1.EventsResponse.event:type_name -> frankie.runner.v1.Event
-	20, // 8: frankie.runner.v1.Event.time:type_name -> google.protobuf.Timestamp
-	2,  // 9: frankie.runner.v1.Event.type:type_name -> frankie.runner.v1.EventType
-	4,  // 10: frankie.runner.v1.RunnerService.Start:input_type -> frankie.runner.v1.StartRequest
-	7,  // 11: frankie.runner.v1.RunnerService.Prompt:input_type -> frankie.runner.v1.PromptRequest
-	9,  // 12: frankie.runner.v1.RunnerService.Steer:input_type -> frankie.runner.v1.SteerRequest
-	13, // 13: frankie.runner.v1.RunnerService.Abort:input_type -> frankie.runner.v1.AbortRequest
-	11, // 14: frankie.runner.v1.RunnerService.Answer:input_type -> frankie.runner.v1.AnswerRequest
-	15, // 15: frankie.runner.v1.RunnerService.Events:input_type -> frankie.runner.v1.EventsRequest
-	6,  // 16: frankie.runner.v1.RunnerService.Start:output_type -> frankie.runner.v1.StartResponse
-	8,  // 17: frankie.runner.v1.RunnerService.Prompt:output_type -> frankie.runner.v1.PromptResponse
-	10, // 18: frankie.runner.v1.RunnerService.Steer:output_type -> frankie.runner.v1.SteerResponse
-	14, // 19: frankie.runner.v1.RunnerService.Abort:output_type -> frankie.runner.v1.AbortResponse
-	12, // 20: frankie.runner.v1.RunnerService.Answer:output_type -> frankie.runner.v1.AnswerResponse
-	16, // 21: frankie.runner.v1.RunnerService.Events:output_type -> frankie.runner.v1.EventsResponse
-	16, // [16:22] is the sub-list for method output_type
-	10, // [10:16] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	5,  // 7: frankie.runner.v1.StartRequest.workspaces:type_name -> frankie.runner.v1.Workspace
+	17, // 8: frankie.runner.v1.EventsResponse.event:type_name -> frankie.runner.v1.Event
+	20, // 9: frankie.runner.v1.Event.time:type_name -> google.protobuf.Timestamp
+	2,  // 10: frankie.runner.v1.Event.type:type_name -> frankie.runner.v1.EventType
+	4,  // 11: frankie.runner.v1.RunnerService.Start:input_type -> frankie.runner.v1.StartRequest
+	7,  // 12: frankie.runner.v1.RunnerService.Prompt:input_type -> frankie.runner.v1.PromptRequest
+	9,  // 13: frankie.runner.v1.RunnerService.Steer:input_type -> frankie.runner.v1.SteerRequest
+	13, // 14: frankie.runner.v1.RunnerService.Abort:input_type -> frankie.runner.v1.AbortRequest
+	11, // 15: frankie.runner.v1.RunnerService.Answer:input_type -> frankie.runner.v1.AnswerRequest
+	15, // 16: frankie.runner.v1.RunnerService.Events:input_type -> frankie.runner.v1.EventsRequest
+	6,  // 17: frankie.runner.v1.RunnerService.Start:output_type -> frankie.runner.v1.StartResponse
+	8,  // 18: frankie.runner.v1.RunnerService.Prompt:output_type -> frankie.runner.v1.PromptResponse
+	10, // 19: frankie.runner.v1.RunnerService.Steer:output_type -> frankie.runner.v1.SteerResponse
+	14, // 20: frankie.runner.v1.RunnerService.Abort:output_type -> frankie.runner.v1.AbortResponse
+	12, // 21: frankie.runner.v1.RunnerService.Answer:output_type -> frankie.runner.v1.AnswerResponse
+	16, // 22: frankie.runner.v1.RunnerService.Events:output_type -> frankie.runner.v1.EventsResponse
+	17, // [17:23] is the sub-list for method output_type
+	11, // [11:17] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_frankie_runner_v1_runner_proto_init() }

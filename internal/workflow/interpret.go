@@ -126,6 +126,9 @@ type interpreter struct {
 	// whose state is the fields above. Then session is the primary's and
 	// changeRequest is the primary's.
 	repos []*repoRun
+	// lastPush is the agent step whose session pushed last, in a multi-repository
+	// run: the step a must-fail gate judges (D95, D175).
+	lastPush string
 }
 
 // execute runs the steps and returns why the run failed, or "" on success.
@@ -500,7 +503,7 @@ func (it *interpreter) gate(ctx workflow.Context, pc int, s config.Step) (int, s
 	}
 	if it.multi() {
 		// Each changed repository is checked in its own image (invariant 2).
-		req.Repos = it.gateRepos()
+		req.Repos = it.gateRepos(g.Expect == config.ExpectFail)
 	}
 	var outcome activities.GateOutcome
 	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, opts), it.a.RunGate, it.in.Issue, req).Get(ctx, &outcome)

@@ -154,6 +154,7 @@ func (it *interpreter) recordPushes(stepID string, session activities.SessionRes
 			continue
 		}
 		r.pushed[stepID] = [2]string{r.startFrom(), session.Repos[i].CommitSHA}
+		it.lastPush = stepID
 		r.head = session.Repos[i].CommitSHA
 		if r.merged {
 			r.merged, r.changeRequest = false, ""
@@ -228,13 +229,19 @@ func (it *interpreter) withChangeRequests(reason string) string {
 }
 
 // gateRepos are the repositories a command gate checks: the changed ones that
-// have not merged, each at its own head.
-func (it *interpreter) gateRepos() []activities.GateRepo {
+// have not merged, each at its own head. A gate that expects failure judges the
+// test the last step that pushed wrote (D95), so it checks only the
+// repositories that step pushed to: a command failing in another repository
+// proves nothing about the bug.
+func (it *interpreter) gateRepos(expectFail bool) []activities.GateRepo {
 	var out []activities.GateRepo
 	for _, r := range it.repos {
-		if r.pending() {
+		if r.pending() && (!expectFail || it.lastPush == "" || r.pushed[it.lastPush] != ([2]string{})) {
 			out = append(out, activities.GateRepo{Repo: r.ref.FullName, BaseBranch: r.ref.BaseBranch, Branch: it.run.Branch, CommitSHA: r.head})
 		}
+	}
+	if len(out) == 0 && expectFail {
+		return it.gateRepos(false)
 	}
 	return out
 }

@@ -288,6 +288,51 @@ func TestMultiRepoMergedRepositoryIsLeftOutAfterALoopBack(t *testing.T) {
 	}
 }
 
+// A gate that expects failure judges the test the step before it wrote, so in
+// a run across repositories it checks only the repositories that step pushed
+// to: a command failing in a repository it did not touch shows no bug (D95).
+func TestMultiRepoMustFailGateChecksWhatTheReproducerPushed(t *testing.T) {
+	const definition = `
+name: bugs
+version: 1
+steps:
+  - id: setup
+    agent: {role: coder}
+  - id: reproduce
+    agent: {role: coder}
+  - id: shows-bug
+    gate: {type: command, run: ["mise run test"], expect: fail, onFail: {goto: reproduce, maxLoops: 1}}
+  - id: checks
+    gate: {type: command}
+  - id: open
+    action: change-request.open
+`
+	f := newMultiFixture(t, func(f *interpretFixture) {
+		f.pushRepo = func(n, repo int) bool { return n == 1 || repo == 1 } // setup changes both, reproduce only mobile
+		f.gate = func(req activities.GateRequest) activities.GateOutcome {
+			return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true}
+		}
+	})
+	snap := multiSnapshot(t)
+	w, err := config.ParseWorkflow([]byte(definition))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap.Workflow = w
+	if out := f.run(t, snap); !out.Succeeded {
+		t.Fatalf("result = %+v", out)
+	}
+	if len(f.gates) < 2 || !f.gates[0].ExpectFail || f.gates[1].ExpectFail {
+		t.Fatalf("gates = %+v", f.gates)
+	}
+	if got := f.gates[0].Repos; len(got) != 1 || got[0].Repo != mobileRepoName || got[0].CommitSHA != "r1-sha2" {
+		t.Errorf("must-fail gate repos = %+v, want only the repository the reproducer pushed to", got)
+	}
+	if got := f.gates[1].Repos; len(got) != 2 {
+		t.Errorf("checks gate repos = %+v, want every changed repository", got)
+	}
+}
+
 // A primary that merged and is pushed to again is a new change with its own
 // change request.
 func TestMultiRepoPushAfterMergeNeedsANewChangeRequest(t *testing.T) {

@@ -57,7 +57,7 @@ func (c *client) Status(ctx context.Context, r Request) (Status, error) {
 	if err != nil {
 		return Status{}, fromStatus(err, ErrInvalidRequest)
 	}
-	return Status{Phase: phaseFromProto[out.GetPhase()], Message: out.GetMessage()}, nil
+	return Status{Phase: phaseFromProto[out.GetPhase()], Message: out.GetMessage(), NotDeployed: out.GetNotDeployed()}, nil
 }
 
 func (c *client) Promote(ctx context.Context, r Request, step RolloutStep) (State, error) {
@@ -91,7 +91,8 @@ func requestToProto(r Request) (*driverv1.Stage, *driverv1.Subject, *driverv1.De
 		releaseID = r.Subject.ReleaseID.String()
 	}
 	return &driverv1.Stage{Name: r.Stage.Name, ConfigJson: r.Stage.Config},
-		&driverv1.Subject{Repo: r.Subject.Repo, Sha: r.Subject.SHA, ReleaseId: releaseID, ChangeRequest: int64(r.Subject.ChangeRequest), Flags: r.Subject.Flags},
+		&driverv1.Subject{Repo: r.Subject.Repo, Sha: r.Subject.SHA, ReleaseId: releaseID, ChangeRequest: int64(r.Subject.ChangeRequest), Flags: r.Subject.Flags,
+			Commits: commitsToProto(r.Subject.Commits)},
 		&driverv1.Deployment{Id: r.Deployment.ID.String(), StateJson: r.Deployment.State}
 }
 
@@ -119,4 +120,12 @@ func fromStatus(err error, invalid error) error {
 		return fmt.Errorf("%s: %w", s.Message(), context.DeadlineExceeded)
 	}
 	return err
+}
+
+func commitsToProto(commits []Commit) []*driverv1.Commit {
+	var out []*driverv1.Commit
+	for _, c := range commits {
+		out = append(out, &driverv1.Commit{Repo: c.Repo, Sha: c.SHA})
+	}
+	return out
 }

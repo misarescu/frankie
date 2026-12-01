@@ -90,6 +90,29 @@ type Subject struct {
 	// Flags are the feature flags the release introduces, by key (D160); a
 	// flag driver publishes them, others ignore them. Never set on a preview.
 	Flags []string
+	// Commits are the commit of every repository of the project the release
+	// records (D180), the subject's own included, in the project's order; empty
+	// for a preview and for a project with one repository. A driver deploys
+	// the commits it knows how to and reports the others in Status.NotDeployed.
+	Commits []Commit
+}
+
+// Commit is the commit of one repository.
+type Commit struct {
+	Repo string // e.g. "owner/name"
+	SHA  string // the full commit
+}
+
+// OtherRepos are the repositories of the subject's commits other than its own:
+// the ones a driver of the subject's repository does not deploy (D180).
+func (s Subject) OtherRepos() []string {
+	var out []string
+	for _, c := range s.Commits {
+		if c.Repo != s.Repo {
+			out = append(out, c.Repo)
+		}
+	}
+	return out
 }
 
 // FlagKeyRE is what a feature flag's key looks like (D159, D160).
@@ -109,6 +132,11 @@ func (s Subject) Validate() error {
 		return errors.New("subject is a release or a change request, exactly one")
 	case s.Preview() && len(s.Flags) > 0:
 		return errors.New("subject: a preview introduces no flags")
+	case s.Preview() && len(s.Commits) > 0:
+		return errors.New("subject: a preview records no commits of other repositories")
+	}
+	if err := s.validateCommits(); err != nil {
+		return err
 	}
 	for i, k := range s.Flags {
 		if !FlagKeyRE.MatchString(k) {
@@ -117,6 +145,27 @@ func (s Subject) Validate() error {
 		if slices.Contains(s.Flags[:i], k) {
 			return fmt.Errorf("subject: flag %q is listed twice", k)
 		}
+	}
+	return nil
+}
+
+// validateCommits checks the commits name each repository once, the subject's
+// own at the subject's commit.
+func (s Subject) validateCommits() error {
+	own := len(s.Commits) == 0
+	for i, c := range s.Commits {
+		switch {
+		case c.Repo == "" || c.SHA == "":
+			return errors.New("subject: a commit needs a repo and a commit")
+		case slices.ContainsFunc(s.Commits[:i], func(o Commit) bool { return o.Repo == c.Repo }):
+			return fmt.Errorf("subject: repo %q has two commits", c.Repo)
+		case c.Repo == s.Repo && c.SHA != s.SHA:
+			return fmt.Errorf("subject: commits name %s at %s, not the subject's %s", c.Repo, c.SHA, s.SHA)
+		}
+		own = own || c.Repo == s.Repo
+	}
+	if !own {
+		return fmt.Errorf("subject: commits do not name the subject's repo %s", s.Repo)
 	}
 	return nil
 }
@@ -183,6 +232,9 @@ type Status struct {
 	Phase Phase
 	// Message says what the driver saw, e.g. the version the app reports.
 	Message string
+	// NotDeployed are the repositories of Subject.Commits the driver does not
+	// deploy (D180); not an error.
+	NotDeployed []string
 }
 
 // Driver deploys a project's commit to one stage. A driver keeps no state

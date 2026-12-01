@@ -118,13 +118,18 @@ func (d *Driver) Publish(ctx context.Context, r drivers.Request) (drivers.State,
 }
 
 // Status implements drivers.Driver: ready once the stage's version URL reports
-// the release's commit. Only the version is ever quoted back.
+// the release's commit. Only the version is ever quoted back. The driver
+// deploys the commit of the subject's repository, whose image the stage pins;
+// the commits of the release's other repositories are reported as not deployed
+// by this stage (D180).
 func (d *Driver) Status(ctx context.Context, r drivers.Request) (drivers.Status, error) {
 	cfg, _, err := d.load(r)
 	if err != nil {
 		return drivers.Status{}, err
 	}
-	return versionStatus(ctx, d.http, cfg.VersionURL, cfg.VersionField, r.Subject.SHA)
+	st, err := versionStatus(ctx, d.http, cfg.VersionURL, cfg.VersionField, r.Subject.SHA)
+	st.NotDeployed = r.Subject.OtherRepos()
+	return st, err
 }
 
 // versionStatus asks versionURL which version the target runs: ready once

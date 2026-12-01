@@ -62,11 +62,33 @@ func (a *Activities) resolve(ctx context.Context, req StageRequest) (stageCall, 
 		return stageCall{}, temporal.NewNonRetryableApplicationError(
 			fmt.Sprintf("deployment %s is not release %s at %s", depID, releaseID, req.Stage.Name), "input", nil)
 	}
+	commits, err := a.releaseSubjectCommits(ctx, releaseID)
+	if err != nil {
+		return stageCall{}, err
+	}
 	return stageCall{driver: d, deployment: dep, request: drivers.Request{
 		Stage:      drivers.Stage{Name: req.Stage.Name, Config: req.Stage.Config},
-		Subject:    drivers.Subject{Repo: req.Repo, SHA: req.SHA, ReleaseID: releaseID, Flags: req.Flags},
+		Subject:    drivers.Subject{Repo: req.Repo, SHA: req.SHA, ReleaseID: releaseID, Flags: req.Flags, Commits: commits},
 		Deployment: drivers.Deployment{ID: dep.ID, State: dep.DriverState},
 	}}, nil
+}
+
+// releaseSubjectCommits are the commits a stage's driver gets for a release
+// (D180): one per repository, the primary's included; none for a release of one
+// repository.
+func (a *Activities) releaseSubjectCommits(ctx context.Context, releaseID uuid.UUID) ([]drivers.Commit, error) {
+	rel, err := a.Store.GetRelease(ctx, releaseID)
+	if err != nil {
+		return nil, err
+	}
+	if len(rel.Commits) < 2 {
+		return nil, nil
+	}
+	out := make([]drivers.Commit, 0, len(rel.Commits))
+	for _, c := range rel.Commits {
+		out = append(out, drivers.Commit{Repo: c.Repo, SHA: c.SHA})
+	}
+	return out, nil
 }
 
 // driverError makes a driver's refusal (unsupported, invalid) final; any other

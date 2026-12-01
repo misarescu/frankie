@@ -53,7 +53,7 @@ Two change requests can each pass against old `main` and still break when combin
 
 ## Releases and stages
 
-A **Release** is a git SHA plus the set of issues it contains. It moves through an ordered list of **stages** defined per project. Staging, prod and rollout are not built-in concepts; they are one project's configuration.
+A **Release** is a git SHA plus the set of issues it contains. In a project of several repositories it records the commit of each repository (D180); the SHA is the primary repository's. It moves through an ordered list of **stages** defined per project. Staging, prod and rollout are not built-in concepts; they are one project's configuration.
 
 ```yaml
 # web service (.factory/config.yaml)
@@ -98,6 +98,15 @@ Each merge the merge queue makes asks the repo's `Release` workflow (one per rep
 4. **Every stage passed:** the release `succeeded` and its issues are `released`.
 
 A merge made by a person on the provider (D61) asks for no release; the next merge from the queue releases it with everything else.
+
+### Releases of several repositories (D180)
+
+A project with member repositories (D172) ships them together. The `Release` workflow stays the primary repository's (`release/<primary>`), and a release records one commit per repository in the project's order (`release_commits`); `releases.repo` and `releases.sha` are the primary's commit, which the version, the tag and the provider release belong to.
+
+- **Which commits.** A merge asks for the project's release with the commit it made in its repository and the head of every other repository's base branch at that moment. A merge into a member alone asks for it too, with the primary's current head, so a change of only the mobile client is released; a release is then named by all its commits, not by the primary's alone. A change set asks once, when it is complete (D179), with each merged member's commit. The commits travel in the release request, so retries prepare the same release.
+- **Which issues.** An issue is in a release when each of its merged change requests merged no later than the commit its repository's entry records (D110, per repository). The release agent's task lists every commit and the issues of every repository; the bump is proposed from all of them.
+- **What a driver does with them.** The Subject of a release carries every commit (`Subject.Commits`, `Subject.commits` in the proto). A driver deploys the commits it knows how to and reports the others in `Status.NotDeployed`; the control plane records them on the deployment and the releases page shows them. That is not an error. `flux` deploys the subject's own commit (D117) and reports every other repository as not deployed by the stage; `flagd` publishes flags and reports none. The GitHub Releases driver (M17) is what deploys a mobile repository's commit.
+- A project with one repository sends no commits and runs as before.
 
 ### The release agent (D129)
 
@@ -183,8 +192,10 @@ type Driver interface {
     Rollback(ctx context.Context, r Request) (State, error)                 // only if Rollback
 }
 // Request: the Stage (name, driver config), the Subject (repo, commit, and a
-// release, with the Flags it introduces, or, for a preview, a change request)
-// and the Deployment (ID, State).
+// release, with the Flags it introduces and the Commits of every repository of
+// the project (D180), or, for a preview, a change request) and the Deployment
+// (ID, State). Status says which of the Subject's repositories the driver did
+// not deploy (NotDeployed).
 // State is the driver's own JSON object, stored on the Deployment and handed back.
 ```
 

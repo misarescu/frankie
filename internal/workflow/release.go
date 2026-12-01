@@ -85,7 +85,7 @@ func runRelease(ctx workflow.Context, repo string, req ReleaseRequest) {
 	log := workflow.GetLogger(ctx)
 	short := workflow.WithActivityOptions(ctx, shortOptions)
 	var plan activities.ReleasePlan
-	if err := workflow.ExecuteActivity(short, a.PrepareRelease, activities.PrepareReleaseRequest{Repo: repo, SHA: sha}).Get(ctx, &plan); err != nil {
+	if err := workflow.ExecuteActivity(short, a.PrepareRelease, activities.PrepareReleaseRequest{Repo: repo, SHA: sha, Commits: req.Commits}).Get(ctx, &plan); err != nil {
 		// Nothing was released; the next merge asks again.
 		log.Error("preparing the release failed", "sha", sha, "error", err)
 		return

@@ -33,6 +33,8 @@ type releaseFixture struct {
 	// rollouts records StartFlagRollouts (D161); startRollouts decides how it ends.
 	rollouts      []activities.StartFlagRolloutsRequest
 	startRollouts func(req activities.StartFlagRolloutsRequest) error
+	// prepared records the requests PrepareRelease got (D180).
+	prepared []activities.PrepareReleaseRequest
 	// published records the requests PublishStage got.
 	published []activities.StageRequest
 	verify    func(req activities.StageRequest) activities.Verification
@@ -81,6 +83,7 @@ func newReleaseFixture(t *testing.T, opts ...func(*releaseFixture)) *releaseFixt
 	f.env.RegisterActivity(a)
 	f.env.OnActivity(a.PrepareRelease, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.PrepareReleaseRequest) (activities.ReleasePlan, error) {
 		f.calls = append(f.calls, "prepare "+req.SHA)
+		f.prepared = append(f.prepared, req)
 		return f.plan(req.SHA), nil
 	})
 	f.env.OnActivity(a.StartDeployment, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.StageRequest) (string, error) {
@@ -229,6 +232,47 @@ func TestReleaseSucceeds(t *testing.T) {
 	}
 	if len(f.finished) != 1 || f.finished[0] != (activities.FinishReleaseRequest{ReleaseID: "rel-" + shaA, Status: domain.ReleaseSucceeded}) {
 		t.Errorf("finished = %+v", f.finished)
+	}
+}
+
+// M15, D180: a release request names the commit of every repository of the
+// project; the workflow carries them to the release it prepares.
+func TestReleaseCarriesTheRequestsCommits(t *testing.T) {
+	f := newReleaseFixture(t)
+	commits := []domain.ReleaseCommit{{Repo: "misarescu/Goodreads-Clone", SHA: shaA}, {Repo: "misarescu/GoodreadsCloneMobile", SHA: shaB}}
+	f.env.ExecuteWorkflow(Release, ReleaseInput{Repo: "misarescu/Goodreads-Clone", Pending: &ReleaseRequest{SHA: shaA, Commits: commits}})
+	if !f.env.IsWorkflowCompleted() || f.env.GetWorkflowError() != nil {
+		t.Fatalf("workflow: %v", f.env.GetWorkflowError())
+	}
+	if len(f.prepared) != 1 || f.prepared[0].Repo != "misarescu/Goodreads-Clone" || f.prepared[0].SHA != shaA || !slices.Equal(f.prepared[0].Commits, commits) {
+		t.Errorf("prepared = %+v, want a release of the primary's commit with both commits", f.prepared)
+	}
+	if len(f.finished) != 1 || f.finished[0].Status != domain.ReleaseSucceeded {
+		t.Errorf("finished = %+v", f.finished)
+	}
+	// A release of one repository asks with none, as before D180.
+	g := newReleaseFixture(t)
+	g.run(t, shaA)
+	if len(g.prepared) != 1 || len(g.prepared[0].Commits) != 0 {
+		t.Errorf("single-repo prepared = %+v, want no commits", g.prepared)
+	}
+}
+
+// M15, D180: a change of only a member releases the primary's current head
+// again, with the member's new commit: the same primary commit, two releases.
+func TestReleaseOfAMemberOnlyChangeIsAnotherRelease(t *testing.T) {
+	f := newReleaseFixture(t, func(f *releaseFixture) { f.awaitDelay = time.Minute })
+	first := []domain.ReleaseCommit{{Repo: "misarescu/Goodreads-Clone", SHA: shaA}, {Repo: "misarescu/GoodreadsCloneMobile", SHA: shaA}}
+	second := []domain.ReleaseCommit{{Repo: "misarescu/Goodreads-Clone", SHA: shaA}, {Repo: "misarescu/GoodreadsCloneMobile", SHA: shaB}}
+	f.env.RegisterDelayedCallback(func() {
+		f.env.SignalWorkflow(ReleaseRequestSignal, ReleaseRequest{SHA: shaA, Commits: second})
+	}, time.Second)
+	f.env.ExecuteWorkflow(Release, ReleaseInput{Repo: "misarescu/Goodreads-Clone", Pending: &ReleaseRequest{SHA: shaA, Commits: first}})
+	if !f.env.IsWorkflowCompleted() || f.env.GetWorkflowError() != nil {
+		t.Fatalf("workflow: %v", f.env.GetWorkflowError())
+	}
+	if len(f.prepared) != 2 || !slices.Equal(f.prepared[0].Commits, first) || !slices.Equal(f.prepared[1].Commits, second) {
+		t.Errorf("prepared = %+v, want a release of each request's commits", f.prepared)
 	}
 }
 
@@ -418,7 +462,7 @@ func TestReleaseReplaysRecordedHistories(t *testing.T) {
 	r.RegisterWorkflow(Release)
 	for _, f := range []string{"release_succeeded.json", "release_verify_failed_rolled_back.json", "release_batched.json", "release_bug_issue.json",
 		"release_agent_versioned.json", "release_agent_analysis.json", "release_gate_approved.json", "release_flag_rollout.json",
-		"release_flag_states.json", "release_flag_states_failed.json"} {
+		"release_flag_states.json", "release_flag_states_failed.json", "release_several_repositories.json", "release_member_only.json"} {
 		if err := r.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/"+f); err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}

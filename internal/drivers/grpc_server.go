@@ -59,7 +59,7 @@ func (s *server) Status(ctx context.Context, in *driverv1.StatusRequest) (*drive
 	if err != nil {
 		return nil, toStatus(err)
 	}
-	return &driverv1.StatusResponse{Phase: phaseToProto[st.Phase], Message: st.Message}, nil
+	return &driverv1.StatusResponse{Phase: phaseToProto[st.Phase], Message: st.Message, NotDeployed: st.NotDeployed}, nil
 }
 
 func (s *server) Promote(ctx context.Context, in *driverv1.PromoteRequest) (*driverv1.PromoteResponse, error) {
@@ -107,7 +107,7 @@ func requestFromProto(stage *driverv1.Stage, subj *driverv1.Subject, dep *driver
 	return Request{
 		Stage: Stage{Name: stage.GetName(), Config: stage.GetConfigJson()},
 		Subject: Subject{Repo: subj.GetRepo(), SHA: subj.GetSha(), ReleaseID: releaseID,
-			ChangeRequest: int(subj.GetChangeRequest()), Flags: subj.GetFlags()},
+			ChangeRequest: int(subj.GetChangeRequest()), Flags: subj.GetFlags(), Commits: commitsFromProto(subj.GetCommits())},
 		Deployment: Deployment{ID: depID, State: dep.GetStateJson()},
 	}, nil
 }
@@ -129,4 +129,12 @@ func toStatus(err error) error {
 		code = codes.DeadlineExceeded
 	}
 	return status.Error(code, fmt.Sprint(err))
+}
+
+func commitsFromProto(commits []*driverv1.Commit) []Commit {
+	var out []Commit
+	for _, c := range commits {
+		out = append(out, Commit{Repo: c.GetRepo(), SHA: c.GetSha()})
+	}
+	return out
 }

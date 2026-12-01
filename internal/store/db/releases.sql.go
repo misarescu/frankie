@@ -21,7 +21,7 @@ UPDATE deployments SET
   ), '[]'::jsonb) || jsonb_build_array($1::jsonb),
   updated_at = now()
 WHERE id = $2
-RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications
+RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications, not_deployed
 `
 
 type AddDeploymentFlagVerificationParams struct {
@@ -49,12 +49,13 @@ func (q *Queries) AddDeploymentFlagVerification(ctx context.Context, arg AddDepl
 		&i.UpdatedAt,
 		&i.Verification,
 		&i.FlagVerifications,
+		&i.NotDeployed,
 	)
 	return i, err
 }
 
 const getDeployment = `-- name: GetDeployment :one
-SELECT id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications FROM deployments WHERE id = $1
+SELECT id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications, not_deployed FROM deployments WHERE id = $1
 `
 
 func (q *Queries) GetDeployment(ctx context.Context, id uuid.UUID) (Deployment, error) {
@@ -74,12 +75,13 @@ func (q *Queries) GetDeployment(ctx context.Context, id uuid.UUID) (Deployment, 
 		&i.UpdatedAt,
 		&i.Verification,
 		&i.FlagVerifications,
+		&i.NotDeployed,
 	)
 	return i, err
 }
 
 const getDeploymentByStage = `-- name: GetDeploymentByStage :one
-SELECT id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications FROM deployments WHERE release_id = $1 AND stage = $2
+SELECT id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications, not_deployed FROM deployments WHERE release_id = $1 AND stage = $2
 `
 
 type GetDeploymentByStageParams struct {
@@ -104,12 +106,13 @@ func (q *Queries) GetDeploymentByStage(ctx context.Context, arg GetDeploymentByS
 		&i.UpdatedAt,
 		&i.Verification,
 		&i.FlagVerifications,
+		&i.NotDeployed,
 	)
 	return i, err
 }
 
 const getRelease = `-- name: GetRelease :one
-SELECT id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error FROM releases WHERE id = $1
+SELECT id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error, member_key FROM releases WHERE id = $1
 `
 
 func (q *Queries) GetRelease(ctx context.Context, id uuid.UUID) (Release, error) {
@@ -132,22 +135,29 @@ func (q *Queries) GetRelease(ctx context.Context, id uuid.UUID) (Release, error)
 		&i.Version,
 		&i.ProviderReleaseUrl,
 		&i.PublishError,
+		&i.MemberKey,
 	)
 	return i, err
 }
 
 const getReleaseByCommit = `-- name: GetReleaseByCommit :one
-SELECT id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error FROM releases WHERE project_id = $1 AND repo = $2 AND sha = $3
+SELECT id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error, member_key FROM releases WHERE project_id = $1 AND repo = $2 AND sha = $3 AND member_key = $4
 `
 
 type GetReleaseByCommitParams struct {
 	ProjectID uuid.UUID
 	Repo      string
 	Sha       string
+	MemberKey string
 }
 
 func (q *Queries) GetReleaseByCommit(ctx context.Context, arg GetReleaseByCommitParams) (Release, error) {
-	row := q.db.QueryRow(ctx, getReleaseByCommit, arg.ProjectID, arg.Repo, arg.Sha)
+	row := q.db.QueryRow(ctx, getReleaseByCommit,
+		arg.ProjectID,
+		arg.Repo,
+		arg.Sha,
+		arg.MemberKey,
+	)
 	var i Release
 	err := row.Scan(
 		&i.ID,
@@ -166,6 +176,7 @@ func (q *Queries) GetReleaseByCommit(ctx context.Context, arg GetReleaseByCommit
 		&i.Version,
 		&i.ProviderReleaseUrl,
 		&i.PublishError,
+		&i.MemberKey,
 	)
 	return i, err
 }
@@ -174,7 +185,7 @@ const insertDeployment = `-- name: InsertDeployment :one
 INSERT INTO deployments (id, release_id, stage, driver)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (release_id, stage) DO NOTHING
-RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications
+RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications, not_deployed
 `
 
 type InsertDeploymentParams struct {
@@ -207,16 +218,17 @@ func (q *Queries) InsertDeployment(ctx context.Context, arg InsertDeploymentPara
 		&i.UpdatedAt,
 		&i.Verification,
 		&i.FlagVerifications,
+		&i.NotDeployed,
 	)
 	return i, err
 }
 
 const insertRelease = `-- name: InsertRelease :one
 
-INSERT INTO releases (id, project_id, repo, sha)
-VALUES ($1, $2, $3, $4)
-ON CONFLICT (project_id, repo, sha) DO NOTHING
-RETURNING id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error
+INSERT INTO releases (id, project_id, repo, sha, member_key)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (project_id, repo, sha, member_key) DO NOTHING
+RETURNING id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error, member_key
 `
 
 type InsertReleaseParams struct {
@@ -224,17 +236,19 @@ type InsertReleaseParams struct {
 	ProjectID uuid.UUID
 	Repo      string
 	Sha       string
+	MemberKey string
 }
 
 // Releases and their deployments (D110). Stages are project configuration;
 // a deployment names its stage.
-// Inserts nothing when the project already has a release of the commit.
+// Inserts nothing when the project already has a release of the same commits.
 func (q *Queries) InsertRelease(ctx context.Context, arg InsertReleaseParams) (Release, error) {
 	row := q.db.QueryRow(ctx, insertRelease,
 		arg.ID,
 		arg.ProjectID,
 		arg.Repo,
 		arg.Sha,
+		arg.MemberKey,
 	)
 	var i Release
 	err := row.Scan(
@@ -254,8 +268,31 @@ func (q *Queries) InsertRelease(ctx context.Context, arg InsertReleaseParams) (R
 		&i.Version,
 		&i.ProviderReleaseUrl,
 		&i.PublishError,
+		&i.MemberKey,
 	)
 	return i, err
+}
+
+const insertReleaseCommit = `-- name: InsertReleaseCommit :exec
+INSERT INTO release_commits (release_id, repo, sha, position)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertReleaseCommitParams struct {
+	ReleaseID uuid.UUID
+	Repo      string
+	Sha       string
+	Position  int32
+}
+
+func (q *Queries) InsertReleaseCommit(ctx context.Context, arg InsertReleaseCommitParams) error {
+	_, err := q.db.Exec(ctx, insertReleaseCommit,
+		arg.ReleaseID,
+		arg.Repo,
+		arg.Sha,
+		arg.Position,
+	)
+	return err
 }
 
 const latestReleaseVersion = `-- name: LatestReleaseVersion :one
@@ -280,47 +317,49 @@ func (q *Queries) LatestReleaseVersion(ctx context.Context, arg LatestReleaseVer
 
 const linkReleaseIssues = `-- name: LinkReleaseIssues :exec
 WITH upto AS (
-  SELECT coalesce(
+  SELECT rc.repo, coalesce(
     (SELECT max(coalesce(c.merged_at, c.updated_at)) FROM change_requests c
-     WHERE c.repo = $2 AND c.status = 'merged' AND c.merge_sha = $3::text),
+     WHERE c.repo = rc.repo AND c.status = 'merged' AND c.merge_sha = rc.sha),
     now()) AS t
+  FROM release_commits rc WHERE rc.release_id = $1
+), per_repo AS (
+  SELECT cr.issue_id, min(coalesce(cr.merged_at, cr.updated_at)) AS merged_at, upto.t
+  FROM change_requests cr
+  JOIN upto ON upto.repo = cr.repo
+  WHERE cr.status = 'merged'
+  GROUP BY cr.issue_id, cr.repo, upto.t
 ), merged AS (
-  SELECT i.id, min(coalesce(cr.merged_at, cr.updated_at)) AS merged_at
+  SELECT i.id, min(p.merged_at) AS merged_at
   FROM issues i
-  JOIN change_requests cr ON cr.issue_id = i.id AND cr.repo = $2 AND cr.status = 'merged'
-  WHERE i.project_id = $4 AND i.status = 'merged'
+  JOIN per_repo p ON p.issue_id = i.id
+  WHERE i.project_id = $2 AND i.status = 'merged'
   GROUP BY i.id
+  HAVING bool_and(p.merged_at <= p.t)
 )
 INSERT INTO release_issues (release_id, issue_id, position)
 SELECT $1, m.id, row_number() OVER (ORDER BY m.merged_at, m.id)
-FROM merged m, upto
-WHERE m.merged_at <= upto.t
+FROM merged m
 `
 
 type LinkReleaseIssuesParams struct {
 	ReleaseID uuid.UUID
-	Repo      string
-	Sha       string
 	ProjectID uuid.UUID
 }
 
 // Links the issues a release contains: the project's merged issues whose change
-// request in the repo merged no later than the one that made the commit, in the
-// order they merged. A commit no recorded merge made (e.g. one a person pushed)
-// contains every merged issue. Change requests merged before merges were timed
-// count from their last update, which was their merge.
+// requests in the release's repositories each merged no later than the one that
+// made that repository's commit, in the order they merged (D110, D180). A commit
+// no recorded merge made (e.g. one a person pushed, or a member's current head)
+// contains every merged change request of its repository. Change requests merged
+// before merges were timed count from their last update, which was their merge.
+// An issue's change requests in a repository count by the earliest.
 func (q *Queries) LinkReleaseIssues(ctx context.Context, arg LinkReleaseIssuesParams) error {
-	_, err := q.db.Exec(ctx, linkReleaseIssues,
-		arg.ReleaseID,
-		arg.Repo,
-		arg.Sha,
-		arg.ProjectID,
-	)
+	_, err := q.db.Exec(ctx, linkReleaseIssues, arg.ReleaseID, arg.ProjectID)
 	return err
 }
 
 const listDeployments = `-- name: ListDeployments :many
-SELECT id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications FROM deployments WHERE release_id = $1 ORDER BY created_at, id
+SELECT id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications, not_deployed FROM deployments WHERE release_id = $1 ORDER BY created_at, id
 `
 
 // In the order they started.
@@ -347,7 +386,38 @@ func (q *Queries) ListDeployments(ctx context.Context, releaseID uuid.UUID) ([]D
 			&i.UpdatedAt,
 			&i.Verification,
 			&i.FlagVerifications,
+			&i.NotDeployed,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReleaseCommits = `-- name: ListReleaseCommits :many
+SELECT repo, sha FROM release_commits WHERE release_id = $1 ORDER BY position
+`
+
+type ListReleaseCommitsRow struct {
+	Repo string
+	Sha  string
+}
+
+// The commits a release records, in the project's repository order.
+func (q *Queries) ListReleaseCommits(ctx context.Context, releaseID uuid.UUID) ([]ListReleaseCommitsRow, error) {
+	rows, err := q.db.Query(ctx, listReleaseCommits, releaseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReleaseCommitsRow
+	for rows.Next() {
+		var i ListReleaseCommitsRow
+		if err := rows.Scan(&i.Repo, &i.Sha); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -383,7 +453,7 @@ func (q *Queries) ListReleaseIssueIDs(ctx context.Context, releaseID uuid.UUID) 
 }
 
 const listReleasesForProject = `-- name: ListReleasesForProject :many
-SELECT id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error FROM releases WHERE project_id = $1
+SELECT id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error, member_key FROM releases WHERE project_id = $1
 ORDER BY created_at DESC, id DESC
 LIMIT $2
 `
@@ -420,6 +490,7 @@ func (q *Queries) ListReleasesForProject(ctx context.Context, arg ListReleasesFo
 			&i.Version,
 			&i.ProviderReleaseUrl,
 			&i.PublishError,
+			&i.MemberKey,
 		); err != nil {
 			return nil, err
 		}
@@ -434,7 +505,7 @@ func (q *Queries) ListReleasesForProject(ctx context.Context, arg ListReleasesFo
 const setDeploymentDriverState = `-- name: SetDeploymentDriverState :one
 UPDATE deployments SET driver_state = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications
+RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications, not_deployed
 `
 
 type SetDeploymentDriverStateParams struct {
@@ -459,6 +530,42 @@ func (q *Queries) SetDeploymentDriverState(ctx context.Context, arg SetDeploymen
 		&i.UpdatedAt,
 		&i.Verification,
 		&i.FlagVerifications,
+		&i.NotDeployed,
+	)
+	return i, err
+}
+
+const setDeploymentNotDeployed = `-- name: SetDeploymentNotDeployed :one
+UPDATE deployments SET not_deployed = $1::text[], updated_at = now()
+WHERE id = $2
+RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications, not_deployed
+`
+
+type SetDeploymentNotDeployedParams struct {
+	NotDeployed []string
+	ID          uuid.UUID
+}
+
+// Records the repositories of the release's commits the stage's driver did not
+// deploy (D180), replacing an earlier record.
+func (q *Queries) SetDeploymentNotDeployed(ctx context.Context, arg SetDeploymentNotDeployedParams) (Deployment, error) {
+	row := q.db.QueryRow(ctx, setDeploymentNotDeployed, arg.NotDeployed, arg.ID)
+	var i Deployment
+	err := row.Scan(
+		&i.ID,
+		&i.ReleaseID,
+		&i.Stage,
+		&i.Driver,
+		&i.DriverState,
+		&i.Status,
+		&i.Reason,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Verification,
+		&i.FlagVerifications,
+		&i.NotDeployed,
 	)
 	return i, err
 }
@@ -466,7 +573,7 @@ func (q *Queries) SetDeploymentDriverState(ctx context.Context, arg SetDeploymen
 const setDeploymentVerification = `-- name: SetDeploymentVerification :one
 UPDATE deployments SET verification = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications
+RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications, not_deployed
 `
 
 type SetDeploymentVerificationParams struct {
@@ -493,6 +600,7 @@ func (q *Queries) SetDeploymentVerification(ctx context.Context, arg SetDeployme
 		&i.UpdatedAt,
 		&i.Verification,
 		&i.FlagVerifications,
+		&i.NotDeployed,
 	)
 	return i, err
 }
@@ -500,7 +608,7 @@ func (q *Queries) SetDeploymentVerification(ctx context.Context, arg SetDeployme
 const setReleaseBugIssue = `-- name: SetReleaseBugIssue :one
 UPDATE releases SET bug_issue_ref = coalesce(bug_issue_ref, $1::text), updated_at = now()
 WHERE id = $2
-RETURNING id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error
+RETURNING id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error, member_key
 `
 
 type SetReleaseBugIssueParams struct {
@@ -529,6 +637,7 @@ func (q *Queries) SetReleaseBugIssue(ctx context.Context, arg SetReleaseBugIssue
 		&i.Version,
 		&i.ProviderReleaseUrl,
 		&i.PublishError,
+		&i.MemberKey,
 	)
 	return i, err
 }
@@ -537,7 +646,7 @@ const setReleaseNotes = `-- name: SetReleaseNotes :one
 UPDATE releases
 SET bump = $1::text, notes = $2::text, notes_source = $3::text, updated_at = now()
 WHERE id = $4
-RETURNING id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error
+RETURNING id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error, member_key
 `
 
 type SetReleaseNotesParams struct {
@@ -573,6 +682,7 @@ func (q *Queries) SetReleaseNotes(ctx context.Context, arg SetReleaseNotesParams
 		&i.Version,
 		&i.ProviderReleaseUrl,
 		&i.PublishError,
+		&i.MemberKey,
 	)
 	return i, err
 }
@@ -581,7 +691,7 @@ const setReleaseVersion = `-- name: SetReleaseVersion :one
 UPDATE releases
 SET version = $1::text, provider_release_url = $2::text, publish_error = $3::text, updated_at = now()
 WHERE id = $4 AND status = 'succeeded'
-RETURNING id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error
+RETURNING id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error, member_key
 `
 
 type SetReleaseVersionParams struct {
@@ -618,6 +728,7 @@ func (q *Queries) SetReleaseVersion(ctx context.Context, arg SetReleaseVersionPa
 		&i.Version,
 		&i.ProviderReleaseUrl,
 		&i.PublishError,
+		&i.MemberKey,
 	)
 	return i, err
 }
@@ -630,7 +741,7 @@ SET status      = $1::text,
     finished_at = CASE WHEN $1::text IN ('succeeded', 'failed', 'rolled_back') THEN coalesce(finished_at, now()) ELSE finished_at END,
     updated_at  = now()
 WHERE id = $3 AND status = $4::text
-RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications
+RETURNING id, release_id, stage, driver, driver_state, status, reason, started_at, finished_at, created_at, updated_at, verification, flag_verifications, not_deployed
 `
 
 type TransitionDeploymentParams struct {
@@ -663,6 +774,7 @@ func (q *Queries) TransitionDeployment(ctx context.Context, arg TransitionDeploy
 		&i.UpdatedAt,
 		&i.Verification,
 		&i.FlagVerifications,
+		&i.NotDeployed,
 	)
 	return i, err
 }
@@ -674,7 +786,7 @@ SET status      = $1::text,
     finished_at = CASE WHEN $1::text IN ('succeeded', 'failed', 'rolled_back') THEN coalesce(finished_at, now()) ELSE finished_at END,
     updated_at  = now()
 WHERE id = $3 AND status = $4::text
-RETURNING id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error
+RETURNING id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error, member_key
 `
 
 type TransitionReleaseParams struct {
@@ -710,6 +822,7 @@ func (q *Queries) TransitionRelease(ctx context.Context, arg TransitionReleasePa
 		&i.Version,
 		&i.ProviderReleaseUrl,
 		&i.PublishError,
+		&i.MemberKey,
 	)
 	return i, err
 }

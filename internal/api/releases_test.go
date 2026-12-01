@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/misarescu/frankie/internal/domain"
@@ -153,6 +154,54 @@ func TestGetRelease(t *testing.T) {
 	for _, id := range []string{"nope", "00000000-0000-0000-0000-000000000000"} {
 		if code := getJSON(t, srv.URL+"/api/releases/"+id, nil); code != http.StatusNotFound {
 			t.Errorf("GET /api/releases/%s = %d, want 404", id, code)
+		}
+	}
+}
+
+// M15, D180: the releases page shows the commit of each repository a release
+// records, and the repositories a stage did not deploy.
+func TestReleaseListsEveryRepositorysCommit(t *testing.T) {
+	st, srv, _, _ := testServer(t)
+	ctx := t.Context()
+	_, single := releasedIssue(t, st)
+	p, err := st.GetProjectByName(ctx, "misarescu/Goodreads-Clone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mobile = "misarescu/GoodreadsCloneMobile"
+	rel, _, err := st.CreateRelease(ctx, store.NewRelease{ProjectID: p.ID, Repo: "misarescu/Goodreads-Clone", SHA: releaseSHA,
+		Commits: []domain.ReleaseCommit{{Repo: "misarescu/Goodreads-Clone", SHA: releaseSHA}, {Repo: mobile, SHA: "feedface"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(ctx, store.NewDeployment{ReleaseID: rel.ID, Stage: "staging", Driver: "flux"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetDeploymentNotDeployed(ctx, dep.ID, []string{mobile}); err != nil {
+		t.Fatal(err)
+	}
+
+	var got releaseDetailJSON
+	if code := getJSON(t, srv.URL+"/api/releases/"+rel.ID.String(), &got); code != http.StatusOK {
+		t.Fatalf("GET /api/releases/{id} = %d", code)
+	}
+	want := []releaseCommitJSON{{Repo: "misarescu/Goodreads-Clone", SHA: releaseSHA, Primary: true}, {Repo: mobile, SHA: "feedface"}}
+	if got.Repo != "misarescu/Goodreads-Clone" || got.SHA != releaseSHA || !slices.Equal(got.Commits, want) {
+		t.Errorf("release = %s@%s with commits %+v, want the primary's commit and %+v", got.Repo, got.SHA, got.Commits, want)
+	}
+	if len(got.Deployments) != 1 || !slices.Equal(got.Deployments[0].NotDeployed, []string{mobile}) {
+		t.Errorf("deployments = %+v, want %s not deployed", got.Deployments, mobile)
+	}
+
+	// A release of one repository lists its own commit alone.
+	var list []releaseSummaryJSON
+	if code := getJSON(t, srv.URL+"/api/releases?project=misarescu/Goodreads-Clone", &list); code != http.StatusOK {
+		t.Fatalf("GET /api/releases = %d", code)
+	}
+	for _, r := range list {
+		if r.ID == single.ID && !slices.Equal(r.Commits, []releaseCommitJSON{{Repo: "misarescu/Goodreads-Clone", SHA: releaseSHA, Primary: true}}) {
+			t.Errorf("single-repo commits = %+v", r.Commits)
 		}
 	}
 }

@@ -318,6 +318,8 @@ CREATE TABLE toolchain_images (
 
 -- A Release (D110): a commit of a project's repository plus the issues it
 -- contains, moving through the project's stages (configuration, not rows).
+-- repo and sha are the primary repository's commit; a project with member
+-- repositories also has one commit per member in release_commits (D180).
 CREATE TABLE releases (
   id          uuid        PRIMARY KEY,
   project_id  uuid        NOT NULL REFERENCES projects (id),
@@ -342,11 +344,27 @@ CREATE TABLE releases (
   finished_at timestamptz,
   created_at  timestamptz NOT NULL DEFAULT now(),
   updated_at  timestamptz NOT NULL DEFAULT now(),
-  -- Creating the release of a commit again returns the first one.
-  CONSTRAINT releases_project_repo_sha_key UNIQUE (project_id, repo, sha)
+  -- The members' commits as "repo@sha" joined by a comma, sorted by repo; empty
+  -- for the release of a primary commit alone. A change that touched only a
+  -- member releases the primary's current head again with the member's new one
+  -- (D180), so the primary's commit alone no longer names a release.
+  member_key  text        NOT NULL DEFAULT '',
+  -- Creating the release of the same commits again returns the first one.
+  CONSTRAINT releases_project_repo_sha_members_key UNIQUE (project_id, repo, sha, member_key)
 );
 
 CREATE INDEX releases_project_created_idx ON releases (project_id, created_at);
+
+-- The commit of every repository of the project a release records, the
+-- primary's included (D180). Releases made before it have none: their commit is
+-- releases.repo and releases.sha.
+CREATE TABLE release_commits (
+  release_id uuid    NOT NULL REFERENCES releases (id),
+  repo       text    NOT NULL,
+  sha        text    NOT NULL,
+  position   integer NOT NULL CHECK (position >= 1),
+  PRIMARY KEY (release_id, repo)
+);
 
 -- The issues a release contains. An issue is in every release made while it
 -- is merged and not yet released, so a failed release's issues are in the next.
@@ -376,6 +394,9 @@ CREATE TABLE deployments (
   -- With feature flags (D162): how the verification of each flag state ended,
   -- in the order they ran (verification holds the latest).
   flag_verifications jsonb,
+  -- The repositories of the release's commits the stage's driver did not deploy
+  -- (D180), e.g. a mobile app a GitOps driver does not release.
+  not_deployed text[]      NOT NULL DEFAULT '{}',
   started_at   timestamptz,
   finished_at  timestamptz,
   created_at   timestamptz NOT NULL DEFAULT now(),

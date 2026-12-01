@@ -222,7 +222,13 @@ type Subject struct {
 	ChangeRequest int64 `protobuf:"varint,4,opt,name=change_request,json=changeRequest,proto3" json:"change_request,omitempty"`
 	// flags are the feature flags a release introduces (D160), by key. Only a
 	// flag driver reads them; empty for a preview.
-	Flags         []string `protobuf:"bytes,5,rep,name=flags,proto3" json:"flags,omitempty"`
+	Flags []string `protobuf:"bytes,5,rep,name=flags,proto3" json:"flags,omitempty"`
+	// commits are the commit of every repository of the project a release
+	// records (D180), the subject's own included, in the project's order. Empty
+	// for a preview and for a release of a project with one repository. A driver
+	// deploys the commits it knows how to and reports the others in the
+	// not_deployed field of Status.
+	Commits       []*Commit `protobuf:"bytes,6,rep,name=commits,proto3" json:"commits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -292,6 +298,68 @@ func (x *Subject) GetFlags() []string {
 	return nil
 }
 
+func (x *Subject) GetCommits() []*Commit {
+	if x != nil {
+		return x.Commits
+	}
+	return nil
+}
+
+// Commit is the commit of one repository.
+type Commit struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// repo is the repository, e.g. "owner/name".
+	Repo string `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
+	// sha is the full commit.
+	Sha           string `protobuf:"bytes,2,opt,name=sha,proto3" json:"sha,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Commit) Reset() {
+	*x = Commit{}
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Commit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Commit) ProtoMessage() {}
+
+func (x *Commit) ProtoReflect() protoreflect.Message {
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Commit.ProtoReflect.Descriptor instead.
+func (*Commit) Descriptor() ([]byte, []int) {
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Commit) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *Commit) GetSha() string {
+	if x != nil {
+		return x.Sha
+	}
+	return ""
+}
+
 // Deployment is a subject at a stage as the control plane recorded it.
 type Deployment struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -306,7 +374,7 @@ type Deployment struct {
 
 func (x *Deployment) Reset() {
 	*x = Deployment{}
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[3]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -318,7 +386,7 @@ func (x *Deployment) String() string {
 func (*Deployment) ProtoMessage() {}
 
 func (x *Deployment) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[3]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -331,7 +399,7 @@ func (x *Deployment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Deployment.ProtoReflect.Descriptor instead.
 func (*Deployment) Descriptor() ([]byte, []int) {
-	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{3}
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Deployment) GetId() string {
@@ -364,7 +432,7 @@ type RolloutStep struct {
 
 func (x *RolloutStep) Reset() {
 	*x = RolloutStep{}
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[4]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -376,7 +444,7 @@ func (x *RolloutStep) String() string {
 func (*RolloutStep) ProtoMessage() {}
 
 func (x *RolloutStep) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[4]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -389,7 +457,7 @@ func (x *RolloutStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RolloutStep.ProtoReflect.Descriptor instead.
 func (*RolloutStep) Descriptor() ([]byte, []int) {
-	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{4}
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RolloutStep) GetName() string {
@@ -421,7 +489,7 @@ type DescribeRequest struct {
 
 func (x *DescribeRequest) Reset() {
 	*x = DescribeRequest{}
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[5]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -433,7 +501,7 @@ func (x *DescribeRequest) String() string {
 func (*DescribeRequest) ProtoMessage() {}
 
 func (x *DescribeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[5]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -446,7 +514,7 @@ func (x *DescribeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DescribeRequest.ProtoReflect.Descriptor instead.
 func (*DescribeRequest) Descriptor() ([]byte, []int) {
-	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{5}
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{6}
 }
 
 type DescribeResponse struct {
@@ -460,7 +528,7 @@ type DescribeResponse struct {
 
 func (x *DescribeResponse) Reset() {
 	*x = DescribeResponse{}
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[6]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -472,7 +540,7 @@ func (x *DescribeResponse) String() string {
 func (*DescribeResponse) ProtoMessage() {}
 
 func (x *DescribeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[6]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -485,7 +553,7 @@ func (x *DescribeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DescribeResponse.ProtoReflect.Descriptor instead.
 func (*DescribeResponse) Descriptor() ([]byte, []int) {
-	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{6}
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DescribeResponse) GetName() string {
@@ -512,7 +580,7 @@ type ValidateConfigRequest struct {
 
 func (x *ValidateConfigRequest) Reset() {
 	*x = ValidateConfigRequest{}
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[7]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -524,7 +592,7 @@ func (x *ValidateConfigRequest) String() string {
 func (*ValidateConfigRequest) ProtoMessage() {}
 
 func (x *ValidateConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[7]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -537,7 +605,7 @@ func (x *ValidateConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateConfigRequest.ProtoReflect.Descriptor instead.
 func (*ValidateConfigRequest) Descriptor() ([]byte, []int) {
-	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{7}
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ValidateConfigRequest) GetConfigJson() []byte {
@@ -557,7 +625,7 @@ type ValidateConfigResponse struct {
 
 func (x *ValidateConfigResponse) Reset() {
 	*x = ValidateConfigResponse{}
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[8]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -569,7 +637,7 @@ func (x *ValidateConfigResponse) String() string {
 func (*ValidateConfigResponse) ProtoMessage() {}
 
 func (x *ValidateConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[8]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -582,7 +650,7 @@ func (x *ValidateConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateConfigResponse.ProtoReflect.Descriptor instead.
 func (*ValidateConfigResponse) Descriptor() ([]byte, []int) {
-	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{8}
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{9}
 }
 
 type PublishRequest struct {
@@ -596,7 +664,7 @@ type PublishRequest struct {
 
 func (x *PublishRequest) Reset() {
 	*x = PublishRequest{}
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[9]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -608,7 +676,7 @@ func (x *PublishRequest) String() string {
 func (*PublishRequest) ProtoMessage() {}
 
 func (x *PublishRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[9]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -621,7 +689,7 @@ func (x *PublishRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishRequest.ProtoReflect.Descriptor instead.
 func (*PublishRequest) Descriptor() ([]byte, []int) {
-	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{9}
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *PublishRequest) GetStage() *Stage {
@@ -655,7 +723,7 @@ type PublishResponse struct {
 
 func (x *PublishResponse) Reset() {
 	*x = PublishResponse{}
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[10]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -667,7 +735,7 @@ func (x *PublishResponse) String() string {
 func (*PublishResponse) ProtoMessage() {}
 
 func (x *PublishResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[10]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -680,7 +748,7 @@ func (x *PublishResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishResponse.ProtoReflect.Descriptor instead.
 func (*PublishResponse) Descriptor() ([]byte, []int) {
-	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{10}
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *PublishResponse) GetStateJson() []byte {
@@ -701,7 +769,7 @@ type StatusRequest struct {
 
 func (x *StatusRequest) Reset() {
 	*x = StatusRequest{}
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[11]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -713,7 +781,7 @@ func (x *StatusRequest) String() string {
 func (*StatusRequest) ProtoMessage() {}
 
 func (x *StatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[11]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -726,7 +794,7 @@ func (x *StatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusRequest.ProtoReflect.Descriptor instead.
 func (*StatusRequest) Descriptor() ([]byte, []int) {
-	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{11}
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *StatusRequest) GetStage() *Stage {
@@ -754,14 +822,17 @@ type StatusResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Phase Phase                  `protobuf:"varint,1,opt,name=phase,proto3,enum=frankie.driver.v1.Phase" json:"phase,omitempty"`
 	// message says what the driver saw, e.g. the version the app reports.
-	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// not_deployed lists the repositories of subject.commits this driver does
+	// not deploy (D180). Not an error: a stage deploys what its driver can.
+	NotDeployed   []string `protobuf:"bytes,3,rep,name=not_deployed,json=notDeployed,proto3" json:"not_deployed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StatusResponse) Reset() {
 	*x = StatusResponse{}
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[12]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -773,7 +844,7 @@ func (x *StatusResponse) String() string {
 func (*StatusResponse) ProtoMessage() {}
 
 func (x *StatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[12]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -786,7 +857,7 @@ func (x *StatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusResponse.ProtoReflect.Descriptor instead.
 func (*StatusResponse) Descriptor() ([]byte, []int) {
-	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{12}
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *StatusResponse) GetPhase() Phase {
@@ -803,6 +874,13 @@ func (x *StatusResponse) GetMessage() string {
 	return ""
 }
 
+func (x *StatusResponse) GetNotDeployed() []string {
+	if x != nil {
+		return x.NotDeployed
+	}
+	return nil
+}
+
 type PromoteRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Stage         *Stage                 `protobuf:"bytes,1,opt,name=stage,proto3" json:"stage,omitempty"`
@@ -815,7 +893,7 @@ type PromoteRequest struct {
 
 func (x *PromoteRequest) Reset() {
 	*x = PromoteRequest{}
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[13]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -827,7 +905,7 @@ func (x *PromoteRequest) String() string {
 func (*PromoteRequest) ProtoMessage() {}
 
 func (x *PromoteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[13]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -840,7 +918,7 @@ func (x *PromoteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromoteRequest.ProtoReflect.Descriptor instead.
 func (*PromoteRequest) Descriptor() ([]byte, []int) {
-	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{13}
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *PromoteRequest) GetStage() *Stage {
@@ -880,7 +958,7 @@ type PromoteResponse struct {
 
 func (x *PromoteResponse) Reset() {
 	*x = PromoteResponse{}
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[14]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -892,7 +970,7 @@ func (x *PromoteResponse) String() string {
 func (*PromoteResponse) ProtoMessage() {}
 
 func (x *PromoteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[14]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -905,7 +983,7 @@ func (x *PromoteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromoteResponse.ProtoReflect.Descriptor instead.
 func (*PromoteResponse) Descriptor() ([]byte, []int) {
-	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{14}
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PromoteResponse) GetStateJson() []byte {
@@ -926,7 +1004,7 @@ type RollbackRequest struct {
 
 func (x *RollbackRequest) Reset() {
 	*x = RollbackRequest{}
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[15]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -938,7 +1016,7 @@ func (x *RollbackRequest) String() string {
 func (*RollbackRequest) ProtoMessage() {}
 
 func (x *RollbackRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[15]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -951,7 +1029,7 @@ func (x *RollbackRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollbackRequest.ProtoReflect.Descriptor instead.
 func (*RollbackRequest) Descriptor() ([]byte, []int) {
-	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{15}
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RollbackRequest) GetStage() *Stage {
@@ -984,7 +1062,7 @@ type RollbackResponse struct {
 
 func (x *RollbackResponse) Reset() {
 	*x = RollbackResponse{}
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[16]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -996,7 +1074,7 @@ func (x *RollbackResponse) String() string {
 func (*RollbackResponse) ProtoMessage() {}
 
 func (x *RollbackResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_driver_v1_driver_proto_msgTypes[16]
+	mi := &file_frankie_driver_v1_driver_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1009,7 +1087,7 @@ func (x *RollbackResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollbackResponse.ProtoReflect.Descriptor instead.
 func (*RollbackResponse) Descriptor() ([]byte, []int) {
-	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{16}
+	return file_frankie_driver_v1_driver_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RollbackResponse) GetStateJson() []byte {
@@ -1032,14 +1110,18 @@ const file_frankie_driver_v1_driver_proto_rawDesc = "" +
 	"\x05Stage\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
 	"\vconfig_json\x18\x02 \x01(\fR\n" +
-	"configJson\"\x8b\x01\n" +
+	"configJson\"\xc0\x01\n" +
 	"\aSubject\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x10\n" +
 	"\x03sha\x18\x02 \x01(\tR\x03sha\x12\x1d\n" +
 	"\n" +
 	"release_id\x18\x03 \x01(\tR\treleaseId\x12%\n" +
 	"\x0echange_request\x18\x04 \x01(\x03R\rchangeRequest\x12\x14\n" +
-	"\x05flags\x18\x05 \x03(\tR\x05flags\";\n" +
+	"\x05flags\x18\x05 \x03(\tR\x05flags\x123\n" +
+	"\acommits\x18\x06 \x03(\v2\x19.frankie.driver.v1.CommitR\acommits\".\n" +
+	"\x06Commit\x12\x12\n" +
+	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x10\n" +
+	"\x03sha\x18\x02 \x01(\tR\x03sha\";\n" +
 	"\n" +
 	"Deployment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -1073,10 +1155,11 @@ const file_frankie_driver_v1_driver_proto_rawDesc = "" +
 	"\asubject\x18\x02 \x01(\v2\x1a.frankie.driver.v1.SubjectR\asubject\x12=\n" +
 	"\n" +
 	"deployment\x18\x03 \x01(\v2\x1d.frankie.driver.v1.DeploymentR\n" +
-	"deployment\"Z\n" +
+	"deployment\"}\n" +
 	"\x0eStatusResponse\x12.\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x18.frankie.driver.v1.PhaseR\x05phase\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xe9\x01\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12!\n" +
+	"\fnot_deployed\x18\x03 \x03(\tR\vnotDeployed\"\xe9\x01\n" +
 	"\x0ePromoteRequest\x12.\n" +
 	"\x05stage\x18\x01 \x01(\v2\x18.frankie.driver.v1.StageR\x05stage\x124\n" +
 	"\asubject\x18\x02 \x01(\v2\x1a.frankie.driver.v1.SubjectR\asubject\x12=\n" +
@@ -1123,60 +1206,62 @@ func file_frankie_driver_v1_driver_proto_rawDescGZIP() []byte {
 }
 
 var file_frankie_driver_v1_driver_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_frankie_driver_v1_driver_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_frankie_driver_v1_driver_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_frankie_driver_v1_driver_proto_goTypes = []any{
 	(Phase)(0),                     // 0: frankie.driver.v1.Phase
 	(*Capabilities)(nil),           // 1: frankie.driver.v1.Capabilities
 	(*Stage)(nil),                  // 2: frankie.driver.v1.Stage
 	(*Subject)(nil),                // 3: frankie.driver.v1.Subject
-	(*Deployment)(nil),             // 4: frankie.driver.v1.Deployment
-	(*RolloutStep)(nil),            // 5: frankie.driver.v1.RolloutStep
-	(*DescribeRequest)(nil),        // 6: frankie.driver.v1.DescribeRequest
-	(*DescribeResponse)(nil),       // 7: frankie.driver.v1.DescribeResponse
-	(*ValidateConfigRequest)(nil),  // 8: frankie.driver.v1.ValidateConfigRequest
-	(*ValidateConfigResponse)(nil), // 9: frankie.driver.v1.ValidateConfigResponse
-	(*PublishRequest)(nil),         // 10: frankie.driver.v1.PublishRequest
-	(*PublishResponse)(nil),        // 11: frankie.driver.v1.PublishResponse
-	(*StatusRequest)(nil),          // 12: frankie.driver.v1.StatusRequest
-	(*StatusResponse)(nil),         // 13: frankie.driver.v1.StatusResponse
-	(*PromoteRequest)(nil),         // 14: frankie.driver.v1.PromoteRequest
-	(*PromoteResponse)(nil),        // 15: frankie.driver.v1.PromoteResponse
-	(*RollbackRequest)(nil),        // 16: frankie.driver.v1.RollbackRequest
-	(*RollbackResponse)(nil),       // 17: frankie.driver.v1.RollbackResponse
+	(*Commit)(nil),                 // 4: frankie.driver.v1.Commit
+	(*Deployment)(nil),             // 5: frankie.driver.v1.Deployment
+	(*RolloutStep)(nil),            // 6: frankie.driver.v1.RolloutStep
+	(*DescribeRequest)(nil),        // 7: frankie.driver.v1.DescribeRequest
+	(*DescribeResponse)(nil),       // 8: frankie.driver.v1.DescribeResponse
+	(*ValidateConfigRequest)(nil),  // 9: frankie.driver.v1.ValidateConfigRequest
+	(*ValidateConfigResponse)(nil), // 10: frankie.driver.v1.ValidateConfigResponse
+	(*PublishRequest)(nil),         // 11: frankie.driver.v1.PublishRequest
+	(*PublishResponse)(nil),        // 12: frankie.driver.v1.PublishResponse
+	(*StatusRequest)(nil),          // 13: frankie.driver.v1.StatusRequest
+	(*StatusResponse)(nil),         // 14: frankie.driver.v1.StatusResponse
+	(*PromoteRequest)(nil),         // 15: frankie.driver.v1.PromoteRequest
+	(*PromoteResponse)(nil),        // 16: frankie.driver.v1.PromoteResponse
+	(*RollbackRequest)(nil),        // 17: frankie.driver.v1.RollbackRequest
+	(*RollbackResponse)(nil),       // 18: frankie.driver.v1.RollbackResponse
 }
 var file_frankie_driver_v1_driver_proto_depIdxs = []int32{
-	1,  // 0: frankie.driver.v1.DescribeResponse.capabilities:type_name -> frankie.driver.v1.Capabilities
-	2,  // 1: frankie.driver.v1.PublishRequest.stage:type_name -> frankie.driver.v1.Stage
-	3,  // 2: frankie.driver.v1.PublishRequest.subject:type_name -> frankie.driver.v1.Subject
-	4,  // 3: frankie.driver.v1.PublishRequest.deployment:type_name -> frankie.driver.v1.Deployment
-	2,  // 4: frankie.driver.v1.StatusRequest.stage:type_name -> frankie.driver.v1.Stage
-	3,  // 5: frankie.driver.v1.StatusRequest.subject:type_name -> frankie.driver.v1.Subject
-	4,  // 6: frankie.driver.v1.StatusRequest.deployment:type_name -> frankie.driver.v1.Deployment
-	0,  // 7: frankie.driver.v1.StatusResponse.phase:type_name -> frankie.driver.v1.Phase
-	2,  // 8: frankie.driver.v1.PromoteRequest.stage:type_name -> frankie.driver.v1.Stage
-	3,  // 9: frankie.driver.v1.PromoteRequest.subject:type_name -> frankie.driver.v1.Subject
-	4,  // 10: frankie.driver.v1.PromoteRequest.deployment:type_name -> frankie.driver.v1.Deployment
-	5,  // 11: frankie.driver.v1.PromoteRequest.step:type_name -> frankie.driver.v1.RolloutStep
-	2,  // 12: frankie.driver.v1.RollbackRequest.stage:type_name -> frankie.driver.v1.Stage
-	3,  // 13: frankie.driver.v1.RollbackRequest.subject:type_name -> frankie.driver.v1.Subject
-	4,  // 14: frankie.driver.v1.RollbackRequest.deployment:type_name -> frankie.driver.v1.Deployment
-	6,  // 15: frankie.driver.v1.ReleaseDriverService.Describe:input_type -> frankie.driver.v1.DescribeRequest
-	8,  // 16: frankie.driver.v1.ReleaseDriverService.ValidateConfig:input_type -> frankie.driver.v1.ValidateConfigRequest
-	10, // 17: frankie.driver.v1.ReleaseDriverService.Publish:input_type -> frankie.driver.v1.PublishRequest
-	12, // 18: frankie.driver.v1.ReleaseDriverService.Status:input_type -> frankie.driver.v1.StatusRequest
-	14, // 19: frankie.driver.v1.ReleaseDriverService.Promote:input_type -> frankie.driver.v1.PromoteRequest
-	16, // 20: frankie.driver.v1.ReleaseDriverService.Rollback:input_type -> frankie.driver.v1.RollbackRequest
-	7,  // 21: frankie.driver.v1.ReleaseDriverService.Describe:output_type -> frankie.driver.v1.DescribeResponse
-	9,  // 22: frankie.driver.v1.ReleaseDriverService.ValidateConfig:output_type -> frankie.driver.v1.ValidateConfigResponse
-	11, // 23: frankie.driver.v1.ReleaseDriverService.Publish:output_type -> frankie.driver.v1.PublishResponse
-	13, // 24: frankie.driver.v1.ReleaseDriverService.Status:output_type -> frankie.driver.v1.StatusResponse
-	15, // 25: frankie.driver.v1.ReleaseDriverService.Promote:output_type -> frankie.driver.v1.PromoteResponse
-	17, // 26: frankie.driver.v1.ReleaseDriverService.Rollback:output_type -> frankie.driver.v1.RollbackResponse
-	21, // [21:27] is the sub-list for method output_type
-	15, // [15:21] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	4,  // 0: frankie.driver.v1.Subject.commits:type_name -> frankie.driver.v1.Commit
+	1,  // 1: frankie.driver.v1.DescribeResponse.capabilities:type_name -> frankie.driver.v1.Capabilities
+	2,  // 2: frankie.driver.v1.PublishRequest.stage:type_name -> frankie.driver.v1.Stage
+	3,  // 3: frankie.driver.v1.PublishRequest.subject:type_name -> frankie.driver.v1.Subject
+	5,  // 4: frankie.driver.v1.PublishRequest.deployment:type_name -> frankie.driver.v1.Deployment
+	2,  // 5: frankie.driver.v1.StatusRequest.stage:type_name -> frankie.driver.v1.Stage
+	3,  // 6: frankie.driver.v1.StatusRequest.subject:type_name -> frankie.driver.v1.Subject
+	5,  // 7: frankie.driver.v1.StatusRequest.deployment:type_name -> frankie.driver.v1.Deployment
+	0,  // 8: frankie.driver.v1.StatusResponse.phase:type_name -> frankie.driver.v1.Phase
+	2,  // 9: frankie.driver.v1.PromoteRequest.stage:type_name -> frankie.driver.v1.Stage
+	3,  // 10: frankie.driver.v1.PromoteRequest.subject:type_name -> frankie.driver.v1.Subject
+	5,  // 11: frankie.driver.v1.PromoteRequest.deployment:type_name -> frankie.driver.v1.Deployment
+	6,  // 12: frankie.driver.v1.PromoteRequest.step:type_name -> frankie.driver.v1.RolloutStep
+	2,  // 13: frankie.driver.v1.RollbackRequest.stage:type_name -> frankie.driver.v1.Stage
+	3,  // 14: frankie.driver.v1.RollbackRequest.subject:type_name -> frankie.driver.v1.Subject
+	5,  // 15: frankie.driver.v1.RollbackRequest.deployment:type_name -> frankie.driver.v1.Deployment
+	7,  // 16: frankie.driver.v1.ReleaseDriverService.Describe:input_type -> frankie.driver.v1.DescribeRequest
+	9,  // 17: frankie.driver.v1.ReleaseDriverService.ValidateConfig:input_type -> frankie.driver.v1.ValidateConfigRequest
+	11, // 18: frankie.driver.v1.ReleaseDriverService.Publish:input_type -> frankie.driver.v1.PublishRequest
+	13, // 19: frankie.driver.v1.ReleaseDriverService.Status:input_type -> frankie.driver.v1.StatusRequest
+	15, // 20: frankie.driver.v1.ReleaseDriverService.Promote:input_type -> frankie.driver.v1.PromoteRequest
+	17, // 21: frankie.driver.v1.ReleaseDriverService.Rollback:input_type -> frankie.driver.v1.RollbackRequest
+	8,  // 22: frankie.driver.v1.ReleaseDriverService.Describe:output_type -> frankie.driver.v1.DescribeResponse
+	10, // 23: frankie.driver.v1.ReleaseDriverService.ValidateConfig:output_type -> frankie.driver.v1.ValidateConfigResponse
+	12, // 24: frankie.driver.v1.ReleaseDriverService.Publish:output_type -> frankie.driver.v1.PublishResponse
+	14, // 25: frankie.driver.v1.ReleaseDriverService.Status:output_type -> frankie.driver.v1.StatusResponse
+	16, // 26: frankie.driver.v1.ReleaseDriverService.Promote:output_type -> frankie.driver.v1.PromoteResponse
+	18, // 27: frankie.driver.v1.ReleaseDriverService.Rollback:output_type -> frankie.driver.v1.RollbackResponse
+	22, // [22:28] is the sub-list for method output_type
+	16, // [16:22] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_frankie_driver_v1_driver_proto_init() }
@@ -1190,7 +1275,7 @@ func file_frankie_driver_v1_driver_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_frankie_driver_v1_driver_proto_rawDesc), len(file_frankie_driver_v1_driver_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

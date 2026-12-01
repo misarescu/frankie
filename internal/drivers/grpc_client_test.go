@@ -134,3 +134,18 @@ func TestClientErrors(t *testing.T) {
 		t.Errorf("no room = %v, want ErrNoRoom", err)
 	}
 }
+
+// M15, D180: a release's commits and what a driver did not deploy cross the wire.
+func TestClientCarriesCommitsAndWhatWasNotDeployed(t *testing.T) {
+	fake := &driverstest.Fake{DriverName: "flux", Caps: drivers.Capabilities{Rollback: true}, DeploysSubjectRepoOnly: true}
+	c := remote(t, fake)
+	r := releaseRequest()
+	r.Subject.Commits = []drivers.Commit{{Repo: r.Subject.Repo, SHA: r.Subject.SHA}, {Repo: "misarescu/toy-mobile", SHA: "def456"}}
+	st, err := c.Status(t.Context(), r)
+	if err != nil || st.Phase != drivers.PhaseReady || !slices.Equal(st.NotDeployed, []string{"misarescu/toy-mobile"}) {
+		t.Errorf("Status = %+v, %v; want ready with the member not deployed", st, err)
+	}
+	if seen := fake.Calls()[0].Request.Subject; !reflect.DeepEqual(seen.Commits, r.Subject.Commits) {
+		t.Errorf("driver saw commits %+v, want %+v", seen.Commits, r.Subject.Commits)
+	}
+}

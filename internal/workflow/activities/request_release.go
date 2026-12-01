@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"go.temporal.io/sdk/client"
+
+	"github.com/misarescu/frankie/internal/domain"
 )
 
 // ReleaseRequestSignal asks a repo's release workflow to release a commit
@@ -32,17 +34,23 @@ type ReleaseRequest struct {
 	// BaseBranch is the branch the commit is on; empty in requests from
 	// before D116, which mean main.
 	BaseBranch string `json:",omitempty"`
+	// Commits are the commits of every repository of the project the release
+	// records, the primary's (SHA) included, in the project's order (D180).
+	// Empty for a project with one repository, and in requests from before
+	// D180: the release then records the primary's commit, and the members' as
+	// they are when it is prepared.
+	Commits []domain.ReleaseCommit `json:",omitempty"`
 }
 
-// requestRelease signals repo's release workflow to release sha, starting the
+// requestRelease signals repo's release workflow to release req, starting the
 // workflow if none is running (signal-with-start). Without a Temporal client
 // (some tests) nothing is requested.
-func (a *Activities) requestRelease(ctx context.Context, repo, baseBranch, sha string) error {
+func (a *Activities) requestRelease(ctx context.Context, repo string, req ReleaseRequest) error {
 	if a.Queue == nil {
 		return nil
 	}
 	id := ReleaseWorkflowID(repo)
-	_, err := a.Queue.SignalWithStartWorkflow(ctx, id, ReleaseRequestSignal, ReleaseRequest{SHA: sha, BaseBranch: baseBranch},
+	_, err := a.Queue.SignalWithStartWorkflow(ctx, id, ReleaseRequestSignal, req,
 		client.StartWorkflowOptions{ID: id, TaskQueue: a.TaskQueue}, releaseWorkflow, ReleaseInput{Repo: repo})
 	if err != nil {
 		return fmt.Errorf("request release on %s: %w", id, err)

@@ -84,6 +84,12 @@ func mergeIssue(t *testing.T, st *store.Store, issueID uuid.UUID, sha string) do
 // mergeIssueNo is mergeIssue with the change request number 7+n, for a release of several issues.
 func mergeIssueNo(t *testing.T, st *store.Store, issueID uuid.UUID, sha string, n int) domain.Issue {
 	t.Helper()
+	return mergeIssueIn(t, st, issueID, relRepo, sha, n)
+}
+
+// mergeIssueIn is mergeIssueNo for a change request in repo.
+func mergeIssueIn(t *testing.T, st *store.Store, issueID uuid.UUID, repo, sha string, n int) domain.Issue {
+	t.Helper()
 	ctx := t.Context()
 	for _, to := range []domain.IssueStatus{domain.IssueRunning, domain.IssueAwaitingHuman} {
 		is, err := st.GetIssue(ctx, issueID)
@@ -98,8 +104,8 @@ func mergeIssueNo(t *testing.T, st *store.Store, issueID uuid.UUID, sha string, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	cr, err := st.UpsertChangeRequest(ctx, store.NewChangeRequest{IssueID: issueID, RunID: run.ID, Repo: relRepo, Number: 7 + n,
-		ProviderRef: "https://github.com/" + relRepo + "/pull/" + strconv.Itoa(7+n), Branch: "agent/gc-1/x" + strings.Repeat("y", n), HeadSHA: strings.Repeat("a", 40)})
+	cr, err := st.UpsertChangeRequest(ctx, store.NewChangeRequest{IssueID: issueID, RunID: run.ID, Repo: repo, Number: 7 + n,
+		ProviderRef: "https://github.com/" + repo + "/pull/" + strconv.Itoa(7+n), Branch: "agent/gc-1/x" + strings.Repeat("y", n), HeadSHA: strings.Repeat("a", 40)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,4 +345,63 @@ func mustProjectID(t *testing.T, st *store.Store) uuid.UUID {
 		t.Fatal(err)
 	}
 	return p.ID
+}
+
+// newTwoRepoReleaseFixture is the release fixture's project with its repository
+// as the primary and mobileRepo as a member, whose base branch is at mobileHead.
+func newTwoRepoReleaseFixture(t *testing.T, cfg, mobileHead string) *releaseFixture {
+	t.Helper()
+	f := newReleaseFixture(t, cfg)
+	f.flux.DeploysSubjectRepoOnly = true
+	f.a.GitHub = fakeRepos(t, map[string]map[string]string{
+		relRepo:    {relSHA + ":" + config.ProjectConfigPath: cfg},
+		mobileRepo: {"branch:main": mobileHead},
+	})
+	st := f.a.Store
+	conn, err := st.CreateGitConnection(t.Context(), store.NewGitConnection{Name: "GitHub", Provider: domain.GitProviderGitHub,
+		AuthType: domain.AuthTypeToken, EncryptedCredential: []byte("enc"), CredentialHint: "ghp_..."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, repo := range []string{relRepo, mobileRepo} {
+		if _, err := st.CreateRepositoryWithProject(t.Context(), store.NewRepository{ConnectionID: conn.ID, FullName: repo, ProjectName: relRepo, By: "ana"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return f
+}
+
+// M15, D180: a release of a project of several repositories records the
+// commit of each: the request's, else the head of the repository's base branch.
+func TestPrepareReleaseRecordsACommitPerRepository(t *testing.T) {
+	const mobileHead = "dddddddddddddddddddddddddddddddddddddddd"
+	f := newTwoRepoReleaseFixture(t, stagesOK, mobileHead)
+	prepare := func(commits ...domain.ReleaseCommit) ReleasePlan {
+		v, err := activityEnv(f.a).ExecuteActivity(f.a.PrepareRelease, PrepareReleaseRequest{Repo: relRepo, SHA: relSHA, Commits: commits})
+		if err != nil {
+			t.Fatalf("PrepareRelease: %v", err)
+		}
+		var plan ReleasePlan
+		_ = v.Get(&plan)
+		return plan
+	}
+	plan := prepare()
+	rel := f.release(t, plan.ReleaseID)
+	want := []domain.ReleaseCommit{{Repo: relRepo, SHA: relSHA}, {Repo: mobileRepo, SHA: mobileHead}}
+	if rel.SHA != relSHA || rel.Repo != relRepo || !slices.Equal(rel.Commits, want) {
+		t.Errorf("release = %s@%s with commits %v, want the primary's commit and %v", rel.Repo, rel.SHA, rel.Commits, want)
+	}
+	if again := prepare(); again.ReleaseID != plan.ReleaseID {
+		t.Errorf("retry = %+v, want the same release", again)
+	}
+
+	// The commits the request names are the ones recorded: a member that merged
+	// after the request is not in this release.
+	named := prepare(domain.ReleaseCommit{Repo: relRepo, SHA: relSHA}, domain.ReleaseCommit{Repo: mobileRepo, SHA: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"})
+	if named.ReleaseID == plan.ReleaseID {
+		t.Fatalf("a release of the member's other commit is the first release")
+	}
+	if got := f.release(t, named.ReleaseID).Commits[1].SHA; got != "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" {
+		t.Errorf("member commit = %s, want the request's", got)
+	}
 }

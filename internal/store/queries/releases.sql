@@ -1,18 +1,26 @@
 -- Releases and their deployments (D110). Stages are project configuration;
 -- a deployment names its stage.
 
--- Inserts nothing when the project already has a release of the commit.
+-- Inserts nothing when the project already has a release of the same commits.
 -- name: InsertRelease :one
-INSERT INTO releases (id, project_id, repo, sha)
-VALUES (@id, @project_id, @repo, @sha)
-ON CONFLICT (project_id, repo, sha) DO NOTHING
+INSERT INTO releases (id, project_id, repo, sha, member_key)
+VALUES (@id, @project_id, @repo, @sha, @member_key)
+ON CONFLICT (project_id, repo, sha, member_key) DO NOTHING
 RETURNING *;
+
+-- name: InsertReleaseCommit :exec
+INSERT INTO release_commits (release_id, repo, sha, position)
+VALUES (@release_id, @repo, @sha, @position);
+
+-- The commits a release records, in the project's repository order.
+-- name: ListReleaseCommits :many
+SELECT repo, sha FROM release_commits WHERE release_id = @release_id ORDER BY position;
 
 -- name: GetRelease :one
 SELECT * FROM releases WHERE id = @id;
 
 -- name: GetReleaseByCommit :one
-SELECT * FROM releases WHERE project_id = @project_id AND repo = @repo AND sha = @sha;
+SELECT * FROM releases WHERE project_id = @project_id AND repo = @repo AND sha = @sha AND member_key = @member_key;
 
 -- Newest first.
 -- name: ListReleasesForProject :many
@@ -21,27 +29,36 @@ ORDER BY created_at DESC, id DESC
 LIMIT @max_rows;
 
 -- Links the issues a release contains: the project's merged issues whose change
--- request in the repo merged no later than the one that made the commit, in the
--- order they merged. A commit no recorded merge made (e.g. one a person pushed)
--- contains every merged issue. Change requests merged before merges were timed
--- count from their last update, which was their merge.
+-- requests in the release's repositories each merged no later than the one that
+-- made that repository's commit, in the order they merged (D110, D180). A commit
+-- no recorded merge made (e.g. one a person pushed, or a member's current head)
+-- contains every merged change request of its repository. Change requests merged
+-- before merges were timed count from their last update, which was their merge.
+-- An issue's change requests in a repository count by the earliest.
 -- name: LinkReleaseIssues :exec
 WITH upto AS (
-  SELECT coalesce(
+  SELECT rc.repo, coalesce(
     (SELECT max(coalesce(c.merged_at, c.updated_at)) FROM change_requests c
-     WHERE c.repo = @repo AND c.status = 'merged' AND c.merge_sha = @sha::text),
+     WHERE c.repo = rc.repo AND c.status = 'merged' AND c.merge_sha = rc.sha),
     now()) AS t
+  FROM release_commits rc WHERE rc.release_id = @release_id
+), per_repo AS (
+  SELECT cr.issue_id, min(coalesce(cr.merged_at, cr.updated_at)) AS merged_at, upto.t
+  FROM change_requests cr
+  JOIN upto ON upto.repo = cr.repo
+  WHERE cr.status = 'merged'
+  GROUP BY cr.issue_id, cr.repo, upto.t
 ), merged AS (
-  SELECT i.id, min(coalesce(cr.merged_at, cr.updated_at)) AS merged_at
+  SELECT i.id, min(p.merged_at) AS merged_at
   FROM issues i
-  JOIN change_requests cr ON cr.issue_id = i.id AND cr.repo = @repo AND cr.status = 'merged'
+  JOIN per_repo p ON p.issue_id = i.id
   WHERE i.project_id = @project_id AND i.status = 'merged'
   GROUP BY i.id
+  HAVING bool_and(p.merged_at <= p.t)
 )
 INSERT INTO release_issues (release_id, issue_id, position)
 SELECT @release_id, m.id, row_number() OVER (ORDER BY m.merged_at, m.id)
-FROM merged m, upto
-WHERE m.merged_at <= upto.t;
+FROM merged m;
 
 -- name: ListReleaseIssueIDs :many
 SELECT issue_id FROM release_issues WHERE release_id = @release_id ORDER BY position;
@@ -139,3 +156,10 @@ WHERE project_id = @project_id AND repo = @repo AND version <> ''
 ORDER BY finished_at DESC NULLS LAST, created_at DESC, id DESC
 LIMIT 1;
 
+
+-- Records the repositories of the release's commits the stage's driver did not
+-- deploy (D180), replacing an earlier record.
+-- name: SetDeploymentNotDeployed :one
+UPDATE deployments SET not_deployed = @not_deployed::text[], updated_at = now()
+WHERE id = @id
+RETURNING *;

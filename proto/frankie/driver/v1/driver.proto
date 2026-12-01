@@ -72,6 +72,20 @@ message Subject {
   // flags are the feature flags a release introduces (D160), by key. Only a
   // flag driver reads them; empty for a preview.
   repeated string flags = 5;
+  // commits are the commit of every repository of the project a release
+  // records (D180), the subject's own included, in the project's order. Empty
+  // for a preview and for a release of a project with one repository. A driver
+  // deploys the commits it knows how to and reports the others in the
+  // not_deployed field of Status.
+  repeated Commit commits = 6;
+}
+
+// Commit is the commit of one repository.
+message Commit {
+  // repo is the repository, e.g. "owner/name".
+  string repo = 1;
+  // sha is the full commit.
+  string sha = 2;
 }
 
 // Deployment is a subject at a stage as the control plane recorded it.
@@ -143,6 +157,9 @@ message StatusResponse {
   Phase phase = 1;
   // message says what the driver saw, e.g. the version the app reports.
   string message = 2;
+  // not_deployed lists the repositories of subject.commits this driver does
+  // not deploy (D180). Not an error: a stage deploys what its driver can.
+  repeated string not_deployed = 3;
 }
 
 message PromoteRequest {

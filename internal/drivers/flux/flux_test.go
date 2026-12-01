@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -278,5 +279,39 @@ func TestStatus(t *testing.T) {
 	srv.Close()
 	if _, err := d.Status(t.Context(), r); err == nil {
 		t.Error("an unreachable version URL is no error")
+	}
+}
+
+// M15, D180: the driver deploys the commit of the subject's repository, whose
+// image the stage pins, and reports the release's other repositories as not
+// deployed by the stage.
+func TestReleaseOfSeveralRepositories(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"version":"1234567"}`))
+	}))
+	defer srv.Close()
+	repo := newGitopsRepo()
+	d := drivers.Checked(New(repo, srv.Client()))
+	r := request(srv.URL + "/api/version")
+	r.Subject.Commits = []drivers.Commit{{Repo: r.Subject.Repo, SHA: releaseSHA}, {Repo: "misarescu/GoodreadsCloneMobile", SHA: "feedface00000000000000000000000000000000"}}
+
+	if _, err := d.Publish(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	if got := repo.tag(t); !strings.Contains(got, releaseSHA[:7]) {
+		t.Errorf("stage pins %q, want the primary's commit %s", got, releaseSHA[:7])
+	}
+	st, err := d.Status(t.Context(), r)
+	if err != nil || st.Phase != drivers.PhaseReady {
+		t.Fatalf("Status = %+v, %v; want ready", st, err)
+	}
+	if want := []string{"misarescu/GoodreadsCloneMobile"}; !slices.Equal(st.NotDeployed, want) {
+		t.Errorf("not deployed = %v, want %v", st.NotDeployed, want)
+	}
+
+	// A release of one repository reports nothing.
+	one := request(srv.URL + "/api/version")
+	if st, err := d.Status(t.Context(), one); err != nil || len(st.NotDeployed) != 0 {
+		t.Errorf("single-repo Status = %+v, %v; want nothing not deployed", st, err)
 	}
 }

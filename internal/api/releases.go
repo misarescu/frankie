@@ -25,18 +25,29 @@ const (
 
 // releaseSummaryJSON is a release as the releases page lists it.
 type releaseSummaryJSON struct {
-	ID      uuid.UUID `json:"id"`
-	Repo    string    `json:"repo"`
-	SHA     string    `json:"sha"`
-	Status  string    `json:"status"`
-	Reason  string    `json:"reason,omitempty"`
-	Version string    `json:"version,omitempty"`
-	Bump    string    `json:"bump,omitempty"`
+	ID uuid.UUID `json:"id"`
+	// Repo and SHA are the primary repository's commit; Commits are the
+	// commits of every repository of the project it records (D180).
+	Repo    string              `json:"repo"`
+	SHA     string              `json:"sha"`
+	Commits []releaseCommitJSON `json:"commits"`
+	Status  string              `json:"status"`
+	Reason  string              `json:"reason,omitempty"`
+	Version string              `json:"version,omitempty"`
+	Bump    string              `json:"bump,omitempty"`
 	// Issues are the keys of the issues it contains, in the order they merged.
 	Issues     []string          `json:"issues"`
 	Stages     []stageStatusJSON `json:"stages"`
 	CreatedAt  time.Time         `json:"created_at"`
 	FinishedAt *time.Time        `json:"finished_at,omitempty"`
+}
+
+type releaseCommitJSON struct {
+	Repo string `json:"repo"`
+	SHA  string `json:"sha"`
+	// Primary: the release's workflow, version and provider release are this
+	// repository's.
+	Primary bool `json:"primary"`
 }
 
 type stageStatusJSON struct {
@@ -67,10 +78,13 @@ type releaseIssueJSON struct {
 }
 
 type deploymentJSON struct {
-	Stage        string               `json:"stage"`
-	Driver       string               `json:"driver"`
-	Status       string               `json:"status"`
-	Reason       string               `json:"reason,omitempty"`
+	Stage  string `json:"stage"`
+	Driver string `json:"driver"`
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+	// NotDeployed are the repositories of the release's commits the stage's
+	// driver did not deploy (D180); not an error.
+	NotDeployed  []string             `json:"not_deployed,omitempty"`
 	Verification *domain.Verification `json:"verification,omitempty"`
 	// FlagVerifications is how the verification of each flag state ended, in
 	// the order they ran, for a release with feature flags (D162).
@@ -190,7 +204,7 @@ func (s *Server) releaseDetail(ctx context.Context, rel domain.Release) (release
 	}
 	for _, d := range deps {
 		out.Deployments = append(out.Deployments, deploymentJSON{Stage: d.Stage, Driver: d.Driver, Status: string(d.Status),
-			Reason: d.Reason, Verification: d.Verification, FlagVerifications: d.FlagVerifications, StartedAt: d.StartedAt, FinishedAt: d.FinishedAt})
+			Reason: d.Reason, NotDeployed: d.NotDeployed, Verification: d.Verification, FlagVerifications: d.FlagVerifications, StartedAt: d.StartedAt, FinishedAt: d.FinishedAt})
 	}
 	runs, err := s.Store.ListReleaseRuns(ctx, rel.ID)
 	if err != nil {
@@ -226,9 +240,12 @@ func (s *Server) projectIssues(ctx context.Context, projectID uuid.UUID) (map[uu
 }
 
 func releaseSummary(rel domain.Release, deps []domain.Deployment, issues map[uuid.UUID]domain.Issue) releaseSummaryJSON {
-	out := releaseSummaryJSON{ID: rel.ID, Repo: rel.Repo, SHA: rel.SHA, Status: string(rel.Status), Reason: rel.Reason,
+	out := releaseSummaryJSON{ID: rel.ID, Repo: rel.Repo, SHA: rel.SHA, Commits: make([]releaseCommitJSON, 0, len(rel.Commits)), Status: string(rel.Status), Reason: rel.Reason,
 		Version: rel.Version, Bump: string(rel.Bump), Issues: make([]string, 0, len(rel.IssueIDs)),
 		Stages: make([]stageStatusJSON, 0, len(deps)), CreatedAt: rel.CreatedAt, FinishedAt: rel.FinishedAt}
+	for _, c := range rel.Commits {
+		out.Commits = append(out.Commits, releaseCommitJSON{Repo: c.Repo, SHA: c.SHA, Primary: c.Repo == rel.Repo})
+	}
 	for _, id := range rel.IssueIDs {
 		if is, ok := issues[id]; ok {
 			out.Issues = append(out.Issues, is.Key)

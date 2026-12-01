@@ -5,10 +5,15 @@ import { shortSHA } from "./format";
 
 export type StageStatus = { stage: string; status: string };
 
+// ReleaseCommit is the commit of one repository a release records (D180).
+export type ReleaseCommit = { repo: string; sha: string; primary: boolean };
+
 export type ReleaseSummary = {
   id: string;
+  // The primary repository's commit; commits has every repository's.
   repo: string;
   sha: string;
+  commits?: ReleaseCommit[];
   status: string;
   reason?: string;
   version?: string;
@@ -35,6 +40,9 @@ export type Deployment = {
   driver: string;
   status: string;
   reason?: string;
+  // The repositories of the release's commits the stage's driver did not
+  // deploy (D180); not an error.
+  not_deployed?: string[];
   verification?: Verification;
   // How the verification of each flag state ended, in the order they ran (D162).
   flag_verifications?: Verification[];
@@ -61,6 +69,26 @@ export type ReleaseDetail = ReleaseSummary & {
 
 // releaseName is the release's version once it has one, else its commit.
 export const releaseName = (r: { version?: string; sha: string }): string => r.version || shortSHA(r.sha);
+
+// repoCommits is the commit of each repository a release records, the primary's
+// first. A release from before D180 records the primary's alone.
+export function repoCommits(r: Pick<ReleaseSummary, "repo" | "sha" | "commits">): ReleaseCommit[] {
+  const all = r.commits && r.commits.length > 0 ? r.commits : [{ repo: r.repo, sha: r.sha, primary: true }];
+  return [...all.filter((c) => c.primary), ...all.filter((c) => !c.primary)];
+}
+
+// repositoriesText says how many repositories a release spans; empty for one.
+export function repositoriesText(r: Pick<ReleaseSummary, "repo" | "sha" | "commits">): string {
+  const n = repoCommits(r).length;
+  return n > 1 ? `${n} repositories` : "";
+}
+
+// notDeployedText says which repositories a stage left alone; empty when it
+// deployed them all.
+export function notDeployedText(d: Pick<Deployment, "not_deployed">): string {
+  const repos = d.not_deployed ?? [];
+  return repos.length > 0 ? `${repos.join(", ")} not deployed by this stage` : "";
+}
 
 // verificationText says how a stage's verification ended, in a line; empty
 // when the deployment has none (not verified yet, or before D130).

@@ -3,6 +3,7 @@ package antigravity
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,27 +17,49 @@ import (
 // conformance_test.go. These are the adapter's own, run against a script that
 // stands in for agy where the real one cannot be made to misbehave.
 
-// fakeAgy writes a script that reads one message and then prints lines.
-func fakeAgy(t *testing.T, lines ...string) string {
+// fakeAgy writes a script that answers each message with the lines of its
+// turn (the last turn answers every message after it) and appends the
+// messages it receives to the returned log file. It exits when stdin closes.
+func fakeAgy(t *testing.T, turns ...[]string) (bin, log string) {
 	t.Helper()
+	dir := t.TempDir()
+	log = filepath.Join(dir, "messages.log")
 	var b strings.Builder
-	b.WriteString("#!/bin/sh\nread -r first\n")
-	for _, l := range lines {
-		b.WriteString("printf '%s\\n' '" + l + "'\n")
+	b.WriteString("#!/bin/sh\nn=0\nwhile read -r msg; do\nn=$((n+1))\nprintf '%s\\n' \"$msg\" >> '" + log + "'\ncase $n in\n")
+	for i, lines := range turns {
+		pat := strconv.Itoa(i + 1)
+		if i == len(turns)-1 {
+			pat = "*"
+		}
+		b.WriteString(pat + ")\n")
+		for _, l := range lines {
+			b.WriteString("printf '%s\\n' '" + l + "'\n")
+		}
+		b.WriteString(";;\n")
 	}
-	b.WriteString("cat >/dev/null\n") // exits when stdin closes
-	bin := filepath.Join(t.TempDir(), "agy")
+	b.WriteString("esac\ndone\n")
+	bin = filepath.Join(dir, "agy")
 	if err := os.WriteFile(bin, []byte(b.String()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return bin
+	return bin, log
+}
+
+// lineCount is how many messages the fake received.
+func lineCount(t *testing.T, log string) int {
+	t.Helper()
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Count(string(b), "\n")
 }
 
 // run starts a session on a fake agy, sends the task and waits for the end.
-func run(t *testing.T, bin string) (runner.Done, []runnertest.Event) {
+func run(t *testing.T, bin string, tools ...string) (runner.Done, []runnertest.Event) {
 	t.Helper()
 	rec := &runnertest.Recorder{}
-	cfg := runner.SessionConfig{Workdir: t.TempDir(), Model: "m", Env: runnertest.HomeEnv(t), Gateway: testGateway}
+	cfg := runner.SessionConfig{Workdir: t.TempDir(), Model: "m", Env: runnertest.HomeEnv(t), Gateway: testGateway, AllowedTools: tools}
 	s, err := (&Harness{Binary: bin, KillGrace: time.Second}).Start(t.Context(), cfg, rec.Emit)
 	if err != nil {
 		t.Fatal(err)
@@ -53,20 +76,74 @@ func run(t *testing.T, bin string) (runner.Done, []runnertest.Event) {
 	return rec.Done(t), rec.All()
 }
 
+const (
+	refusedStep   = `{"event":"step_update","step_update":{"conversation_id":"c1","step_index":2,"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"find . -name x"},"error":{"type":"TOOL_ERROR","message":"permission check failed for command: user denied permission"}}}}`
+	refusedResult = `{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"Looking.\n","num_turns":1,"denied_actions":[{"action":"command","display_name":"Bash"}]}}`
+	// agy lists a refusal again in the results of later turns.
+	staleResult = `{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"Done.\n","num_turns":2,"denied_actions":[{"action":"command","display_name":"Bash"}]}}`
+	okResult    = `{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"Done.\n","num_turns":2}}`
+)
+
 // D168: headless mode ends the turn at an action nothing approved, says
-// SUCCESS and exits 0; that is a failure, with the refusal as its reason.
+// SUCCESS and exits 0. A refusal the model keeps asking for fails the
+// session after a bounded number of follow-ups, with the refusal as its reason.
 func TestRefusedActionFailsTheSession(t *testing.T) {
-	bin := fakeAgy(t,
-		`{"event":"step_update","step_update":{"conversation_id":"c1","step_index":2,"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","error":{"type":"TOOL_ERROR","message":"user denied permission"}}}}`,
-		`{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"Writing.\n","num_turns":1,"denied_actions":[{"action":"command","display_name":"Bash"}]}}`)
-	d, _ := run(t, bin)
-	if d.Status != runner.DoneFailed || !strings.Contains(d.Reason, "refused an action nothing approved: command (Bash)") || d.HarnessSessionID != "c1" {
+	bin, log := fakeAgy(t, []string{refusedStep, refusedResult})
+	d, _ := run(t, bin, "read", "bash:readonly")
+	if d.Status != runner.DoneFailed || !strings.Contains(d.Reason, "refused an action nothing approved: command (Bash)") ||
+		!strings.Contains(d.Reason, "after 3 recoveries") || d.HarnessSessionID != "c1" {
 		t.Errorf("done = %+v", d)
+	}
+	if n := lineCount(t, log); n != 1+maxRecoveries {
+		t.Errorf("the harness got %d messages, want the task and %d follow-ups", n, maxRecoveries)
+	}
+}
+
+// A refusal is told to the model as a follow-up message in the same session,
+// which then finishes; the refusal that agy keeps listing does not count again.
+func TestRefusedActionRecovers(t *testing.T) {
+	bin, log := fakeAgy(t, []string{refusedStep, refusedResult}, []string{staleResult})
+	d, _ := run(t, bin, "read", "bash:readonly")
+	if d.Status != runner.DoneSucceeded || d.Result != "Done." {
+		t.Fatalf("done = %+v", d)
+	}
+	b, _ := os.ReadFile(log)
+	for _, want := range []string{"`find . -name x`", "may only run these shell commands", "git diff", "Continue the task without it"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("the follow-up lacks %q: %s", want, b)
+		}
+	}
+	if n := lineCount(t, log); n != 2 {
+		t.Errorf("the harness got %d messages, want 2", n)
+	}
+}
+
+// A role with a free shell has nothing to list; the follow-up still goes out.
+func TestRefusedActionRecoversWithoutAShellList(t *testing.T) {
+	bin, log := fakeAgy(t, []string{refusedResult}, []string{okResult})
+	if d, _ := run(t, bin, "read"); d.Status != runner.DoneSucceeded {
+		t.Fatalf("done = %+v", d)
+	}
+	if b, _ := os.ReadFile(log); strings.Contains(string(b), "git diff") || !strings.Contains(string(b), "does not allow it") {
+		t.Errorf("follow-up = %s", b)
+	}
+}
+
+// The recoveries start over after a turn that was not refused.
+func TestRecoveriesStartOverAfterAGoodTurn(t *testing.T) {
+	var turns [][]string
+	for range maxRecoveries {
+		turns = append(turns, []string{refusedStep, refusedResult})
+	}
+	turns = append(turns, []string{okResult})
+	bin, _ := fakeAgy(t, turns...)
+	if d, _ := run(t, bin, "read", "bash:readonly"); d.Status != runner.DoneSucceeded {
+		t.Fatalf("done = %+v", d)
 	}
 }
 
 func TestErrorResultFailsTheSession(t *testing.T) {
-	bin := fakeAgy(t, `{"event":"result","result":{"conversation_id":"","status":"ERROR","error":"invalid model selection","response":"","num_turns":0}}`)
+	bin, _ := fakeAgy(t, []string{`{"event":"result","result":{"conversation_id":"","status":"ERROR","error":"invalid model selection","response":"","num_turns":0}}`})
 	d, _ := run(t, bin)
 	if d.Status != runner.DoneFailed || !strings.Contains(d.Reason, "ERROR: invalid model selection") {
 		t.Errorf("done = %+v", d)
@@ -74,9 +151,9 @@ func TestErrorResultFailsTheSession(t *testing.T) {
 }
 
 func TestSuccessfulSessionEndsOnItsResult(t *testing.T) {
-	bin := fakeAgy(t,
+	bin, _ := fakeAgy(t, []string{
 		`{"event":"step_update","step_update":{"conversation_id":"c1","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"All done.\n"}}`,
-		`{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"All done.\n","num_turns":1,"usage":{"input_tokens":5,"output_tokens":2}}}`)
+		`{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"All done.\n","num_turns":1,"usage":{"input_tokens":5,"output_tokens":2}}}`})
 	d, events := run(t, bin)
 	if d.Status != runner.DoneSucceeded || d.Result != "All done." || d.ExitCode != 0 {
 		t.Errorf("done = %+v", d)
@@ -145,6 +222,36 @@ func TestStartFails(t *testing.T) {
 			t.Errorf("settings.json left behind: %v", err)
 		}
 	})
+}
+
+// The real CLI ends the turn at an off-list command of a read-only role; the
+// follow-up message reaches the model in the same session and it finishes.
+func TestOffListCommandRecoversWithTheRealCLI(t *testing.T) {
+	bin := runnertest.Binary(t, "agy")
+	f := runnertest.NewFakeModel(t, shellTool)
+	f.ShellInput = shellInput
+	f.Command = `find . -name "*AGENT*" -o -name "*CLAUDE*"`
+	rec := &runnertest.Recorder{}
+	cfg := runner.SessionConfig{
+		Workdir: t.TempDir(), Model: "fake-model", Env: runnertest.PodEnv(t),
+		AllowedTools: []string{"read", "grep", "glob", "bash:readonly"},
+		Gateway:      runner.Gateway{BaseURL: f.URL(), APIKey: "sk", API: runner.ModelAPIGemini},
+	}
+	s, err := (&Harness{Binary: bin, KillGrace: 2 * time.Second}).Start(t.Context(), cfg, rec.Emit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Send("Review the change"); err != nil {
+		t.Fatal(err)
+	}
+	<-s.Done()
+	d := rec.Done(t)
+	if d.Status != runner.DoneSucceeded {
+		t.Fatalf("done = %+v", d)
+	}
+	if !strings.Contains(d.Result, "may only run these shell commands") || !strings.Contains(d.Result, "find . -name") {
+		t.Errorf("the model did not see the follow-up: %q", d.Result)
+	}
 }
 
 // The agent's files are the whole workspace diff the runner commits: a

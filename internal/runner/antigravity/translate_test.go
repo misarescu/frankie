@@ -2,6 +2,8 @@ package antigravity
 
 import (
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -179,6 +181,32 @@ func TestTranslateRejectsGarbage(t *testing.T) {
 	events, results := feed(t, "not json", "   ", "")
 	if len(results) != 0 || len(events) != 1 || events[0].Type != domain.EventError {
 		t.Errorf("events = %+v, results = %+v", events, results)
+	}
+}
+
+// A refused step marks its turn, with the command; a command that failed is not a refusal.
+func TestRefusedStepsMarkTheTurn(t *testing.T) {
+	step := func(i int, state, params, errMsg string) string {
+		e := ""
+		if errMsg != "" {
+			e = `,"error":{"type":"TOOL_ERROR","message":"` + errMsg + `"}`
+		}
+		return fmt.Sprintf(`{"event":"step_update","step_update":{"step_index":%d,"state":%q,"step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":%s%s}}}`, i, state, params, e)
+	}
+	_, results := feed(t,
+		step(1, "ERROR", `{"CommandLine":"false"}`, "exit status 1"),
+		step(2, "ERROR", `{"CommandLine":"find ."}`, "permission check failed for command"),
+		step(3, "DONE", `{"CommandLine":"rm x"}`, ""),
+		`{"event":"result","result":{"status":"SUCCESS","denied_actions":[{"action":"command","display_name":"Bash"}]}}`,
+		`{"event":"result","result":{"status":"SUCCESS"}}`)
+	if len(results) != 2 {
+		t.Fatalf("results = %+v", results)
+	}
+	if !results[0].refused || !slices.Equal(results[0].refusedCommands, []string{"find .", "rm x"}) {
+		t.Errorf("result = %+v", results[0])
+	}
+	if results[1].refused || len(results[1].refusedCommands) != 0 {
+		t.Errorf("the next turn inherited the refusal: %+v", results[1])
 	}
 }
 

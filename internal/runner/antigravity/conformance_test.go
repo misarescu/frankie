@@ -28,8 +28,7 @@ func TestConformance(t *testing.T) {
 		ReadOnlyRole: []string{"read", "grep", "glob", "bash:readonly"},
 		ShellInput:   shellInput,
 		// toolSummary is required of every tool, MCP tools included.
-		AskInput:           func(q string) map[string]any { return map[string]any{"question": q, "toolSummary": "ask a person"} },
-		OwnCallIDs:         true,
-		RefusalEndsSession: true,
+		AskInput:   func(q string) map[string]any { return map[string]any{"question": q, "toolSummary": "ask a person"} },
+		OwnCallIDs: true,
 	})
 }

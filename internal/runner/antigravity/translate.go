@@ -83,6 +83,12 @@ type turnResult struct {
 	text   string
 	err    string
 	denied []string // refused actions, e.g. "command (Bash)"
+	// refused is set when a tool step of this turn was refused; the result's
+	// denied_actions alone cannot tell, it keeps listing an earlier turn's
+	// refusal (conformance test, agy 1.5.20).
+	refused bool
+	// refusedCommands are the shell commands of the turn that were refused.
+	refusedCommands []string
 }
 
 // failure is why the turn counts as failed, or "" when it succeeded. A
@@ -108,7 +114,9 @@ type translator struct {
 	announced map[int]bool             // tool steps whose call was emitted
 	text      map[int]*strings.Builder // response text per agent_response step
 	sessionID string
-	answer    string // the last message of the running turn
+	answer    string   // the last message of the running turn
+	refused   bool     // a tool step of the running turn was refused
+	failedCmd []string // shell commands of the running turn that were refused
 	last      *turnResult
 	totals    runner.TokenUsage
 }
@@ -188,10 +196,12 @@ func (t *translator) tool(s *stepUpdate) {
 	}
 	var output string
 	isError := s.State != "DONE"
+	refused := false
 	if s.ToolInfo != nil {
 		output = s.ToolInfo.Output
 		if e := s.ToolInfo.Error; e != nil {
 			isError = true
+			refused = strings.Contains(e.Message, "permission check failed")
 			output = strings.TrimSpace(e.Message + "\n" + output)
 		}
 	}
@@ -200,10 +210,16 @@ func (t *translator) tool(s *stepUpdate) {
 		// code 0." at least). agy sometimes reports a refused one as DONE with
 		// neither output nor error (7 of 50 runs on linux-arm64, none on
 		// macOS); the refusal is then only in the result's denied_actions.
-		isError = true
+		isError, refused = true, true
 		output = "the harness ended the step without running the command"
 	}
 	output = truncate(output, maxOutputBytes)
+	if refused {
+		t.refused = true
+		if c := shellCommandOf(input); name == shellTool && c != "" {
+			t.failedCmd = append(t.failedCmd, c)
+		}
+	}
 	if name == shellTool {
 		t.emit(domain.EventCommandOutput, runner.CommandOutput{ToolCallID: id, Output: output, IsError: isError})
 	} else {
@@ -232,6 +248,7 @@ func (t *translator) result(r *resultEvent) *turnResult {
 	// message of the turn, those before a tool call included.
 	res := &turnResult{status: r.Status, text: cmp.Or(t.answer, strings.TrimSpace(r.Response)), err: r.Error}
 	t.answer = ""
+	res.refused, res.refusedCommands, t.refused, t.failedCmd = t.refused, t.failedCmd, false, nil
 	for _, d := range r.DeniedActions {
 		res.denied = append(res.denied, fmt.Sprintf("%s (%s)", d.Action, d.DisplayName))
 	}
@@ -244,4 +261,13 @@ func truncate(s string, limit int) string {
 		return s
 	}
 	return s[:limit] + fmt.Sprintf("\n[truncated %d bytes]", len(s)-limit)
+}
+
+// shellCommandOf is the command line in the arguments of a shell tool call.
+func shellCommandOf(input json.RawMessage) string {
+	var in struct {
+		CommandLine string `json:"CommandLine"`
+	}
+	_ = json.Unmarshal(input, &in)
+	return in.CommandLine
 }

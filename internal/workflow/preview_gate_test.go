@@ -216,7 +216,7 @@ func multiPreviewSnapshot(t *testing.T) snapshot.Snapshot {
 	return s
 }
 
-// D181: a run that changed only a member repository deploys nothing as a
+// D182: a run that changed only a member repository deploys nothing as a
 // preview, since the stage's driver deploys the primary and the member's
 // commit is not the primary's.
 func TestInterpretPreviewGateSkipsAMemberOnlyChange(t *testing.T) {
@@ -233,7 +233,7 @@ func TestInterpretPreviewGateSkipsAMemberOnlyChange(t *testing.T) {
 	}
 }
 
-// D181: when the primary changed too, the preview deploys the primary's
+// D182: when the primary changed too, the preview deploys the primary's
 // commit, never the member's.
 func TestInterpretPreviewGateDeploysThePrimaryCommitOfAMultiRepoRun(t *testing.T) {
 	f := newMultiFixture(t)

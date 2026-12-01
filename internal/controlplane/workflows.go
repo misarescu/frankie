@@ -349,7 +349,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 					r.ConfigRepo, r.ConfigBranch = p.FullName, p.BaseBranch
 				}
 				// The preview drivers (flux-preview) deploy the primary's image
-				// only, so a member's head cannot be previewed (D181).
+				// only, so a member's head cannot be previewed (D182).
 				r.NotDeployed = !a.Primary
 				out = append(out, r)
 			}

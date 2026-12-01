@@ -403,7 +403,7 @@ func memberFixture(t *testing.T) (*fixture, *fakeStatuses) {
 	return f, st
 }
 
-// D181: a change request in a repository the preview stage does not deploy
+// D182: a change request in a repository the preview stage does not deploy
 // starts no check, and its frankie/preview status is success saying so, once
 // per head.
 func TestPollDoesNotPreviewARepositoryTheStageDoesNotDeploy(t *testing.T) {
@@ -424,7 +424,7 @@ func TestPollDoesNotPreviewARepositoryTheStageDoesNotDeploy(t *testing.T) {
 	}
 }
 
-// D181: a check an earlier version started of such a repository ends.
+// D182: a check an earlier version started of such a repository ends.
 func TestPollEndsChecksOfARepositoryTheStageDoesNotDeploy(t *testing.T) {
 	f, _ := memberFixture(t)
 	c, err := f.st.UpsertPreviewCheck(t.Context(), store.NewPreviewCheck{Repo: "acme/mobile", Number: 2, ChangeRequestURL: "u", Title: "t",
@@ -441,7 +441,7 @@ func TestPollEndsChecksOfARepositoryTheStageDoesNotDeploy(t *testing.T) {
 	}
 }
 
-// D181: a failing status call is reported and tried again at the next poll.
+// D182: a failing status call is reported and tried again at the next poll.
 func TestPollRetriesAFailedNotPreviewedStatus(t *testing.T) {
 	f, st := memberFixture(t)
 	st.err = errors.New("boom")

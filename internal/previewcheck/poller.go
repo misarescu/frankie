@@ -67,7 +67,7 @@ type Repo struct {
 	// NotDeployed is set when the project's preview stage does not deploy this
 	// repository: its driver deploys the primary only today, so a member's head
 	// would run the primary's image at a commit that is not the primary's
-	// (D181). Its change requests are not previewed.
+	// (D182). Its change requests are not previewed.
 	NotDeployed bool
 }
 
@@ -238,7 +238,7 @@ func (p *Poller) pollRepo(ctx context.Context, r Repo) error {
 // markNotPreviewed gives each open change request of a repository the preview
 // stage does not deploy a successful frankie/preview status that says so, so
 // branch protection requiring the check still passes, and ends any check an
-// earlier version started (D181). The status carries no verdict on the change.
+// earlier version started (D182). The status carries no verdict on the change.
 func (p *Poller) markNotPreviewed(ctx context.Context, r Repo, configRepo string, open []domain.OpenChangeRequest) error {
 	errs := []error{p.cancelAll(ctx, r.Name)}
 	if p.Statuses == nil {

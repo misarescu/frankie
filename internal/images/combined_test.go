@@ -104,6 +104,7 @@ func TestCombinedRecipe(t *testing.T) {
 	// Goodreads-Clone sorts before GoodreadsCloneMobile: "-" < "C".
 	run := flagValue(install.Command, "--run")
 	wantRun := "set -e\n" +
+		"export PATH=/home/agent/.local/share/mise/shims:$PATH\n" +
 		"(cd m0-goodreads-clone && mise trust && mise install && sh ../.frankie/m0-goodreads-clone.sh)\n" +
 		"(cd m1-goodreadsclonemobile && mise trust && mise install)\n"
 	if run != wantRun {

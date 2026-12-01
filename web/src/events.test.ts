@@ -76,6 +76,7 @@ test("M6: image builds and their logs read as such", () => {
   expect(summary(ev("image_build", { image: "dependencies", status: "built", seconds: 61.4 }))).toBe("built the dependency image in 61s");
   expect(summary(ev("image_build", { image: "toolchain", status: "failed", seconds: 39, error: "nodejs.org refused" })))
     .toBe("the toolchain image build failed in 39s: nodejs.org refused");
+  expect(summary(ev("image_build", { image: "combined", tag: "cb-1", status: "building" }))).toBe("building the combined toolchain image cb-1");
   expect(summary(ev("build_log", { output: "mise install node@22\n" }))).toBe("mise install node@22\n");
 });
 

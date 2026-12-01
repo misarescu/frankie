@@ -257,3 +257,19 @@ func TestCollectWaitsForBuilds(t *testing.T) {
 		t.Fatalf("never collected before, yet not collected: %v, %v", err, host.restarts)
 	}
 }
+
+// M15 (D164): combined images are built into the registry too, so a
+// collection keeps each set's newest and deletes its older ones.
+func TestCollectManagesCombinedImages(t *testing.T) {
+	c, cat, rec, _ := newCollector()
+	repo := CombinedRepository([]string{"o/a", "o/b"})
+	rec.records = []Record{{repo, "cb-old", dg(1), daysAgo(9)}, {repo, "cb-new", dg(2), daysAgo(1)}}
+	cat.push(repo, "cb-old", dg(1))
+	cat.push(repo, "cb-new", dg(2))
+	if _, err := c.Collect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{repo + "@" + dg(1)}; !slices.Equal(cat.deleted, want) {
+		t.Errorf("deleted %v, want %v", cat.deleted, want)
+	}
+}

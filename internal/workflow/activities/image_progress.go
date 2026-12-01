@@ -62,8 +62,11 @@ func (p stepProgress) record(typ domain.EventType, payload any) {
 
 // imageKind names the image a registry repository holds.
 func imageKind(repository string) string {
-	if strings.HasPrefix(repository, "dependencies/") {
+	switch {
+	case strings.HasPrefix(repository, "dependencies/"):
 		return "dependencies"
+	case strings.HasPrefix(repository, "combined/"):
+		return "combined"
 	}
 	return "toolchain"
 }

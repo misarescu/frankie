@@ -87,6 +87,7 @@ type repositoryJSON struct {
 	ProjectID        *uuid.UUID                  `json:"project_id,omitempty"`
 	ProjectName      string                      `json:"project_name,omitempty"`
 	ProjectKeyPrefix string                      `json:"project_key_prefix,omitempty"`
+	ProjectPrimary   bool                        `json:"project_primary,omitempty"`
 	Capabilities     domain.ProviderCapabilities `json:"capabilities"`
 	Warnings         []string                    `json:"warnings,omitempty"`
 	// Webhook is the last result of registering this repository's webhook
@@ -115,6 +116,7 @@ func toRepositoryJSON(r store.RepositoryDetail, warnings []string) repositoryJSO
 		ProjectID:        r.ProjectID,
 		ProjectName:      r.ProjectName,
 		ProjectKeyPrefix: r.ProjectKeyPrefix,
+		ProjectPrimary:   r.ProjectPrimary,
 		Capabilities:     domain.CapabilitiesFor(r.ConnectionProvider),
 		Warnings:         warnings,
 		CreatedAt:        r.CreatedAt,
@@ -558,6 +560,7 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		BaseBranch:       baseBranch,
 		ProjectName:      strings.TrimSpace(req.ProjectName),
 		ProjectKeyPrefix: keyPrefix,
+		By:               actorName(r),
 	})
 	if errors.Is(err, store.ErrConflict) {
 		http.Error(w, "repository or project key prefix already exists", http.StatusConflict)
@@ -654,6 +657,8 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		http.Error(w, "repository not found", http.StatusNotFound)
+	case errors.Is(err, store.ErrPrimaryRepository):
+		http.Error(w, "the repository is the primary of a project that has others: unlink them first", http.StatusConflict)
 	case err != nil:
 		http.Error(w, "store error", http.StatusInternalServerError)
 	default:

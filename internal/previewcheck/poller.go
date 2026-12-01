@@ -48,11 +48,17 @@ type Starter interface {
 	CancelPreviewCheck(ctx context.Context, workflowID string) error
 }
 
-// Repo is a project's repository the poller looks at.
+// Repo is a project's repository the poller looks at: any repository linked to
+// the project, not only its primary one (D172).
 type Repo struct {
 	Name       string
 	BaseBranch string
 	Provider   domain.GitProviderKind
+	// ConfigRepo and ConfigBranch name where the project's .factory/config.yaml
+	// is read: the primary repository, whichever repository the change request
+	// is in. Empty means Name and BaseBranch.
+	ConfigRepo   string
+	ConfigBranch string
 }
 
 // Poller starts a preview check for each head of each open change request no
@@ -112,7 +118,11 @@ func (p *Poller) pollRepo(ctx context.Context, r Repo) error {
 	if !domain.CapabilitiesFor(r.Provider).PreviewChecks {
 		return nil
 	}
-	cfg, ok, err := snapshot.ResolvePreviewCheck(ctx, p.Files, r.Name, r.BaseBranch, p.Drivers)
+	configRepo, configBranch := r.Name, r.BaseBranch
+	if r.ConfigRepo != "" {
+		configRepo, configBranch = r.ConfigRepo, r.ConfigBranch
+	}
+	cfg, ok, err := snapshot.ResolvePreviewCheck(ctx, p.Files, configRepo, configBranch, p.Drivers)
 	switch {
 	case errors.Is(err, snapshot.ErrInvalid):
 		if msg := err.Error(); p.complained[r.Name] != msg {

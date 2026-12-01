@@ -173,6 +173,10 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/repositories", s.requireAuth(domain.RoleAdmin, s.createRepository))
 	mux.HandleFunc("PATCH /api/repositories/{id}", s.requireAuth(domain.RoleAdmin, s.updateRepository))
 	mux.HandleFunc("DELETE /api/repositories/{id}", s.requireAuth(domain.RoleAdmin, s.deleteRepository))
+	mux.HandleFunc("GET /api/projects/{project}/repositories", s.requireAuth(domain.RoleAdmin, s.listProjectRepositories))
+	mux.HandleFunc("POST /api/projects/{project}/repositories", s.requireAuth(domain.RoleAdmin, s.linkProjectRepository))
+	mux.HandleFunc("PUT /api/projects/{project}/repositories/order", s.requireAuth(domain.RoleAdmin, s.orderProjectRepositories))
+	mux.HandleFunc("DELETE /api/projects/{project}/repositories/{id}", s.requireAuth(domain.RoleAdmin, s.unlinkProjectRepository))
 
 	// Core reads (viewer+; selected preview-judge reads open only in PreviewMode, D146).
 	mux.HandleFunc("GET /api/runs", s.requireAuth(domain.RoleViewer, s.listRuns))

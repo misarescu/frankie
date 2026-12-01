@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -148,9 +149,9 @@ func TestRepositoryAndProjectLifecycle(t *testing.T) {
 		t.Fatalf("GetRepositoryByFullName = %+v, %v", found, err)
 	}
 
-	active, err := s.ListActiveProjectRepos(ctx)
+	active, err := s.ListPrimaryProjectRepos(ctx)
 	if err != nil || len(active) != 1 || active[0].Provider != domain.GitProviderBitbucket {
-		t.Fatalf("ListActiveProjectRepos = %+v, %v", active, err)
+		t.Fatalf("ListPrimaryProjectRepos = %+v, %v", active, err)
 	}
 
 	// Update base branch.
@@ -225,9 +226,9 @@ func TestSeedHelmReposOnce(t *testing.T) {
 		t.Fatalf("first SeedHelmReposOnce = %v, %v; want true, nil", seeded, err)
 	}
 
-	active, err := s.ListActiveProjectRepos(ctx)
+	active, err := s.ListPrimaryProjectRepos(ctx)
 	if err != nil || len(active) != 2 {
-		t.Fatalf("ListActiveProjectRepos = %d, %v; want 2", len(active), err)
+		t.Fatalf("ListPrimaryProjectRepos = %d, %v; want 2", len(active), err)
 	}
 
 	// Existing project kept its original UUID.
@@ -252,8 +253,86 @@ func TestSeedHelmReposOnce(t *testing.T) {
 	if err != nil || seeded2 {
 		t.Fatalf("second SeedHelmReposOnce = %v, %v; want false, nil", seeded2, err)
 	}
-	active2, err := s.ListActiveProjectRepos(ctx)
+	active2, err := s.ListPrimaryProjectRepos(ctx)
 	if err != nil || len(active2) != 1 {
 		t.Fatalf("after restart active repos = %d, %v; want 1 (deleted repo must stay deleted)", len(active2), err)
+	}
+}
+
+// D172: registering a repository under a project that has one makes it a
+// non-primary repository, last in the project's order. Intake reads the
+// primaries only; the preview checks read every linked repository. The primary
+// cannot be deleted while the project has others.
+func TestRepositoriesJoinAProject(t *testing.T) {
+	ctx := t.Context()
+	s := newTestStore(t)
+	conn, err := s.CreateGitConnection(ctx, NewGitConnection{
+		Name: "GitHub", Provider: domain.GitProviderGitHub, AuthType: domain.AuthTypeToken,
+		EncryptedCredential: []byte("enc"), CredentialHint: "ghp_...",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := s.CreateRepositoryWithProject(ctx, NewRepository{ConnectionID: conn.ID, FullName: "acme/app", ProjectKeyPrefix: "app"})
+	if err != nil || !app.ProjectPrimary {
+		t.Fatalf("first repository = %+v, %v; want the primary", app, err)
+	}
+	mobile, err := s.CreateRepositoryWithProject(ctx, NewRepository{ConnectionID: conn.ID, FullName: "acme/mobile", ProjectName: app.ProjectName, By: "ana"})
+	if err != nil {
+		t.Fatalf("registering a second repository under the project: %v", err)
+	}
+	if mobile.ProjectPrimary || mobile.ProjectID == nil || *mobile.ProjectID != *app.ProjectID {
+		t.Fatalf("second repository = %+v, want a non-primary of the same project", mobile)
+	}
+	other, err := s.CreateRepositoryWithProject(ctx, NewRepository{ConnectionID: conn.ID, FullName: "acme/other", ProjectKeyPrefix: "oth"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	primaries, err := s.ListPrimaryProjectRepos(ctx)
+	if err != nil || len(primaries) != 2 {
+		t.Fatalf("ListPrimaryProjectRepos = %+v, %v; want the two primaries", primaries, err)
+	}
+	for _, p := range primaries {
+		if !p.Primary || p.FullName == "acme/mobile" {
+			t.Errorf("primary list has %+v", p)
+		}
+	}
+	linked, err := s.ListLinkedProjectRepos(ctx)
+	if err != nil || len(linked) != 3 {
+		t.Fatalf("ListLinkedProjectRepos = %+v, %v; want all three", linked, err)
+	}
+	var names []string
+	for _, l := range linked {
+		if l.ProjectID == *app.ProjectID {
+			names = append(names, l.FullName)
+		}
+	}
+	if !slices.Equal(names, []string{"acme/app", "acme/mobile"}) {
+		t.Errorf("the project's linked repositories = %v, want primary first, then mobile", names)
+	}
+
+	listed, err := s.ListRepositories(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range listed {
+		if d.FullName == "acme/mobile" && (d.ProjectKeyPrefix != "app" || d.ProjectPrimary) {
+			t.Errorf("listed mobile = %+v, want the project app and not primary", d)
+		}
+	}
+	changes, _ := s.ListProjectSettingChanges(ctx, *app.ProjectID)
+	if len(changes) != 1 || changes[0].Setting != SettingRepositoryLinked || changes[0].NewValue != "acme/mobile" || changes[0].ChangedBy != "ana" {
+		t.Errorf("changes = %+v, want the link by ana", changes)
+	}
+
+	if err := s.DeleteRepository(ctx, app.ID); !errors.Is(err, ErrPrimaryRepository) {
+		t.Errorf("deleting the primary of a project with another repository = %v, want ErrPrimaryRepository", err)
+	}
+	if err := s.DeleteRepository(ctx, mobile.ID); err != nil {
+		t.Errorf("deleting a non-primary repository: %v", err)
+	}
+	if err := s.DeleteRepository(ctx, other.ID); err != nil {
+		t.Errorf("deleting a project's only repository: %v", err)
 	}
 }

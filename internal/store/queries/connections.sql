@@ -67,9 +67,53 @@ RETURNING *;
 DELETE FROM repositories WHERE id = $1;
 
 -- name: LinkProjectRepository :exec
-INSERT INTO project_repositories (project_id, repository_id, is_primary)
-VALUES ($1, $2, $3)
+INSERT INTO project_repositories (project_id, repository_id, is_primary, position)
+VALUES ($1, $2, $3, $4)
 ON CONFLICT (project_id, repository_id) DO NOTHING;
+
+-- The position after the project's last repository.
+-- name: NextProjectRepositoryPosition :one
+SELECT (COALESCE(max(position), -1) + 1)::integer FROM project_repositories WHERE project_id = $1;
+
+-- name: GetProjectRepositoryLink :one
+SELECT * FROM project_repositories WHERE project_id = $1 AND repository_id = $2;
+
+-- name: UnlinkProjectRepository :execrows
+DELETE FROM project_repositories WHERE project_id = $1 AND repository_id = $2;
+
+-- name: SetProjectRepositoryPosition :execrows
+UPDATE project_repositories SET position = $3 WHERE project_id = $1 AND repository_id = $2;
+
+-- A repository belongs to one project.
+-- name: GetProjectRepositoryLinkByRepository :one
+SELECT * FROM project_repositories WHERE repository_id = $1 LIMIT 1;
+
+-- The project that has a repository linked, however it is linked (case-insensitive).
+-- name: GetProjectForRepository :one
+SELECT p.*
+FROM project_repositories pr
+JOIN repositories r ON r.id = pr.repository_id
+JOIN projects p ON p.id = pr.project_id
+WHERE lower(r.full_name) = lower($1)
+LIMIT 1;
+
+-- A project's linked repositories in their declared order (D172).
+-- name: ListProjectRepositories :many
+SELECT
+  r.id AS repository_id,
+  r.connection_id,
+  r.full_name,
+  r.clone_url,
+  r.base_branch,
+  pr.is_primary,
+  pr.position,
+  c.provider AS connection_provider,
+  c.name AS connection_name
+FROM project_repositories pr
+JOIN repositories r ON r.id = pr.repository_id
+JOIN git_connections c ON c.id = r.connection_id
+WHERE pr.project_id = $1
+ORDER BY pr.position ASC, pr.is_primary DESC, r.full_name ASC;
 
 -- name: UnlinkRepository :exec
 DELETE FROM project_repositories WHERE repository_id = $1;
@@ -113,14 +157,17 @@ SELECT
   c.provider AS connection_provider,
   p.id AS project_id,
   p.name AS project_name,
-  p.key_prefix AS project_key_prefix
+  p.key_prefix AS project_key_prefix,
+  pr.is_primary AS project_primary
 FROM repositories r
 JOIN git_connections c ON c.id = r.connection_id
-LEFT JOIN project_repositories pr ON pr.repository_id = r.id AND pr.is_primary = true
+LEFT JOIN project_repositories pr ON pr.repository_id = r.id
 LEFT JOIN projects p ON p.id = pr.project_id
 ORDER BY r.full_name ASC;
 
--- name: ListActiveProjectRepositories :many
+-- Each project's primary repository: where its issues come from (intake, flag
+-- cleanup) and its .factory/ lives (D172).
+-- name: ListPrimaryProjectRepositories :many
 SELECT
   p.id AS project_id,
   p.name AS project_name,
@@ -137,6 +184,27 @@ JOIN repositories r ON r.id = pr.repository_id
 JOIN git_connections c ON c.id = r.connection_id
 WHERE pr.is_primary = true
 ORDER BY p.name ASC;
+
+-- Every repository linked to any project, in each project's order, with whether
+-- it is the primary (the preview checks poll them all, D172).
+-- name: ListLinkedProjectRepositories :many
+SELECT
+  p.id AS project_id,
+  p.name AS project_name,
+  p.key_prefix AS project_key_prefix,
+  r.id AS repository_id,
+  r.connection_id,
+  r.full_name,
+  r.clone_url,
+  r.base_branch,
+  pr.is_primary,
+  pr.position,
+  c.provider AS connection_provider
+FROM project_repositories pr
+JOIN projects p ON p.id = pr.project_id
+JOIN repositories r ON r.id = pr.repository_id
+JOIN git_connections c ON c.id = r.connection_id
+ORDER BY p.name ASC, pr.position ASC, pr.is_primary DESC, r.full_name ASC;
 
 -- name: HasBootstrapMarker :one
 SELECT EXISTS (SELECT 1 FROM bootstrap_markers WHERE key = $1);

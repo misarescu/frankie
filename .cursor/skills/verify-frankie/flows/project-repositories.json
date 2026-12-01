@@ -1,0 +1,39 @@
+{
+  "name": "project-repositories",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "steps": [
+    {"goto": "/settings/connections", "note": "register two repositories into the demo project"},
+    {"click": {"role": "button", "name": "Add repository"}},
+    {"fill": {"label": "Repository path"}, "value": "acme/mobile-${SUFFIX}"},
+    {"select": {"css": "#repo-project"}, "value": "Add to verify/demo (vfy)"},
+    {"expectAbsent": {"label": "Key prefix"}, "note": "an existing project needs no key prefix"},
+    {"click": {"role": "button", "name": "Add repository", "within": {"role": "dialog", "name": "Add repository"}}},
+    {"waitFor": {"text": "acme/mobile-${SUFFIX}"}},
+    {"click": {"role": "button", "name": "Add repository"}},
+    {"fill": {"label": "Repository path"}, "value": "acme/web-${SUFFIX}"},
+    {"select": {"css": "#repo-project"}, "value": "Add to verify/demo (vfy)"},
+    {"click": {"role": "button", "name": "Add repository", "within": {"role": "dialog", "name": "Add repository"}}},
+    {"waitFor": {"text": "acme/web-${SUFFIX}"}},
+
+    {"goto": "/projects/vfy/settings", "note": "the project's settings list them in order"},
+    {"waitFor": {"role": "heading", "name": "Repositories"}},
+    {"expectPresent": {"role": "list", "name": "Repositories in merge order"}},
+    {"expectPresent": {"role": "listitem", "within": {"role": "list", "name": "Repositories in merge order"}}, "hasText": "acme/mobile-${SUFFIX}"},
+    {"expectAbsent": {"role": "button", "name": "Unlink verify/demo"}, "note": "the primary has no unlink"},
+    {"screenshot": "listed"},
+
+    {"click": {"role": "button", "name": "Move acme/web-${SUFFIX} up"}},
+    {"waitFor": {"role": "button", "name": "Move acme/mobile-${SUFFIX} down"}, "note": "mobile is last now"},
+    {"expectPresent": {"role": "button", "name": "Move acme/mobile-${SUFFIX} down"}, "enabled": false},
+    {"expectPresent": {"text": "Repository order changed from"}, "note": "recorded in the history"},
+    {"screenshot": "reordered"},
+
+    {"click": {"role": "button", "name": "Unlink acme/web-${SUFFIX}"}},
+    {"expectAbsent": {"role": "button", "name": "Move acme/web-${SUFFIX} up"}},
+    {"select": {"label": "Link a registered repository"}, "value": "acme/web-${SUFFIX} (main)"},
+    {"click": {"role": "button", "name": "Link", "exact": true}},
+    {"waitFor": {"role": "button", "name": "Unlink acme/web-${SUFFIX}"}},
+    {"screenshot": "relinked"}
+  ]
+}

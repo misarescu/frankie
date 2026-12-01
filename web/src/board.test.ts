@@ -12,7 +12,7 @@ const issue = (key: string, over: Partial<IssueSummary> = {}): IssueSummary => (
   depends_on: [], labels: [], cost_usd: 0, total_cost_usd: 0, ...over,
 });
 
-const project: Project = { id: "p", name: "acme/shop", key_prefix: "gc" };
+const project: Project = { id: "p", name: "acme/shop", key_prefix: "gc", repositories: [] };
 
 const issues = [
   issue("gc-1", { type: "epic" }),

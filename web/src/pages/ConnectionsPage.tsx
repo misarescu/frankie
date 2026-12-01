@@ -8,7 +8,7 @@ import {
   useCreateConnection, useCreateRepository, useDeleteConnection, useDeleteRepository,
   useRegisterWebhooks, useRotateWebhookSecret, useTestConnection, useUpdateConnection, useUpdateRepository,
 } from "@/api/mutations";
-import { connectionRemoteReposQuery, connectionsQuery, meQuery, repositoriesQuery } from "@/api/queries";
+import { connectionRemoteReposQuery, connectionsQuery, meQuery, projectsQuery, repositoriesQuery } from "@/api/queries";
 import { isAdmin } from "@/auth";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -39,6 +39,7 @@ export function ConnectionsPage() {
   const admin = isAdmin(me.data?.role);
   const connections = useQuery({ ...connectionsQuery(), enabled: admin });
   const repositories = useQuery({ ...repositoriesQuery(), enabled: admin });
+  const projects = useQuery({ ...projectsQuery(), enabled: admin });
 
   const createConn = useCreateConnection();
   const updateConn = useUpdateConnection();
@@ -75,6 +76,8 @@ export function ConnectionsPage() {
   const [repoFullName, setRepoFullName] = useState("");
   const [repoBaseBranch, setRepoBaseBranch] = useState("main");
   const [repoKeyPrefix, setRepoKeyPrefix] = useState("");
+  // The project a new repository joins (its name); empty makes a project of its own (D172).
+  const [repoProject, setRepoProject] = useState("");
   const [repoCloneURL, setRepoCloneURL] = useState("");
   const [browseEnabled, setBrowseEnabled] = useState(false);
   const [lastWarnings, setLastWarnings] = useState<string[]>([]);
@@ -212,6 +215,7 @@ export function ConnectionsPage() {
     setRepoFullName("");
     setRepoBaseBranch("main");
     setRepoKeyPrefix("");
+    setRepoProject("");
     setRepoCloneURL("");
     setBrowseEnabled(false);
     setLastWarnings([]);
@@ -260,13 +264,16 @@ export function ConnectionsPage() {
         full_name: repoFullName.trim(),
         clone_url: repoCloneURL.trim() || undefined,
         base_branch: repoBaseBranch.trim() || "main",
-        key_prefix: repoKeyPrefix.trim().toLowerCase(),
+        project_name: repoProject || undefined,
+        key_prefix: repoProject ? "" : repoKeyPrefix.trim().toLowerCase(),
       },
       {
         onSuccess: (r) => {
           setRepoDialog(false);
           setLastWarnings(r.warnings ?? []);
-          toast(`Added repository ${r.full_name} (${r.project_key_prefix}).`);
+          toast(r.project_primary
+            ? `Added repository ${r.full_name} (${r.project_key_prefix}).`
+            : `Added repository ${r.full_name} to project ${r.project_key_prefix}.`);
         },
       },
     );
@@ -668,7 +675,7 @@ export function ConnectionsPage() {
             <DialogDescription>
               {editingRepo
                 ? "Update the repository's base branch or connection."
-                : "Register a repository under a git connection. Frankie creates a project for it and validates .factory/config.yaml against the provider."}
+                : "Register a repository under a git connection. Frankie creates a project for it, or adds it to a project that has a repository already, and validates .factory/config.yaml against the provider."}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={submitRepo} className="space-y-3">
@@ -748,16 +755,27 @@ export function ConnectionsPage() {
                       placeholder="owner/repo or group/subgroup/repo"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium" htmlFor="repo-prefix">Key prefix</label>
-                    <Input
-                      id="repo-prefix"
-                      required
-                      value={repoKeyPrefix}
-                      onChange={(e) => setRepoKeyPrefix(e.target.value.toLowerCase())}
-                      placeholder="e.g. frk"
-                    />
-                  </div>
+                  {!repoProject && (
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium" htmlFor="repo-prefix">Key prefix</label>
+                      <Input
+                        id="repo-prefix"
+                        required
+                        value={repoKeyPrefix}
+                        onChange={(e) => setRepoKeyPrefix(e.target.value.toLowerCase())}
+                        placeholder="e.g. frk"
+                      />
+                    </div>
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium" htmlFor="repo-project">Project</label>
+                  <select id="repo-project" className={selectClass} value={repoProject} onChange={(e) => setRepoProject(e.target.value)}>
+                    <option value="">A new project, with this repository as its primary</option>
+                    {(projects.data ?? []).map((p) => (
+                      <option key={p.id} value={p.name}>Add to {p.name} ({p.key_prefix})</option>
+                    ))}
+                  </select>
                 </div>
               </>
             )}

@@ -540,12 +540,14 @@ CREATE TABLE repositories (
 
 CREATE INDEX repositories_connection_id_idx ON repositories (connection_id);
 
--- Projects linked to their repositories (M11); schema supports many-to-many
--- with one primary repository per project.
+-- Projects linked to their repositories (M11, M15): one primary repository
+-- per project (its issues, its .factory/), and any number of others. position
+-- is the declared merge order (D172, D165): the primary is not necessarily first.
 CREATE TABLE project_repositories (
   project_id    uuid        NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
   repository_id uuid        NOT NULL REFERENCES repositories (id) ON DELETE RESTRICT,
   is_primary    boolean     NOT NULL DEFAULT true,
+  position      integer     NOT NULL DEFAULT 0,
   created_at    timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (project_id, repository_id)
 );

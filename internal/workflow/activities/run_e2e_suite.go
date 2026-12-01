@@ -57,7 +57,7 @@ func (v SuiteVerifier) Verify(ctx context.Context, req VerifyRequest) (Verificat
 	if err != nil || stage.Hostname() == "" {
 		return Verification{}, temporal.NewNonRetryableApplicationError("stage "+req.Stage+" has no url", "config", err)
 	}
-	project, err := a.Store.GetProjectByName(ctx, req.Repo)
+	project, err := a.Store.ProjectForRepo(ctx, req.Repo)
 	if err != nil {
 		return Verification{}, err
 	}

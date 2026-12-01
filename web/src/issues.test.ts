@@ -195,7 +195,7 @@ test("keyPrefix and findProject", () => {
   expect(keyPrefix("gc-83")).toBe("gc");
   expect(keyPrefix("frk-dummy-2")).toBe("frk-dummy");
   expect(keyPrefix("nokey")).toBe("");
-  const projects = [{ id: "1", name: "misarescu/Goodreads-Clone", key_prefix: "gc" }, { id: "2", name: "frankie", key_prefix: "frk" }];
+  const projects = [{ id: "1", name: "misarescu/Goodreads-Clone", key_prefix: "gc", repositories: [] }, { id: "2", name: "frankie", key_prefix: "frk", repositories: [] }];
   expect(findProject(projects, "frk")?.name).toBe("frankie");
   expect(findProject(projects, "nope")).toBeUndefined();
 });

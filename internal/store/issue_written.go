@@ -25,6 +25,9 @@ type WrittenIssue struct {
 	// SourceUpdatedAt is the source issue's updated_at, kept as the precondition
 	// of an in-page edit (D153); zero when unknown.
 	SourceUpdatedAt time.Time
+	// Origin is the agent request the issue was written for (D177), recorded in
+	// the same transaction, so a request is never answered by two issues.
+	Origin *AgentOrigin
 	// Plan names the item of an epic's plan this issue is, when the planner's
 	// breakdown wrote it (D178); recorded with the issue in one transaction.
 	Plan *PlanTag
@@ -91,6 +94,9 @@ func (s *Store) RecordWrittenIssue(ctx context.Context, in WrittenIssue) (is dom
 			if in.Plan != nil {
 				return tagPlanItem(ctx, q, in.Plan, is)
 			}
+			if in.Origin != nil { // a sync read the issue first; the request still owns it
+				return addAgentIssue(ctx, q, *in.Origin, is.ID)
+			}
 			return nil
 		} else if err = mapErr("get issue by source ref", err); !errors.Is(err, ErrNotFound) {
 			return err
@@ -121,6 +127,9 @@ func (s *Store) RecordWrittenIssue(ctx context.Context, in WrittenIssue) (is dom
 		is, created = issueFromRow(row), true
 		if in.Plan != nil {
 			return tagPlanItem(ctx, q, in.Plan, is)
+		}
+		if in.Origin != nil {
+			return addAgentIssue(ctx, q, *in.Origin, is.ID)
 		}
 		return nil
 	})

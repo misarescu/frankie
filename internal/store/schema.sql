@@ -261,6 +261,20 @@ CREATE TABLE questions (
 
 CREATE INDEX questions_status_idx ON questions (status, created_at);
 
+-- An issue an agent opened with the open-issue tool (D177), and the request
+-- that made it: (step_run_id, request_id) is the idempotency key, so an event
+-- the session activity handles twice returns the issue it wrote the first time,
+-- and the issue page links back to the run and step that proposed it.
+-- request_id is the runner's.
+CREATE TABLE agent_issues (
+  step_run_id uuid        NOT NULL REFERENCES step_runs (id),
+  request_id  text        NOT NULL,
+  run_id      uuid        NOT NULL REFERENCES runs (id),
+  issue_id    uuid        NOT NULL UNIQUE REFERENCES issues (id),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (step_run_id, request_id)
+);
+
 -- The digest each toolchain image was built as (open question 15, D45). Pods
 -- run toolchain images by this digest only: the registry is writable by build
 -- pods, so a tag there proves nothing.

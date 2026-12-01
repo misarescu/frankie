@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  ActivityIcon, AlertTriangleIcon, BotIcon, ChevronRightIcon, CircleCheckIcon, CircleHelpIcon, CoinsIcon, FileDiffIcon, HammerIcon, MessageSquareIcon,
+  ActivityIcon, AlertTriangleIcon, BotIcon, ChevronRightIcon, CircleCheckIcon, CircleHelpIcon, CoinsIcon, FileDiffIcon, FilePlusIcon, HammerIcon, MessageSquareIcon,
   ScrollTextIcon, SearchCheckIcon, ShieldCheckIcon, TerminalIcon, UserIcon, WrenchIcon,
 } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { questionsQuery } from "@/api/queries";
 import { QuestionAnswer } from "@/components/app/decisions";
+import { IssueLink } from "@/components/app/IssueLink";
 import { StatusBadge } from "@/components/app/StatusBadge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { label, summary, type RunEvent } from "@/events";
@@ -187,6 +188,19 @@ function EventRow({ e }: { e: RunEvent }) {
         <div className="px-4 py-3">
           <Head e={e} icon={<SearchCheckIcon className={ic} />} />
           <p className="mt-1 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>
+        </div>
+      );
+    case "open_issue":
+      return <Line e={e} icon={<FilePlusIcon className={ic} />} text={text} />;
+    case "issue_opened":
+      return (
+        <div role={e.payload.error ? "alert" : undefined} className={cn("px-4 py-3", Boolean(e.payload.error) && "bg-bad-soft")}>
+          <Head e={e} icon={<FilePlusIcon className={ic} />} className={e.payload.error ? "text-bad" : undefined} />
+          <p className="mt-1 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {e.payload.key
+              ? <>Opened <IssueLink issueKey={str(e.payload.key)} title={str(e.payload.title)} />, a draft labelled agent-proposed</>
+              : text}
+          </p>
         </div>
       );
     case "image_build":

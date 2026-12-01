@@ -29,6 +29,10 @@ type Role struct {
 	// DefaultBudgetUSD caps a step of the role that sets no budget of its
 	// own; zero means the platform's (D169).
 	DefaultBudgetUSD float64 `json:"defaultBudgetUSD,omitempty"`
+	// OpenIssue offers a step of the role the open-issue tool: the agent may
+	// open a follow-up issue, written at once as a draft labelled
+	// agent-proposed (D177). Off by default.
+	OpenIssue bool `json:"openIssue,omitempty"`
 	// OutputContract names the structured result the role returns, if any.
 	OutputContract string `json:"outputContract,omitempty"`
 }
@@ -58,6 +62,7 @@ type roleFile struct {
 	DefaultModel     string          `json:"default_model,omitempty"`
 	DefaultHarness   string          `json:"default_harness,omitempty"`
 	DefaultBudgetUSD float64         `json:"default_budget_usd,omitempty"`
+	OpenIssue        bool            `json:"open_issue,omitempty"`
 	OutputContract   *outputContract `json:"output_contract,omitempty"`
 }
 
@@ -103,7 +108,7 @@ func ParseRole(raw []byte, readFile func(name string) ([]byte, error)) (Role, er
 		return Role{}, fmt.Errorf("role: %w", err)
 	}
 	r := Role{Name: f.Name, Version: f.Version, AllowedTools: f.AllowedTools, DefaultModel: f.DefaultModel,
-		DefaultHarness: f.DefaultHarness, DefaultBudgetUSD: f.DefaultBudgetUSD}
+		DefaultHarness: f.DefaultHarness, DefaultBudgetUSD: f.DefaultBudgetUSD, OpenIssue: f.OpenIssue}
 	var errs []error
 	errf := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 
@@ -177,6 +182,9 @@ func ParseRole(raw []byte, readFile func(name string) ([]byte, error)) (Role, er
 			errf("output_contract.schema: unknown contract %q (known: %s)", f.OutputContract.Schema, strings.Join(outputContracts, ", "))
 		}
 		r.OutputContract = f.OutputContract.Schema
+	}
+	if f.OpenIssue && r.OutputContract == ContractRefinedSpec {
+		errf("open_issue: the refiner's step is read-only and its result is the spec; a role returning a refined spec cannot open issues")
 	}
 	if err := errors.Join(errs...); err != nil {
 		return Role{}, fmt.Errorf("role %q: %w", f.Name, err)

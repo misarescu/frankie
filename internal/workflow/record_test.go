@@ -411,6 +411,10 @@ func TestRecordInterpretHistories(t *testing.T) {
 		// adopted, its checks pass, the protected change is approved and the
 		// queue merges it; no agent runs.
 		{"interpret_config_change.json", configChangeSnapshot(t), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
+		// open-issue version (D177): the coder's role offers the open-issue tool,
+		// so the session is started with it; the control plane writes what the
+		// agent opens, so the workflow only records the version.
+		{"interpret_open_issue.json", loopSnapshot(t, loopDefinition), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
 	}
 	// setup adjusts the stub Activities of the scenarios that need more.
 	setup := map[string]func(*stubActivities){

@@ -153,6 +153,15 @@ type changeRequestJSON struct {
 	Status  string `json:"status"`
 }
 
+// proposedByJSON is where an agent-proposed issue came from (D177): the run and
+// step that opened it, and the issue the run works on.
+type proposedByJSON struct {
+	RunID     string `json:"run_id"`
+	StepRunID string `json:"step_run_id"`
+	StepID    string `json:"step_id"`
+	IssueKey  string `json:"issue_key,omitempty"`
+}
+
 // issueDetailJSON is the issue page (D59).
 type issueDetailJSON struct {
 	Key                string     `json:"key"`
@@ -182,6 +191,9 @@ type issueDetailJSON struct {
 	// SourceUpdatedAt is the provider issue's updated_at the spec was read at;
 	// an edit of a draft carries it back as base_updated_at (D153).
 	SourceUpdatedAt *time.Time `json:"source_updated_at,omitempty"`
+	// ProposedBy is the run and step of the agent that opened the issue with
+	// the open-issue tool, when one did (D177).
+	ProposedBy *proposedByJSON `json:"proposed_by,omitempty"`
 	// SpecEdit says whether and how the spec can be edited now; SpecEdits lists
 	// the edits made in the page, oldest first (D153).
 	SpecEdit  specEditJSON      `json:"spec_edit"`
@@ -253,6 +265,11 @@ func (s *Server) issueDetail(ctx context.Context, is domain.Issue) (issueDetailJ
 	}
 	out.Project = p.Name
 	out.SourceUpdatedAt = is.SourceUpdatedAt
+	if o, ok, err := s.Store.GetAgentIssueOrigin(ctx, is.ID); err != nil {
+		return out, err
+	} else if ok {
+		out.ProposedBy = &proposedByJSON{RunID: o.RunID.String(), StepRunID: o.StepRunID.String(), StepID: o.StepID, IssueKey: o.SourceIssueKey}
+	}
 	active, err := s.Store.CountActiveRuns(ctx, is.ID)
 	if err != nil {
 		return out, err

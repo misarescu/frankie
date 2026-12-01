@@ -38,6 +38,16 @@ export type IssueSummary = {
   start_requested_at?: string;
 };
 
+// The label of an issue an agent opened with the open-issue tool (D177).
+export const AGENT_PROPOSED_LABEL = "agent-proposed";
+
+// isAgentProposed tells an issue an agent opened from the rest.
+export const isAgentProposed = (labels: readonly string[]): boolean => labels.some((l) => l.toLowerCase() === AGENT_PROPOSED_LABEL);
+
+// The run and step of the agent that opened an issue (D177), and the issue the
+// run works on.
+export type ProposedBy = { run_id: string; step_run_id: string; step_id: string; issue_key?: string };
+
 export type IssueRef = { key: string; type: string; title: string; status: string };
 
 export type RefinedSpec = { spec: string; acceptance_criteria: string[]; file_hints?: string[]; summary?: string; edited_by?: string };
@@ -58,6 +68,8 @@ export type IssueDetail = {
   source_ref?: string;
   // The feature flag the issue's change ships behind (D159).
   flag?: string;
+  // Set on an issue an agent opened with the open-issue tool (D177).
+  proposed_by?: ProposedBy;
   created_by: string;
   created_at: string;
   updated_at: string;

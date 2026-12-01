@@ -181,21 +181,28 @@ const (
 	// The agent asked a person (ask-human tool) and waits for Answer.
 	// payload: {"question_id": string, "question": string}
 	EventType_EVENT_TYPE_QUESTION EventType = 9
+	// The agent asked to open a follow-up issue (open-issue tool) and waits for
+	// IssueOpened.
+	// payload: {"request_id": string, "type": "task"|"bug"|"story", "title": string,
+	//
+	//	"body": string}
+	EventType_EVENT_TYPE_OPEN_ISSUE EventType = 10
 )
 
 // Enum value maps for EventType.
 var (
 	EventType_name = map[int32]string{
-		0: "EVENT_TYPE_UNSPECIFIED",
-		1: "EVENT_TYPE_ASSISTANT_MESSAGE",
-		2: "EVENT_TYPE_TOOL_CALL",
-		3: "EVENT_TYPE_TOOL_RESULT",
-		4: "EVENT_TYPE_FILE_DIFF",
-		5: "EVENT_TYPE_COMMAND_OUTPUT",
-		6: "EVENT_TYPE_TOKEN_USAGE",
-		7: "EVENT_TYPE_ERROR",
-		8: "EVENT_TYPE_DONE",
-		9: "EVENT_TYPE_QUESTION",
+		0:  "EVENT_TYPE_UNSPECIFIED",
+		1:  "EVENT_TYPE_ASSISTANT_MESSAGE",
+		2:  "EVENT_TYPE_TOOL_CALL",
+		3:  "EVENT_TYPE_TOOL_RESULT",
+		4:  "EVENT_TYPE_FILE_DIFF",
+		5:  "EVENT_TYPE_COMMAND_OUTPUT",
+		6:  "EVENT_TYPE_TOKEN_USAGE",
+		7:  "EVENT_TYPE_ERROR",
+		8:  "EVENT_TYPE_DONE",
+		9:  "EVENT_TYPE_QUESTION",
+		10: "EVENT_TYPE_OPEN_ISSUE",
 	}
 	EventType_value = map[string]int32{
 		"EVENT_TYPE_UNSPECIFIED":       0,
@@ -208,6 +215,7 @@ var (
 		"EVENT_TYPE_ERROR":             7,
 		"EVENT_TYPE_DONE":              8,
 		"EVENT_TYPE_QUESTION":          9,
+		"EVENT_TYPE_OPEN_ISSUE":        10,
 	}
 )
 
@@ -341,7 +349,12 @@ type StartRequest struct {
 	// parent of the runner's workdir, /workspace in a pod) and the harness works
 	// in root, which is not itself a git repository. Every entry needs a dir.
 	// Unset: workspace applies as before.
-	Workspaces    []*Workspace `protobuf:"bytes,13,rep,name=workspaces,proto3" json:"workspaces,omitempty"`
+	Workspaces []*Workspace `protobuf:"bytes,13,rep,name=workspaces,proto3" json:"workspaces,omitempty"`
+	// Offer the agent the open-issue tool (D177): a tool of the same MCP server
+	// whose open_issue call emits EVENT_TYPE_OPEN_ISSUE and waits for
+	// IssueOpened, which carries the new issue's key and URL. The runner holds no
+	// credential for the issue's host: the control plane writes the issue.
+	OpenIssue     bool `protobuf:"varint,14,opt,name=open_issue,json=openIssue,proto3" json:"open_issue,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -465,6 +478,13 @@ func (x *StartRequest) GetWorkspaces() []*Workspace {
 		return x.Workspaces
 	}
 	return nil
+}
+
+func (x *StartRequest) GetOpenIssue() bool {
+	if x != nil {
+		return x.OpenIssue
+	}
+	return false
 }
 
 // Workspace is the step's git checkout (FR-SB-6). Start clones base_ref through
@@ -896,6 +916,114 @@ func (*AnswerResponse) Descriptor() ([]byte, []int) {
 	return file_frankie_runner_v1_runner_proto_rawDescGZIP(), []int{9}
 }
 
+type IssueOpenedRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The request_id of an EVENT_TYPE_OPEN_ISSUE.
+	RequestId string `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	// The new issue's key and URL, when it was written.
+	Key string `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
+	Url string `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	// Why no issue was written; the agent's tool call returns it as an error.
+	// Exactly one of key and error is set.
+	Error         string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IssueOpenedRequest) Reset() {
+	*x = IssueOpenedRequest{}
+	mi := &file_frankie_runner_v1_runner_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IssueOpenedRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IssueOpenedRequest) ProtoMessage() {}
+
+func (x *IssueOpenedRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_frankie_runner_v1_runner_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IssueOpenedRequest.ProtoReflect.Descriptor instead.
+func (*IssueOpenedRequest) Descriptor() ([]byte, []int) {
+	return file_frankie_runner_v1_runner_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *IssueOpenedRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *IssueOpenedRequest) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *IssueOpenedRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *IssueOpenedRequest) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+type IssueOpenedResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IssueOpenedResponse) Reset() {
+	*x = IssueOpenedResponse{}
+	mi := &file_frankie_runner_v1_runner_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IssueOpenedResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IssueOpenedResponse) ProtoMessage() {}
+
+func (x *IssueOpenedResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_frankie_runner_v1_runner_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IssueOpenedResponse.ProtoReflect.Descriptor instead.
+func (*IssueOpenedResponse) Descriptor() ([]byte, []int) {
+	return file_frankie_runner_v1_runner_proto_rawDescGZIP(), []int{11}
+}
+
 type AbortRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Reason        string                 `protobuf:"bytes,1,opt,name=reason,proto3" json:"reason,omitempty"`
@@ -905,7 +1033,7 @@ type AbortRequest struct {
 
 func (x *AbortRequest) Reset() {
 	*x = AbortRequest{}
-	mi := &file_frankie_runner_v1_runner_proto_msgTypes[10]
+	mi := &file_frankie_runner_v1_runner_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -917,7 +1045,7 @@ func (x *AbortRequest) String() string {
 func (*AbortRequest) ProtoMessage() {}
 
 func (x *AbortRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_runner_v1_runner_proto_msgTypes[10]
+	mi := &file_frankie_runner_v1_runner_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -930,7 +1058,7 @@ func (x *AbortRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AbortRequest.ProtoReflect.Descriptor instead.
 func (*AbortRequest) Descriptor() ([]byte, []int) {
-	return file_frankie_runner_v1_runner_proto_rawDescGZIP(), []int{10}
+	return file_frankie_runner_v1_runner_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *AbortRequest) GetReason() string {
@@ -948,7 +1076,7 @@ type AbortResponse struct {
 
 func (x *AbortResponse) Reset() {
 	*x = AbortResponse{}
-	mi := &file_frankie_runner_v1_runner_proto_msgTypes[11]
+	mi := &file_frankie_runner_v1_runner_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -960,7 +1088,7 @@ func (x *AbortResponse) String() string {
 func (*AbortResponse) ProtoMessage() {}
 
 func (x *AbortResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_runner_v1_runner_proto_msgTypes[11]
+	mi := &file_frankie_runner_v1_runner_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -973,7 +1101,7 @@ func (x *AbortResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AbortResponse.ProtoReflect.Descriptor instead.
 func (*AbortResponse) Descriptor() ([]byte, []int) {
-	return file_frankie_runner_v1_runner_proto_rawDescGZIP(), []int{11}
+	return file_frankie_runner_v1_runner_proto_rawDescGZIP(), []int{13}
 }
 
 type EventsRequest struct {
@@ -986,7 +1114,7 @@ type EventsRequest struct {
 
 func (x *EventsRequest) Reset() {
 	*x = EventsRequest{}
-	mi := &file_frankie_runner_v1_runner_proto_msgTypes[12]
+	mi := &file_frankie_runner_v1_runner_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -998,7 +1126,7 @@ func (x *EventsRequest) String() string {
 func (*EventsRequest) ProtoMessage() {}
 
 func (x *EventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_runner_v1_runner_proto_msgTypes[12]
+	mi := &file_frankie_runner_v1_runner_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1011,7 +1139,7 @@ func (x *EventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventsRequest.ProtoReflect.Descriptor instead.
 func (*EventsRequest) Descriptor() ([]byte, []int) {
-	return file_frankie_runner_v1_runner_proto_rawDescGZIP(), []int{12}
+	return file_frankie_runner_v1_runner_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *EventsRequest) GetAfterSeq() int64 {
@@ -1030,7 +1158,7 @@ type EventsResponse struct {
 
 func (x *EventsResponse) Reset() {
 	*x = EventsResponse{}
-	mi := &file_frankie_runner_v1_runner_proto_msgTypes[13]
+	mi := &file_frankie_runner_v1_runner_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1042,7 +1170,7 @@ func (x *EventsResponse) String() string {
 func (*EventsResponse) ProtoMessage() {}
 
 func (x *EventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_runner_v1_runner_proto_msgTypes[13]
+	mi := &file_frankie_runner_v1_runner_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1055,7 +1183,7 @@ func (x *EventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventsResponse.ProtoReflect.Descriptor instead.
 func (*EventsResponse) Descriptor() ([]byte, []int) {
-	return file_frankie_runner_v1_runner_proto_rawDescGZIP(), []int{13}
+	return file_frankie_runner_v1_runner_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *EventsResponse) GetEvent() *Event {
@@ -1079,7 +1207,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_frankie_runner_v1_runner_proto_msgTypes[14]
+	mi := &file_frankie_runner_v1_runner_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1091,7 +1219,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_frankie_runner_v1_runner_proto_msgTypes[14]
+	mi := &file_frankie_runner_v1_runner_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1104,7 +1232,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_frankie_runner_v1_runner_proto_rawDescGZIP(), []int{14}
+	return file_frankie_runner_v1_runner_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Event) GetSeq() int64 {
@@ -1143,7 +1271,7 @@ const file_frankie_runner_v1_runner_proto_rawDesc = "" +
 	"\aGateway\x12\x19\n" +
 	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12\x17\n" +
 	"\aapi_key\x18\x02 \x01(\tR\x06apiKey\x12-\n" +
-	"\x03api\x18\x03 \x01(\x0e2\x1b.frankie.runner.v1.ModelAPIR\x03api\"\x95\x05\n" +
+	"\x03api\x18\x03 \x01(\x0e2\x1b.frankie.runner.v1.ModelAPIR\x03api\"\xb4\x05\n" +
 	"\fStartRequest\x12\x1e\n" +
 	"\vstep_run_id\x18\x01 \x01(\tR\tstepRunId\x124\n" +
 	"\aharness\x18\x02 \x01(\x0e2\x1a.frankie.runner.v1.HarnessR\aharness\x12\x14\n" +
@@ -1160,7 +1288,9 @@ const file_frankie_runner_v1_runner_proto_rawDesc = "" +
 	"\task_human\x18\f \x01(\bR\baskHuman\x12<\n" +
 	"\n" +
 	"workspaces\x18\r \x03(\v2\x1c.frankie.runner.v1.WorkspaceR\n" +
-	"workspaces\x1a6\n" +
+	"workspaces\x12\x1d\n" +
+	"\n" +
+	"open_issue\x18\x0e \x01(\bR\topenIssue\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xac\x02\n" +
@@ -1191,7 +1321,14 @@ const file_frankie_runner_v1_runner_proto_rawDesc = "" +
 	"\vquestion_id\x18\x01 \x01(\tR\n" +
 	"questionId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\"\x10\n" +
-	"\x0eAnswerResponse\"&\n" +
+	"\x0eAnswerResponse\"m\n" +
+	"\x12IssueOpenedRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x10\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key\x12\x10\n" +
+	"\x03url\x18\x03 \x01(\tR\x03url\x12\x14\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"\x15\n" +
+	"\x13IssueOpenedResponse\"&\n" +
 	"\fAbortRequest\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\"\x0f\n" +
 	"\rAbortResponse\",\n" +
@@ -1216,7 +1353,7 @@ const file_frankie_runner_v1_runner_proto_rawDesc = "" +
 	"\x15MODEL_API_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13MODEL_API_ANTHROPIC\x10\x01\x12\x14\n" +
 	"\x10MODEL_API_OPENAI\x10\x02\x12\x14\n" +
-	"\x10MODEL_API_GEMINI\x10\x03*\x98\x02\n" +
+	"\x10MODEL_API_GEMINI\x10\x03*\xb3\x02\n" +
 	"\tEventType\x12\x1a\n" +
 	"\x16EVENT_TYPE_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cEVENT_TYPE_ASSISTANT_MESSAGE\x10\x01\x12\x18\n" +
@@ -1227,13 +1364,16 @@ const file_frankie_runner_v1_runner_proto_rawDesc = "" +
 	"\x16EVENT_TYPE_TOKEN_USAGE\x10\x06\x12\x14\n" +
 	"\x10EVENT_TYPE_ERROR\x10\a\x12\x13\n" +
 	"\x0fEVENT_TYPE_DONE\x10\b\x12\x17\n" +
-	"\x13EVENT_TYPE_QUESTION\x10\t2\xe2\x03\n" +
+	"\x13EVENT_TYPE_QUESTION\x10\t\x12\x19\n" +
+	"\x15EVENT_TYPE_OPEN_ISSUE\x10\n" +
+	"2\xc0\x04\n" +
 	"\rRunnerService\x12J\n" +
 	"\x05Start\x12\x1f.frankie.runner.v1.StartRequest\x1a .frankie.runner.v1.StartResponse\x12M\n" +
 	"\x06Prompt\x12 .frankie.runner.v1.PromptRequest\x1a!.frankie.runner.v1.PromptResponse\x12J\n" +
 	"\x05Steer\x12\x1f.frankie.runner.v1.SteerRequest\x1a .frankie.runner.v1.SteerResponse\x12J\n" +
 	"\x05Abort\x12\x1f.frankie.runner.v1.AbortRequest\x1a .frankie.runner.v1.AbortResponse\x12M\n" +
-	"\x06Answer\x12 .frankie.runner.v1.AnswerRequest\x1a!.frankie.runner.v1.AnswerResponse\x12O\n" +
+	"\x06Answer\x12 .frankie.runner.v1.AnswerRequest\x1a!.frankie.runner.v1.AnswerResponse\x12\\\n" +
+	"\vIssueOpened\x12%.frankie.runner.v1.IssueOpenedRequest\x1a&.frankie.runner.v1.IssueOpenedResponse\x12O\n" +
 	"\x06Events\x12 .frankie.runner.v1.EventsRequest\x1a!.frankie.runner.v1.EventsResponse0\x01B\xc7\x01\n" +
 	"\x15com.frankie.runner.v1B\vRunnerProtoP\x01Z;github.com/misarescu/frankie/gen/frankie/runner/v1;runnerv1\xa2\x02\x03FRX\xaa\x02\x11Frankie.Runner.V1\xca\x02\x11Frankie\\Runner\\V1\xe2\x02\x1dFrankie\\Runner\\V1\\GPBMetadata\xea\x02\x13Frankie::Runner::V1b\x06proto3"
 
@@ -1250,7 +1390,7 @@ func file_frankie_runner_v1_runner_proto_rawDescGZIP() []byte {
 }
 
 var file_frankie_runner_v1_runner_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_frankie_runner_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_frankie_runner_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_frankie_runner_v1_runner_proto_goTypes = []any{
 	(Harness)(0),                  // 0: frankie.runner.v1.Harness
 	(ModelAPI)(0),                 // 1: frankie.runner.v1.ModelAPI
@@ -1265,41 +1405,45 @@ var file_frankie_runner_v1_runner_proto_goTypes = []any{
 	(*SteerResponse)(nil),         // 10: frankie.runner.v1.SteerResponse
 	(*AnswerRequest)(nil),         // 11: frankie.runner.v1.AnswerRequest
 	(*AnswerResponse)(nil),        // 12: frankie.runner.v1.AnswerResponse
-	(*AbortRequest)(nil),          // 13: frankie.runner.v1.AbortRequest
-	(*AbortResponse)(nil),         // 14: frankie.runner.v1.AbortResponse
-	(*EventsRequest)(nil),         // 15: frankie.runner.v1.EventsRequest
-	(*EventsResponse)(nil),        // 16: frankie.runner.v1.EventsResponse
-	(*Event)(nil),                 // 17: frankie.runner.v1.Event
-	nil,                           // 18: frankie.runner.v1.StartRequest.EnvEntry
-	(*durationpb.Duration)(nil),   // 19: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil), // 20: google.protobuf.Timestamp
+	(*IssueOpenedRequest)(nil),    // 13: frankie.runner.v1.IssueOpenedRequest
+	(*IssueOpenedResponse)(nil),   // 14: frankie.runner.v1.IssueOpenedResponse
+	(*AbortRequest)(nil),          // 15: frankie.runner.v1.AbortRequest
+	(*AbortResponse)(nil),         // 16: frankie.runner.v1.AbortResponse
+	(*EventsRequest)(nil),         // 17: frankie.runner.v1.EventsRequest
+	(*EventsResponse)(nil),        // 18: frankie.runner.v1.EventsResponse
+	(*Event)(nil),                 // 19: frankie.runner.v1.Event
+	nil,                           // 20: frankie.runner.v1.StartRequest.EnvEntry
+	(*durationpb.Duration)(nil),   // 21: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil), // 22: google.protobuf.Timestamp
 }
 var file_frankie_runner_v1_runner_proto_depIdxs = []int32{
 	1,  // 0: frankie.runner.v1.Gateway.api:type_name -> frankie.runner.v1.ModelAPI
 	0,  // 1: frankie.runner.v1.StartRequest.harness:type_name -> frankie.runner.v1.Harness
-	18, // 2: frankie.runner.v1.StartRequest.env:type_name -> frankie.runner.v1.StartRequest.EnvEntry
-	19, // 3: frankie.runner.v1.StartRequest.timeout:type_name -> google.protobuf.Duration
-	19, // 4: frankie.runner.v1.StartRequest.idle_timeout:type_name -> google.protobuf.Duration
+	20, // 2: frankie.runner.v1.StartRequest.env:type_name -> frankie.runner.v1.StartRequest.EnvEntry
+	21, // 3: frankie.runner.v1.StartRequest.timeout:type_name -> google.protobuf.Duration
+	21, // 4: frankie.runner.v1.StartRequest.idle_timeout:type_name -> google.protobuf.Duration
 	5,  // 5: frankie.runner.v1.StartRequest.workspace:type_name -> frankie.runner.v1.Workspace
 	3,  // 6: frankie.runner.v1.StartRequest.gateway:type_name -> frankie.runner.v1.Gateway
 	5,  // 7: frankie.runner.v1.StartRequest.workspaces:type_name -> frankie.runner.v1.Workspace
-	17, // 8: frankie.runner.v1.EventsResponse.event:type_name -> frankie.runner.v1.Event
-	20, // 9: frankie.runner.v1.Event.time:type_name -> google.protobuf.Timestamp
+	19, // 8: frankie.runner.v1.EventsResponse.event:type_name -> frankie.runner.v1.Event
+	22, // 9: frankie.runner.v1.Event.time:type_name -> google.protobuf.Timestamp
 	2,  // 10: frankie.runner.v1.Event.type:type_name -> frankie.runner.v1.EventType
 	4,  // 11: frankie.runner.v1.RunnerService.Start:input_type -> frankie.runner.v1.StartRequest
 	7,  // 12: frankie.runner.v1.RunnerService.Prompt:input_type -> frankie.runner.v1.PromptRequest
 	9,  // 13: frankie.runner.v1.RunnerService.Steer:input_type -> frankie.runner.v1.SteerRequest
-	13, // 14: frankie.runner.v1.RunnerService.Abort:input_type -> frankie.runner.v1.AbortRequest
+	15, // 14: frankie.runner.v1.RunnerService.Abort:input_type -> frankie.runner.v1.AbortRequest
 	11, // 15: frankie.runner.v1.RunnerService.Answer:input_type -> frankie.runner.v1.AnswerRequest
-	15, // 16: frankie.runner.v1.RunnerService.Events:input_type -> frankie.runner.v1.EventsRequest
-	6,  // 17: frankie.runner.v1.RunnerService.Start:output_type -> frankie.runner.v1.StartResponse
-	8,  // 18: frankie.runner.v1.RunnerService.Prompt:output_type -> frankie.runner.v1.PromptResponse
-	10, // 19: frankie.runner.v1.RunnerService.Steer:output_type -> frankie.runner.v1.SteerResponse
-	14, // 20: frankie.runner.v1.RunnerService.Abort:output_type -> frankie.runner.v1.AbortResponse
-	12, // 21: frankie.runner.v1.RunnerService.Answer:output_type -> frankie.runner.v1.AnswerResponse
-	16, // 22: frankie.runner.v1.RunnerService.Events:output_type -> frankie.runner.v1.EventsResponse
-	17, // [17:23] is the sub-list for method output_type
-	11, // [11:17] is the sub-list for method input_type
+	13, // 16: frankie.runner.v1.RunnerService.IssueOpened:input_type -> frankie.runner.v1.IssueOpenedRequest
+	17, // 17: frankie.runner.v1.RunnerService.Events:input_type -> frankie.runner.v1.EventsRequest
+	6,  // 18: frankie.runner.v1.RunnerService.Start:output_type -> frankie.runner.v1.StartResponse
+	8,  // 19: frankie.runner.v1.RunnerService.Prompt:output_type -> frankie.runner.v1.PromptResponse
+	10, // 20: frankie.runner.v1.RunnerService.Steer:output_type -> frankie.runner.v1.SteerResponse
+	16, // 21: frankie.runner.v1.RunnerService.Abort:output_type -> frankie.runner.v1.AbortResponse
+	12, // 22: frankie.runner.v1.RunnerService.Answer:output_type -> frankie.runner.v1.AnswerResponse
+	14, // 23: frankie.runner.v1.RunnerService.IssueOpened:output_type -> frankie.runner.v1.IssueOpenedResponse
+	18, // 24: frankie.runner.v1.RunnerService.Events:output_type -> frankie.runner.v1.EventsResponse
+	18, // [18:25] is the sub-list for method output_type
+	11, // [11:18] is the sub-list for method input_type
 	11, // [11:11] is the sub-list for extension type_name
 	11, // [11:11] is the sub-list for extension extendee
 	0,  // [0:11] is the sub-list for field type_name
@@ -1316,7 +1460,7 @@ func file_frankie_runner_v1_runner_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_frankie_runner_v1_runner_proto_rawDesc), len(file_frankie_runner_v1_runner_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   16,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

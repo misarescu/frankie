@@ -41,6 +41,23 @@ output_contract:
 	}
 }
 
+// D177: a role offers the open-issue tool only when its file says so, also to a
+// reviewer; the default is off.
+func TestParseRoleOpenIssue(t *testing.T) {
+	files := promptFiles(map[string]string{"p.md": "Do the work."})
+	for yaml, want := range map[string]bool{
+		"name: r\nversion: 1\nsystem_prompt_file: p.md\n":                                                              false,
+		"name: r\nversion: 1\nsystem_prompt_file: p.md\nopen_issue: false\n":                                           false,
+		"name: r\nversion: 1\nsystem_prompt_file: p.md\nopen_issue: true\n":                                            true,
+		"name: r\nversion: 1\nsystem_prompt_file: p.md\nopen_issue: true\noutput_contract: {schema: review-verdict}\n": true,
+	} {
+		r, err := ParseRole([]byte(yaml), files)
+		if err != nil || r.OpenIssue != want {
+			t.Errorf("%q: OpenIssue = %v, %v; want %v", yaml, r.OpenIssue, err, want)
+		}
+	}
+}
+
 func TestParseRoleRejects(t *testing.T) {
 	files := promptFiles(map[string]string{"p.md": "Do the work.", "empty.md": " \n", "big.md": strings.Repeat("x", maxSystemPrompt+1)})
 	const head = "name: r\nversion: 1\n"
@@ -60,6 +77,8 @@ func TestParseRoleRejects(t *testing.T) {
 		{"both shells", head + "system_prompt_file: p.md\nallowed_tools: [bash, bash:readonly]\n", "bash and bash:readonly together"},
 		{"bad model", head + "system_prompt_file: p.md\ndefault_model: sonnet\n", "model ref"},
 		{"model ref with a trailing slash", head + "system_prompt_file: p.md\ndefault_model: openrouter/openai/\n", "model ref"},
+		{"a refiner opening issues", head + "system_prompt_file: p.md\nopen_issue: true\noutput_contract: {schema: refined-spec}\n", "cannot open issues"},
+		{"open_issue not a bool", head + "system_prompt_file: p.md\nopen_issue: sometimes\n", "open_issue"},
 		{"unknown contract", head + "system_prompt_file: p.md\noutput_contract: {schema: schemas/mine.json}\n", "unknown contract"},
 	}
 	for _, tt := range tests {

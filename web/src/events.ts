@@ -35,6 +35,7 @@ export type RunSummary = {
 export const eventTypes = [
   "assistant_message", "tool_call", "tool_result", "file_diff", "command_output",
   "token_usage", "error", "done", "gate_result", "state_change", "intervention", "question", "image_build", "build_log", "findings",
+  "open_issue", "issue_opened",
 ] as const;
 
 // The transcript has an event type named "error", which is also the name of
@@ -79,6 +80,8 @@ export function label(e: RunEvent): string {
     case "image_build": return "Image build";
     case "build_log": return "Build log";
     case "findings": return "Findings";
+    case "open_issue": return "Follow-up issue requested";
+    case "issue_opened": return p.error ? "Follow-up issue refused" : "Follow-up issue";
     case "intervention": return p.action === "abort" ? "Abort" : p.action === "answer" ? "Answer" : "Steer";
     default: return e.type.replaceAll("_", " ");
   }
@@ -169,6 +172,10 @@ export function summary(e: RunEvent): string {
       return p.status === "failed" ? `the ${image} image build failed${took}: ${str(p.error)}` : `built the ${image} image${took}`;
     }
     case "build_log": return str(p.output);
+    // D177: the agent asks to open a follow-up issue; the control plane writes it
+    // at once, as a draft, and answers with its key or why it wrote none.
+    case "open_issue": return `asked to open a ${str(p.type) || "task"}: ${str(p.title)}`;
+    case "issue_opened": return p.error ? `not opened (${str(p.title)}): ${str(p.error)}` : `opened ${str(p.key)}: ${str(p.title)}`;
     case "findings": {
       // D94: what an investigation found, or why its answer was not findings.
       if (p.error) return `no valid findings: ${str(p.error)}`;

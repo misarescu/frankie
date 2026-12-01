@@ -19,12 +19,13 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	RunnerService_Start_FullMethodName  = "/frankie.runner.v1.RunnerService/Start"
-	RunnerService_Prompt_FullMethodName = "/frankie.runner.v1.RunnerService/Prompt"
-	RunnerService_Steer_FullMethodName  = "/frankie.runner.v1.RunnerService/Steer"
-	RunnerService_Abort_FullMethodName  = "/frankie.runner.v1.RunnerService/Abort"
-	RunnerService_Answer_FullMethodName = "/frankie.runner.v1.RunnerService/Answer"
-	RunnerService_Events_FullMethodName = "/frankie.runner.v1.RunnerService/Events"
+	RunnerService_Start_FullMethodName       = "/frankie.runner.v1.RunnerService/Start"
+	RunnerService_Prompt_FullMethodName      = "/frankie.runner.v1.RunnerService/Prompt"
+	RunnerService_Steer_FullMethodName       = "/frankie.runner.v1.RunnerService/Steer"
+	RunnerService_Abort_FullMethodName       = "/frankie.runner.v1.RunnerService/Abort"
+	RunnerService_Answer_FullMethodName      = "/frankie.runner.v1.RunnerService/Answer"
+	RunnerService_IssueOpened_FullMethodName = "/frankie.runner.v1.RunnerService/IssueOpened"
+	RunnerService_Events_FullMethodName      = "/frankie.runner.v1.RunnerService/Events"
 )
 
 // RunnerServiceClient is the client API for RunnerService service.
@@ -50,6 +51,9 @@ type RunnerServiceClient interface {
 	// Answer answers a question the agent asked with the ask-human tool
 	// (EVENT_TYPE_QUESTION); the agent's tool call returns the text.
 	Answer(ctx context.Context, in *AnswerRequest, opts ...grpc.CallOption) (*AnswerResponse, error)
+	// IssueOpened returns the outcome of an issue the agent asked to open with
+	// the open-issue tool (EVENT_TYPE_OPEN_ISSUE); the agent's tool call returns it.
+	IssueOpened(ctx context.Context, in *IssueOpenedRequest, opts ...grpc.CallOption) (*IssueOpenedResponse, error)
 	// Events replays the session's events after after_seq, then follows live
 	// events until done. Reconnect with the last seen seq to resume.
 	Events(ctx context.Context, in *EventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[EventsResponse], error)
@@ -113,6 +117,16 @@ func (c *runnerServiceClient) Answer(ctx context.Context, in *AnswerRequest, opt
 	return out, nil
 }
 
+func (c *runnerServiceClient) IssueOpened(ctx context.Context, in *IssueOpenedRequest, opts ...grpc.CallOption) (*IssueOpenedResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(IssueOpenedResponse)
+	err := c.cc.Invoke(ctx, RunnerService_IssueOpened_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *runnerServiceClient) Events(ctx context.Context, in *EventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[EventsResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	stream, err := c.cc.NewStream(ctx, &RunnerService_ServiceDesc.Streams[0], RunnerService_Events_FullMethodName, cOpts...)
@@ -155,6 +169,9 @@ type RunnerServiceServer interface {
 	// Answer answers a question the agent asked with the ask-human tool
 	// (EVENT_TYPE_QUESTION); the agent's tool call returns the text.
 	Answer(context.Context, *AnswerRequest) (*AnswerResponse, error)
+	// IssueOpened returns the outcome of an issue the agent asked to open with
+	// the open-issue tool (EVENT_TYPE_OPEN_ISSUE); the agent's tool call returns it.
+	IssueOpened(context.Context, *IssueOpenedRequest) (*IssueOpenedResponse, error)
 	// Events replays the session's events after after_seq, then follows live
 	// events until done. Reconnect with the last seen seq to resume.
 	Events(*EventsRequest, grpc.ServerStreamingServer[EventsResponse]) error
@@ -182,6 +199,9 @@ func (UnimplementedRunnerServiceServer) Abort(context.Context, *AbortRequest) (*
 }
 func (UnimplementedRunnerServiceServer) Answer(context.Context, *AnswerRequest) (*AnswerResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Answer not implemented")
+}
+func (UnimplementedRunnerServiceServer) IssueOpened(context.Context, *IssueOpenedRequest) (*IssueOpenedResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method IssueOpened not implemented")
 }
 func (UnimplementedRunnerServiceServer) Events(*EventsRequest, grpc.ServerStreamingServer[EventsResponse]) error {
 	return status.Error(codes.Unimplemented, "method Events not implemented")
@@ -297,6 +317,24 @@ func _RunnerService_Answer_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RunnerService_IssueOpened_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(IssueOpenedRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RunnerServiceServer).IssueOpened(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RunnerService_IssueOpened_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RunnerServiceServer).IssueOpened(ctx, req.(*IssueOpenedRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _RunnerService_Events_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(EventsRequest)
 	if err := stream.RecvMsg(m); err != nil {
@@ -334,6 +372,10 @@ var RunnerService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Answer",
 			Handler:    _RunnerService_Answer_Handler,
+		},
+		{
+			MethodName: "IssueOpened",
+			Handler:    _RunnerService_IssueOpened_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

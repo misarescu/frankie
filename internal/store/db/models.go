@@ -10,6 +10,14 @@ import (
 	"github.com/google/uuid"
 )
 
+type AgentIssue struct {
+	StepRunID uuid.UUID
+	RequestID string
+	RunID     uuid.UUID
+	IssueID   uuid.UUID
+	CreatedAt time.Time
+}
+
 type ApiToken struct {
 	ID          uuid.UUID
 	UserID      uuid.UUID

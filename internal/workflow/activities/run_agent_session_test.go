@@ -2,6 +2,7 @@ package activities
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
@@ -221,6 +223,76 @@ func TestStartRequestOffersAskHuman(t *testing.T) {
 		if got := a.startRequest(testInput, run, set, runnerv1.Harness_HARNESS_CLAUDE_CODE, "", StartPoint{CloneRef: "main"}, "tok", "vkey").GetAskHuman(); got != ask {
 			t.Errorf("AskHuman %v: start request asks %v", ask, got)
 		}
+	}
+}
+
+// D177: the open-issue tool is offered exactly to the steps whose role has it.
+func TestStartRequestOffersOpenIssue(t *testing.T) {
+	a := &Activities{Agent: AgentConfig{Model: "claude-sonnet-5-5", SessionTimeout: time.Hour}}
+	for _, open := range []bool{false, true} {
+		run := testRun
+		run.Step = &AgentStep{StepID: "implement", OpenIssue: open}
+		set := a.sessionSettings(run)
+		if got := a.startRequest(testInput, run, set, runnerv1.Harness_HARNESS_CLAUDE_CODE, "", StartPoint{CloneRef: "main"}, "tok", "vkey").GetOpenIssue(); got != open {
+			t.Errorf("OpenIssue %v: start request offers %v", open, got)
+		}
+	}
+}
+
+// eventRunner serves a fixed event stream and records the answers to open-issue
+// requests, like a runner whose agent opened an issue and then finished.
+type eventRunner struct {
+	answerLog
+	events []*runnerv1.Event
+}
+
+func (r *eventRunner) Events(_ *runnerv1.EventsRequest, s grpc.ServerStreamingServer[runnerv1.EventsResponse]) error {
+	for _, e := range r.events {
+		if err := s.Send(&runnerv1.EventsResponse{Event: e}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// D177: an open_issue event in the session's stream is answered through the
+// runner with the issue the control plane wrote, and the session goes on.
+func TestRunAgentSessionAnswersOpenIssueEvents(t *testing.T) {
+	f := newOpenIssueFixture(t)
+	req, _ := json.Marshal(map[string]string{"request_id": "r1", "type": "task", "title": "Add retry", "body": "Details."})
+	runner := &eventRunner{events: []*runnerv1.Event{
+		{Seq: 1, Time: timestamppb.Now(), Type: runnerv1.EventType_EVENT_TYPE_OPEN_ISSUE, Payload: req},
+		{Seq: 2, Time: timestamppb.Now(), Type: runnerv1.EventType_EVENT_TYPE_DONE, Payload: []byte(`{"status":"failed","reason":"stop here"}`)},
+	}}
+	lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := grpc.NewServer()
+	runnerv1.RegisterRunnerServiceServer(srv, runner)
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+	f.a.RunnerAddr = func(AgentPod) string { return lis.Addr().String() }
+	f.a.Agent = AgentConfig{Model: "claude-sonnet-5-5", SessionTimeout: time.Hour}
+	env := activityEnv(f.a)
+	env.SetHeartbeatDetails(sessionProgress{Started: true})
+
+	val, err := env.ExecuteActivity(f.a.RunAgentSession, f.in, f.run, AgentPod{Name: "p", IP: "127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res SessionResult
+	if err := val.Get(&res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "failed" || res.Reason != "stop here" {
+		t.Errorf("result = %+v", res)
+	}
+	if reply := runner.last(t); reply.GetRequestId() != "r1" || reply.GetKey() == "" || reply.GetError() != "" {
+		t.Errorf("the runner was answered %+v", reply)
+	}
+	if n := len(f.host.written()); n != 1 {
+		t.Errorf("the host got %d issues", n)
 	}
 }
 

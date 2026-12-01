@@ -96,6 +96,7 @@ internal/
   webhooks/         the receiver: checks signatures, drops replays, records hints (D155)
   webhookreg/       per-connection webhook secrets and registering webhooks on the provider (D155)
   snapshot/         resolves a run's workflow definition and roles from the base branch (D41)
+  configedit/       the workflow and role editor: effective view, validation through the snapshot, save as a change request (D169)
   mergequeue/
   previewcheck/     polls for open change requests no run opened and starts their preview checks (D158)
   controlplane/     process wiring: store, git proxy, API (cmd/controlplane is just config)

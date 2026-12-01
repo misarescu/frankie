@@ -2,9 +2,9 @@
 // plane API, under the query keys every page shares, so a page, the sidebar
 // and the palette reading one resource make one request and see one answer.
 
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import type { Approval } from "@/approvals";
-import { notifyUnauthorized, type APIToken, type AuthProviders, type Invite, type InvitePreview, type User } from "@/auth";
+import { apiFetch, notifyUnauthorized, type APIToken, type AuthProviders, type Invite, type InvitePreview, type User } from "@/auth";
 import type { GitConnection, RemoteRepository, Repository } from "@/connections";
 import type { ModelProvider } from "@/providers";
 import type { RunEvent, RunSummary } from "@/events";
@@ -16,6 +16,7 @@ import { isLive, type ReleaseDetail, type ReleaseSummary } from "@/releases";
 import { isActiveRun } from "@/runs";
 import type { Spec } from "@/specs";
 import type { PlanStep, Step } from "@/steps";
+import { validateChange, type ChangeFile, type ModelCatalog, type WorkflowsView } from "@/workflows";
 
 export const keys = {
   me: ["auth", "me"] as const,
@@ -42,6 +43,9 @@ export const keys = {
   mergeQueue: (project: string) => ["merge-queue", project] as const,
   flags: (project: string) => ["flags", project] as const,
   projectSettings: (project: string) => ["project-settings", project] as const,
+  workflows: (project: string) => ["workflows", project] as const,
+  workflowCheck: (project: string, base: string, files: ChangeFile[]) => ["workflows", project, "check", base, files] as const,
+  models: ["models"] as const,
   releases: (project: string) => ["releases", project] as const,
   release: (id: string) => ["release", id] as const,
 };
@@ -229,6 +233,34 @@ export const flagsQuery = (project: string) => queryOptions({
 export const projectSettingsQuery = (project: string) => queryOptions({
   queryKey: keys.projectSettings(project),
   queryFn: () => getJSON<ProjectSettings>(`/api/projects/${enc(project)}/settings`),
+});
+
+// What runs resolve for a project's workflows and roles at its base branch
+// head (M14, D169). It changes only when someone merges, so it does not poll.
+export const workflowsQuery = (project: string) => queryOptions({
+  queryKey: keys.workflows(project),
+  queryFn: () => getJSON<WorkflowsView>(`/api/projects/${enc(project)}/workflows`),
+});
+
+// workflowCheckQuery validates a proposed change against the base commit the
+// editor read; the page asks again, a moment after each edit, with the files
+// then, and keeps the last answer on screen meanwhile.
+export const workflowCheckQuery = (project: string, base: string, files: ChangeFile[]) => queryOptions({
+  queryKey: keys.workflowCheck(project, base, files),
+  queryFn: () => validateChange(apiFetch, project, files, base),
+  enabled: files.length > 0,
+  retry: false,
+  staleTime: 60_000,
+  placeholderData: keepPreviousData,
+});
+
+// The models the platform serves, with the API of each, and its default model
+// (GET /api/models, D166): what a harness's model picker lists. A provider
+// saved on the providers page refreshes it.
+export const modelsQuery = () => queryOptions({
+  queryKey: keys.models,
+  queryFn: () => getJSON<ModelCatalog>("/api/models"),
+  staleTime: 60_000,
 });
 
 export const releasesQuery = (project: string) => queryOptions({

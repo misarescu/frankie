@@ -12,6 +12,22 @@
 //   POST /_control/edit/{owner}/{repo}/{n}   {"body": "..."}  edits the body, bumps updated_at
 //   GET  /_control/state                     every issue and the comments Frankie posted
 //
+// It also holds verify/demo's git, for the workflow and role editor (M14, D169):
+// a repository with a few `.factory/` files, and what the editor writes with
+// the Git Data API (blobs inline in a tree, a commit, a ref) and the pull request
+// it opens:
+//
+//   GET  /repos/{o}/{r}/commits/{ref}          the commit's SHA as text (main, or a SHA)
+//   GET  /repos/{o}/{r}/git/trees/{sha}?recursive=1   the files of a commit
+//   GET  /repos/{o}/{r}/contents/{path}?ref=   a file's raw text, 404 when absent
+//   GET  /repos/{o}/{r}/git/commits/{sha}      the commit's tree
+//   POST /repos/{o}/{r}/git/trees, /git/commits, /git/refs, /pulls
+//
+// and the person who plays "the merge queue merged it":
+//
+//   POST /_control/merge/{branch...}           main becomes that branch's commit
+//   GET  /_control/repo                        main, its files, the branches and the pulls
+//
 // Usage: node fake-github.mjs <port>. State lives in memory for the life of
 // the process. The issues below are the ones scripts/seed-spec-edit.sql
 // points vfy-23, vfy-24 and vfy-25 at: keep both in step.
@@ -32,6 +48,45 @@ const issues = new Map(
     [103, "Soft-delete todos", "Deleting a todo marks it deleted instead of removing the row."],
   ].map(([number, title, body]) => [number, { number, title, body, state: "open", updated_at: t0, comments: [] }]),
 );
+
+// ---- git: verify/demo's repository, as a map of commits to their files ----
+const seedFiles = {
+  ".factory/config.yaml": "workflows: {bug: quick-fix}\n",
+  ".factory/workflows/quick-fix.yaml": [
+    "name: quick-fix",
+    "version: 1",
+    "steps:",
+    "  - id: implement",
+    "    agent: { role: coder }",
+    "  - id: checks",
+    "    gate: { type: command, run: [\"mise run lint\", \"mise run test\"], onFail: { goto: implement, maxLoops: 2 } }",
+    "  - id: open-change-request",
+    "    action: change-request.open",
+    "  - id: merge",
+    "    action: merge-queue.enqueue",
+    "",
+  ].join("\n"),
+  ".factory/roles/docs-writer.yaml": [
+    "name: docs-writer",
+    "version: 1",
+    "system_prompt_file: prompts/docs-writer.md",
+    "allowed_tools: [read, grep, glob, edit, write]",
+    "default_model: anthropic/claude-sonnet-5-5",
+    "",
+  ].join("\n"),
+  ".factory/roles/prompts/docs-writer.md": "You write documentation: short, exact, in the repository's own words.\n",
+};
+const sha = (n) => String(n).padStart(40, "0");
+let commitCount = 1;
+const commits = new Map([[sha(1), { files: { ...seedFiles }, message: "seed" }]]);
+let main = sha(1);
+const branches = new Map();
+const pulls = [];
+const trees = new Map();
+
+function headOf(ref) {
+  return ref === "main" ? main : branches.get(ref) ?? (commits.has(ref) ? ref : null);
+}
 
 let last = Date.parse(t0);
 // bump gives each change a strictly later second, like GitHub's updated_at.
@@ -70,6 +125,84 @@ http
     const issue = /^\/repos\/verify\/demo\/issues\/(\d+)(\/comments)?$/.exec(url.pathname);
     const control = /^\/_control\/edit\/verify\/demo\/(\d+)$/.exec(url.pathname);
     try {
+      const git = /^\/repos\/verify\/demo\/(.*)$/.exec(url.pathname);
+      if (git && !issue) {
+        const [, rest] = git;
+        let m;
+        if (req.method === "GET" && (m = /^commits\/(.+)$/.exec(rest))) {
+          const head = headOf(decodeURIComponent(m[1]));
+          if (!head) return json(res, 404, { message: "Not Found" });
+          res.writeHead(200, { "Content-Type": "text/plain" });
+          return res.end(head);
+        }
+        if (req.method === "GET" && (m = /^git\/trees\/([0-9a-f]+)$/.exec(rest))) {
+          const c = commits.get(m[1]);
+          if (!c) return json(res, 404, { message: "Not Found" });
+          return json(res, 200, { tree: Object.keys(c.files).sort().map((path) => ({ path, type: "blob" })), truncated: false });
+        }
+        if (req.method === "GET" && (m = /^contents\/(.+)$/.exec(rest))) {
+          const c = commits.get(headOf(url.searchParams.get("ref") ?? "main") ?? "");
+          const text = c?.files[decodeURIComponent(m[1])];
+          if (text === undefined) return json(res, 404, { message: "Not Found" });
+          res.writeHead(200, { "Content-Type": "text/plain" });
+          return res.end(text);
+        }
+        if (req.method === "GET" && (m = /^git\/commits\/([0-9a-f]+)$/.exec(rest))) {
+          if (!commits.has(m[1])) return json(res, 404, { message: "Not Found" });
+          return json(res, 200, { sha: m[1], tree: { sha: m[1] } });
+        }
+        if (req.method === "POST" && rest === "git/trees") {
+          const body = await readJSON(req);
+          const base = commits.get(body.base_tree);
+          if (!base) return json(res, 422, { message: "bad base_tree" });
+          const files = { ...base.files };
+          for (const e of body.tree) {
+            if (e.sha === null) delete files[e.path];
+            else files[e.path] = e.content;
+          }
+          const id = `tree-${trees.size + 1}`;
+          trees.set(id, files);
+          return json(res, 201, { sha: id });
+        }
+        if (req.method === "POST" && rest === "git/commits") {
+          const body = await readJSON(req);
+          const files = trees.get(body.tree);
+          if (!files || !commits.has(body.parents?.[0])) return json(res, 422, { message: "bad tree or parent" });
+          const id = sha(++commitCount);
+          commits.set(id, { files, message: body.message, parent: body.parents[0] });
+          return json(res, 201, { sha: id });
+        }
+        if (req.method === "POST" && rest === "git/refs") {
+          const body = await readJSON(req);
+          const name = String(body.ref).replace(/^refs\/heads\//, "");
+          if (branches.has(name)) return json(res, 422, { message: "Reference already exists" });
+          branches.set(name, body.sha);
+          return json(res, 201, { ref: body.ref, object: { sha: body.sha } });
+        }
+        if (req.method === "GET" && (m = /^git\/ref\/heads\/(.+)$/.exec(rest))) {
+          const head = branches.get(decodeURIComponent(m[1]));
+          return head ? json(res, 200, { object: { sha: head } }) : json(res, 404, { message: "Not Found" });
+        }
+        if (req.method === "POST" && rest === "pulls") {
+          const body = await readJSON(req);
+          const head = branches.get(body.head);
+          if (!head) return json(res, 422, { message: "head is not a branch" });
+          const number = pulls.length + 1;
+          pulls.push({ number, title: body.title, body: body.body, head: body.head, base: body.base, sha: head });
+          return json(res, 201, { number, html_url: `https://github.com/${repo}/pull/${number}`, head: { sha: head } });
+        }
+      }
+      let merge;
+      if (req.method === "POST" && (merge = /^\/_control\/merge\/(.+)$/.exec(url.pathname))) {
+        const head = branches.get(decodeURIComponent(merge[1]));
+        if (!head) return json(res, 404, { message: "no such branch" });
+        main = head;
+        return json(res, 200, { main });
+      }
+      if (url.pathname === "/_control/repo") {
+        return json(res, 200, { main, files: commits.get(main).files, branches: Object.fromEntries(branches), pulls,
+          commits: [...commits.entries()].map(([id, c]) => ({ id, message: c.message, parent: c.parent })) });
+      }
       if (url.pathname === "/_control/state") {
         return json(res, 200, [...issues.values()]);
       }

@@ -9,6 +9,7 @@ test("the sidebar marks the section a page belongs to", () => {
   expect(activeNav("/projects/gc/queue")).toBe("queue");
   expect(activeNav("/projects/gc/releases")).toBe("releases");
   expect(activeNav("/projects/gc/flags")).toBe("flags");
+  expect(activeNav("/projects/gc/workflows?role=coder")).toBe("workflows");
   expect(activeNav("/projects/gc/settings")).toBe("project-settings");
   expect(activeNav("/releases/x")).toBe("releases");
   expect(activeNav("/approvals")).toBe("approvals");
@@ -20,8 +21,8 @@ test("the sidebar marks the section a page belongs to", () => {
 });
 
 test("project pages link to the current project, or home without one", () => {
-  expect(navItems.map((i) => i.href("gc"))).toEqual(["/projects/gc/board", "/projects/gc/runs", "/approvals", "/projects/gc/queue", "/projects/gc/releases", "/projects/gc/flags", "/projects/gc/settings"]);
-  expect(navItems.map((i) => i.href(undefined))).toEqual(["/", "/", "/approvals", "/", "/", "/", "/"]);
+  expect(navItems.map((i) => i.href("gc"))).toEqual(["/projects/gc/board", "/projects/gc/runs", "/approvals", "/projects/gc/queue", "/projects/gc/releases", "/projects/gc/flags", "/projects/gc/workflows", "/projects/gc/settings"]);
+  expect(navItems.map((i) => i.href(undefined))).toEqual(["/", "/", "/approvals", "/", "/", "/", "/", "/"]);
 });
 
 test("switchProjectHref keeps the page, its view and filter, and opens the board elsewhere", () => {
@@ -30,6 +31,7 @@ test("switchProjectHref keeps the page, its view and filter, and opens the board
   expect(switchProjectHref("/projects/gc/releases", "frk")).toBe("/projects/frk/releases");
   expect(switchProjectHref("/projects/gc/queue", "frk")).toBe("/projects/frk/queue");
   expect(switchProjectHref("/projects/gc/flags", "frk")).toBe("/projects/frk/flags");
+  expect(switchProjectHref("/projects/gc/workflows?role=coder", "frk")).toBe("/projects/frk/workflows?role=coder");
   expect(switchProjectHref("/projects/gc/settings", "frk")).toBe("/projects/frk/settings");
   expect(switchProjectHref("/projects/gc", "frk")).toBe("/projects/frk/board");
   expect(switchProjectHref("/issues/gc-12", "frk")).toBe("/projects/frk/board");

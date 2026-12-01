@@ -1,9 +1,9 @@
-import { ActivityIcon, CpuIcon, FlagIcon, GitBranchIcon, GitMergeIcon, InboxIcon, KeyRoundIcon, RocketIcon, SettingsIcon, SquareKanbanIcon, UsersIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, CpuIcon, FlagIcon, GitBranchIcon, GitMergeIcon, InboxIcon, KeyRoundIcon, RocketIcon, SettingsIcon, SquareKanbanIcon, UsersIcon, WorkflowIcon, type LucideIcon } from "lucide-react";
 import type { RunSummary } from "@/events";
 import { keyPrefix, type Project } from "@/issues";
 import { paths } from "@/paths";
 
-export type NavID = "board" | "runs" | "approvals" | "queue" | "releases" | "flags" | "project-settings" | "account" | "users" | "connections" | "providers";
+export type NavID = "board" | "runs" | "approvals" | "queue" | "releases" | "flags" | "workflows" | "project-settings" | "account" | "users" | "connections" | "providers";
 
 // The sidebar's main pages, with the icons the palette shows them with too.
 export const navItems: { id: NavID; label: string; icon: LucideIcon; href: (project: string | undefined) => string }[] = [
@@ -13,6 +13,7 @@ export const navItems: { id: NavID; label: string; icon: LucideIcon; href: (proj
   { id: "queue", label: "Merge queue", icon: GitMergeIcon, href: (p) => (p ? paths.queue(p) : "/") },
   { id: "releases", label: "Releases", icon: RocketIcon, href: (p) => (p ? paths.releases(p) : "/") },
   { id: "flags", label: "Flags", icon: FlagIcon, href: (p) => (p ? paths.flags(p) : "/") },
+  { id: "workflows", label: "Workflows", icon: WorkflowIcon, href: (p) => (p ? paths.workflows(p) : "/") },
   { id: "project-settings", label: "Project settings", icon: SettingsIcon, href: (p) => (p ? paths.projectSettings(p) : "/") },
 ];
 
@@ -25,7 +26,7 @@ export const settingsNavItems: { id: "account" | "users" | "connections" | "prov
 
 // switchProjectHref is where picking another project goes: the same page
 // of that project, with its view and filter, when the page is a project's
-// (board, runs, merge queue, releases, flags, settings); else that project's board.
+// (board, runs, merge queue, releases, flags, workflows, settings); else that project's board.
 export function switchProjectHref(href: string, project: string): string {
   const m = /^\/projects\/[^/?#]+(\/[^?#]*)?([?#].*)?$/.exec(href);
   if (!m?.[1] || m[1] === "/") return paths.board(project);
@@ -40,6 +41,7 @@ export function activeNav(path: string): NavID | undefined {
   if (/^\/projects\/[^/]+\/queue/.test(path)) return "queue";
   if (/^\/projects\/[^/]+\/releases/.test(path) || path.startsWith("/releases/")) return "releases";
   if (/^\/projects\/[^/]+\/flags/.test(path)) return "flags";
+  if (/^\/projects\/[^/]+\/workflows/.test(path)) return "workflows";
   if (/^\/projects\/[^/]+\/settings/.test(path)) return "project-settings";
   if (path.startsWith("/approvals")) return "approvals";
   if (path.startsWith("/settings/account")) return "account";

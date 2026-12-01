@@ -181,3 +181,41 @@ func TestUpdateIssueBody(t *testing.T) {
 		t.Fatalf("err = %v, PUT %v; want ErrIssueChanged carrying the newer issue and no write", err, put)
 	}
 }
+
+// D174: a type is written as a label; a parent or blockers are refused before
+// anything is created, because intake cannot read them back from GitLab.
+func TestCreateIssueTypeAndRelations(t *testing.T) {
+	var posts []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.EscapedPath() != "/projects/grp%2Fapp/issues" {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		posts = append(posts, body)
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"iid": 5, "title": "t", "state": "opened", "labels": []string{"factory", "story"},
+			"web_url": "https://gitlab.com/grp/app/-/issues/5"})
+	}))
+	defer srv.Close()
+	c := NewClient("tok", "https://gitlab.com", srv.URL)
+	is, err := c.CreateIssue(t.Context(), "grp/app", domain.NewExternalIssue{Title: "t", Type: domain.IssueStory, Labels: []string{"factory"}})
+	if err != nil || is.Number != 5 {
+		t.Fatalf("CreateIssue = %+v, %v", is, err)
+	}
+	if posts[0]["labels"] != "factory,story" {
+		t.Errorf("labels = %v, want the type label added", posts[0]["labels"])
+	}
+	if typ, ok := domain.SourceIssueType(is); !ok || typ != domain.IssueStory {
+		t.Errorf("the written type reads back as %q, %v", typ, ok)
+	}
+	_, err = c.CreateIssue(t.Context(), "grp/app", domain.NewExternalIssue{Title: "t", Type: domain.IssueTask, ParentRef: "https://gitlab.com/grp/app/-/issues/1"})
+	if !errors.Is(err, domain.ErrIssueRelationUnsupported) || len(posts) != 1 {
+		t.Errorf("a parent: err = %v, posts = %d; want ErrIssueRelationUnsupported and nothing created", err, len(posts))
+	}
+	_, err = c.CreateIssue(t.Context(), "grp/app", domain.NewExternalIssue{Title: "t", BlockedBy: []string{"https://gitlab.com/grp/app/-/issues/1"}})
+	if !errors.Is(err, domain.ErrIssueRelationUnsupported) || len(posts) != 1 {
+		t.Errorf("a blocker: err = %v, posts = %d", err, len(posts))
+	}
+}

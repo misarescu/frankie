@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, ExternalLinkIcon, FlagIcon, GitPullRequestIcon, PlayIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { CheckIcon, ExternalLinkIcon, FlagIcon, GitPullRequestIcon, PlayIcon, PlusIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { useCancelIssue, useCompleteIssue, useRetryIssue, useStartIssues } from "@/api/mutations";
-import { meQuery } from "@/api/queries";
+import { issuesQuery, meQuery, projectsQuery } from "@/api/queries";
 import { canOperate, effectiveRole, issueProject } from "@/auth";
 import { sourceLabel } from "@/activity";
 import { IssueLink } from "@/components/app/IssueLink";
+import { NewIssueDialog } from "@/components/app/new-issue-dialog";
 import { StartReplyPanel } from "@/components/app/StartReplyPanel";
 import { WriteError } from "@/components/app/states";
 import { StatusBadge } from "@/components/app/StatusBadge";
@@ -19,7 +20,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Textarea } from "@/components/ui/textarea";
 import { formatWhen } from "@/format";
 import { toast } from "@/components/ui/toast";
-import { issueActions, type CloseReply, type IssueDetail, type StartReply } from "@/issues";
+import { canWriteIssues, relationsSupported } from "@/issue-write";
+import { isFinished, issueActions, type CloseReply, type IssueDetail, type StartReply } from "@/issues";
 
 // CancelDialog cancels the issue and everything unfinished under it, with a
 // reason that is also posted on the provider issues (D70, D71).
@@ -94,7 +96,13 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
   // What a cancel or complete closed besides the issue: the unfinished
   // issues under a parent.
   const [closed, setClosed] = useState<CloseReply | null>(null);
-  const [dialog, setDialog] = useState<"cancel" | "complete" | null>(null);
+  const [dialog, setDialog] = useState<"cancel" | "complete" | "sub-issue" | null>(null);
+  // "Add sub-issue" writes a story under an epic or a task under a story (D174).
+  const projects = useQuery(projectsQuery());
+  const siblings = useQuery({ ...issuesQuery(issue.project), enabled: writable });
+  const project = projects.data?.find((p) => p.name === issue.project);
+  const canAddChild = writable && !!project && canWriteIssues(project) && relationsSupported(project) && !!issue.source_ref &&
+    (issue.type === "epic" || issue.type === "story") && !isFinished(issue.status);
   const busy = start.isPending || retry.isPending;
   return (
     <div className="space-y-3">
@@ -138,6 +146,9 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
             </Button>
           )}
           {writable && actions.complete && <Button variant="outline" onClick={() => setDialog("complete")}><CheckIcon className="size-3.5" />Complete</Button>}
+          {canAddChild && (
+            <Button variant="outline" onClick={() => setDialog("sub-issue")}><PlusIcon className="size-3.5" />Add sub-issue</Button>
+          )}
           {actions.changeRequest && (
             <Button asChild variant="outline">
               <a href={actions.changeRequest} target="_blank" rel="noreferrer"><GitPullRequestIcon className="size-3.5" />Review change request</a>
@@ -165,6 +176,10 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
             {issue.close_reason && <>: {issue.close_reason}</>}
           </p>
         </Alert>
+      )}
+      {canAddChild && project && (
+        <NewIssueDialog project={project} issues={siblings.data ?? []} open={dialog === "sub-issue"} onOpenChange={(o) => setDialog(o ? "sub-issue" : null)}
+          parentKey={issue.key} defaultType={issue.type === "epic" ? "story" : "task"} />
       )}
       <CancelDialog issue={issue} open={dialog === "cancel"} onOpenChange={(o) => setDialog(o ? "cancel" : null)} onClosed={setClosed} />
       <CompleteDialog issue={issue} open={dialog === "complete"} onOpenChange={(o) => setDialog(o ? "complete" : null)} onClosed={setClosed} />

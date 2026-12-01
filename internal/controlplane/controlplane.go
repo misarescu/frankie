@@ -209,7 +209,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	apiSrv := &api.Server{
 		Store: st, Hub: hub, Log: log, Signaler: signaler, Auth: authCfg,
 		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
-		Router: connRouter, Secrets: credBox, Webhooks: registrar, Queries: queries, Checks: connRouter, Rollouts: rollouts,
+		Router: connRouter, IntakeLabel: cfg.IntakeLabel, Secrets: credBox, Webhooks: registrar, Queries: queries, Checks: connRouter, Rollouts: rollouts,
 		Providers: provSvc, Catalog: catalog, DefaultModel: cfg.Models.Default,
 		// The workflow and role editor (D169) reads and writes through the
 		// project's connection, and checks models against the providers in

@@ -64,3 +64,38 @@ func TestIssueChangedError(t *testing.T) {
 		t.Error("a changed issue matched the unsupported error")
 	}
 }
+
+// D174: a written issue has a title, a known type, an epic is a root and
+// blockers are distinct; its type travels as a label intake reads back.
+func TestNewExternalIssue(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      NewExternalIssue
+		wantErr bool
+	}{
+		{"plain", NewExternalIssue{Title: "t"}, false},
+		{"no title", NewExternalIssue{Title: " "}, true},
+		{"unknown type", NewExternalIssue{Title: "t", Type: "chore"}, true},
+		{"epic with a parent", NewExternalIssue{Title: "t", Type: IssueEpic, ParentRef: "u"}, true},
+		{"task with a parent and blockers", NewExternalIssue{Title: "t", Type: IssueTask, ParentRef: "u", BlockedBy: []string{"a", "b"}}, false},
+		{"repeated blocker", NewExternalIssue{Title: "t", BlockedBy: []string{"a", "a"}}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.in.Validate(); (err != nil) != tt.wantErr {
+				t.Fatalf("Validate = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+	labels := NewExternalIssue{Title: "t", Type: IssueStory, Labels: []string{"factory"}}.WithTypeLabel()
+	if fmt.Sprint(labels) != "[factory story]" {
+		t.Errorf("labels = %v", labels)
+	}
+	if got := (NewExternalIssue{Title: "t", Type: IssueBug, Labels: []string{"Bug"}}).WithTypeLabel(); len(got) != 1 {
+		t.Errorf("a label already naming the type was added again: %v", got)
+	}
+	e := ExternalIssue{Labels: NewExternalIssue{Type: IssueEpic}.WithTypeLabel()}
+	if typ, ok := SourceIssueType(e); !ok || typ != IssueEpic {
+		t.Errorf("the type label reads back as %q, %v", typ, ok)
+	}
+}

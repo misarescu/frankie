@@ -53,20 +53,81 @@ type ExternalIssue struct {
 	OpenBlockers int
 }
 
+// ErrIssueRelationUnsupported reports a parent or blockers the issue's source
+// cannot write or read back (D174): GitLab project issues have no sub-issues and
+// intake cannot read their blockers, Bitbucket has neither.
+var ErrIssueRelationUnsupported = errors.New("the issue source cannot keep this relation")
+
+// PartialIssueError reports an issue the source created whose parent or blockers
+// it then refused. The issue exists; Err says which relation failed (D174).
+type PartialIssueError struct {
+	Issue ExternalIssue
+	Err   error
+}
+
+func (e *PartialIssueError) Error() string {
+	return fmt.Sprintf("issue %s was created, but its relations were not written: %v", e.Issue.Ref, e.Err)
+}
+
+// Unwrap returns the relation error.
+func (e *PartialIssueError) Unwrap() error { return e.Err }
+
 // NewExternalIssue is an issue the factory opens on its source, e.g. the bug a
-// release that failed verification reports (D115).
+// release that failed verification reports (D115), or one a person writes from
+// the board (D174).
 type NewExternalIssue struct {
 	Title  string
 	Body   string
 	Labels []string
+	// Type is written as a type label, which intake reads back (D60); empty
+	// writes none.
+	Type IssueType
+	// ParentRef is the source ref of the issue this one is a sub-issue of, in
+	// the same repository; empty for a root.
+	ParentRef string
+	// BlockedBy are the source refs of the issues this one waits for, in the
+	// same repository.
+	BlockedBy []string
 }
 
-// Validate checks the issue has a title.
+// Validate checks the issue has a title, a known type if any, and relations that
+// fit the hierarchy: an epic is a root, and no blocker repeats.
 func (n NewExternalIssue) Validate() error {
 	if strings.TrimSpace(n.Title) == "" {
 		return errors.New("a new issue needs a title")
 	}
+	if n.Type != "" && !n.Type.Valid() {
+		return fmt.Errorf("unknown issue type %q", n.Type)
+	}
+	if n.ParentRef != "" && n.Type == IssueEpic {
+		return errors.New("an epic is a root and cannot have a parent")
+	}
+	seen := map[string]bool{}
+	for _, ref := range n.BlockedBy {
+		if strings.TrimSpace(ref) == "" || seen[ref] {
+			return errors.New("blockers must be distinct issue refs")
+		}
+		seen[ref] = true
+	}
 	return nil
+}
+
+// HasRelations reports whether the issue names a parent or blockers.
+func (n NewExternalIssue) HasRelations() bool { return n.ParentRef != "" || len(n.BlockedBy) > 0 }
+
+// WithTypeLabel returns the labels to write: Labels plus the type's name when a
+// type is set and no label already names it (any case). SourceIssueType reads it back.
+func (n NewExternalIssue) WithTypeLabel() []string {
+	out := append([]string{}, n.Labels...)
+	if n.Type == "" {
+		return out
+	}
+	for _, l := range out {
+		if strings.EqualFold(strings.TrimSpace(l), string(n.Type)) {
+			return out
+		}
+	}
+	return append(out, string(n.Type))
 }
 
 // SourceIssueType reads an issue's type from its source (D60): a label or source

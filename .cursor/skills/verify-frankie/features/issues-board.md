@@ -13,6 +13,7 @@
 - `board-no-token` a start without the API token is refused and opens the `API token` dialog.
 - `board-switch` the sidebar's project switcher keeps the page and its view for the other project (`/projects/oth/board`).
 - `board-nav` links to an issue page, a run page and, from the sidebar, `Runs`, `Releases` and `Approvals`.
+- `board-new-issue` (M15, D174) `New issue` (members and admins only) opens a dialog with `Type`, `Title`, `Description (markdown)`, `Parent` (the unfinished epics and stories that exist on the host and fit the type; absent for an epic), `Blocked by` (a filter and checkboxes) and `Labels`. An empty title is refused with `Give the issue a title.`; `Write issue` writes the issue to the primary repository's host and opens the new draft. A GitLab project hides the parent and blockers with a note. Driven by `flows/issues-write.json`: `run-flows.sh` also adds a model provider, which needs the network, so run `walk.mjs --flow` directly for this one with `FAKE_GH` set.
 - `board-states` `No project "<prefix>"` for an unknown prefix, `No issues yet`, `Everything here is finished`, the graph's `No dependencies between open issues`, and an error state with a retry when the issues cannot load.
 
 ## How to get to it (user POV)

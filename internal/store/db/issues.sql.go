@@ -541,6 +541,74 @@ func (q *Queries) ListAllDependencies(ctx context.Context) ([]ListAllDependencie
 	return items, nil
 }
 
+const listDraftsOutsideSource = `-- name: ListDraftsOutsideSource :many
+SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name FROM issues
+WHERE project_id = $1 AND status = 'draft' AND source_ref IS NOT NULL AND source_ref <> ''
+  AND NOT (source_ref = ANY($2::text[]))
+ORDER BY number
+`
+
+type ListDraftsOutsideSourceParams struct {
+	ProjectID uuid.UUID
+	Reported  []string
+}
+
+// Drafts of a project that have a source ref the last sync did not report
+// (D176): their provider issue may have closed. Oldest first, so a rotating
+// offset reaches all of them.
+func (q *Queries) ListDraftsOutsideSource(ctx context.Context, arg ListDraftsOutsideSourceParams) ([]Issue, error) {
+	rows, err := q.db.Query(ctx, listDraftsOutsideSource, arg.ProjectID, arg.Reported)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Issue
+	for rows.Next() {
+		var i Issue
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Type,
+			&i.Title,
+			&i.Spec,
+			&i.AcceptanceCriteria,
+			&i.Status,
+			&i.Priority,
+			&i.SourceRef,
+			&i.Labels,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Number,
+			&i.Key,
+			&i.ParentID,
+			&i.StartRequestedAt,
+			&i.StartRequestedBy,
+			&i.ScheduledAt,
+			&i.FileHints,
+			&i.ChangedPaths,
+			&i.SpecApprovedAt,
+			&i.SpecApprovedBy,
+			&i.SpecRejectedAt,
+			&i.SpecFeedback,
+			&i.SpecProposal,
+			&i.ClosedAt,
+			&i.ClosedBy,
+			&i.CloseReason,
+			&i.SourceClosedAt,
+			&i.SourceUpdatedAt,
+			&i.FlagName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIssueChildren = `-- name: ListIssueChildren :many
 SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name FROM issues WHERE parent_id = $1
 ORDER BY priority DESC, number

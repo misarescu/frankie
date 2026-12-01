@@ -333,6 +333,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 		in := &intake.Intake{
 			Store:    st,
 			Source:   prov,
+			Getter:   prov,
 			Config:   prov,
 			Label:    cfg.IntakeLabel,
 			Interval: max(cfg.PollInterval, 10*time.Second),

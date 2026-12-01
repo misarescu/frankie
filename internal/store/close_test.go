@@ -191,3 +191,53 @@ func TestIssuesToCloseAtSource(t *testing.T) {
 		t.Error("SourceClosedAt not set")
 	}
 }
+
+// D176: a draft whose provider issue closed is canceled on its own, with who
+// and why, and is not left for the write-back; any other status is left alone.
+func TestCancelDraftClosedAtSource(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	ctx := t.Context()
+	mk := func(ref string) domain.Issue {
+		t.Helper()
+		is, err := s.CreateIssue(ctx, NewIssue{ProjectID: p.ID, Type: domain.IssueTask, Title: "t", CreatedBy: "t", SourceRef: ref})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is
+	}
+	reported := mk("https://github.com/o/r/issues/1")
+	closed := mk("https://github.com/o/r/issues/2")
+	running := walk(t, s, mk("https://github.com/o/r/issues/3"), domain.IssueReady, domain.IssueRunning)
+	mk("") // no source ref: never listed
+
+	got, err := s.ListDraftsOutsideSource(ctx, p.ID, []string{reported.SourceRef})
+	if err != nil || len(got) != 1 || got[0].ID != closed.ID {
+		t.Fatalf("drafts outside the source = %v, %v; want only %s", got, err, closed.Key)
+	}
+
+	if ok, err := s.CancelDraftClosedAtSource(ctx, closed.ID, "frankie-intake", "closed on github"); err != nil || !ok {
+		t.Fatalf("cancel = %v, %v", ok, err)
+	}
+	is, _ := s.GetIssue(ctx, closed.ID)
+	if is.Status != domain.IssueCanceled || is.ClosedBy != "frankie-intake" || is.CloseReason != "closed on github" || is.ClosedAt == nil || is.SourceClosedAt == nil {
+		t.Errorf("canceled issue = %+v", is)
+	}
+	if due, _ := s.ListIssuesToCloseAtSource(ctx, 10); len(due) != 0 {
+		t.Errorf("the write-back still has %d to close", len(due))
+	}
+	// Idempotent: a second cancel changes nothing.
+	if ok, err := s.CancelDraftClosedAtSource(ctx, closed.ID, "frankie-intake", "again"); err != nil || ok {
+		t.Errorf("second cancel = %v, %v", ok, err)
+	}
+	// Only drafts.
+	if ok, err := s.CancelDraftClosedAtSource(ctx, running.ID, "frankie-intake", "closed on github"); err != nil || ok {
+		t.Errorf("cancel of a running issue = %v, %v", ok, err)
+	}
+	if is, _ := s.GetIssue(ctx, running.ID); is.Status != domain.IssueRunning {
+		t.Errorf("running issue is %s", is.Status)
+	}
+	if got, _ := s.ListDraftsOutsideSource(ctx, p.ID, nil); len(got) != 1 || got[0].ID != reported.ID {
+		t.Errorf("drafts left = %v", got)
+	}
+}

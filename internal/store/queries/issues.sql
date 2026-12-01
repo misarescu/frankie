@@ -267,3 +267,12 @@ SELECT * FROM issue_spec_edits WHERE issue_id = @issue_id ORDER BY created_at, i
 
 -- name: SetIssueSpecEditNote :exec
 UPDATE issue_spec_edits SET note = @note WHERE id = @id;
+
+-- Drafts of a project that have a source ref the last sync did not report
+-- (D176): their provider issue may have closed. Oldest first, so a rotating
+-- offset reaches all of them.
+-- name: ListDraftsOutsideSource :many
+SELECT * FROM issues
+WHERE project_id = @project_id AND status = 'draft' AND source_ref IS NOT NULL AND source_ref <> ''
+  AND NOT (source_ref = ANY(@reported::text[]))
+ORDER BY number;

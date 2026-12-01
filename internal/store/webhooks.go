@@ -76,6 +76,7 @@ func (s *Store) RecordWebhookDelivery(ctx context.Context, d WebhookDelivery) (r
 			return nil
 		}
 		recorded = true
+		repo := ""
 		for _, h := range d.Hints {
 			known, err := q.ConnectionHasRepository(ctx, db.ConnectionHasRepositoryParams{ConnectionID: d.ConnectionID, Lower: h.Repo})
 			if err != nil {
@@ -83,6 +84,9 @@ func (s *Store) RecordWebhookDelivery(ctx context.Context, d WebhookDelivery) (r
 			}
 			if !known {
 				continue
+			}
+			if repo == "" {
+				repo = h.Repo
 			}
 			var number *int32
 			if h.Number > 0 {
@@ -104,6 +108,11 @@ func (s *Store) RecordWebhookDelivery(ctx context.Context, d WebhookDelivery) (r
 			}
 			if err := q.NotifyProviderHint(ctx, string(payload)); err != nil {
 				return mapErr("notify provider hint", err)
+			}
+		}
+		if repo != "" {
+			if err := q.SetWebhookDeliveryRepo(ctx, db.SetWebhookDeliveryRepoParams{Provider: string(d.Provider), DeliveryID: d.DeliveryID, Repo: &repo}); err != nil {
+				return mapErr("record delivery repository", err)
 			}
 		}
 		return nil
@@ -190,4 +199,31 @@ func (s *Store) ListConnectionRepositories(ctx context.Context, connectionID uui
 		out[i] = repoFromDB(r)
 	}
 	return out, nil
+}
+
+// LastWebhookDeliveries says when each connection, and each repository, last
+// had a delivery accepted. A delivery counts when it reported something
+// Frankie uses; a ping or an ignored event is not recorded, and one dropped as
+// a replay belongs to the connection that recorded it first. Only the
+// retention window is known, so a key missing from a map has had none in
+// WebhookDeliveryRetention. A repository is known from deliveries recorded
+// since the repo column existed.
+func (s *Store) LastWebhookDeliveries(ctx context.Context) (byConnection, byRepository map[uuid.UUID]time.Time, err error) {
+	conns, err := s.q.LastWebhookDeliveryPerConnection(ctx)
+	if err != nil {
+		return nil, nil, mapErr("last webhook delivery per connection", err)
+	}
+	repos, err := s.q.LastWebhookDeliveryPerRepository(ctx)
+	if err != nil {
+		return nil, nil, mapErr("last webhook delivery per repository", err)
+	}
+	byConnection = make(map[uuid.UUID]time.Time, len(conns))
+	for _, c := range conns {
+		byConnection[c.ConnectionID] = c.LastAt
+	}
+	byRepository = make(map[uuid.UUID]time.Time, len(repos))
+	for _, r := range repos {
+		byRepository[r.RepositoryID] = r.LastAt
+	}
+	return byConnection, byRepository, nil
 }

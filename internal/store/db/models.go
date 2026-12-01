@@ -426,4 +426,5 @@ type WebhookDelivery struct {
 	DeliveryID   string
 	ConnectionID uuid.UUID
 	ReceivedAt   time.Time
+	Repo         *string
 }

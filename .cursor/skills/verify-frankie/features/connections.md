@@ -57,3 +57,4 @@ node $S/browser.mjs expect --text "GitLab Demo" --absent
 
 - `frankie-verify` launches the control plane with `FRANKIE_CREDENTIALS_KEY` set and `verify/demo` + `verify/other` in `config.json`, so the first launch exercises one-time Helm seeding (`GitHub (migrated from Helm)`).
 - Live provider calls (`Test` and `Browse repositories`) against `example.invalid` or placeholder tokens fail with a provider error, which the UI surfaces inline; real provider verification requires valid credentials or an `httptest` mock.
+- Webhook delivery freshness: a connection with a webhook secret shows `Receiving · N min ago` (the receiver last accepted a delivery that reported something Frankie uses) or `No deliveries in 7 days`; a repository shows `Last event N min ago`. Seed `webhook_deliveries` rows (with `repo`) and a `webhook_secret_ciphertext` through `docker exec ... psql` to see them.

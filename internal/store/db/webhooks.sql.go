@@ -98,6 +98,71 @@ func (q *Queries) InsertWebhookDelivery(ctx context.Context, arg InsertWebhookDe
 	return result.RowsAffected(), nil
 }
 
+const lastWebhookDeliveryPerConnection = `-- name: LastWebhookDeliveryPerConnection :many
+SELECT connection_id, max(received_at)::timestamptz AS last_at
+FROM webhook_deliveries GROUP BY connection_id
+`
+
+type LastWebhookDeliveryPerConnectionRow struct {
+	ConnectionID uuid.UUID
+	LastAt       time.Time
+}
+
+// When each connection last had a delivery accepted that reported something
+// Frankie uses (ping and ignored events are not recorded). Deliveries are kept
+// 7 days, so a connection with none in the window has no row.
+func (q *Queries) LastWebhookDeliveryPerConnection(ctx context.Context) ([]LastWebhookDeliveryPerConnectionRow, error) {
+	rows, err := q.db.Query(ctx, lastWebhookDeliveryPerConnection)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LastWebhookDeliveryPerConnectionRow
+	for rows.Next() {
+		var i LastWebhookDeliveryPerConnectionRow
+		if err := rows.Scan(&i.ConnectionID, &i.LastAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lastWebhookDeliveryPerRepository = `-- name: LastWebhookDeliveryPerRepository :many
+SELECT r.id AS repository_id, max(d.received_at)::timestamptz AS last_at
+FROM webhook_deliveries d
+JOIN repositories r ON r.connection_id = d.connection_id AND lower(r.full_name) = lower(d.repo)
+GROUP BY r.id
+`
+
+type LastWebhookDeliveryPerRepositoryRow struct {
+	RepositoryID uuid.UUID
+	LastAt       time.Time
+}
+
+func (q *Queries) LastWebhookDeliveryPerRepository(ctx context.Context) ([]LastWebhookDeliveryPerRepositoryRow, error) {
+	rows, err := q.db.Query(ctx, lastWebhookDeliveryPerRepository)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LastWebhookDeliveryPerRepositoryRow
+	for rows.Next() {
+		var i LastWebhookDeliveryPerRepositoryRow
+		if err := rows.Scan(&i.RepositoryID, &i.LastAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConnectionRepositories = `-- name: ListConnectionRepositories :many
 SELECT id, connection_id, full_name, clone_url, base_branch, created_at, updated_at FROM repositories WHERE connection_id = $1 ORDER BY full_name
 `
@@ -241,6 +306,21 @@ func (q *Queries) SetGitConnectionWebhookSecret(ctx context.Context, arg SetGitC
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setWebhookDeliveryRepo = `-- name: SetWebhookDeliveryRepo :exec
+UPDATE webhook_deliveries SET repo = $3 WHERE provider = $1 AND delivery_id = $2
+`
+
+type SetWebhookDeliveryRepoParams struct {
+	Provider   string
+	DeliveryID string
+	Repo       *string
+}
+
+func (q *Queries) SetWebhookDeliveryRepo(ctx context.Context, arg SetWebhookDeliveryRepoParams) error {
+	_, err := q.db.Exec(ctx, setWebhookDeliveryRepo, arg.Provider, arg.DeliveryID, arg.Repo)
+	return err
 }
 
 const upsertRepositoryWebhook = `-- name: UpsertRepositoryWebhook :exec

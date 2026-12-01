@@ -564,6 +564,9 @@ CREATE TABLE webhook_deliveries (
   delivery_id   text        NOT NULL,
   connection_id uuid        NOT NULL REFERENCES git_connections (id) ON DELETE CASCADE,
   received_at   timestamptz NOT NULL DEFAULT now(),
+  -- The first repository of the connection the delivery reported on; NULL when
+  -- it reported on none the connection has, and for rows from before this column.
+  repo          text,
   PRIMARY KEY (provider, delivery_id)
 );
 

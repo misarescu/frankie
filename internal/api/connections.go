@@ -43,6 +43,10 @@ type connectionJSON struct {
 	WebhookSecretSet bool   `json:"webhook_secret_set"`
 	WebhookURL       string `json:"webhook_url,omitempty"`
 	WebhookAutomatic bool   `json:"webhook_automatic"`
+	// WebhookLastDeliveryAt is when a delivery that reported something Frankie
+	// uses was last accepted for this connection; absent when none arrived in
+	// the 7 days the receiver keeps them.
+	WebhookLastDeliveryAt *time.Time `json:"webhook_last_delivery_at,omitempty"`
 }
 
 func (s *Server) connectionView(r store.GitConnectionRecord) connectionJSON {
@@ -92,9 +96,12 @@ type repositoryJSON struct {
 	Warnings         []string                    `json:"warnings,omitempty"`
 	// Webhook is the last result of registering this repository's webhook
 	// (D155); absent when none was tried.
-	Webhook   *webhookJSON `json:"webhook,omitempty"`
-	CreatedAt time.Time    `json:"created_at"`
-	UpdatedAt time.Time    `json:"updated_at"`
+	Webhook *webhookJSON `json:"webhook,omitempty"`
+	// WebhookLastDeliveryAt is the same for this repository, from the accepted
+	// delivery's first repository; absent when none is known in 7 days.
+	WebhookLastDeliveryAt *time.Time `json:"webhook_last_delivery_at,omitempty"`
+	CreatedAt             time.Time  `json:"created_at"`
+	UpdatedAt             time.Time  `json:"updated_at"`
 }
 
 type webhookJSON struct {
@@ -130,9 +137,17 @@ func (s *Server) listConnections(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
+	last, _, err := s.Store.LastWebhookDeliveries(r.Context())
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
 	out := make([]connectionJSON, len(rows))
 	for i, c := range rows {
 		out[i] = s.connectionView(c)
+		if t, ok := last[c.ID]; ok {
+			out[i].WebhookLastDeliveryAt = &t
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
@@ -482,9 +497,17 @@ func (s *Server) listRepositories(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
+	_, lastRepo, err := s.Store.LastWebhookDeliveries(r.Context())
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
 	out := make([]repositoryJSON, len(rows))
 	for i, row := range rows {
 		out[i] = toRepositoryJSON(row, nil)
+		if t, ok := lastRepo[row.ID]; ok {
+			out[i].WebhookLastDeliveryAt = &t
+		}
 		if h, ok := hooks[row.ID]; ok {
 			out[i].Webhook = &webhookJSON{Status: h.Status, HookID: h.HookID, Message: h.Message, CheckedAt: h.CheckedAt}
 		}

@@ -160,3 +160,44 @@ func TestRepositoryWebhook(t *testing.T) {
 		t.Errorf("ListConnectionRepositories = %+v, %v", repos, err)
 	}
 }
+
+func TestLastWebhookDeliveries(t *testing.T) {
+	ctx := t.Context()
+	s := newTestStore(t)
+	conn, repo := webhookFixture(t, s)
+
+	byConn, byRepo, err := s.LastWebhookDeliveries(ctx)
+	if err != nil || len(byConn) != 0 || len(byRepo) != 0 {
+		t.Fatalf("before any delivery = %v, %v, %v; want nothing", byConn, byRepo, err)
+	}
+
+	if _, err := s.RecordWebhookDelivery(ctx, WebhookDelivery{ConnectionID: conn.ID, Provider: domain.GitProviderGitHub, DeliveryID: "d-known",
+		Hints: []domain.ProviderHint{{Repo: "acme/widgets", Kind: domain.HintIssue, Number: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	// A delivery for a repository the connection lacks still counts for the connection.
+	if _, err := s.RecordWebhookDelivery(ctx, WebhookDelivery{ConnectionID: conn.ID, Provider: domain.GitProviderGitHub, DeliveryID: "d-other",
+		Hints: []domain.ProviderHint{{Repo: "acme/other", Kind: domain.HintIssue, Number: 2}}}); err != nil {
+		t.Fatal(err)
+	}
+	// A second connection's copy of d-known is a replay: it is attributed to the first.
+	other, err := s.CreateGitConnection(ctx, NewGitConnection{Name: "Old hook", Provider: domain.GitProviderGitHub,
+		AuthType: domain.AuthTypeToken, EncryptedCredential: []byte("enc"), CreatedBy: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recorded, err := s.RecordWebhookDelivery(ctx, WebhookDelivery{ConnectionID: other.ID, Provider: domain.GitProviderGitHub, DeliveryID: "d-known"}); err != nil || recorded {
+		t.Fatalf("replay = %v, %v", recorded, err)
+	}
+
+	byConn, byRepo, err = s.LastWebhookDeliveries(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := byConn[conn.ID]; !ok || len(byConn) != 1 {
+		t.Errorf("by connection = %v; want only the connection that recorded", byConn)
+	}
+	if _, ok := byRepo[repo.ID]; !ok || len(byRepo) != 1 {
+		t.Errorf("by repository = %v; want only acme/widgets", byRepo)
+	}
+}

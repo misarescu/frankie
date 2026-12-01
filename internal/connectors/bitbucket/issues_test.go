@@ -132,3 +132,15 @@ func TestUpdateIssueBodyUnsupported(t *testing.T) {
 		t.Fatalf("err = %v, want ErrBodyUpdateUnsupported", err)
 	}
 }
+
+// D174: Bitbucket issues have no parent or blockers; asking for one creates nothing.
+func TestCreateIssueRefusesRelations(t *testing.T) {
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+	defer srv.Close()
+	c := NewClient("", "tok", "https://bitbucket.org", srv.URL)
+	_, err := c.CreateIssue(t.Context(), "ws/app", domain.NewExternalIssue{Title: "t", Type: domain.IssueTask, ParentRef: "https://bitbucket.org/ws/app/issues/1"})
+	if !errors.Is(err, domain.ErrIssueRelationUnsupported) || called {
+		t.Errorf("a parent: err = %v, host called = %v", err, called)
+	}
+}

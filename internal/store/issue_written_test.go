@@ -1,0 +1,107 @@
+package store
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/misarescu/frankie/internal/domain"
+)
+
+// D174: an issue Frankie wrote is stored at once as a draft with its parent and
+// blockers, and the sync that then reads it from the source changes nothing.
+func TestRecordWrittenIssueThenSyncIsNoop(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	res := mustSync(t, s, p, src("1", domain.IssueEpic, ""), src("2", domain.IssueTask, "1"))
+	epic, blocker := res.Issues[ghIssues+"1"], res.Issues[ghIssues+"2"]
+
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	w := WrittenIssue{
+		NewIssue: NewIssue{ProjectID: p.ID, ParentID: &epic.ID, Type: domain.IssueStory, Title: "issue 3", Spec: "body 3",
+			SourceRef: ghIssues + "3", Labels: []string{"factory", "story"}, CreatedBy: "Mihai"},
+		BlockedBy: []uuid.UUID{blocker.ID, blocker.ID}, SourceUpdatedAt: at,
+	}
+	got, created, err := s.RecordWrittenIssue(t.Context(), w)
+	if err != nil || !created {
+		t.Fatalf("RecordWrittenIssue = %+v, %v, %v", got, created, err)
+	}
+	if got.Status != domain.IssueDraft || got.SourceRef != ghIssues+"3" || got.CreatedBy != "Mihai" || got.Key == "" || got.ParentID == nil || *got.ParentID != epic.ID {
+		t.Errorf("issue = %+v", got)
+	}
+	if deps, err := s.ListIssueDependencies(t.Context(), got.ID); err != nil || len(deps) != 1 || deps[0].ID != blocker.ID {
+		t.Errorf("deps = %v, %v; want the blocker once", deps, err)
+	}
+
+	// The source now reports the issue as written: the next sync adds nothing.
+	synced := src("3", domain.IssueStory, "1", "2")
+	synced.UpdatedAt, synced.Labels, synced.Title, synced.Spec = at, []string{"factory", "story"}, "issue 3", "body 3"
+	again := mustSync(t, s, p, src("1", domain.IssueEpic, ""), src("2", domain.IssueTask, "1"), synced)
+	if len(again.Created) != 0 || len(again.Warnings) != 0 {
+		t.Fatalf("sync created %v, warnings %v", again.Created, again.Warnings)
+	}
+	after := again.Issues[ghIssues+"3"]
+	if after.ID != got.ID || after.Key != got.Key || !after.UpdatedAt.Equal(got.UpdatedAt) || after.CreatedBy != "Mihai" {
+		t.Errorf("sync changed the written issue: before %+v after %+v", got, after)
+	}
+	if n := projectIssueCount(t, s, p); n != 3 {
+		t.Errorf("project has %d issues, want 3", n)
+	}
+
+	// Recording the same ref again returns the stored issue.
+	dup, created, err := s.RecordWrittenIssue(t.Context(), w)
+	if err != nil || created || dup.ID != got.ID {
+		t.Errorf("second record = %+v, %v, %v; want the stored issue", dup, created, err)
+	}
+}
+
+func projectIssueCount(t *testing.T, s *Store, p domain.Project) int {
+	t.Helper()
+	issues, err := s.ListProjectIssues(t.Context(), p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(issues)
+}
+
+// D174: a sync that read the issue first wins; the write then finds it by source_ref.
+func TestRecordWrittenIssueAfterSync(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	res := mustSync(t, s, p, src("7", domain.IssueTask, ""))
+	got, created, err := s.RecordWrittenIssue(t.Context(), WrittenIssue{NewIssue: NewIssue{ProjectID: p.ID, Type: domain.IssueTask,
+		Title: "issue 7", SourceRef: ghIssues + "7", CreatedBy: "Mihai"}})
+	if err != nil || created || got.ID != res.Issues[ghIssues+"7"].ID {
+		t.Fatalf("RecordWrittenIssue = %+v, %v, %v", got, created, err)
+	}
+}
+
+// D174: a parent that does not fit and a blocker that closes a cycle are refused
+// before anything is stored, and CheckNewIssue says so without writing.
+func TestRecordWrittenIssueRefusesBadRelations(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	res := mustSync(t, s, p, src("1", domain.IssueEpic, ""), src("2", domain.IssueTask, "1"))
+	epic, task := res.Issues[ghIssues+"1"], res.Issues[ghIssues+"2"]
+
+	if err := s.CheckNewIssue(t.Context(), p.ID, domain.IssueTask, &task.ID, nil); !errors.Is(err, domain.ErrInvalidParent) {
+		t.Errorf("a task under a task = %v, want ErrInvalidParent", err)
+	}
+	// A task under the epic that waits for the epic itself would wait for itself.
+	if err := s.CheckNewIssue(t.Context(), p.ID, domain.IssueTask, &epic.ID, []uuid.UUID{epic.ID}); !errors.Is(err, domain.ErrDependencyCycle) {
+		t.Errorf("a task blocked by its own epic = %v, want ErrDependencyCycle", err)
+	}
+	if err := s.CheckNewIssue(t.Context(), p.ID, domain.IssueTask, &epic.ID, []uuid.UUID{task.ID}); err != nil {
+		t.Errorf("a task under the epic blocked by a sibling = %v", err)
+	}
+	_, _, err := s.RecordWrittenIssue(t.Context(), WrittenIssue{NewIssue: NewIssue{ProjectID: p.ID, ParentID: &task.ID, Type: domain.IssueTask,
+		Title: "x", SourceRef: ghIssues + "9", CreatedBy: "Mihai"}})
+	if !errors.Is(err, domain.ErrInvalidParent) {
+		t.Fatalf("RecordWrittenIssue = %v, want ErrInvalidParent", err)
+	}
+	if n := projectIssueCount(t, s, p); n != 2 {
+		t.Errorf("a refused issue was stored: %d issues", n)
+	}
+}

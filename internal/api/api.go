@@ -79,6 +79,12 @@ type Server struct {
 	// IssueText overrides Router as where an edited spec is written and
 	// commented (D153); tests set it.
 	IssueText issueTextSource
+	// IssueWriter overrides the writer over Router for POST
+	// /api/projects/{project}/issues (D174); tests set it.
+	IssueWriter issueWriter
+	// IntakeLabel is the label every issue Frankie writes carries, so the
+	// intake sync takes it in (D174); empty writes none.
+	IntakeLabel string
 	// Secrets encrypts and decrypts git connection credentials at rest (M11).
 	Secrets *secrets.Box
 	// Webhooks keeps connections' webhook secrets and registers their
@@ -210,6 +216,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/projects/{project}/workflows/validate", s.requireProject(domain.RoleMember, locateByPrefix, s.validateWorkflows))
 	mux.HandleFunc("POST /api/projects/{project}/workflows/save", s.requireProject(domain.RoleMember, locateByPrefix, s.saveWorkflows))
 	mux.HandleFunc("POST /api/projects/{project}/flags/{key}/rollout", s.requireProject(domain.RoleMember, locateByPrefix, s.resumeFlagRollout))
+	mux.HandleFunc("POST /api/projects/{project}/issues", s.requireProject(domain.RoleMember, locateByPrefix, s.createIssue))
 	mux.HandleFunc("POST /api/issues/start", s.requireProject(domain.RoleMember, locateByBodyKeys, s.startIssues))
 	mux.HandleFunc("POST /api/issues/{key}/retry", s.requireProject(domain.RoleMember, locateByIssueKey, s.retryIssue))
 	mux.HandleFunc("POST /api/issues/{key}/complete", s.requireProject(domain.RoleMember, locateByIssueKey, s.completeIssue))

@@ -1,0 +1,175 @@
+// Package issuewrite is the one way Frankie writes an issue (D174): to the git
+// host of the project's primary repository, and at once into the store by
+// source_ref, so the key exists before the next sync. A person writing from the
+// board, the planner and an agent's open-issue tool all go through Writer.Write.
+package issuewrite
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/misarescu/frankie/internal/connectors"
+	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/store"
+)
+
+// ErrNoSourceRef reports a parent or blocker that has no issue on the source to
+// point at (an issue Frankie made for itself).
+var ErrNoSourceRef = errors.New("the issue has no source issue")
+
+// ErrOtherRepo reports a parent or blocker outside the primary repository.
+var ErrOtherRepo = errors.New("the issue is in another repository")
+
+// Source writes an issue to the git host; the connection router satisfies it.
+type Source interface {
+	CreateIssue(ctx context.Context, repo string, in domain.NewExternalIssue) (domain.ExternalIssue, error)
+}
+
+// Recorder keeps the written issue; *store.Store satisfies it.
+type Recorder interface {
+	CheckNewIssue(ctx context.Context, projectID uuid.UUID, typ domain.IssueType, parentID *uuid.UUID, blockedBy []uuid.UUID) error
+	RecordWrittenIssue(ctx context.Context, in store.WrittenIssue) (domain.Issue, bool, error)
+}
+
+// Writer writes issues. Label is the intake label every written issue carries,
+// so the sync takes it in; empty writes none (intake is off).
+type Writer struct {
+	Source Source
+	Store  Recorder
+	Label  string
+}
+
+// Request is an issue to write. Nothing written starts by itself (D62): the
+// issue is a draft until someone asks for it to start.
+type Request struct {
+	ProjectID uuid.UUID
+	// Repo is the project's primary repository, "owner/name"; parent and
+	// blockers must be issues of it.
+	Repo   string
+	Type   domain.IssueType
+	Title  string
+	Body   string
+	Labels []string
+	// Parent and BlockedBy are issues of the project that have a source issue.
+	Parent    *domain.Issue
+	BlockedBy []domain.Issue
+	// CreatedBy is who the issue is attributed to: the person's name, or the
+	// agent's.
+	CreatedBy string
+}
+
+// Result is a written issue. Warning is set when the source took the issue but
+// refused its parent or blockers: the issue is kept without them, as the source
+// now has it, and the person can link it there.
+type Result struct {
+	Issue   domain.Issue
+	Warning string
+}
+
+// Write checks the relations against the project, writes the issue to the
+// source, and records what the source reports. Every check that can fail runs
+// before the source is written, so a refusal leaves nothing behind.
+func (w *Writer) Write(ctx context.Context, req Request) (Result, error) {
+	in, err := w.newIssue(req)
+	if err != nil {
+		return Result{}, err
+	}
+	var parentID *uuid.UUID
+	if req.Parent != nil {
+		parentID = &req.Parent.ID
+	}
+	blockerIDs := make([]uuid.UUID, len(req.BlockedBy))
+	for i, b := range req.BlockedBy {
+		blockerIDs[i] = b.ID
+	}
+	if err := w.Store.CheckNewIssue(ctx, req.ProjectID, req.Type, parentID, blockerIDs); err != nil {
+		return Result{}, fmt.Errorf("issuewrite: %w", err)
+	}
+
+	created, err := w.Source.CreateIssue(ctx, req.Repo, in)
+	var res Result
+	var partial *domain.PartialIssueError
+	switch {
+	case errors.As(err, &partial):
+		created, res.Warning = partial.Issue, partial.Error()
+		parentID, blockerIDs = nil, nil // the source does not have them
+	case err != nil:
+		return Result{}, fmt.Errorf("issuewrite: write %s: %w", req.Repo, err)
+	}
+
+	labels := created.Labels
+	if len(labels) == 0 {
+		labels = in.WithTypeLabel()
+	}
+	written := store.WrittenIssue{
+		NewIssue: store.NewIssue{ProjectID: req.ProjectID, ParentID: parentID, Type: req.Type, Title: cmpOr(created.Title, req.Title),
+			Spec: created.Body, SourceRef: created.Ref, Labels: labels, CreatedBy: req.CreatedBy,
+			FileHints: domain.ExtractFileHints(created.Body)},
+		BlockedBy: blockerIDs, SourceUpdatedAt: created.UpdatedAt,
+	}
+	res.Issue, _, err = w.Store.RecordWrittenIssue(ctx, written)
+	if err != nil {
+		return Result{}, fmt.Errorf("issuewrite: %s was written to the source but not recorded; the next sync takes it in: %w", created.Ref, err)
+	}
+	return res, nil
+}
+
+// newIssue is the issue as the source is asked to write it.
+func (w *Writer) newIssue(req Request) (domain.NewExternalIssue, error) {
+	in := domain.NewExternalIssue{Title: strings.TrimSpace(req.Title), Body: req.Body, Type: req.Type, Labels: slices.Clone(req.Labels)}
+	if !req.Type.Valid() {
+		return in, fmt.Errorf("issuewrite: unknown issue type %q", req.Type)
+	}
+	if strings.TrimSpace(req.CreatedBy) == "" {
+		return in, errors.New("issuewrite: an issue needs the person or agent who wrote it")
+	}
+	if w.Label != "" && !slices.ContainsFunc(in.Labels, func(l string) bool { return strings.EqualFold(l, w.Label) }) {
+		in.Labels = append(in.Labels, w.Label)
+	}
+	if req.Parent != nil {
+		if !domain.ValidParent(req.Type, req.Parent.Type) {
+			return in, fmt.Errorf("issuewrite: %w: a %s cannot sit under a %s (%s)", domain.ErrInvalidParent, req.Type, req.Parent.Type, req.Parent.Key)
+		}
+		if req.Parent.SourceRef == "" {
+			return in, fmt.Errorf("issuewrite: parent %s: %w", req.Parent.Key, ErrNoSourceRef)
+		}
+		if err := inRepo(req.Repo, req.Parent); err != nil {
+			return in, err
+		}
+		in.ParentRef = req.Parent.SourceRef
+	}
+	for _, b := range req.BlockedBy {
+		if b.SourceRef == "" {
+			return in, fmt.Errorf("issuewrite: blocker %s: %w", b.Key, ErrNoSourceRef)
+		}
+		if err := inRepo(req.Repo, &b); err != nil {
+			return in, err
+		}
+		if !slices.Contains(in.BlockedBy, b.SourceRef) {
+			in.BlockedBy = append(in.BlockedBy, b.SourceRef)
+		}
+	}
+	return in, in.Validate()
+}
+
+// inRepo checks a related issue lives in the repository: intake only follows
+// relations inside it (D60).
+func inRepo(repo string, is *domain.Issue) error {
+	r, _, ok := connectors.ParseIssueRef(is.SourceRef)
+	if !ok || !strings.EqualFold(r, repo) {
+		return fmt.Errorf("issuewrite: %w: %s is not an issue of %s", ErrOtherRepo, is.Key, repo)
+	}
+	return nil
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}

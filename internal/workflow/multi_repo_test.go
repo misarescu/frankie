@@ -241,6 +241,53 @@ func TestMultiRepoMemberConflictSendsBack(t *testing.T) {
 	}
 }
 
+// Once the primary merged, a loop back is about the repositories that have not:
+// gates, the protected-change check, the approval a person is asked and the
+// reviewer's diffs leave the merged one out, as a branch the merge deleted
+// cannot be cloned again.
+func TestMultiRepoMergedRepositoryIsLeftOutAfterALoopBack(t *testing.T) {
+	f := newMultiFixture(t, func(f *interpretFixture) {
+		f.pushRepo = func(n, repo int) bool { return n == 1 || repo == 1 } // the second pass only touches mobile
+		f.queue = func(req activities.EnqueueRequest) QueueOutcome {
+			if req.Issue.Repo == mobileRepoName && req.Attempt == 1 {
+				return QueueOutcome{Kind: QueueOutcomeRed, Reason: "CI failed", Feedback: "tests failed"}
+			}
+			return QueueOutcome{Kind: QueueOutcomeMerged, MergeSHA: "m3rge"}
+		}
+	})
+	f.decide(t, time.Minute, 0, true, "")
+	f.decide(t, 3*time.Hour, 1, true, "")
+	snap := multiSnapshot(t)
+	snap.MergeApproval = true
+	out := f.run(t, snap)
+	if !out.Succeeded || !out.Merged {
+		t.Fatalf("result = %+v", out)
+	}
+	primaryURL, mobileURL := "https://github.com/"+primaryRepoName+"/pull/9", "https://github.com/"+mobileRepoName+"/pull/9"
+
+	if len(f.gates) != 2 || len(f.gates[1].Repos) != 1 || f.gates[1].Repos[0].Repo != mobileRepoName || f.gates[1].Repos[0].CommitSHA != "r1-sha3" {
+		t.Errorf("gates = %+v, want the second pass in the mobile repository only", f.gates)
+	}
+	if len(f.guarded) != 2 || len(f.guarded[1].Repos) != 1 || f.guarded[1].Repos[0].Repo != mobileRepoName {
+		t.Errorf("guard = %+v, want the second pass in the mobile repository only", f.guarded)
+	}
+	if len(f.opened) != 2 {
+		t.Fatalf("human gates = %+v", f.opened)
+	}
+	if first := f.opened[0].Reason; !strings.Contains(first, primaryURL) || !strings.Contains(first, mobileURL) {
+		t.Errorf("first approval = %q, want both change requests", first)
+	}
+	if again := f.opened[1]; strings.Contains(again.Reason, primaryURL) || !strings.Contains(again.Reason, mobileURL) || again.ChangeRequestURL != mobileURL {
+		t.Errorf("second approval = %q (%s), want only the mobile change request", again.Reason, again.ChangeRequestURL)
+	}
+	if reviewer := f.sessions[3].Step; reviewer.StepID != "code-reviewer" || !slices.Equal(reviewer.Merged, []bool{true, false}) {
+		t.Errorf("second reviewer = %+v, want the merged primary marked", reviewer)
+	}
+	if first := f.sessions[1].Step; first.Merged != nil {
+		t.Errorf("first reviewer merged = %v, want none", first.Merged)
+	}
+}
+
 // A primary that merged and is pushed to again is a new change with its own
 // change request.
 func TestMultiRepoPushAfterMergeNeedsANewChangeRequest(t *testing.T) {

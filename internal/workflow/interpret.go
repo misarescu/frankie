@@ -318,7 +318,7 @@ func (it *interpreter) holds(w config.When) bool {
 // reviewer runs one execution of a reviewing agent step on the last pushed
 // commit; its final message is the verdict.
 func (it *interpreter) reviewer(ctx workflow.Context, s config.Step) (activities.Review, string) {
-	if it.session.CommitSHA == "" || (it.multi() && !it.anyChanged()) {
+	if it.session.CommitSHA == "" || (it.multi() && !it.anyPending()) {
 		return activities.Review{}, "no agent step has pushed a commit to review"
 	}
 	session, stepRunID, reason := it.agentSession(ctx, s)
@@ -360,7 +360,7 @@ func (it *interpreter) agentSessionOn(ctx workflow.Context, s config.Step, branc
 		step.Findings = it.run.Findings
 	}
 	if it.multi() {
-		step.Heads = it.heads()
+		step.Heads, step.Merged = it.heads(), it.mergedRepos()
 	}
 	run := activities.StartRunResult{RunID: it.run.RunID, StepRunID: stepRunID, Branch: branch, Step: step}
 
@@ -482,7 +482,7 @@ func (it *interpreter) gate(ctx workflow.Context, pc int, s config.Step) (int, s
 	default:
 		return 0, fmt.Sprintf("%s gates are not supported here", g.Type)
 	}
-	if it.session.CommitSHA == "" || (it.multi() && !it.anyChanged()) {
+	if it.session.CommitSHA == "" || (it.multi() && !it.anyPending()) {
 		return 0, "no agent step has pushed a commit to check"
 	}
 	stepRunID, err := it.startStep(ctx, s.ID, domain.StepGate)

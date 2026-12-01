@@ -39,6 +39,12 @@ type repoRun struct {
 // changed reports whether the run has pushed to the repository.
 func (r *repoRun) changed() bool { return r.head != "" }
 
+// pending reports whether the repository has a change the merge queue has not
+// merged: what gates, the protected-change check, approvals and reviewers
+// still look at. One that merged is done, whatever a later loop back does to
+// the others; a push to it after the merge makes it pending again.
+func (r *repoRun) pending() bool { return r.head != "" && !r.merged }
+
 // startFrom is where the next range pushed here starts: the head so far, else
 // the base commit.
 func (r *repoRun) startFrom() string { return cmp.Or(r.head, r.baseSHA, r.ref.BaseBranch) }
@@ -87,6 +93,31 @@ func (it *interpreter) anyChanged() bool {
 		}
 	}
 	return false
+}
+
+// anyPending reports whether any repository has a change not merged yet.
+func (it *interpreter) anyPending() bool {
+	for _, r := range it.repos {
+		if r.pending() {
+			return true
+		}
+	}
+	return false
+}
+
+// mergedRepos marks, in the order of IssueRunInput.Repos, the repositories whose
+// change request merged, for a reviewer to leave their diffs out. Nil while none.
+func (it *interpreter) mergedRepos() []bool {
+	var merged []bool
+	for i, r := range it.repos {
+		if r.merged {
+			if merged == nil {
+				merged = make([]bool, len(it.repos))
+			}
+			merged[i] = true
+		}
+	}
+	return merged
 }
 
 // pushedAny reports whether the session pushed, or ended on earlier work, in
@@ -161,6 +192,23 @@ func (it *interpreter) reviewURL() string {
 	return urls[0]
 }
 
+// pendingURL is reviewURL for a decision asked while the run goes on: a change
+// request that merged is not asked about.
+func (it *interpreter) pendingURL() string {
+	if !it.multi() {
+		return it.changeRequest
+	}
+	if p := it.repos[it.in.Issue.PrimaryIndex()]; p.changeRequest != "" && !p.merged {
+		return p.changeRequest
+	}
+	for _, r := range it.repos {
+		if r.changeRequest != "" && !r.merged {
+			return r.changeRequest
+		}
+	}
+	return it.reviewURL()
+}
+
 // withChangeRequests lists the run's change requests under a reason a person
 // reads, when there is more than one.
 func (it *interpreter) withChangeRequests(reason string) string {
@@ -169,7 +217,7 @@ func (it *interpreter) withChangeRequests(reason string) string {
 	}
 	var b strings.Builder
 	for _, r := range it.repos {
-		if r.changeRequest != "" {
+		if r.changeRequest != "" && !r.merged {
 			fmt.Fprintf(&b, "\n- %s: %s", r.ref.FullName, r.changeRequest)
 		}
 	}
@@ -179,24 +227,24 @@ func (it *interpreter) withChangeRequests(reason string) string {
 	return reason + "\n\nChange requests:" + b.String()
 }
 
-// gateRepos are the repositories a command gate checks: the changed ones, each
-// at its own head.
+// gateRepos are the repositories a command gate checks: the changed ones that
+// have not merged, each at its own head.
 func (it *interpreter) gateRepos() []activities.GateRepo {
 	var out []activities.GateRepo
 	for _, r := range it.repos {
-		if r.changed() {
+		if r.pending() {
 			out = append(out, activities.GateRepo{Repo: r.ref.FullName, BaseBranch: r.ref.BaseBranch, Branch: it.run.Branch, CommitSHA: r.head})
 		}
 	}
 	return out
 }
 
-// guardRepos are the changed repositories as the protected-change check
+// guardRepos are the changed, unmerged repositories as the protected-change check
 // judges them, each against its own patterns and its own base commit.
 func (it *interpreter) guardRepos() []activities.GuardRepo {
 	var out []activities.GuardRepo
 	for _, r := range it.repos {
-		if r.changed() {
+		if r.pending() {
 			out = append(out, activities.GuardRepo{Repo: r.ref.FullName, BaseSHA: cmp.Or(r.baseSHA, r.ref.BaseBranch), HeadSHA: r.head, Patterns: r.protected})
 		}
 	}

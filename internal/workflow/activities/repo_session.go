@@ -103,12 +103,16 @@ const (
 
 // repoDiffs reads, for a reviewer of an issue across several repositories, the
 // change on the issue's branch in each repository that has the branch, as the
-// provider shows it against the base branch.
-func (a *Activities) repoDiffs(ctx context.Context, in IssueRunInput, branch string) ([]RepoDiff, error) {
+// provider shows it against the base branch. A repository whose change request
+// merged is left out: a squash merge makes its branch look changed still.
+func (a *Activities) repoDiffs(ctx context.Context, in IssueRunInput, branch string, merged []bool) ([]RepoDiff, error) {
 	dirs := RepoDirs(in.Repos)
 	var out []RepoDiff
 	total := 0
 	for i, r := range in.Repos {
+		if i < len(merged) && merged[i] {
+			continue
+		}
 		rin := in.ForRepo(r)
 		head, found, err := a.GitHub.BranchHead(ctx, rin.Repo, branch)
 		if err != nil {

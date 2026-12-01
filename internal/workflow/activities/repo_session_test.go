@@ -166,7 +166,7 @@ func TestRepoDiffsListEachChangedRepository(t *testing.T) {
 			"misarescu/Goodreads-Clone:main...p1":         {{Filename: "api/search.go", Status: "added", Patch: "@@ -0,0 +1 @@\n+package api"}},
 			"misarescu/GoodreadsCloneMobile:develop...m1": {{Filename: "lib/search.dart", Status: "added", Patch: "+class Search {}"}, {Filename: "logo.png", Status: "added"}},
 		}}}
-	diffs, err := a.repoDiffs(t.Context(), in, "agent/gc-1/add-search")
+	diffs, err := a.repoDiffs(t.Context(), in, "agent/gc-1/add-search", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestRepoDiffsListEachChangedRepository(t *testing.T) {
 
 	// A repository without the branch has no change to show.
 	delete(a.GitHub.(repoProvider).heads, "misarescu/GoodreadsCloneMobile:agent/gc-1/add-search")
-	if diffs, _ = a.repoDiffs(t.Context(), in, "agent/gc-1/add-search"); len(diffs) != 1 || diffs[0].Dir != "Goodreads-Clone" {
+	if diffs, _ = a.repoDiffs(t.Context(), in, "agent/gc-1/add-search", nil); len(diffs) != 1 || diffs[0].Dir != "Goodreads-Clone" {
 		t.Errorf("diffs = %+v, want only the primary's", diffs)
 	}
 }
@@ -192,7 +192,7 @@ func TestRepoDiffsAreCutToWhatAPromptHolds(t *testing.T) {
 	a := &Activities{GitHub: repoProvider{
 		heads:    map[string]string{"misarescu/Goodreads-Clone:b": "p1"},
 		compares: map[string][]domain.ChangedFile{"misarescu/Goodreads-Clone:main...p1": {{Filename: "big.go", Status: "modified", Patch: big}}}}}
-	diffs, err := a.repoDiffs(t.Context(), in, "b")
+	diffs, err := a.repoDiffs(t.Context(), in, "b", nil)
 	if err != nil || len(diffs) != 1 || !diffs[0].Cut || len(diffs[0].Diff) > repoDiffPerFile+200 {
 		t.Errorf("diffs = %d bytes, cut %v, %v", len(diffs[0].Diff), diffs[0].Cut, err)
 	}

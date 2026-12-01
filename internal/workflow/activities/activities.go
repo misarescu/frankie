@@ -154,6 +154,9 @@ type AgentStep struct {
 	// pushed to. A session that ends on a commit of an earlier run is then a
 	// retried run's work (D82), and one that ends on a head of this run is not.
 	Heads []string `json:",omitempty"`
+	// Merged marks, in the same order, the repositories whose change request
+	// merged: a reviewer's prompt leaves their diffs out. Nil while none has.
+	Merged []bool `json:",omitempty"`
 	// Diffs is, for a read-only reviewer of an issue across several
 	// repositories, the change in each: the reviewer cannot run git in each
 	// repository's directory, so the session's prompt carries the diffs. The

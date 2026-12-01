@@ -67,7 +67,7 @@ const protectedGateID = "protected-changes"
 // and the person can read the diff there. Runs recorded before it existed end
 // without it.
 func (it *interpreter) guardChanges(ctx workflow.Context) string {
-	if workflow.GetVersion(ctx, "protected-changes", workflow.DefaultVersion, 1) < 1 || it.session.CommitSHA == "" || (it.multi() && !it.anyChanged()) {
+	if workflow.GetVersion(ctx, "protected-changes", workflow.DefaultVersion, 1) < 1 || it.session.CommitSHA == "" || (it.multi() && !it.anyPending()) {
 		return ""
 	}
 	report, why := it.inspectChanges(ctx)
@@ -111,7 +111,7 @@ func (it *interpreter) inspectChanges(ctx workflow.Context) (guard.Report, strin
 // run enqueue (proceed); requesting changes loops back to the coder like the
 // queue does (next); rejecting closes the change request and fails the run.
 func (it *interpreter) beforeMerge(ctx workflow.Context, pc int, s config.Step) (next int, reason string, proceed bool) {
-	if it.session.CommitSHA == "" || (it.multi() && !it.anyChanged()) {
+	if it.session.CommitSHA == "" || (it.multi() && !it.anyPending()) {
 		return pc, "", true
 	}
 	report, why := it.inspectChanges(ctx)
@@ -231,7 +231,7 @@ func (it *interpreter) awaitDecision(ctx workflow.Context, id, reason string, ti
 	short := workflow.WithActivityOptions(ctx, shortOptions)
 	err = workflow.ExecuteActivity(short, it.a.OpenHumanGate, activities.HumanGateRequest{
 		RunID: it.run.RunID, StepRunID: stepRunID, StepID: id, Reason: reason, CommitSHA: it.session.CommitSHA,
-		ChangeRequestURL: it.reviewURL(), ExpiresAt: workflow.Now(ctx).Add(timeout), CanRequestChanges: canRequestChanges,
+		ChangeRequestURL: it.pendingURL(), ExpiresAt: workflow.Now(ctx).Add(timeout), CanRequestChanges: canRequestChanges,
 	}).Get(ctx, nil)
 	if err != nil {
 		it.finishStep(ctx, stepRunID, false)

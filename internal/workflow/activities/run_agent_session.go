@@ -137,7 +137,7 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 			step := *run.Step
 			if len(in.Repos) > 1 && set.readOnly && slices.Contains(step.Inputs, "diff") {
 				// A reviewer cannot run git in each repository's directory.
-				if step.Diffs, err = a.repoDiffs(ctx, in, run.Branch); err != nil {
+				if step.Diffs, err = a.repoDiffs(ctx, in, run.Branch, step.Merged); err != nil {
 					return SessionResult{}, err
 				}
 			}

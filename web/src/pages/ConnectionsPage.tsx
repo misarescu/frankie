@@ -424,7 +424,7 @@ export function ConnectionsPage() {
             <FolderGit2Icon className="size-4 text-muted-fg" />Repositories
           </CardTitle>
           <CardDescription>
-            Each repository maps to a Frankie project (one repository per project in the UI). Intake and the git proxy pick up changes immediately.
+            Each repository belongs to one Frankie project; a project can have several, ordered in its settings. Intake and the git proxy pick up changes immediately.
           </CardDescription>
         </CardHeader>
         <CardContent>

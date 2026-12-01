@@ -3,6 +3,7 @@
 // the cleanup days, and the words the pages use for them.
 
 import type { BadgeTone } from "@/components/ui/badge";
+import { memberChangeText } from "@/members";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -167,7 +168,7 @@ export function cleanupSentence(days: number): string {
 export function changeText(c: SettingChange): string {
   const days = (v: string) => `${v} ${v === "1" ? "day" : "days"}`;
   if (c.setting === "flag_cleanup_days") return `Flag cleanup changed from ${days(c.from)} to ${days(c.to)}`;
-  return `${c.setting} changed from ${c.from} to ${c.to}`;
+  return memberChangeText(c.setting, c.from, c.to) ?? `${c.setting} changed from ${c.from} to ${c.to}`;
 }
 
 // putProjectSettings changes the cleanup days of a project (by its key prefix).

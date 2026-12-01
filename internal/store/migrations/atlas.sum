@@ -1,4 +1,4 @@
-h1:59qdmFvhp7NuLmFR7vqywhj0CXNUAFh0yQaD1ycXu+g=
+h1:0O+gu2q2mCMSyt6+tltNX0arTa9vUb+dGX+d9RwYKS8=
 20261112230042_init.sql h1:QPoV/BFu5WFa3vaf5OQz+7PkqH+0MpI/WMYrgk/wUhY=
 20261112235922_issue_keys.sql h1:eAjhCXQOlan3CYFzqCSx35H/EoLrC2dKG7wOtwpfsqU=
 20261113034833_change_requests.sql h1:NrYUEeW+O8KSociPamITEpJYEyF+ec93tmGhmSxW/WU=
@@ -35,3 +35,4 @@ h1:59qdmFvhp7NuLmFR7vqywhj0CXNUAFh0yQaD1ycXu+g=
 20261129182406_flag_verifications.sql h1:TlJatdbujJCdEXS3NgHiPHwWRlxN1hugx9y83wls1Gg=
 20261130224157_model_providers.sql h1:63aY8pQpUdr1RNGf2qwg+IAqTcXaPBFfCYnnQBwEeRQ=
 20261201065442_model_variants.sql h1:xeMjCF0NcxKdmWi3MmGwfeCT7lU+wkIzJkTHEtAdumI=
+20261201162154_project_members.sql h1:+uAL8VbyVO/NaEtg+A00WyqWk2b1sx7TI2jQZs4umto=

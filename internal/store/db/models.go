@@ -240,6 +240,15 @@ type Project struct {
 	FlagCleanupDays int32
 }
 
+type ProjectMember struct {
+	ProjectID uuid.UUID
+	UserID    uuid.UUID
+	Role      string
+	CreatedBy string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type ProjectRepository struct {
 	ProjectID    uuid.UUID
 	RepositoryID uuid.UUID

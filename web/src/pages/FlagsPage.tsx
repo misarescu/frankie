@@ -3,7 +3,7 @@ import { FlagIcon, UserCheckIcon } from "lucide-react";
 import { useResumeFlagRollout } from "@/api/mutations";
 import { flagsQuery, meQuery } from "@/api/queries";
 import { AppLink } from "@/components/app/AppLink";
-import { canOperate } from "@/auth";
+import { canOperate, effectiveRole } from "@/auth";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { IssueLink } from "@/components/app/IssueLink";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -93,7 +93,7 @@ function Rollout({ flag, project }: { flag: Flag; project: string }) {
       )}
       {status === "running" && <div className="text-xs text-muted-fg">The rollout is moving the flag.</div>}
       {flag.held_reason && <div className="text-xs text-warn [overflow-wrap:anywhere]">Held: {flag.held_reason}</div>}
-      {canResume(flag) && canOperate(me.data?.role) && (
+      {canResume(flag) && canOperate(effectiveRole(me.data, project)) && (
         <div>
           <Button size="sm" variant="outline" disabled={resume.isPending} onClick={() => resume.mutate({ project, key: flag.key })}>
             {resume.isPending ? "Starting…" : status === "held" ? "Resume rollout" : "Start rollout"}

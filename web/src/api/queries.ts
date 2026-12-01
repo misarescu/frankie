@@ -9,6 +9,7 @@ import type { GitConnection, RemoteRepository, Repository } from "@/connections"
 import type { ModelProvider } from "@/providers";
 import type { RunEvent, RunSummary } from "@/events";
 import type { Flags, ProjectSettings } from "@/flags";
+import type { ProjectMember } from "@/members";
 import { detailWithTotal, summaryWithTotal, type IssueDetail, type IssueSummary, type Project } from "@/issues";
 import type { Question } from "@/questions";
 import type { MergeQueue } from "@/mergequeue";
@@ -43,6 +44,7 @@ export const keys = {
   mergeQueue: (project: string) => ["merge-queue", project] as const,
   flags: (project: string) => ["flags", project] as const,
   projectSettings: (project: string) => ["project-settings", project] as const,
+  projectMembers: (project: string) => ["project-members", project] as const,
   workflows: (project: string) => ["workflows", project] as const,
   workflowCheck: (project: string, base: string, files: ChangeFile[]) => ["workflows", project, "check", base, files] as const,
   models: ["models"] as const,
@@ -88,8 +90,8 @@ export const meQuery = () => queryOptions({
     if (r.status === 401) return null;
     if (r.status === 502) throw new ApiError(502, "the control plane is not reachable");
     if (!r.ok) throw new ApiError(r.status, (await r.text()).trim() || `status ${r.status}`);
-    const body = await r.json() as { user: User };
-    return body.user;
+    const body = await r.json() as { user: User; project_roles?: User["project_roles"] };
+    return { ...body.user, project_roles: body.project_roles ?? {} };
   },
   staleTime: 60_000,
 });
@@ -233,6 +235,12 @@ export const flagsQuery = (project: string) => queryOptions({
 export const projectSettingsQuery = (project: string) => queryOptions({
   queryKey: keys.projectSettings(project),
   queryFn: () => getJSON<ProjectSettings>(`/api/projects/${enc(project)}/settings`),
+});
+
+// The people of a project with their role there (D173).
+export const projectMembersQuery = (project: string) => queryOptions({
+  queryKey: keys.projectMembers(project),
+  queryFn: () => getJSON<ProjectMember[]>(`/api/projects/${enc(project)}/members`),
 });
 
 // What runs resolve for a project's workflows and roles at its base branch

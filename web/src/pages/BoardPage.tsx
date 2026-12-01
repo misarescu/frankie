@@ -4,7 +4,7 @@ import { AlertTriangleIcon, CheckCheckIcon, GitForkIcon, InboxIcon, ListTreeIcon
 import { useState } from "react";
 import { approvalsQuery, issuesQuery, meQuery, questionsQuery, releasesQuery, runsQuery, specsQuery } from "@/api/queries";
 import { useStartIssues } from "@/api/mutations";
-import { canOperate } from "@/auth";
+import { canOperate, effectiveRole } from "@/auth";
 import { BoardGraph } from "@/components/app/board-graph";
 import { StartReplyPanel } from "@/components/app/StartReplyPanel";
 import { BoardTree } from "@/components/app/board-tree";
@@ -49,7 +49,7 @@ function Board({ project }: { project: Project }) {
   const runs = useQuery(runsQuery());
   const releases = useQuery(releasesQuery(project.name));
   const me = useQuery(meQuery());
-  const writable = canOperate(me.data?.role);
+  const writable = canOperate(effectiveRole(me.data, project.key_prefix));
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [reply, setReply] = useState<StartReply | null>(null);

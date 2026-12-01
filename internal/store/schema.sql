@@ -433,6 +433,20 @@ CREATE TABLE users (
 
 CREATE UNIQUE INDEX users_email_lower_idx ON users (lower(email)) WHERE email IS NOT NULL AND email <> '';
 
+-- A person's role in one project, overriding their deployment role there, up
+-- or down (D173). Absent means the deployment role applies.
+CREATE TABLE project_members (
+  project_id uuid        NOT NULL REFERENCES projects (id),
+  user_id    uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  role       text        NOT NULL CHECK (role IN ('admin', 'member', 'viewer')),
+  created_by text        NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, user_id)
+);
+
+CREATE INDEX project_members_user_idx ON project_members (user_id);
+
 -- External SSO identities linked to a user (D144, D145); one person can link several.
 CREATE TABLE user_identities (
   id         uuid        PRIMARY KEY,

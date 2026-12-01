@@ -2,9 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { useSetFlagCleanupDays } from "@/api/mutations";
 import { meQuery, projectSettingsQuery } from "@/api/queries";
-import { canOperate } from "@/auth";
+import { canOperate, effectiveRole } from "@/auth";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
+import { ProjectMembers } from "@/components/app/project-members";
 import { useProject } from "@/components/app/project";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
@@ -24,7 +25,7 @@ export function ProjectSettingsPage() {
   const project = useProject();
   useCrumbs([projectCrumb(project), { label: "Project settings" }]);
   const me = useQuery(meQuery());
-  const writable = canOperate(me.data?.role);
+  const writable = canOperate(effectiveRole(me.data, project.key_prefix));
   const settings = useQuery(projectSettingsQuery(project.key_prefix));
   const save = useSetFlagCleanupDays();
   const [days, setDays] = useState("");
@@ -83,6 +84,8 @@ export function ProjectSettingsPage() {
           </form>
         </CardContent>
       </Card>
+
+      <ProjectMembers project={project.key_prefix} />
 
       <Card>
         <CardHeader>

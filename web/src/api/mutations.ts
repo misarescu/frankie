@@ -7,6 +7,7 @@ import { decide, type Decision } from "@/approvals";
 import { apiFetch, type APIToken, type Invite, type Role, type User } from "@/auth";
 import type { ConnectionAuthType, ConnectionTestResult, GitConnection, GitProviderKind, Repository, WebhookResponse } from "@/connections";
 import { putProjectSettings, resumeFlagRollout } from "@/flags";
+import { putProjectMember } from "@/members";
 import { cancelIssue, completeIssue, retryIssue, startIssues } from "@/issues";
 import type { DiscoverRequest, DiscoverResponse, LookupResponse, ProviderDelete, ProviderKind, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
@@ -16,7 +17,7 @@ import { abort, steer } from "@/steps";
 import { saveChange, type ChangeFile } from "@/workflows";
 import { keys } from "./queries";
 
-export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows";
+export type Write = "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -43,6 +44,8 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
       return [["flags"], keys.approvals, keys.runs];
     case "save-workflows":
       return [["workflows"], ["issues"], keys.runs];
+    case "project-member":
+      return [["project-members"], ["project-settings"], keys.me];
   }
 }
 
@@ -311,6 +314,17 @@ export function useSetFlagCleanupDays() {
   return useMutation({
     mutationFn: (v: { project: string; days: number }) => putProjectSettings(apiFetch, v.project, v.days),
     onSuccess: () => refresh(qc, staleAfter("project-settings")),
+  });
+}
+
+// useSetProjectMember sets a person's role in a project, or clears it with a
+// null role so their deployment role applies again (D173); the project is its
+// key prefix.
+export function useSetProjectMember() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; userID: string; role: Role | null }) => putProjectMember(apiFetch, v.project, v.userID, v.role),
+    onSuccess: () => refresh(qc, staleAfter("project-member")),
   });
 }
 

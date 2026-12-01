@@ -145,6 +145,13 @@ type (
 		QuestionID string `json:"question_id"`
 		Question   string `json:"question"`
 	}
+	// OpenIssue is an agent's request to open a follow-up issue (D177).
+	OpenIssue struct {
+		RequestID string           `json:"request_id"`
+		Type      domain.IssueType `json:"type"`
+		Title     string           `json:"title"`
+		Body      string           `json:"body"`
+	}
 	Done struct {
 		Status           DoneStatus `json:"status"`
 		Reason           string     `json:"reason,omitempty"`

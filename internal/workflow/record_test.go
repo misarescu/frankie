@@ -377,6 +377,10 @@ func TestRecordInterpretHistories(t *testing.T) {
 		// project, each checked in its own image, the change approved as protected, a
 		// change request in each merged through its repository's queue in order.
 		{"interpret_multi_repo.json", multiSnapshot(t), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
+		// open-issue version (D177): the coder's role offers the open-issue tool,
+		// so the session is started with it; the control plane writes what the
+		// agent opens, so the workflow only records the version.
+		{"interpret_open_issue.json", loopSnapshot(t, loopDefinition), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
 	}
 	// setup adjusts the stub Activities of the scenarios that need more.
 	setup := map[string]func(*stubActivities){

@@ -8,7 +8,7 @@ import { StatusBadge } from "@/components/app/StatusBadge";
 import { TypeIcon } from "@/components/app/TypeIcon";
 import { Checkbox } from "@/components/ui/checkbox";
 import { waitsFor, type BoardRow, type Inbox } from "@/board";
-import { isFinished, leafStatuses, type IssueSummary } from "@/issues";
+import { isAgentProposed, isFinished, leafStatuses, type IssueSummary } from "@/issues";
 import { cn } from "@/lib/utils";
 import { paths } from "@/paths";
 
@@ -88,6 +88,9 @@ export function BoardTree({ rows, issues, inbox, selected, onSelect, collapsed, 
                     <span className="mono mr-1 text-xs text-muted-fg">{i.key}</span>{" "}
                     <span className={cn(parent && "font-medium", !finished && "text-fg")}>{i.title}</span>
                   </AppLink>
+                  {isAgentProposed(i.labels) && i.status === "draft" && (
+                    <span className="mt-px shrink-0 rounded bg-primary-soft px-1.5 text-xs2 text-primary" title="an agent proposed it while working on another issue; it waits for a person">agent-proposed</span>
+                  )}
                   {i.start_requested_at && !finished && (
                     <span className="mt-px shrink-0 rounded bg-muted px-1.5 text-xs2 text-muted-fg" title="someone asked to start it">requested</span>
                   )}

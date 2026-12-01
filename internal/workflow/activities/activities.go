@@ -148,6 +148,10 @@ type AgentStep struct {
 	// AskHuman offers the agent the ask-human tool; the workflow sets it only
 	// when it relays answers to the session (D55).
 	AskHuman bool `json:",omitempty"`
+	// OpenIssue offers the agent the open-issue tool (D177); the workflow sets
+	// it when the step's role asks for it, and the control plane writes what
+	// the agent opens.
+	OpenIssue bool `json:",omitempty"`
 	// Heads are, for an issue across several repositories (M15, D175), the
 	// commit this run has pushed to each repository's agent branch so far, in
 	// the order of IssueRunInput.Repos; "" is a repository this run has not
@@ -437,6 +441,9 @@ type Activities struct {
 	// IntakeLabel is the label intake syncs issues by; the bug issue a failed
 	// release opens carries it (D115).
 	IntakeLabel string
+	// IssueWriter writes the follow-up issues agents open (D177); nil refuses
+	// them, and the agent is told so.
+	IssueWriter IssueWriter
 	// PublicURL is the web UI's origin; the preview check's commit status
 	// links to its run there (D158). Empty links to the preview instead.
 	PublicURL string

@@ -580,6 +580,7 @@ var interpretHistories = []struct{ file, what string }{
 	{"testdata/interpret_disputed_tests.json", "M7: disputed-changes version, the coder sent back changes nothing, the test writer fixes its tests"},
 	{"testdata/interpret_multi_repo.json", "M15: multi-repo version, a change in both repositories of a project, each gated in its own image, approved as protected and merged through each repository's queue"},
 	{"testdata/interpret_config_change.json", "M14: config-change version, a branch the control plane wrote is checked, approved as a protected change and merged"},
+	{"testdata/interpret_open_issue.json", "M15: open-issue version, a coder whose role opens follow-up issues runs with the tool"},
 }
 
 func TestInterpretReplaysRecordedHistories(t *testing.T) {
@@ -641,6 +642,50 @@ func TestInterpretDefaultBuild(t *testing.T) {
 	}
 	if len(f.guarded) != 1 || len(f.opened) != 0 {
 		t.Errorf("a clean change is inspected once and needs no human: guarded %+v, opened %+v", f.guarded, f.opened)
+	}
+}
+
+// D177: a step is offered the open-issue tool when its role opts in, and only
+// then; the built-in coder and code-reviewer do, the other roles do not.
+func TestInterpretOffersOpenIssueToRolesThatOptIn(t *testing.T) {
+	f := newInterpretFixture(t)
+	snap := defaultBuildSnapshot(t)
+	if out := f.run(t, snap); !out.Succeeded {
+		t.Fatalf("result = %+v", out)
+	}
+	if coder, reviewer := f.sessions[0].Step, f.sessions[1].Step; !coder.OpenIssue || !reviewer.OpenIssue {
+		t.Errorf("coder %+v, reviewer %+v: want both offered open-issue", coder, reviewer)
+	}
+
+	off := newInterpretFixture(t)
+	for name, r := range snap.Roles {
+		r.OpenIssue = false
+		snap.Roles[name] = r
+	}
+	if out := off.run(t, snap); !out.Succeeded {
+		t.Fatalf("result = %+v", out)
+	}
+	for _, s := range off.sessions {
+		if s.Step.OpenIssue {
+			t.Errorf("step %s was offered open-issue by a role that does not opt in", s.Step.StepID)
+		}
+	}
+}
+
+// D177: the roles that must not open issues.
+func TestBuiltInRolesOpenIssues(t *testing.T) {
+	for _, tt := range []struct {
+		role string
+		want bool
+	}{{"coder", true}, {"code-reviewer", true}, {"refiner", false}, {"bug-investigator", false}, {"bug-reproducer", false},
+		{"bug-reviewer", false}, {"e2e-test-writer", false}, {"release-agent", false}, {"flag-cleanup", false}} {
+		r, err := roles.Get(tt.role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.OpenIssue != tt.want {
+			t.Errorf("%s opens issues = %v, want %v", tt.role, r.OpenIssue, tt.want)
+		}
 	}
 }
 

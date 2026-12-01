@@ -397,6 +397,10 @@ func (it *interpreter) agentSessionOn(ctx workflow.Context, s config.Step, branc
 		// The agent may ask a person (D55) only where the workflow relays
 		// the answers: in a supervised session of a run recorded since then.
 		step.AskHuman = supervised && workflow.GetVersion(ctx, "step-answers", workflow.DefaultVersion, 1) >= 1
+		// A role that opens follow-up issues (D177) offers the tool to the
+		// session; the control plane writes what the agent opens, so the
+		// workflow relays nothing. Runs recorded before it never have it.
+		step.OpenIssue = role.OpenIssue && workflow.GetVersion(ctx, "open-issue", workflow.DefaultVersion, 1) >= 1
 		running := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, opts), it.a.RunAgentSession, it.in.Issue, run, pod)
 		if supervised {
 			aborted, err = it.awaitSession(ctx, stepRunID, pod, running, step.AskHuman, &session, box)

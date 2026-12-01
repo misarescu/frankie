@@ -24,7 +24,7 @@ export type ActivityEntry = {
 
 type Source = Pick<IssueDetail, "created_at" | "created_by" | "source_ref" | "runs"> &
   Partial<Pick<IssueDetail, "start_requested_at" | "start_requested_by" | "start_requested_via" | "spec_approved_at" | "spec_approved_by" |
-    "spec_rejected_at" | "spec_feedback" | "closed_at" | "closed_by" | "close_reason" | "status" | "spec_edits">>;
+    "spec_rejected_at" | "spec_feedback" | "closed_at" | "closed_by" | "close_reason" | "status" | "spec_edits" | "proposed_by">>;
 
 // What an edit of the spec changed, as a person reads the Activity (D153).
 const editedWhat = {
@@ -42,7 +42,13 @@ const ended: Record<string, { what: string; tone: ActivityEntry["tone"] }> = {
 
 export function activity(is: Source): ActivityEntry[] {
   const out: ActivityEntry[] = [];
-  out.push({ at: is.created_at, who: is.created_by || undefined, what: is.source_ref ? `synced it from ${sourceLabel(is.source_ref)}` : "created it" });
+  if (is.proposed_by) {
+    // D177: the agent wrote it to the source at once; the run is the context.
+    const from = is.proposed_by.issue_key ? ` while working on ${is.proposed_by.issue_key}` : "";
+    out.push({ at: is.created_at, who: is.created_by || undefined, what: `proposed it${from}`, run: is.proposed_by.run_id });
+  } else {
+    out.push({ at: is.created_at, who: is.created_by || undefined, what: is.source_ref ? `synced it from ${sourceLabel(is.source_ref)}` : "created it" });
+  }
   if (is.start_requested_at) {
     out.push({
       at: is.start_requested_at,

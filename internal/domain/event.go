@@ -24,6 +24,11 @@ const (
 	EventDone             EventType = "done"
 	// EventQuestion is the agent asking a person through the ask-human tool.
 	EventQuestion EventType = "question"
+	// EventOpenIssue is the agent asking Frankie to open a follow-up issue
+	// with the open-issue tool; EventIssueOpened is the control plane's
+	// answer, naming the issue it wrote or why it wrote none (D177).
+	EventOpenIssue   EventType = "open_issue"
+	EventIssueOpened EventType = "issue_opened"
 
 	EventGateResult  EventType = "gate_result"
 	EventStateChange EventType = "state_change"

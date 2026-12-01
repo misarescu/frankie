@@ -389,24 +389,29 @@ func shellCommand(input any) string {
 // conformAskHuman: the model calls the runner's ask-human tool (served by
 // the real askhuman handler), the call waits for the person, and the answer
 // reaches the model as the tool's result. A read-only role, the strictest,
-// may ask too.
+// may ask too. The server also offers open_issue (D177), as a step whose role
+// opts in has both: the harness must accept two tools of one server.
 func conformAskHuman(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
 	const answer = "Port 8080, please."
 	asked := make(chan string, 1)
-	srv := httptest.NewServer(&askhuman.Handler{Progress: 200 * time.Millisecond, Ask: func(ctx context.Context, q string) (string, error) {
-		asked <- q
-		select {
-		case <-time.After(500 * time.Millisecond): // a person takes a moment
-			return answer, nil
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
-	}})
+	srv := httptest.NewServer(&askhuman.Handler{Progress: 200 * time.Millisecond,
+		OpenIssue: func(context.Context, domain.AgentIssueRequest) (askhuman.Opened, error) {
+			return askhuman.Opened{Key: "gc-1"}, nil
+		},
+		Ask: func(ctx context.Context, q string) (string, error) {
+			asked <- q
+			select {
+			case <-time.After(500 * time.Millisecond): // a person takes a moment
+				return answer, nil
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}})
 	t.Cleanup(srv.Close)
 	f := a.fake(t)
 	f.AskTool = a.AskTool
 	s := start(t, a, bin, api, f, a.ReadOnlyRole,
-		runner.MCPServer{Name: askhuman.ServerName, URL: srv.URL, Tools: []string{askhuman.ToolName}})
+		runner.MCPServer{Name: askhuman.ServerName, URL: srv.URL, Tools: []string{askhuman.ToolName, askhuman.OpenIssueToolName}})
 	s.send(t, "Start the server")
 	d := s.wait(t)
 

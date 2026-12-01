@@ -25,6 +25,9 @@ type WrittenIssue struct {
 	// SourceUpdatedAt is the source issue's updated_at, kept as the precondition
 	// of an in-page edit (D153); zero when unknown.
 	SourceUpdatedAt time.Time
+	// Origin is the agent request the issue was written for (D177), recorded in
+	// the same transaction, so a request is never answered by two issues.
+	Origin *AgentOrigin
 }
 
 // CheckNewIssue reports whether an issue of type typ could be added under parentID
@@ -79,6 +82,9 @@ func (s *Store) RecordWrittenIssue(ctx context.Context, in WrittenIssue) (is dom
 		ref := in.SourceRef
 		if row, err := q.GetIssueBySourceRef(ctx, db.GetIssueBySourceRefParams{ProjectID: in.ProjectID, SourceRef: &ref}); err == nil {
 			is = issueFromRow(row)
+			if in.Origin != nil { // a sync read the issue first; the request still owns it
+				return addAgentIssue(ctx, q, *in.Origin, is.ID)
+			}
 			return nil
 		} else if err = mapErr("get issue by source ref", err); !errors.Is(err, ErrNotFound) {
 			return err
@@ -107,6 +113,9 @@ func (s *Store) RecordWrittenIssue(ctx context.Context, in WrittenIssue) (is dom
 			}
 		}
 		is, created = issueFromRow(row), true
+		if in.Origin != nil {
+			return addAgentIssue(ctx, q, *in.Origin, is.ID)
+		}
 		return nil
 	})
 	return is, created, err

@@ -39,6 +39,12 @@ describe("activity (M9 issue page)", () => {
     expect(got[4]!.tone).toBe("warn");
   });
 
+  test("an issue an agent opened was proposed by it, with its run (D177)", () => {
+    const got = activity({ ...base, created_by: "agent:coder", source_ref: "https://github.com/o/r/issues/9",
+      proposed_by: { run_id: "r1", step_run_id: "s1", step_id: "implement", issue_key: "gc-4" } });
+    expect(got).toEqual([{ at: base.created_at, who: "agent:coder", what: "proposed it while working on gc-4", run: "r1" }]);
+  });
+
   test("an issue without a source was created", () => {
     expect(activity(base)[0]!.what).toBe("created it");
   });

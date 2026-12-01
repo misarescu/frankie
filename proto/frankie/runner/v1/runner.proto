@@ -24,6 +24,9 @@ service RunnerService {
   // Answer answers a question the agent asked with the ask-human tool
   // (EVENT_TYPE_QUESTION); the agent's tool call returns the text.
   rpc Answer(AnswerRequest) returns (AnswerResponse);
+  // IssueOpened returns the outcome of an issue the agent asked to open with
+  // the open-issue tool (EVENT_TYPE_OPEN_ISSUE); the agent's tool call returns it.
+  rpc IssueOpened(IssueOpenedRequest) returns (IssueOpenedResponse);
   // Events replays the session's events after after_seq, then follows live
   // events until done. Reconnect with the last seen seq to resume.
   rpc Events(EventsRequest) returns (stream EventsResponse);
@@ -97,6 +100,11 @@ message StartRequest {
   // in root, which is not itself a git repository. Every entry needs a dir.
   // Unset: workspace applies as before.
   repeated Workspace workspaces = 13;
+  // Offer the agent the open-issue tool (D177): a tool of the same MCP server
+  // whose open_issue call emits EVENT_TYPE_OPEN_ISSUE and waits for
+  // IssueOpened, which carries the new issue's key and URL. The runner holds no
+  // credential for the issue's host: the control plane writes the issue.
+  bool open_issue = 14;
 }
 
 // Workspace is the step's git checkout (FR-SB-6). Start clones base_ref through
@@ -156,6 +164,19 @@ message AnswerRequest {
 
 message AnswerResponse {}
 
+message IssueOpenedRequest {
+  // The request_id of an EVENT_TYPE_OPEN_ISSUE.
+  string request_id = 1;
+  // The new issue's key and URL, when it was written.
+  string key = 2;
+  string url = 3;
+  // Why no issue was written; the agent's tool call returns it as an error.
+  // Exactly one of key and error is set.
+  string error = 4;
+}
+
+message IssueOpenedResponse {}
+
 message AbortRequest {
   string reason = 1;
 }
@@ -211,6 +232,11 @@ enum EventType {
   // The agent asked a person (ask-human tool) and waits for Answer.
   // payload: {"question_id": string, "question": string}
   EVENT_TYPE_QUESTION = 9;
+  // The agent asked to open a follow-up issue (open-issue tool) and waits for
+  // IssueOpened.
+  // payload: {"request_id": string, "type": "task"|"bug"|"story", "title": string,
+  //           "body": string}
+  EVENT_TYPE_OPEN_ISSUE = 10;
 }
 
 message Event {

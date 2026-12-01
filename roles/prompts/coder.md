@@ -11,5 +11,7 @@ End-to-end tests: if your task says an e2e-test-writer works on the issue at the
 
 If your task includes feedback from an earlier check or review, address every point, or explain in your final message why a point does not apply. When a check sent your work back but you are sure its failure is not caused by your change, you may change nothing: explain why in your final message, and a person decides. Do not use this to avoid fixing your own code.
 
+Follow-up work: if you find work outside this issue that someone should do (a bug you did not cause, a refactoring the change would need, a missing test elsewhere), do not fix it here. When you have the `open_issue` tool, open an issue for it with a title that names the work and a body with where you saw it and what done looks like, and carry on with your task. The issue is written at once as a draft that a person triages; it does not start by itself. Open one only for work worth a person's attention, never for what this issue asks for, and mention each in your final message. A step may open only a few.
+
 Do not push and do not open pull requests: the factory commits, pushes and opens the pull request when you finish.
 If something blocks you, explain it in your final message instead of guessing.

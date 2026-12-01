@@ -275,6 +275,46 @@ func refKeys(refs []issueRefJSON) []string {
 	return out
 }
 
+// D177: the page of an issue an agent opened links back to the run and step
+// that proposed it, and an issue no agent opened has no such link.
+func TestIssueDetailShowsWhoProposedIt(t *testing.T) {
+	st, srv, run, _ := testServer(t)
+	running, err := st.GetIssue(t.Context(), run.IssueID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step, err := st.CreateStepRun(t.Context(), store.NewStepRun{RunID: run.ID, StepID: "implement", Attempt: 1, Kind: domain.StepAgent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposed, _, err := st.RecordWrittenIssue(t.Context(), store.WrittenIssue{NewIssue: store.NewIssue{ProjectID: running.ProjectID, Type: domain.IssueTask,
+		Title: "Retry flake", SourceRef: "https://github.com/o/r/issues/77", Labels: []string{"factory", domain.AgentProposedLabel}, CreatedBy: "agent:coder"},
+		Origin: &store.AgentOrigin{StepRunID: step.ID, RunID: run.ID, RequestID: "r1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Labels     []string `json:"labels"`
+		ProposedBy *struct {
+			RunID     string `json:"run_id"`
+			StepRunID string `json:"step_run_id"`
+			StepID    string `json:"step_id"`
+			IssueKey  string `json:"issue_key"`
+		} `json:"proposed_by"`
+	}
+	if code := getJSON(t, srv.URL+"/api/issues/"+proposed.Key, &got); code != http.StatusOK || got.ProposedBy == nil {
+		t.Fatalf("GET issue = %d, proposed_by %+v", code, got.ProposedBy)
+	}
+	if p := got.ProposedBy; p.RunID != run.ID.String() || p.StepRunID != step.ID.String() || p.StepID != "implement" || p.IssueKey != running.Key ||
+		!slices.Contains(got.Labels, domain.AgentProposedLabel) {
+		t.Errorf("proposed_by %+v, labels %v", p, got.Labels)
+	}
+	got.ProposedBy = nil
+	if code := getJSON(t, srv.URL+"/api/issues/"+running.Key, &got); code != http.StatusOK || got.ProposedBy != nil {
+		t.Errorf("an issue no agent opened: %d, proposed_by %+v", code, got.ProposedBy)
+	}
+}
+
 // D159: the issue page shows the issue's flag, from its text.
 func TestIssueDetailHasFlag(t *testing.T) {
 	st, srv, run, _ := testServer(t)

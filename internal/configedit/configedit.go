@@ -111,12 +111,13 @@ type RoleView struct {
 	DefaultHarness   string   `json:"default_harness,omitempty"`
 	DefaultBudgetUSD float64  `json:"default_budget_usd,omitempty"`
 	AllowedTools     []string `json:"allowed_tools,omitempty"`
+	OpenIssue        bool     `json:"open_issue,omitempty"`
 	OutputContract   string   `json:"output_contract,omitempty"`
 }
 
 func roleView(r config.Role) *RoleView {
 	return &RoleView{Name: r.Name, Version: r.Version, DefaultModel: r.DefaultModel, DefaultHarness: r.DefaultHarness,
-		DefaultBudgetUSD: r.DefaultBudgetUSD, AllowedTools: r.AllowedTools, OutputContract: r.OutputContract}
+		DefaultBudgetUSD: r.DefaultBudgetUSD, AllowedTools: r.AllowedTools, OpenIssue: r.OpenIssue, OutputContract: r.OutputContract}
 }
 
 // Role is a role as runs resolve it.

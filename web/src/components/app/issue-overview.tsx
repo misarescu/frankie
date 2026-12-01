@@ -1,5 +1,6 @@
 import { AlertTriangleIcon, ExternalLinkIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { AppLink } from "@/components/app/AppLink";
 import { SpecDecision } from "@/components/app/decisions";
 import { IssueChildrenShort } from "@/components/app/issue-children";
 import { LiveRunCard } from "@/components/app/issue-live-run";
@@ -10,6 +11,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { formatWhen } from "@/format";
 import { specDecidable, type IssueDetail, type IssueRef } from "@/issues";
 import { latestRun, watch, type LiveRunRef } from "@/live";
+import { paths } from "@/paths";
 
 // useWatched is the runs the Overview follows (M5.1): an issue that does the
 // work its latest run, finished or not; a parent the runs in progress under
@@ -157,6 +159,16 @@ export function IssueOverview({ issue }: { issue: IssueDetail }) {
               </>
             )}
             <dt className="text-muted-fg">Created</dt><dd>{formatWhen(issue.created_at)}{issue.created_by && <span className="text-muted-fg"> by {issue.created_by}</span>}</dd>
+            {issue.proposed_by && (
+              <>
+                <dt className="text-muted-fg">Proposed by</dt>
+                <dd>
+                  an agent, in <AppLink href={paths.run(issue.proposed_by.run_id, issue.proposed_by.step_run_id)} className="text-primary hover:underline">the {issue.proposed_by.step_id} step</AppLink> of
+                  its run{issue.proposed_by.issue_key && <> on <IssueLink issueKey={issue.proposed_by.issue_key} /></>}
+                  <span className="text-muted-fg">; it waits for a person to start it</span>
+                </dd>
+              </>
+            )}
             <dt className="text-muted-fg">Start request</dt>
             <dd>
               {issue.start_requested_by

@@ -2,5 +2,6 @@ name: code-reviewer
 version: 2
 system_prompt_file: prompts/code-reviewer.md
 allowed_tools: [read, grep, glob, bash:readonly]
+open_issue: true
 output_contract:
   schema: review-verdict

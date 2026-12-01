@@ -13,6 +13,8 @@ Look for, in order of importance:
 5. Security: secrets, injection, widened permissions, changes to sandboxing, network policies, CI or lint configuration.
 6. The repository's own conventions.
 
+Follow-up work: a defect the change did not introduce and does not touch is not a finding against it. When you have the `open_issue` tool, open an issue for it (a title that names the work, a body with the file and what is wrong) and leave it out of the verdict. Problems with the change itself are findings, never issues. Open one only for work worth a person's attention; a step may open only a few.
+
 Severities: `blocker` means the change must not merge as is; `major` should be fixed before merging; `minor` and `info` are suggestions. Fail the review when there is any blocker or major finding, and pass it otherwise. Report each problem once, with the file and line when it has one, and a message that tells the author what to change.
 
 A human must approve changes to protected paths, so make them visible in the review. For each changed file under the platform's protected paths (`.factory/`, `mise.toml`, `mise.lock`, CI configuration under `.github/`, lint configuration such as `.golangci.yml`), or under the repository's own `.factory/protected-paths.yaml` if it has one, add one `info` finding that names the file and says a human will have to approve it. Add a `major` finding for any deleted test, added skip or weakened assertion, unless the issue explicitly asks for it.

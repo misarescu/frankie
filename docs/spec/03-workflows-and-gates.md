@@ -119,6 +119,7 @@ mcp_servers: []                                # not available yet
 default_model: anthropic/claude-sonnet-5-5
 default_harness: claude-code                    # optional; a step that names none runs on it (D169)
 default_budget_usd: 5                           # optional; a step that sets no budgetUSD (D169)
+open_issue: false                               # optional; true offers a step the open-issue tool (D177)
 output_contract:
   schema: review-verdict                       # required for agent-verdict roles
 ```
@@ -127,6 +128,7 @@ Roles are parsed by `internal/config` (`ParseRole`); the built-ins are embedded 
 
 - `allowed_tools` uses harness-neutral names: `read`, `grep`, `glob`, `edit`, `write`, `bash`, `bash:readonly`, `web-fetch`. Empty means the harness's defaults.
 - `output_contract.schema` names a contract the platform knows, not a file: the gate must understand the result, so a repo cannot define its own. The only one is `review-verdict` (`domain.ReviewVerdict`, JSON Schema in `roles/schemas/review-verdict.json`): `{verdict: pass|fail, summary?, findings: [{severity: blocker|major|minor|info, file?, line?, message}]}`, at most 100 findings, and a passing verdict carries no blocker. The platform appends the contract's instructions and schema to the role's system prompt.
+- `open_issue: true` offers a step of the role the open-issue tool (D177, docs/spec/04): the agent opens a follow-up issue, written at once as a draft labelled `agent-proposed`. It is the role's choice, validated at save time like the other fields; a role returning a refined spec cannot set it. The built-in `coder` and `code-reviewer` set it; `refiner`, the bug roles, `e2e-test-writer`, `release-agent` and `flag-cleanup` do not. A run recorded before it never offers the tool (`workflow.GetVersion("open-issue")`).
 - A role returning a verdict runs only as a branch of a parallel group judged by an `agent-verdict` gate, and such a group's branches all return verdicts.
 
 M3 ships `coder` and `code-reviewer`. M5 ships `refiner` (D65): read-only like a reviewer, it returns the `refined-spec` contract (`domain.RefinedSpec`, `roles/schemas/refined-spec.json`): `{spec, acceptance_criteria: [1..30], file_hints?, summary?}`. Only refinement runs it; a workflow definition naming it is rejected, and refinement rejects a role without that contract. Refinement is the `Refine` workflow (D66): it runs the snapshotted `refine@1` agent step with the same machinery as `Interpret`'s agent steps (read-only session, steer, abort, ask-human, transcript, budget), then records the result for approval. A refinement that fails before its agent starts (image build, pod) is started again rather than held, up to three in a row (D79). Its prompt carries the issue's dependencies (D69): its own and its ancestors', each with its status, change requests (URL, branch, status) and spec, as they stood when the refinement started, so the refiner writes the spec against what they deliver and reads an unmerged one's branch instead of calling the issue blocked.

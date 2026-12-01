@@ -1,6 +1,10 @@
-// Package askhuman is the runner's MCP server offering one tool, ask_human:
-// an agent stuck on a decision only a person can make asks a question, and
-// the call returns the person's answer (docs/spec/04, "Human intervention").
+// Package askhuman is the runner's MCP server (named frankie), which offers an
+// agent the tools that reach beyond its sandbox through the control plane:
+// ask_human, where an agent stuck on a decision only a person can make asks a
+// question and the call returns the person's answer (docs/spec/04, "Human
+// intervention"), and open_issue, where it opens a follow-up issue and the call
+// returns the issue's key (openissue.go, D177). A session is offered each tool
+// by its own switch: the handler serves a tool only when its function is set.
 //
 // It implements the part of MCP's Streamable HTTP transport the harnesses
 // use (initialize, tools/list, tools/call, ping, notifications), with the
@@ -33,7 +37,10 @@ type Ask func(ctx context.Context, question string) (string, error)
 
 // Handler serves the MCP endpoint.
 type Handler struct {
+	// Ask serves ask_human; nil does not offer the tool.
 	Ask Ask
+	// OpenIssue serves open_issue; nil does not offer the tool.
+	OpenIssue OpenIssue
 	// Progress is how often a waiting call reports progress; default 20s.
 	Progress time.Duration
 }
@@ -96,7 +103,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		writeJSON(w, response{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}})
 	case "tools/list":
-		writeJSON(w, response{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"tools": []any{toolSchema()}}})
+		writeJSON(w, response{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"tools": h.tools()}})
 	case "tools/call":
 		h.call(w, r, req)
 	default:
@@ -117,8 +124,20 @@ func initializeResult(params json.RawMessage) map[string]any {
 		"protocolVersion": version,
 		"capabilities":    map[string]any{"tools": map[string]any{}},
 		"serverInfo":      map[string]any{"name": ServerName, "version": "1"},
-		"instructions":    "Use ask_human only when you cannot proceed without a person's decision.",
+		"instructions":    "Use ask_human only when you cannot proceed without a person's decision. Use open_issue for work outside this task.",
 	}
+}
+
+// tools are the tools the handler offers.
+func (h *Handler) tools() []any {
+	out := []any{}
+	if h.Ask != nil {
+		out = append(out, toolSchema())
+	}
+	if h.OpenIssue != nil {
+		out = append(out, openIssueSchema())
+	}
+	return out
 }
 
 func toolSchema() map[string]any {
@@ -145,7 +164,12 @@ func (h *Handler) call(w http.ResponseWriter, r *http.Request, req request) {
 			ProgressToken json.RawMessage `json:"progressToken"`
 		} `json:"_meta"`
 	}
-	if err := json.Unmarshal(req.Params, &p); err != nil || p.Name != ToolName {
+	_ = json.Unmarshal(req.Params, &p)
+	switch {
+	case p.Name == OpenIssueToolName && h.OpenIssue != nil:
+		h.callOpenIssue(w, r, req)
+		return
+	case p.Name != ToolName || h.Ask == nil:
 		writeJSON(w, response{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{-32602, "unknown tool " + p.Name}})
 		return
 	}

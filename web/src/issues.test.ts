@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  ancestors, canComplete, cancelIssue, findProject, keyPrefix, completeIssue, dependencyGraph, isFinished, issueActions, leafStatuses, specDecidable, progress, progressText, retryIssue, startIssues, subtree, tree,
+  ancestors, canComplete, cancelIssue, findProject, keyPrefix, completeIssue, dependencyGraph, isAgentProposed, isFinished, issueActions, leafStatuses, specDecidable, progress, progressText, retryIssue, startIssues, subtree, tree,
   type IssueDetail, type IssueRef, type IssueSummary, detailWithTotal, summaryWithTotal,
 } from "./issues";
 
@@ -229,4 +229,11 @@ test("an issue's total_cost_usd from the API is kept", () => {
   expect(summaryWithTotal(s).total_cost_usd).toBe(3);
   const d = { key: "gc-7", usage: { cost_usd: 0.5, input_tokens: 0, output_tokens: 0 }, total_cost_usd: 4 } as unknown as IssueDetail;
   expect(detailWithTotal(d).total_cost_usd).toBe(4);
+});
+
+test("an issue an agent opened carries the agent-proposed label (D177)", () => {
+  expect(isAgentProposed(["factory", "agent-proposed"])).toBe(true);
+  expect(isAgentProposed(["Agent-Proposed"])).toBe(true);
+  expect(isAgentProposed(["factory", "task"])).toBe(false);
+  expect(isAgentProposed([])).toBe(false);
 });

@@ -202,7 +202,7 @@ func (a *Activities) gateInRepo(ctx context.Context, in IssueRunInput, step doma
 		return repoGate{}, err
 	}
 	pod, err := sandbox.GatePod(sandbox.GatePodSpec{
-		Name: stepPodName(in.IssueKey, req.StepID+podSuffix, step.ID.String()), Namespace: a.Agent.Namespace, Image: image,
+		Name: repoStepPodName(in.IssueKey, req.StepID, podSuffix, step.ID.String()), Namespace: a.Agent.Namespace, Image: image,
 		RuntimeClassName: a.Agent.RuntimeClass, ServiceAccountName: a.Agent.ServiceAccount,
 		RunID: req.RunID, StepRunID: step.ID.String(), IssueKey: in.IssueKey,
 		Limits: a.Gate.Limits, CPURequest: a.Gate.CPURequest, WorkspaceSize: a.Gate.WorkspaceSize, Deadline: deadline,

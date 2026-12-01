@@ -489,3 +489,29 @@ func TestRunGateAcrossRepositoriesPasses(t *testing.T) {
 		t.Errorf("outcome = %+v, pods %d: want one pod, for the one changed repository", out, len(f.created))
 	}
 }
+
+// M15 (D175, invariant 2): a long step ID never makes two repositories share a
+// gate pod, whose name is shortened from the end.
+func TestRunGateAcrossRepositoriesWithALongStepID(t *testing.T) {
+	f := newGateFixture(t, code(0), code(0), code(0), code(0))
+	f.in.Repos = []RepoRef{{FullName: f.in.Repo, BaseBranch: "main", Primary: true}, {FullName: repoMobile, BaseBranch: "develop"}}
+	stepID := "verify-every-repository-of-the-issue-before-it-is-reviewed"
+	stepRunID := startStep(t, f.a, StepStart{RunID: f.run.RunID, StepID: stepID, Kind: domain.StepGate, Attempt: 1})
+	v, err := activityEnv(f.a).ExecuteActivity(f.a.RunGate, f.in, GateRequest{RunID: f.run.RunID, StepRunID: stepRunID, StepID: stepID,
+		Repos: []GateRepo{
+			{Repo: f.in.Repo, BaseBranch: "main", Branch: f.run.Branch, CommitSHA: pushedSHA},
+			{Repo: repoMobile, BaseBranch: "develop", Branch: f.run.Branch, CommitSHA: pushedSHA},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out GateOutcome
+	_ = v.Get(&out)
+	if len(f.created) != 2 || f.created[0].Name == f.created[1].Name {
+		names := []string{}
+		for _, p := range f.created {
+			names = append(names, p.Name)
+		}
+		t.Errorf("gate pods = %v, want one pod of its own for each repository", names)
+	}
+}

@@ -82,6 +82,26 @@ func TestPodNameUsesTheDefinitionStep(t *testing.T) {
 	}
 }
 
+// M15 (D175): the repository index of a gate pod survives shortening, so two
+// repositories never get one pod (invariant 2).
+func TestRepoStepPodNameKeepsTheRepositoryIndex(t *testing.T) {
+	stepID := "the-long-gate-id-that-checks-every-repository-of-the-issue"
+	seen := map[string]bool{}
+	for _, suffix := range []string{"-r0", "-r1", "-r2"} {
+		got := repoStepPodName("verylongkey-12345", stepID, suffix, testRun.StepRunID)
+		if len(got) > 63 || !strings.HasSuffix(got, suffix+"-00000003") || strings.Contains(got, "--") {
+			t.Errorf("repoStepPodName(%q) = %q (%d characters)", suffix, got, len(got))
+		}
+		if seen[got] {
+			t.Errorf("repoStepPodName(%q) = %q, already used by another repository", suffix, got)
+		}
+		seen[got] = true
+	}
+	if got, want := repoStepPodName("gc-1", "gate", "", testRun.StepRunID), stepPodName("gc-1", "gate", testRun.StepRunID); got != want {
+		t.Errorf("without a repository: %q, want %q", got, want)
+	}
+}
+
 // M5.2 (D77): read-only steps (reviewers, the refiner) request less CPU than
 // coding steps; both keep the same limits.
 func TestAgentPodSpecCPURequestByStep(t *testing.T) {

@@ -168,8 +168,9 @@ func TestPollStartsACheckOfAnOutsideChangeRequest(t *testing.T) {
 	}
 }
 
-// D172: a change request in a linked repository that is not the primary is
-// checked with the project's configuration, which lives in the primary.
+// D172: a repository the preview stage deploys but that is not the primary
+// (a future driver) is checked with the project's configuration, which lives
+// in the primary.
 func TestPollReadsTheConfigurationOfAMemberFromThePrimary(t *testing.T) {
 	f := newFixture(t, previewConfig, cr(3, head(3)))
 	f.p.ListRepos = func(context.Context) ([]Repo, error) {
@@ -373,5 +374,83 @@ func TestPollReportsFailuresAndRetries(t *testing.T) {
 	f.prov.err = errors.New("github: 502")
 	if err := f.p.Poll(t.Context()); err == nil {
 		t.Error("a failed listing was not reported")
+	}
+}
+
+// fakeStatuses records the commit statuses the poller sets.
+type fakeStatuses struct {
+	set []string
+	err error
+}
+
+func (s *fakeStatuses) SetCommitStatus(_ context.Context, repo, sha, statusContext string, state domain.CheckState, description, _ string) error {
+	if s.err != nil {
+		return s.err
+	}
+	s.set = append(s.set, fmt.Sprintf("%s %s %s %s %s", repo, sha, statusContext, state, description))
+	return nil
+}
+
+func memberFixture(t *testing.T) (*fixture, *fakeStatuses) {
+	t.Helper()
+	f := newFixture(t, previewConfig)
+	st := &fakeStatuses{}
+	f.p.Statuses = st
+	f.p.ListRepos = func(context.Context) ([]Repo, error) {
+		return []Repo{{Name: "acme/mobile", BaseBranch: "develop", Provider: domain.GitProviderGitHub, ConfigRepo: repoName, ConfigBranch: "main", NotDeployed: true}}, nil
+	}
+	f.prov.open = []domain.OpenChangeRequest{{Number: 2, URL: "https://github.com/acme/mobile/pull/2", Title: "t", Branch: "feature/2", BaseBranch: "develop", HeadSHA: head(2)}}
+	return f, st
+}
+
+// D181: a change request in a repository the preview stage does not deploy
+// starts no check, and its frankie/preview status is success saying so, once
+// per head.
+func TestPollDoesNotPreviewARepositoryTheStageDoesNotDeploy(t *testing.T) {
+	f, st := memberFixture(t)
+	f.poll()
+	f.poll()
+	if len(f.starter.started) != 0 {
+		t.Fatalf("started %v, want no check", f.started())
+	}
+	want := "acme/mobile " + head(2) + " frankie/preview success Not previewed: acme/mobile is not deployed by the preview stage of acme/app"
+	if len(st.set) != 1 || st.set[0] != want {
+		t.Errorf("statuses %q, want exactly %q", st.set, want)
+	}
+	f.prov.open[0].HeadSHA = head(3)
+	f.poll()
+	if len(st.set) != 2 {
+		t.Errorf("a new head was not given the status: %q", st.set)
+	}
+}
+
+// D181: a check an earlier version started of such a repository ends.
+func TestPollEndsChecksOfARepositoryTheStageDoesNotDeploy(t *testing.T) {
+	f, _ := memberFixture(t)
+	c, err := f.st.UpsertPreviewCheck(t.Context(), store.NewPreviewCheck{Repo: "acme/mobile", Number: 2, ChangeRequestURL: "u", Title: "t",
+		Branch: "feature/2", BaseBranch: "develop", HeadSHA: head(2), TemporalWorkflowID: activities.PreviewCheckWorkflowID("acme/mobile", 2, head(2))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.SetPreviewCheckStatus(t.Context(), c.ID, domain.PreviewCheckRunning, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.poll()
+	if len(f.starter.started) != 0 || !slices.Equal(f.starter.canceled, []string{c.TemporalWorkflowID}) {
+		t.Errorf("started %v, canceled %v", f.started(), f.starter.canceled)
+	}
+}
+
+// D181: a failing status call is reported and tried again at the next poll.
+func TestPollRetriesAFailedNotPreviewedStatus(t *testing.T) {
+	f, st := memberFixture(t)
+	st.err = errors.New("boom")
+	if err := f.p.Poll(t.Context()); err == nil {
+		t.Fatal("want the failure reported")
+	}
+	st.err = nil
+	f.poll()
+	if len(st.set) != 1 {
+		t.Errorf("statuses %q", st.set)
 	}
 }

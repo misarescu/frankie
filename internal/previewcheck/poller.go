@@ -34,6 +34,11 @@ type Source interface {
 	ListOpenChangeRequests(ctx context.Context, repo string) ([]domain.OpenChangeRequest, error)
 }
 
+// Statuser sets a commit status on the provider.
+type Statuser interface {
+	SetCommitStatus(ctx context.Context, repo, sha, statusContext string, state domain.CheckState, description, targetURL string) error
+}
+
 // ErrNotRunning is what a Starter says of a check whose workflow is not
 // running (any more), so the poller can end the check it recorded.
 var ErrNotRunning = errors.New("the check's workflow is not running")
@@ -59,6 +64,11 @@ type Repo struct {
 	// is in. Empty means Name and BaseBranch.
 	ConfigRepo   string
 	ConfigBranch string
+	// NotDeployed is set when the project's preview stage does not deploy this
+	// repository: its driver deploys the primary only today, so a member's head
+	// would run the primary's image at a commit that is not the primary's
+	// (D181). Its change requests are not previewed.
+	NotDeployed bool
 }
 
 // Poller starts a preview check for each head of each open change request no
@@ -69,6 +79,9 @@ type Poller struct {
 	Files   snapshot.FileReader
 	Drivers config.StageDrivers
 	Starter Starter
+	// Statuses sets the frankie/preview status of a change request in a
+	// repository the stage does not deploy.
+	Statuses Statuser
 	// ListRepos lists the repositories of the projects to look at.
 	ListRepos func(ctx context.Context) ([]Repo, error)
 	// MaxRunning is how many checks of one repository run at once; zero is
@@ -80,6 +93,8 @@ type Poller struct {
 	// complained remembers the configuration error last logged per
 	// repository, so an invalid project does not log at every pass.
 	complained map[string]string
+	// notPreviewed remembers the heads already given the not-previewed status.
+	notPreviewed map[string]bool
 }
 
 // Run polls until ctx ends.
@@ -147,6 +162,9 @@ func (p *Poller) pollRepo(ctx context.Context, r Repo) error {
 	if err != nil {
 		return err
 	}
+	if r.NotDeployed {
+		return p.markNotPreviewed(ctx, r, configRepo, open)
+	}
 	checks, err := p.Store.ListPreviewChecksForRepo(ctx, r.Name, maxChecksRead)
 	if err != nil {
 		return err
@@ -213,6 +231,36 @@ func (p *Poller) pollRepo(ctx context.Context, r Repo) error {
 			continue
 		}
 		p.Log.Info("preview check canceled", "repo", r.Name, "change_request", c.Number, "head", c.HeadSHA)
+	}
+	return errors.Join(errs...)
+}
+
+// markNotPreviewed gives each open change request of a repository the preview
+// stage does not deploy a successful frankie/preview status that says so, so
+// branch protection requiring the check still passes, and ends any check an
+// earlier version started (D181). The status carries no verdict on the change.
+func (p *Poller) markNotPreviewed(ctx context.Context, r Repo, configRepo string, open []domain.OpenChangeRequest) error {
+	errs := []error{p.cancelAll(ctx, r.Name)}
+	if p.Statuses == nil {
+		return errors.Join(errs...)
+	}
+	desc := fmt.Sprintf("Not previewed: %s is not deployed by the preview stage of %s", r.Name, configRepo)
+	for _, cr := range open {
+		key := r.Name + "#" + checkKey(cr.Number, cr.HeadSHA)
+		if cr.Fork || cr.Draft || cr.BaseBranch != r.BaseBranch || cr.HeadSHA == "" || p.notPreviewed[key] {
+			continue
+		}
+		if err := p.Statuses.SetCommitStatus(ctx, r.Name, cr.HeadSHA, domain.PreviewStatusContext, domain.CheckSuccess, desc, ""); err != nil {
+			if !errors.Is(err, domain.ErrProviderUnsupported) {
+				errs = append(errs, fmt.Errorf("#%d: %w", cr.Number, err))
+			}
+			continue
+		}
+		if p.notPreviewed == nil {
+			p.notPreviewed = map[string]bool{}
+		}
+		p.notPreviewed[key] = true
+		p.Log.Info("preview skipped: the stage does not deploy this repository", "repo", r.Name, "change_request", cr.Number, "head", cr.HeadSHA)
 	}
 	return errors.Join(errs...)
 }

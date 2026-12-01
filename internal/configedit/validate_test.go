@@ -131,6 +131,40 @@ func TestValidate(t *testing.T) {
 			t.Errorf("deleting the coder override: %+v", res.Problems)
 		}
 	})
+	t.Run("removing a workflow the project still names is refused", func(t *testing.T) {
+		// config.yaml sends bug issues to fast, which exists only in the repo.
+		res := validate(t, projectFiles(), File{Path: ".factory/workflows/fast.yaml", Delete: true})
+		msg := problemAt(res, ".factory/workflows/fast.yaml")
+		if res.OK || !strings.Contains(msg, "cannot be removed") || !strings.Contains(msg, "bug issues") {
+			t.Fatalf("result = %+v", res)
+		}
+		// Once the project names another, it can go.
+		files := projectFiles()
+		files[".factory/config.yaml"] = "workflows: {bug: bug-fix}\n"
+		if res := validate(t, files, File{Path: ".factory/workflows/fast.yaml", Delete: true}); !res.OK {
+			t.Errorf("an unused workflow: %+v", res.Problems)
+		}
+		// The project's default workflow, named for all issues, is as much in use.
+		files[".factory/config.yaml"] = "workflow: fast\n"
+		if res := validate(t, files, File{Path: ".factory/workflows/fast.yaml", Delete: true}); res.OK || !strings.Contains(problemAt(res, ".factory/workflows/fast.yaml"), "issues still runs it") {
+			t.Errorf("the default workflow: %+v", res)
+		}
+	})
+	t.Run("removing a role a workflow still runs is refused", func(t *testing.T) {
+		files := projectFiles()
+		files[".factory/roles/scribe.yaml"] = "name: scribe\nversion: 1\nsystem_prompt_file: prompts/scribe.md\n"
+		files[".factory/roles/prompts/scribe.md"] = "Write docs.\n"
+		files[".factory/workflows/docs.yaml"] = "name: docs\nversion: 1\nsteps:\n  - id: write\n    agent: {role: scribe}\n"
+		res := validate(t, files, File{Path: ".factory/roles/scribe.yaml", Delete: true}, File{Path: ".factory/roles/prompts/scribe.md", Delete: true})
+		if res.OK || problemAt(res, ".factory/workflows/docs.yaml") == "" {
+			t.Fatalf("result = %+v", res)
+		}
+		// Nothing runs it once the workflow goes too.
+		res = validate(t, files, File{Path: ".factory/roles/scribe.yaml", Delete: true}, File{Path: ".factory/roles/prompts/scribe.md", Delete: true}, File{Path: ".factory/workflows/docs.yaml", Delete: true})
+		if !res.OK {
+			t.Errorf("removing both: %+v", res.Problems)
+		}
+	})
 	t.Run("a file that already reads as proposed is no change", func(t *testing.T) {
 		res := validate(t, projectFiles(), File{Path: ".factory/workflows/fast.yaml", Content: fastWorkflow}, File{Path: ".factory/workflows/gone.yaml", Delete: true})
 		if !res.OK || len(res.Changes) != 0 {

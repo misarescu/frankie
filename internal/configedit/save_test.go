@@ -199,6 +199,8 @@ func TestTitleOf(t *testing.T) {
 		{[]string{".factory/workflows/a.yaml"}, "Change workflow a"},
 		{[]string{".factory/workflows/a.yaml", ".factory/workflows/b.yaml"}, "Change workflows a, b"},
 		{[]string{".factory/roles/coder.yaml", ".factory/roles/prompts/coder.md"}, "Change role coder"},
+		// The prompt sorts before its role file; the role is named once.
+		{[]string{".factory/roles/prompts/scout.md", ".factory/roles/scout.yaml"}, "Change role scout"},
 		{[]string{".factory/workflows/a.yaml", ".factory/roles/coder.yaml"}, "Change workflow a and role coder"},
 		{[]string{".factory/roles/a.yaml", ".factory/roles/b.yaml", ".factory/roles/c.yaml", ".factory/roles/d.yaml"}, "Change 4 roles"},
 	}

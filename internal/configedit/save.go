@@ -148,7 +148,9 @@ func titleOf(changes []Change) string {
 		if name, ok := nameIn(c.Path, WorkflowsDir); ok {
 			wfs = append(wfs, name)
 		} else if name, ok := nameIn(c.Path, RolesDir); ok {
-			rls = append(rls, name)
+			if !slices.Contains(rls, name) { // its prompt may come first
+				rls = append(rls, name)
+			}
 		} else if p := strings.TrimPrefix(c.Path, RolesDir+"/"); strings.HasSuffix(p, ".md") {
 			name := strings.TrimSuffix(path.Base(p), ".md")
 			if !slices.Contains(rls, name) {

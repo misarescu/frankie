@@ -14,6 +14,9 @@ test("paths", () => {
   expect(paths.workflows("gc")).toBe("/projects/gc/workflows");
   expect(paths.workflows("gc", { workflow: "default-build" })).toBe("/projects/gc/workflows?workflow=default-build");
   expect(paths.workflows("gc", { role: "coder" })).toBe("/projects/gc/workflows?role=coder");
+  expect(paths.workflows("gc", { workflow: "default-build", step: "checks" })).toBe("/projects/gc/workflows?workflow=default-build&step=checks");
+  expect(paths.workflows("gc", { workflow: "default-build", view: "code", file: ".factory/workflows/default-build.yaml", step: "checks" })).toBe(
+    "/projects/gc/workflows?workflow=default-build&view=code&file=.factory%2Fworkflows%2Fdefault-build.yaml");
   expect(paths.projectSettings("gc")).toBe("/projects/gc/settings");
   expect(paths.issue("gc-83")).toBe("/issues/gc-83");
   expect(paths.issue("gc-83", "overview")).toBe("/issues/gc-83");

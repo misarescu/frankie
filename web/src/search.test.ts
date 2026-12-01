@@ -31,3 +31,16 @@ test("M14 D169: the editor's search names one workflow or one role", () => {
   expect(workflowsSearch({ workflow: "../../etc", role: 3 }).workflow).toBeUndefined();
   expect(workflowsSearch({})).toEqual({ workflow: undefined });
 });
+
+test("M14 D171: the visual view has a selected step, the code view an open file", () => {
+  expect(workflowsSearch({ workflow: "default-build", step: "checks" })).toEqual({ workflow: "default-build", step: "checks" });
+  expect(workflowsSearch({ workflow: "default-build", view: "code", file: ".factory/workflows/default-build.yaml", step: "checks" })).toEqual({
+    workflow: "default-build", view: "code", file: ".factory/workflows/default-build.yaml",
+  });
+  expect(workflowsSearch({ view: "visual", file: ".factory/roles/coder.yaml" })).toEqual({});
+  // Only a file the editor writes can be named, and no way out of it.
+  expect(workflowsSearch({ view: "code", file: ".factory/config.yaml" }).file).toBeUndefined();
+  expect(workflowsSearch({ view: "code", file: ".factory/roles/../config.yaml" }).file).toBeUndefined();
+  expect(workflowsSearch({ view: "code", file: ".factory/roles/prompts/coder.md" }).file).toBe(".factory/roles/prompts/coder.md");
+  expect(workflowsSearch({ step: "Bad Step!" }).step).toBeUndefined();
+});

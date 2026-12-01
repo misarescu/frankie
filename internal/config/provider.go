@@ -52,6 +52,15 @@ type Provider struct {
 	Windows map[string]int `json:"windows,omitempty"`
 	// Labels are what a picker calls each model, by model id.
 	Labels map[string]string `json:"labels,omitempty"`
+	// Prices are what a catalog charges per million tokens, by model id, for
+	// the model picker; a model without one is not in it (D170).
+	Prices map[string]Price `json:"prices,omitempty"`
+}
+
+// Price is a model's list price in US dollars per million tokens.
+type Price struct {
+	Input  float64 `json:"input_usd_per_mtok"`
+	Output float64 `json:"output_usd_per_mtok"`
 }
 
 // ContextBeta is the Anthropic beta a context window past 200K tokens needs
@@ -161,6 +170,9 @@ type ServedModel struct {
 	Provider string `json:"provider"` // the serving provider's name
 	Kind     string `json:"kind"`
 	API      API    `json:"api"` // what the provider serves, so what a harness must speak
+	// The model's list price per million tokens, when a catalog has one (D170).
+	InputUSDPerMTok  *float64 `json:"input_usd_per_mtok,omitempty"`
+	OutputUSDPerMTok *float64 `json:"output_usd_per_mtok,omitempty"`
 }
 
 // Models lists every served model, in provider then model order.
@@ -168,7 +180,11 @@ func (ps Providers) Models() []ServedModel {
 	var out []ServedModel
 	for _, p := range ps {
 		for _, m := range p.Models {
-			out = append(out, ServedModel{Ref: p.Kind + "/" + m, Model: m, Label: p.Labels[m], Provider: p.Name, Kind: p.Kind, API: providerAPIs[p.Kind]})
+			sm := ServedModel{Ref: p.Kind + "/" + m, Model: m, Label: p.Labels[m], Provider: p.Name, Kind: p.Kind, API: providerAPIs[p.Kind]}
+			if price, ok := p.Prices[m]; ok {
+				sm.InputUSDPerMTok, sm.OutputUSDPerMTok = &price.Input, &price.Output
+			}
+			out = append(out, sm)
 		}
 	}
 	return out

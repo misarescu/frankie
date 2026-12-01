@@ -6,13 +6,18 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/misarescu/frankie/internal/domain"
 )
 
 // carriedRepos is carriedOver for each repository of a multi-repository
 // session (M15, D175), marking the ones that end on earlier work as pushed.
-// The primary is judged as a single repository is, by the commits the run's
-// steps recorded. A member is judged by Heads: the run's own pushes to it,
-// which the workflow tracks, since a step records only the primary's commit.
+// A commit is no earlier work when this run or the change request that already
+// merged it knows it, so a retry after a partial merge does not reopen the
+// repositories that merged. The primary is judged as a single repository is,
+// by the commits the run's steps recorded. A member is judged by Heads, the
+// run's own pushes to it, which the workflow tracks, and by the commits the
+// run's steps recorded, such as the queue's updates of its branch.
 func (a *Activities) carriedRepos(ctx context.Context, in IssueRunInput, run StartRunResult, runID, stepID uuid.UUID, repos []RepoSessionResult) error {
 	primary := primaryRepo(in)
 	for i := range repos {
@@ -21,11 +26,13 @@ func (a *Activities) carriedRepos(ctx context.Context, in IssueRunInput, run Sta
 			continue
 		}
 		var carried bool
-		var err error
-		if i == primary {
+		merged, err := a.alreadyMerged(ctx, in.ForRepo(in.Repos[i]), run.Branch, r.CommitSHA)
+		switch {
+		case err != nil || merged:
+		case i == primary:
 			carried, err = a.carriedOver(ctx, in, runID, stepID, r.CommitSHA)
-		} else {
-			carried, err = a.carriedMember(ctx, in.ForRepo(in.Repos[i]), run, i, r.CommitSHA)
+		default:
+			carried, err = a.carriedMember(ctx, in.ForRepo(in.Repos[i]), run, runID, stepID, i, r.CommitSHA)
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", r.Repo, err)
@@ -35,12 +42,50 @@ func (a *Activities) carriedRepos(ctx context.Context, in IssueRunInput, run Sta
 	return nil
 }
 
+// alreadyMerged reports whether sha is a commit of the issue's branch that a
+// change request in the repository already merged: its head, or a commit a step
+// of the run that opened it recorded, such as the merge queue's update of the
+// branch. A squash merge makes the branch look unmerged against its base, so
+// the provider cannot tell.
+func (a *Activities) alreadyMerged(ctx context.Context, in IssueRunInput, branch, sha string) (bool, error) {
+	issueID, err := uuid.Parse(in.IssueID)
+	if err != nil {
+		return false, nil
+	}
+	crs, err := a.Store.ListChangeRequestsForIssue(ctx, issueID)
+	if err != nil {
+		return false, err
+	}
+	for _, cr := range crs {
+		if cr.Repo != in.Repo || cr.Branch != branch || cr.Status != string(domain.ChangeRequestMerged) {
+			continue
+		}
+		if cr.HeadSHA == sha {
+			return true, nil
+		}
+		steps, err := a.Store.ListStepRuns(ctx, cr.RunID)
+		if err != nil {
+			return false, err
+		}
+		for _, s := range steps {
+			if s.CommitSHA == sha {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 // carriedMember is carriedOver for a member repository: sha is work an earlier
-// run left on the branch when this run has not pushed it and it changes files
-// over the base branch.
-func (a *Activities) carriedMember(ctx context.Context, in IssueRunInput, run StartRunResult, index int, sha string) (bool, error) {
+// run left on the branch when this run has not pushed or recorded it and it
+// changes files over the base branch.
+func (a *Activities) carriedMember(ctx context.Context, in IssueRunInput, run StartRunResult, runID, stepID uuid.UUID, index int, sha string) (bool, error) {
 	if run.Step != nil && index < len(run.Step.Heads) && run.Step.Heads[index] == sha {
 		return false, nil
+	}
+	known, err := a.recordedByAnotherStep(ctx, runID, stepID, sha)
+	if err != nil || known {
+		return false, err
 	}
 	files, _, err := a.GitHub.Compare(ctx, in.Repo, in.BaseBranch, sha)
 	if err != nil {

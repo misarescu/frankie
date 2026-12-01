@@ -9,6 +9,7 @@ import (
 
 	"github.com/misarescu/frankie/internal/connectors"
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/store"
 )
 
 // repoProvider is a git host with branch heads ("repo:branch") and comparisons
@@ -33,9 +34,9 @@ func (p repoProvider) Compare(_ context.Context, repo, base, head string) ([]dom
 // its base branch, counts as pushed; one that ends on this run's own head, or
 // on its base, does not.
 func TestCarriedReposTakesOverEachRepositoryOfARetriedRun(t *testing.T) {
-	in := testInput
+	st, in := readyIssue(t)
 	in.Repos = twoRepos
-	a := &Activities{GitHub: repoProvider{compares: map[string][]domain.ChangedFile{
+	a := &Activities{Store: st, GitHub: repoProvider{compares: map[string][]domain.ChangedFile{
 		"misarescu/GoodreadsCloneMobile:develop...old1": {{Filename: "lib/main.dart", Status: "modified"}},
 	}}}
 	// The primary pushed in this session; only the member is judged here.
@@ -62,6 +63,95 @@ func TestCarriedReposTakesOverEachRepositoryOfARetriedRun(t *testing.T) {
 				t.Errorf("repositories = %+v, want the member pushed=%v", got, tt.pushed)
 			}
 		})
+	}
+}
+
+// carriedFixture is an issue across two repositories with a run, for what a
+// retried or looped-back session ends on.
+func carriedFixture(t *testing.T) (*Activities, IssueRunInput, StartRunResult) {
+	t.Helper()
+	st, in := readyIssue(t)
+	in.Repos = twoRepos
+	a := &Activities{Store: st, Log: quietLog(), GitHub: repoProvider{compares: map[string][]domain.ChangedFile{
+		"misarescu/Goodreads-Clone:main...pA":           {{Filename: "api/search.go", Status: "added"}},
+		"misarescu/GoodreadsCloneMobile:develop...mQ":   {{Filename: "lib/main.dart", Status: "modified"}},
+		"misarescu/GoodreadsCloneMobile:develop...mNew": {{Filename: "lib/main.dart", Status: "modified"}},
+	}}}
+	v, err := activityEnv(a).ExecuteActivity(a.StartRun, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var run StartRunResult
+	_ = v.Get(&run)
+	return a, in, run
+}
+
+// M15 (D82, D175): after a partial merge, a retried run does not take over the
+// work of a repository whose change request merged. A squash merge leaves the
+// branch looking unmerged against its base, so the store says what merged.
+func TestCarriedReposSkipsARepositoryThatMerged(t *testing.T) {
+	a, in, run := carriedFixture(t)
+	issueID, runID := uuid.MustParse(in.IssueID), uuid.MustParse(run.RunID)
+	cr, err := a.Store.UpsertChangeRequest(t.Context(), store.NewChangeRequest{IssueID: issueID, RunID: runID, Repo: twoRepos[0].FullName,
+		Number: 4, ProviderRef: "https://github.com/misarescu/Goodreads-Clone/pull/4", Branch: run.Branch, HeadSHA: "pA"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The queue brought the branch up to date before it merged it.
+	queued, err := a.Store.CreateStepRun(t.Context(), store.NewStepRun{RunID: runID, StepID: "merge/Goodreads-Clone", Kind: domain.StepAction, Attempt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Store.SetStepRunCommit(t.Context(), queued.ID, "pQ"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Store.RecordChangeRequestMerged(t.Context(), cr.ID, "squash1"); err != nil {
+		t.Fatal(err)
+	}
+	a.GitHub.(repoProvider).compares["misarescu/Goodreads-Clone:main...pQ"] = []domain.ChangedFile{{Filename: "api/search.go", Status: "added"}}
+
+	// The retry is a new run: a new step, and no memory of the first run's steps.
+	retry := run
+	for _, sha := range []string{"pA", "pQ"} {
+		repos := []RepoSessionResult{{Repo: twoRepos[0].FullName, CommitSHA: sha}, {Repo: twoRepos[1].FullName}}
+		if err := a.carriedRepos(t.Context(), in, retry, uuid.New(), uuid.New(), repos); err != nil {
+			t.Fatal(err)
+		}
+		if repos[0].Pushed {
+			t.Errorf("the merged primary at %s counts as carried work", sha)
+		}
+	}
+	// A commit the merged change request never had is new work.
+	a.GitHub.(repoProvider).compares["misarescu/Goodreads-Clone:main...pNew"] = []domain.ChangedFile{{Filename: "api/other.go", Status: "added"}}
+	repos := []RepoSessionResult{{Repo: twoRepos[0].FullName, CommitSHA: "pNew"}, {Repo: twoRepos[1].FullName}}
+	if err := a.carriedRepos(t.Context(), in, retry, uuid.New(), uuid.New(), repos); err != nil || !repos[0].Pushed {
+		t.Errorf("a commit after the merge: %+v, %v; want carried", repos, err)
+	}
+}
+
+// M15 (D175): the merge queue updating a member's branch is not a push of the
+// session that ends on it. Like the primary's, a member's commit that a step
+// of the run recorded is not carried work.
+func TestCarriedReposSkipsAMemberCommitTheRunRecorded(t *testing.T) {
+	a, in, run := carriedFixture(t)
+	runID := uuid.MustParse(run.RunID)
+	update, err := a.Store.CreateStepRun(t.Context(), store.NewStepRun{RunID: runID, StepID: "merge/GoodreadsCloneMobile", Kind: domain.StepAction, Attempt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Store.SetStepRunCommit(t.Context(), update.ID, "mQ"); err != nil {
+		t.Fatal(err)
+	}
+	step := run
+	step.Step = &AgentStep{Heads: []string{"pA", "mHead"}} // the workflow knows the member's own head, not the queue's update
+	for sha, want := range map[string]bool{"mQ": false, "mNew": true} {
+		repos := []RepoSessionResult{{Repo: twoRepos[0].FullName, CommitSHA: "pA", Pushed: true}, {Repo: twoRepos[1].FullName, CommitSHA: sha}}
+		if err := a.carriedRepos(t.Context(), in, step, runID, uuid.New(), repos); err != nil {
+			t.Fatal(err)
+		}
+		if repos[1].Pushed != want {
+			t.Errorf("member at %s: pushed = %v, want %v", sha, repos[1].Pushed, want)
+		}
 	}
 }
 

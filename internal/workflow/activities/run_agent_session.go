@@ -257,20 +257,30 @@ func (a *Activities) carriedOver(ctx context.Context, in IssueRunInput, runID, s
 	if sha == "" {
 		return false, nil
 	}
-	steps, err := a.Store.ListStepRuns(ctx, runID)
-	if err != nil {
+	known, err := a.recordedByAnotherStep(ctx, runID, stepID, sha)
+	if err != nil || known {
 		return false, err
-	}
-	for _, s := range steps {
-		if s.ID != stepID && s.CommitSHA == sha {
-			return false, nil
-		}
 	}
 	files, _, err := a.GitHub.Compare(ctx, in.Repo, in.BaseBranch, sha)
 	if err != nil {
 		return false, err
 	}
 	return len(files) > 0, nil
+}
+
+// recordedByAnotherStep reports whether a step of the run other than stepID
+// recorded sha: a commit the run itself pushed or brought its branch to.
+func (a *Activities) recordedByAnotherStep(ctx context.Context, runID, stepID uuid.UUID, sha string) (bool, error) {
+	steps, err := a.Store.ListStepRuns(ctx, runID)
+	if err != nil {
+		return false, err
+	}
+	for _, s := range steps {
+		if s.ID != stepID && s.CommitSHA == sha {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // sessionSettings is how one agent session runs: the definition's step when

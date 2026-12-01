@@ -74,6 +74,12 @@ type RepositoryDetail struct {
 	ProjectKeyPrefix   string
 	// ProjectPrimary is whether the repository is its project's primary one.
 	ProjectPrimary bool
+	// ProjectIssueCount, ProjectReleaseCount and ProjectRepositoryCount say what
+	// deleting the repository touches: the project is removed with its last
+	// repository only when it has no issues and no releases (DeleteRepository).
+	ProjectIssueCount      int64
+	ProjectReleaseCount    int64
+	ProjectRepositoryCount int64
 }
 
 // NewRepository is the input to CreateRepositoryWithProject.
@@ -451,6 +457,10 @@ func (s *Store) ListRepositories(ctx context.Context) ([]RepositoryDetail, error
 			ProjectName:        deref(r.ProjectName),
 			ProjectKeyPrefix:   deref(r.ProjectKeyPrefix),
 			ProjectPrimary:     r.ProjectPrimary != nil && *r.ProjectPrimary,
+
+			ProjectIssueCount:      r.ProjectIssueCount,
+			ProjectReleaseCount:    r.ProjectReleaseCount,
+			ProjectRepositoryCount: r.ProjectRepositoryCount,
 		}
 	}
 	return out, nil

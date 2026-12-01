@@ -58,6 +58,10 @@ export type Repository = {
   project_key_prefix?: string;
   /** Whether it is its project's primary repository (D172). */
   project_primary?: boolean;
+  /** What deleting it touches: its project issues, releases and repositories. */
+  project_issue_count?: number;
+  project_release_count?: number;
+  project_repository_count?: number;
   capabilities: ProviderCapabilities;
   warnings?: string[];
   /** The last result of registering this repository's webhook; absent if none was tried. */
@@ -196,4 +200,111 @@ export function registeredHook(
 ): Repository["webhook"] {
   const c = connections.find((x) => x.id === r.connection_id);
   return c?.auth_type === "token" ? r.webhook : undefined;
+}
+
+/** One recorded admin change to a connection or repository (D181). */
+export type SettingsChange = {
+  id: string;
+  kind: string;
+  subject: string;
+  actor: string;
+  detail: Record<string, unknown>;
+  created_at: string;
+};
+
+/** What the confirmation dialog of a destructive action says (D181). */
+export type Confirmation = {
+  title: string;
+  /** Plain sentences naming exactly what is affected. */
+  lines: string[];
+  /** The action the server refuses: no confirm button is offered. */
+  blocked: boolean;
+  /** Text the person must type to enable the confirm button; null for none. */
+  typeToConfirm: string | null;
+  confirmLabel: string;
+};
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The dialog for deleting a repository: names the repository, its project, its issues and the rule that removes the project. */
+export function deleteRepositoryConfirmation(r: Repository): Confirmation {
+  const issues = r.project_issue_count ?? 0;
+  const releases = r.project_release_count ?? 0;
+  const repos = r.project_repository_count ?? 0;
+  const lines = [`Removes the registration of ${r.full_name} (connection ${r.connection_name}). The repository itself is not touched on ${providerLabel(r.provider)}.`];
+  let blocked = false;
+  if (!r.project_id) {
+    lines.push("It is not linked to a project.");
+  } else {
+    const project = `${r.project_name ?? "?"} (${(r.project_key_prefix ?? "").toUpperCase()})`;
+    lines.push(`Project ${project} has ${plural(issues, "issue")} and ${plural(releases, "release")}.`);
+    if (r.project_primary && repos > 1) {
+      blocked = true;
+      lines.push(`It is the primary repository of ${project}, which has ${repos - 1} other ${repos - 1 === 1 ? "repository" : "repositories"}: unlink them in the project's settings first. The server refuses this deletion.`);
+    } else if (repos <= 1) {
+      lines.push(issues === 0 && releases === 0
+        ? `It is the project's last repository and the project has no issues or releases, so the project ${project} is deleted too.`
+        : `It is the project's last repository. The project is kept, because it has issues or releases, but it will have no repository: nothing can run until you add one back.`);
+    } else {
+      lines.push(`The project keeps its other ${repos - 1} ${repos - 1 === 1 ? "repository" : "repositories"}.`);
+    }
+  }
+  return {
+    title: `Delete ${r.full_name}?`,
+    lines,
+    blocked,
+    typeToConfirm: !blocked && r.project_id && issues > 0 ? r.full_name : null,
+    confirmLabel: "Delete repository",
+  };
+}
+
+/** The dialog for deleting a connection. The server refuses one that still has repositories. */
+export function deleteConnectionConfirmation(c: GitConnection): Confirmation {
+  return {
+    title: `Delete connection ${c.name}?`,
+    lines: [
+      `Removes the ${providerLabel(c.provider)} connection ${c.name} and its stored credential. The credential cannot be recovered; paste it again to restore the connection.`,
+      c.repository_count > 0
+        ? `${plural(c.repository_count, "repository", "repositories")} still use it: remove them first. The server refuses this deletion.`
+        : "No repositories use it.",
+    ],
+    blocked: c.repository_count > 0,
+    typeToConfirm: null,
+    confirmLabel: "Delete connection",
+  };
+}
+
+/** The dialog for rotating a webhook secret that already exists: the old one stops working at once. */
+export function rotateSecretConfirmation(c: GitConnection): Confirmation {
+  return {
+    title: `Rotate the webhook secret of ${c.name}?`,
+    lines: [
+      "The current secret stops working immediately: deliveries signed with it are dropped until the webhooks use the new one.",
+      c.webhook_automatic
+        ? "Frankie registers the new secret in this connection's repositories' hooks. The new secret is shown once."
+        : "Webhooks of this connection are not registered by Frankie: paste the new secret, shown once, into each hook yourself.",
+    ],
+    blocked: false,
+    typeToConfirm: null,
+    confirmLabel: "Rotate secret",
+  };
+}
+
+/** Whether what was typed confirms the action; surrounding space is ignored, case is not. */
+export function confirmationMatches(expected: string | null, typed: string): boolean {
+  return expected === null || typed.trim() === expected;
+}
+
+/** One line of the recent changes list. */
+export function settingsChangeLabel(c: SettingsChange): string {
+  const verbs: Record<string, string> = {
+    "repository.created": "added repository",
+    "repository.updated": "edited repository",
+    "repository.deleted": "deleted repository",
+    "connection.created": "added connection",
+    "connection.updated": "edited connection",
+    "connection.deleted": "deleted connection",
+    "webhook_secret.rotated": "rotated the webhook secret of",
+  };
+  return `${c.actor} ${verbs[c.kind] ?? c.kind} ${c.subject}`;
 }

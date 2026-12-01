@@ -174,6 +174,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// Administrator git connections & repositories (admin only, M11).
 	mux.HandleFunc("GET /api/connections", s.requireAuth(domain.RoleAdmin, s.listConnections))
 	mux.HandleFunc("POST /api/connections", s.requireAuth(domain.RoleAdmin, s.createConnection))
+	mux.HandleFunc("GET /api/settings/changes", s.requireAuth(domain.RoleAdmin, s.listSettingsChanges))
 	mux.HandleFunc("PATCH /api/connections/{id}", s.requireAuth(domain.RoleAdmin, s.updateConnection))
 	mux.HandleFunc("DELETE /api/connections/{id}", s.requireAuth(domain.RoleAdmin, s.deleteConnection))
 	mux.HandleFunc("POST /api/connections/{id}/test", s.requireAuth(domain.RoleAdmin, s.testConnection))

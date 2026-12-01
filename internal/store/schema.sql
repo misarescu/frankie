@@ -486,6 +486,20 @@ CREATE TABLE project_setting_changes (
 
 CREATE INDEX project_setting_changes_project_idx ON project_setting_changes (project_id, created_at);
 
+-- A deployment-wide admin change to a git connection or repository, with the
+-- signed-in person who made it (D181). It outlives the subject: kind is
+-- `repository.deleted`, `connection.updated`, `webhook_secret.rotated` and so on.
+CREATE TABLE settings_changes (
+  id         uuid        PRIMARY KEY,
+  kind       text        NOT NULL,
+  subject    text        NOT NULL,
+  actor      text        NOT NULL,
+  detail     jsonb       NOT NULL DEFAULT '{}',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX settings_changes_created_idx ON settings_changes (created_at DESC);
+
 -- People who sign in to Frankie (D144, M10).
 CREATE TABLE users (
   id            uuid        PRIMARY KEY,

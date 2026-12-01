@@ -44,7 +44,7 @@ func post(t *testing.T, url, body string) (reply, string) {
 }
 
 func TestHandshakeAndToolList(t *testing.T) {
-	url := serve(t, nil)
+	url := serve(t, func(context.Context, string) (string, error) { return "", nil })
 	_, init := post(t, url, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t"}}}`)
 	if !strings.Contains(init, `"protocolVersion":"2025-06-18"`) || !strings.Contains(init, `"tools":{}`) {
 		t.Errorf("initialize = %s", init)

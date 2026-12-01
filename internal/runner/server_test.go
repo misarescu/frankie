@@ -698,6 +698,122 @@ func TestAskHuman(t *testing.T) {
 	}
 }
 
+// callMCP calls a tool of the session's MCP server as a harness would and
+// returns the raw reply.
+func callMCP(t *testing.T, url, body string) string {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(resp.Body)
+	return string(b)
+}
+
+// openIssueRequest waits for the session's open_issue event and returns it.
+func openIssueRequest(t *testing.T, c runnerv1.RunnerServiceClient) OpenIssue {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	stream, err := c.Events(ctx, &runnerv1.EventsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		resp, err := stream.Recv()
+		if err != nil {
+			t.Fatalf("no open_issue event: %v", err)
+		}
+		if e := resp.GetEvent(); e.GetType() == runnerv1.EventType_EVENT_TYPE_OPEN_ISSUE {
+			var p OpenIssue
+			_ = json.Unmarshal(e.GetPayload(), &p)
+			return p
+		}
+	}
+}
+
+// D177: the agent opens an issue through the runner's MCP server, the request
+// is an event, and the control plane's IssueOpened returns the key to the call.
+// The runner holds no credential: it only relays.
+func TestOpenIssueTool(t *testing.T) {
+	c, h := newTestRunner(t)
+	if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, OpenIssue: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	servers := h.cfg.MCPServers
+	h.mu.Unlock()
+	if len(servers) != 1 || servers[0].Name != "frankie" || !slices.Equal(servers[0].Tools, []string{"open_issue"}) {
+		t.Fatalf("MCP servers = %+v", servers)
+	}
+	if list := callMCP(t, servers[0].URL, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); strings.Contains(list, "ask_human") || !strings.Contains(list, "open_issue") {
+		t.Errorf("tools/list = %s", list)
+	}
+	result := make(chan string, 1)
+	go func() {
+		result <- callMCP(t, servers[0].URL, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"open_issue","arguments":{"type":"bug","title":"Flaky retry test","body":"Fails 1 in 10."}}}`)
+	}()
+
+	p := openIssueRequest(t, c)
+	if p.Type != "bug" || p.Title != "Flaky retry test" || p.Body != "Fails 1 in 10." || p.RequestID == "" {
+		t.Errorf("payload = %+v", p)
+	}
+	_, err := c.IssueOpened(t.Context(), &runnerv1.IssueOpenedRequest{RequestId: "nope", Key: "gc-9"})
+	wantCode(t, err, codes.NotFound)
+	_, err = c.IssueOpened(t.Context(), &runnerv1.IssueOpenedRequest{RequestId: p.RequestID})
+	wantCode(t, err, codes.InvalidArgument)
+	if _, err := c.IssueOpened(t.Context(), &runnerv1.IssueOpenedRequest{RequestId: p.RequestID, Key: "gc-9", Url: "https://github.com/o/r/issues/9"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-result; !strings.Contains(got, "gc-9") || !strings.Contains(got, "https://github.com/o/r/issues/9") || !strings.Contains(got, `"isError":false`) {
+		t.Errorf("tool result = %s", got)
+	}
+}
+
+// A failure the control plane reports comes back to the agent as a tool error,
+// and both tools share one MCP server.
+func TestOpenIssueToolFailure(t *testing.T) {
+	c, h := newTestRunner(t)
+	if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, AskHuman: true, OpenIssue: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	servers := h.cfg.MCPServers
+	h.mu.Unlock()
+	if len(servers) != 1 || !slices.Equal(servers[0].Tools, []string{"ask_human", "open_issue"}) {
+		t.Fatalf("MCP servers = %+v", servers)
+	}
+	result := make(chan string, 1)
+	go func() {
+		result <- callMCP(t, servers[0].URL, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"open_issue","arguments":{"title":"X","body":"y"}}}`)
+	}()
+	p := openIssueRequest(t, c)
+	if p.Type != "task" {
+		t.Errorf("the type defaults to task, got %q", p.Type)
+	}
+	if _, err := c.IssueOpened(t.Context(), &runnerv1.IssueOpenedRequest{RequestId: p.RequestID, Error: "this step opened 5 issues already"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-result; !strings.Contains(got, "opened 5 issues already") || !strings.Contains(got, `"isError":true`) {
+		t.Errorf("tool result = %s", got)
+	}
+}
+
+func TestIssueOpenedWithoutOpenIssue(t *testing.T) {
+	c, _ := newTestRunner(t)
+	if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, AskHuman: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.IssueOpened(t.Context(), &runnerv1.IssueOpenedRequest{RequestId: "r", Key: "gc-1"})
+	wantCode(t, err, codes.FailedPrecondition)
+}
+
 func TestAnswerWithoutAskHuman(t *testing.T) {
 	c, h := newTestRunner(t)
 	if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE}); err != nil {

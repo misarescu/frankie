@@ -45,6 +45,7 @@ var protoEventTypes = map[domain.EventType]runnerv1.EventType{
 	domain.EventError:            runnerv1.EventType_EVENT_TYPE_ERROR,
 	domain.EventDone:             runnerv1.EventType_EVENT_TYPE_DONE,
 	domain.EventQuestion:         runnerv1.EventType_EVENT_TYPE_QUESTION,
+	domain.EventOpenIssue:        runnerv1.EventType_EVENT_TYPE_OPEN_ISSUE,
 }
 
 // Server implements RunnerService for a single session.
@@ -69,7 +70,8 @@ type Server struct {
 	session   Session
 	log       *EventLog
 	prompted  bool
-	questions *questions // nil unless the session offers ask_human
+	questions *questions  // nil unless the session offers ask_human
+	issues    *openIssues // nil unless the session offers open_issue
 }
 
 // NewServer returns a runner whose harness works in workdir, or, when a
@@ -148,12 +150,22 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 	}
 	ended := make(chan struct{})
 	var qs *questions
+	var is *openIssues
 	var stopAsk func()
-	if req.GetAskHuman() {
-		qs = newQuestions(log, ended, s.now)
-		server, stop, err := serveAskHuman(qs)
+	if req.GetAskHuman() || req.GetOpenIssue() {
+		handler := &askhuman.Handler{}
+		var tools []string
+		if req.GetAskHuman() {
+			qs = newQuestions(log, ended, s.now)
+			handler.Ask, tools = qs.ask, append(tools, askhuman.ToolName)
+		}
+		if req.GetOpenIssue() {
+			is = newOpenIssues(log, ended)
+			handler.OpenIssue, tools = is.open, append(tools, askhuman.OpenIssueToolName)
+		}
+		server, stop, err := serveTools(handler, tools)
 		if err != nil {
-			return nil, status.Errorf(codes.Internal, "ask-human server: %v", err)
+			return nil, status.Errorf(codes.Internal, "frankie tools server: %v", err)
 		}
 		cfg.MCPServers, stopAsk = append(cfg.MCPServers, server), stop
 	}
@@ -174,7 +186,7 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 	}()
 	s.mu.Lock()
 	s.sessionID = domain.NewID().String()
-	s.session, s.log, s.questions = sess, log, qs
+	s.session, s.log, s.questions, s.issues = sess, log, qs, is
 	id := s.sessionID
 	s.mu.Unlock()
 	go s.watch(sess, log, qs, timeout, idle)
@@ -306,6 +318,23 @@ func (s *Server) Answer(_ context.Context, req *runnerv1.AnswerRequest) (*runner
 	return &runnerv1.AnswerResponse{}, nil
 }
 
+// IssueOpened delivers the control plane's outcome to an open-issue request.
+func (s *Server) IssueOpened(_ context.Context, req *runnerv1.IssueOpenedRequest) (*runnerv1.IssueOpenedResponse, error) {
+	if req.GetRequestId() == "" || (req.GetKey() == "") == (req.GetError() == "") {
+		return nil, status.Error(codes.InvalidArgument, "request_id and exactly one of key and error are required")
+	}
+	s.mu.Lock()
+	is := s.issues
+	s.mu.Unlock()
+	if is == nil {
+		return nil, status.Error(codes.FailedPrecondition, "the session does not offer open_issue")
+	}
+	if err := is.resolve(req.GetRequestId(), askhuman.Opened{Key: req.GetKey(), URL: req.GetUrl()}, req.GetError()); err != nil {
+		return nil, status.Error(codes.NotFound, err.Error())
+	}
+	return &runnerv1.IssueOpenedResponse{}, nil
+}
+
 // Abort stops the session.
 func (s *Server) Abort(_ context.Context, req *runnerv1.AbortRequest) (*runnerv1.AbortResponse, error) {
 	s.mu.Lock()
@@ -391,19 +420,20 @@ func gatewayConfig(g *runnerv1.Gateway) Gateway {
 	return out
 }
 
-// serveAskHuman serves the ask-human MCP endpoint on a loopback port for the
-// session's harness, and returns it as the harness sees it.
-func serveAskHuman(qs *questions) (MCPServer, func(), error) {
+// serveTools serves the frankie MCP endpoint, with the tools the handler
+// offers, on a loopback port for the session's harness, and returns it as the
+// harness sees it.
+func serveTools(handler *askhuman.Handler, tools []string) (MCPServer, func(), error) {
 	lis, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		return MCPServer{}, nil, err
 	}
-	srv := &http.Server{Handler: &askhuman.Handler{Ask: qs.ask}, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(lis) }()
 	stop := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
 	}
-	return MCPServer{Name: askhuman.ServerName, URL: "http://" + lis.Addr().String(), Tools: []string{askhuman.ToolName}}, stop, nil
+	return MCPServer{Name: askhuman.ServerName, URL: "http://" + lis.Addr().String(), Tools: tools}, stop, nil
 }

@@ -179,6 +179,9 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 				return SessionResult{}, err
 			}
 		}
+		if typ == domain.EventOpenIssue {
+			a.openIssue(ctx, in, run, runner, e.GetPayload())
+		}
 		progress.LastSeq = e.GetSeq()
 		if typ == domain.EventTokenUsage {
 			progress.Tokens.observe(e.GetPayload())
@@ -269,6 +272,7 @@ type sessionSettings struct {
 	allowedTools        []string
 	readOnly            bool // a reviewer: read-only token and workspace
 	askHuman            bool
+	openIssue           bool
 	// beta is the Anthropic beta the model's context window needs (D170).
 	beta string
 }
@@ -278,7 +282,7 @@ func (a *Activities) sessionSettings(run StartRunResult) sessionSettings {
 	if s := run.Step; s != nil {
 		set.model, set.budget, set.timeout = cmp.Or(s.Model, set.model), cmp.Or(s.BudgetUSD, set.budget), cmp.Or(s.Timeout, set.timeout)
 		set.systemPrompt, set.allowedTools, set.readOnly = s.SystemPrompt, s.AllowedTools, s.Contract != ""
-		set.harness, set.askHuman = s.Harness, s.AskHuman
+		set.harness, set.askHuman, set.openIssue = s.Harness, s.AskHuman, s.OpenIssue
 	}
 	return set
 }
@@ -345,6 +349,7 @@ func (a *Activities) startRequest(in IssueRunInput, run StartRunResult, set sess
 		Workspace:    a.workspace(in, run, set, start, token),
 		AllowedTools: set.allowedTools,
 		AskHuman:     set.askHuman,
+		OpenIssue:    set.openIssue,
 	}
 }
 
@@ -375,6 +380,7 @@ var domainEventTypes = map[runnerv1.EventType]domain.EventType{
 	runnerv1.EventType_EVENT_TYPE_ERROR:             domain.EventError,
 	runnerv1.EventType_EVENT_TYPE_DONE:              domain.EventDone,
 	runnerv1.EventType_EVENT_TYPE_QUESTION:          domain.EventQuestion,
+	runnerv1.EventType_EVENT_TYPE_OPEN_ISSUE:        domain.EventOpenIssue,
 }
 
 func domainEventType(t runnerv1.EventType) domain.EventType {

@@ -1,3 +1,4 @@
 name: coder
 version: 3
 system_prompt_file: prompts/coder.md
+open_issue: true

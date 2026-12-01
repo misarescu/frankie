@@ -31,7 +31,20 @@ Preconditions: fresh launch and signed in (`../SKILL.md`). `frankie-verify launc
 - **Save and merge.** `fill --label "Note for the reviewer"`; `click --role button --name "Save as change request"`; `expect --text "Saved. Frankie opened change request #1"`. Side effects: `curl -s $GH/_control/repo` (branch `agent/vfy-27/...`, the pull request); `$S/frankie-verify sql "select key, status, labels from issues where 'config-change' = any(labels)"`. `curl -s -X POST $GH/_control/merge/<branch>` plays the merge queue; reload to see the new base.
 - **Remove.** An unused repo role: `Remove role`, `expect --text "Removed in your change."`, `Your change` lists the two `delete` files; after save and merge `curl $GH/_control/repo` no longer has them. A role a merged workflow runs (change quick-fix to `docs-writer`, save, merge): `expect --role button --name "Remove role" --disabled`, `expect --text "quick-fix still runs it"`. A repo copy of a built-in (edit `coder`'s budget, save, merge): `Reset to built-in` marks both files `delete`. Server side: `POST /api/projects/vfy/workflows/validate` with `{"files":[{"path":".factory/workflows/quick-fix.yaml","content":"","delete":true}]}` answers `cannot be removed: bug issues still runs it`.
 - **Viewer.** Sign in as a viewer (`auth.md`): `expect --text "Only a member can change workflows and roles."`; no New buttons; validate and save answer 403.
+- **Flows.** `$S/run-flows.sh --workflows` runs these recipes as scripted flows (next section).
 - **Walk.** `/projects/vfy/workflows`, `?workflow=quick-fix&step=implement`, `?workflow=default-build&step=review`, `?workflow=quick-fix&view=code&file=.factory/workflows/quick-fix.yaml`, `?role=coder`, in both viewports and themes (`walk.mjs` needs `"auth"` in the paths file, not `storage`). `/api/models` is read on every load of the page.
+
+## Scripted flows
+
+`scripts/run-flows.sh --workflows` walks the editor on a fresh launch, in desktop and phone, light and dark (`../SKILL.md`, Scripted flows). It needs no other setup: it adds the model provider and resets the fake GitHub per run.
+
+| Flow (`flows/`) | Covers |
+|---|---|
+| `workflows-edit-and-diagnose.json` | pick a model in the inspector, see it in the flow and the YAML in the code view, and back; a model no provider serves is listed in Problems on its line, underlined, and blocks `Save as change request`; fixing it clears both |
+| `workflows-new-and-remove.json` | new workflow from a copy of bug-fix; new role (bad name refused, `Only read`); remove an unused repo role and undo; a role a workflow runs cannot be removed and the page names the workflow |
+| `workflows-save-and-reset.json` | edit the built-in `coder`'s budget, save (`Saved. Frankie opened change request #1`, branch and pull request on the fake host), play the merge, reload, `Reset to built-in` marks both files, and a workflow `config.yaml` names cannot be removed |
+
+Still needs a person: CodeMirror touch input on a real phone (the flows type through Playwright in a phone-sized viewport, not a touch keyboard), and what happens after a save, which needs Temporal: the checks, the approval in the inbox and the real merge. The viewer's read-only page is not in a flow (it needs a second sign-in): use the Viewer recipe above.
 
 ## Gotchas
 

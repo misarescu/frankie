@@ -1,0 +1,35 @@
+{
+  "name": "workflows-save-and-reset",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "setup": [
+    {"request": {"method": "POST", "url": "${FAKE_GH}/_control/reset"}, "note": "fake GitHub back to its seed commit"}
+  ],
+  "steps": [
+    {"goto": "/projects/vfy/workflows?role=coder"},
+    {"expectPresent": {"role": "button", "name": "Remove role"}, "enabled": false, "note": "a built-in role cannot be removed"},
+    {"fill": {"role": "spinbutton", "name": "Budget (USD)"}, "value": "3", "note": "edit the built-in coder's budget"},
+    {"waitFor": {"text": "Passes the checks a run makes"}},
+    {"expectPresent": {"text": ".factory/roles/coder.yaml", "within": {"role": "region", "name": "Your change"}}},
+    {"fill": {"label": "Note for the reviewer"}, "value": "verify-frankie flow: coder budget"},
+    {"click": {"role": "button", "name": "Save as change request"}},
+    {"waitFor": {"text": "Saved. Frankie opened change request #1"}, "note": "the change panel shows the change request"},
+    {"screenshot": "saved"},
+    {"request": {"url": "${FAKE_GH}/_control/repo", "bodyIncludes": ["agent/vfy-", "verify-frankie flow: coder budget"]}, "note": "the fake host holds the branch and its pull request"},
+    {"request": {"method": "POST", "url": "${FAKE_GH}/_control/merge-latest"}, "note": "play the merge queue"},
+
+    {"goto": "/projects/vfy/workflows?role=coder", "note": "reload: the merged copy is the base"},
+    {"expectPresent": {"role": "button", "name": "Reset to built-in"}, "note": "a repo copy of a built-in"},
+    {"click": {"role": "button", "name": "Reset to built-in"}},
+    {"expectPresent": {"text": ".factory/roles/coder.yaml", "within": {"role": "region", "name": "Your change"}}},
+    {"expectPresent": {"text": ".factory/roles/prompts/coder.md", "within": {"role": "region", "name": "Your change"}}},
+    {"expectPresent": {"text": "delete", "within": {"role": "region", "name": "Your change"}}, "note": "both files are deleted"},
+    {"screenshot": "reset"},
+
+    {"click": {"role": "radio", "name": "Workflows"}},
+    {"click": {"role": "link", "name": "quick-fix"}},
+    {"expectPresent": {"role": "button", "name": "Remove workflow"}, "enabled": false, "note": "config.yaml still names quick-fix"},
+    {"expectPresent": {"text": "bug issues"}, "note": "with the reason"},
+    {"screenshot": "workflow-in-use"}
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "name": "workflows-edit-and-diagnose",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "setup": [
+    {"request": {"method": "POST", "url": "${FAKE_GH}/_control/reset"}, "note": "fake GitHub back to its seed commit"}
+  ],
+  "steps": [
+    {"goto": "/projects/vfy/workflows?workflow=default-build", "note": "open the built-in default-build"},
+    {"click": {"role": "button", "name": "agent step implement"}},
+    {"waitFor": {"role": "heading", "name": "implement"}},
+    {"click": {"role": "option", "name": "claude-haiku-4-5"}, "note": "pick a model in the inspector"},
+    {"expectPresent": {"role": "button", "name": "agent step implement"}, "hasText": "anthropic/claude-haiku-4-5", "note": "the flow shows it"},
+    {"expectPresent": {"text": ".factory/workflows/default-build.yaml", "within": {"role": "region", "name": "Your change"}}, "note": "the change lists the repo copy"},
+    {"screenshot": "visual-edit"},
+    {"click": {"role": "radio", "name": "Code"}, "note": "switch to the code view"},
+    {"expectUrl": "view=code"},
+    {"expectPresent": {"role": "textbox", "name": "Editor of .factory/workflows/default-build.yaml"}, "hasText": "model: anthropic/claude-haiku-4-5", "note": "the same edit is in the YAML"},
+    {"screenshot": "code-view"},
+    {"click": {"role": "radio", "name": "Visual"}},
+    {"expectPresent": {"role": "button", "name": "agent step implement"}, "hasText": "anthropic/claude-haiku-4-5", "note": "and back"},
+
+    {"click": {"role": "button", "name": "Discard changes"}, "note": "start the diagnostic from a clean draft"},
+    {"click": {"role": "link", "name": "quick-fix"}},
+    {"click": {"role": "radio", "name": "Code"}},
+    {"waitFor": {"role": "textbox", "name": "Editor of .factory/workflows/quick-fix.yaml"}},
+    {"edit": {"role": "textbox", "name": "Editor of .factory/workflows/quick-fix.yaml"}, "from": "agent: { role: coder }", "to": "agent: { role: coder, model: gemini/gemini-3.8-flsh }", "note": "a model no provider serves"},
+    {"waitFor": {"role": "region", "name": "Problems"}, "hasText": "cannot use provider"},
+    {"expectPresent": {"role": "button", "name": "quick-fix.yaml:5"}, "within": {"role": "region", "name": "Problems"}, "note": "listed on line 5"},
+    {"expectPresent": {"css": ".cm-lintRange-error"}, "note": "underlined in the editor"},
+    {"expectPresent": {"role": "button", "name": "Save as change request"}, "enabled": false, "note": "a failing check blocks save"},
+    {"screenshot": "diagnostic"},
+    {"edit": {"role": "textbox", "name": "Editor of .factory/workflows/quick-fix.yaml"}, "from": "gemini/gemini-3.8-flsh", "to": "anthropic/claude-haiku-4-5"},
+    {"waitFor": {"role": "region", "name": "Problems"}, "hasText": "None."},
+    {"expectAbsent": {"css": ".cm-lintRange-error"}}
+  ]
+}

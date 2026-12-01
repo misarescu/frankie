@@ -28,7 +28,12 @@ func feed(t *testing.T, lines ...string) ([]runnertest.Event, []*turnResult) {
 const (
 	toolActive = `{"event":"step_update","step_update":{"conversation_id":"c1","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"echo hi"}}}}`
 	toolDone   = `{"event":"step_update","step_update":{"conversation_id":"c1","step_index":2,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"echo hi"},"output":"hi\r\n"}}}`
-	toolDenied = `{"event":"step_update","step_update":{"conversation_id":"c1","step_index":2,"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"rm x"},"error":{"type":"TOOL_ERROR","message":"user denied permission"}}}}`
+	// What agy 1.5.20 sometimes reports for a refused command instead of
+	// toolDenied (7 of 50 runs on linux, none on macOS): the step is DONE
+	// but has no output and no error. A command that ran always has an
+	// output, "Command exited with code 0." at least.
+	toolDeniedAsDone = `{"event":"step_update","step_update":{"conversation_id":"c1","step_index":2,"state":"DONE","step_type":"tool","tool_name":"run_command","duration_seconds":0.003040417,"tool_info":{"name":"run_command","parameters":{"CommandLine":"echo hello \u003e hello.txt"}}}}`
+	toolDenied       = `{"event":"step_update","step_update":{"conversation_id":"c1","step_index":2,"state":"ERROR","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"rm x"},"error":{"type":"TOOL_ERROR","message":"user denied permission"}}}}`
 )
 
 func TestTranslateToolSteps(t *testing.T) {
@@ -66,6 +71,19 @@ func TestTranslateToolError(t *testing.T) {
 	out, ok := events[len(events)-1].Payload.(runner.CommandOutput)
 	if !ok || !out.IsError || !strings.Contains(out.Output, "user denied permission") {
 		t.Errorf("events = %+v", events)
+	}
+}
+
+func TestTranslateCommandThatDidNotRun(t *testing.T) {
+	events, _ := feed(t, toolActive, toolDeniedAsDone)
+	out, ok := events[len(events)-1].Payload.(runner.CommandOutput)
+	if !ok || !out.IsError || out.Output == "" {
+		t.Errorf("a command step done without an output was reported as run: %+v", events)
+	}
+	// Other tools may legitimately finish with no content.
+	events, _ = feed(t, strings.ReplaceAll(toolDeniedAsDone, "run_command", "list_dir"))
+	if res, ok := events[len(events)-1].Payload.(runner.ToolResult); !ok || res.IsError {
+		t.Errorf("a tool result with no content = %+v", events)
 	}
 }
 

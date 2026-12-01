@@ -30,6 +30,9 @@ export type User = {
   disabled_at?: string;
   created_at: string;
   identities?: UserIdentity[];
+  // The roles the person holds in a project instead of their deployment role,
+  // by project key prefix (D173). Only overrides appear.
+  project_roles?: Record<string, Role>;
 };
 
 export type APIToken = {
@@ -72,6 +75,20 @@ export function notifyUnauthorized() {
 
 export function canOperate(role: Role | undefined): boolean {
   return role === "member" || role === "admin";
+}
+
+// effectiveRole is the person's role in a project: their override there, else
+// their deployment role (D173). Without a project it is the deployment role.
+export function effectiveRole(me: Pick<User, "role" | "project_roles"> | null | undefined, project?: string): Role | undefined {
+  if (!me) return undefined;
+  return (project && me.project_roles?.[project]) || me.role;
+}
+
+// issueProject is the key prefix of the project an issue key belongs to
+// ("frk-42" is "frk"), or undefined for no key.
+export function issueProject(issueKey?: string): string | undefined {
+  const at = issueKey?.lastIndexOf("-") ?? -1;
+  return issueKey && at > 0 ? issueKey.slice(0, at) : undefined;
 }
 
 export function isAdmin(role: Role | undefined): boolean {

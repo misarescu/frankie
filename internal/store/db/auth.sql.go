@@ -275,6 +275,23 @@ func (q *Queries) DeleteOtherUserSessions(ctx context.Context, arg DeleteOtherUs
 	return err
 }
 
+const deleteProjectMember = `-- name: DeleteProjectMember :execrows
+DELETE FROM project_members WHERE project_id = $1 AND user_id = $2
+`
+
+type DeleteProjectMemberParams struct {
+	ProjectID uuid.UUID
+	UserID    uuid.UUID
+}
+
+func (q *Queries) DeleteProjectMember(ctx context.Context, arg DeleteProjectMemberParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteProjectMember, arg.ProjectID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteSessionByHash = `-- name: DeleteSessionByHash :exec
 DELETE FROM sessions WHERE token_hash = $1
 `
@@ -441,6 +458,22 @@ func (q *Queries) GetInviteByHashForUpdate(ctx context.Context, tokenHash []byte
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const getProjectMemberRole = `-- name: GetProjectMemberRole :one
+SELECT role FROM project_members WHERE project_id = $1 AND user_id = $2
+`
+
+type GetProjectMemberRoleParams struct {
+	ProjectID uuid.UUID
+	UserID    uuid.UUID
+}
+
+func (q *Queries) GetProjectMemberRole(ctx context.Context, arg GetProjectMemberRoleParams) (string, error) {
+	row := q.db.QueryRow(ctx, getProjectMemberRole, arg.ProjectID, arg.UserID)
+	var role string
+	err := row.Scan(&role)
+	return role, err
 }
 
 const getSessionByHash = `-- name: GetSessionByHash :one
@@ -711,6 +744,37 @@ func (q *Queries) ListInvites(ctx context.Context) ([]ListInvitesRow, error) {
 	return items, nil
 }
 
+const listProjectMembers = `-- name: ListProjectMembers :many
+SELECT project_id, user_id, role, created_by, created_at, updated_at FROM project_members WHERE project_id = $1 ORDER BY created_at ASC, user_id ASC
+`
+
+func (q *Queries) ListProjectMembers(ctx context.Context, projectID uuid.UUID) ([]ProjectMember, error) {
+	rows, err := q.db.Query(ctx, listProjectMembers, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectMember
+	for rows.Next() {
+		var i ProjectMember
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.UserID,
+			&i.Role,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserIdentities = `-- name: ListUserIdentities :many
 SELECT id, user_id, provider, subject, email, login, created_at FROM user_identities WHERE user_id = $1 ORDER BY created_at ASC, id ASC
 `
@@ -733,6 +797,40 @@ func (q *Queries) ListUserIdentities(ctx context.Context, userID uuid.UUID) ([]U
 			&i.Login,
 			&i.CreatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserProjectRoles = `-- name: ListUserProjectRoles :many
+SELECT p.key_prefix, m.role
+FROM project_members m
+JOIN projects p ON p.id = m.project_id
+WHERE m.user_id = $1
+ORDER BY p.key_prefix ASC
+`
+
+type ListUserProjectRolesRow struct {
+	KeyPrefix string
+	Role      string
+}
+
+// A person's overrides, with the project key prefix each applies to.
+func (q *Queries) ListUserProjectRoles(ctx context.Context, userID uuid.UUID) ([]ListUserProjectRolesRow, error) {
+	rows, err := q.db.Query(ctx, listUserProjectRoles, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUserProjectRolesRow
+	for rows.Next() {
+		var i ListUserProjectRolesRow
+		if err := rows.Scan(&i.KeyPrefix, &i.Role); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -955,4 +1053,27 @@ func (q *Queries) UpdateUserRole(ctx context.Context, arg UpdateUserRoleParams) 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const upsertProjectMember = `-- name: UpsertProjectMember :exec
+INSERT INTO project_members (project_id, user_id, role, created_by)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (project_id, user_id) DO UPDATE SET role = EXCLUDED.role, updated_at = now()
+`
+
+type UpsertProjectMemberParams struct {
+	ProjectID uuid.UUID
+	UserID    uuid.UUID
+	Role      string
+	CreatedBy string
+}
+
+func (q *Queries) UpsertProjectMember(ctx context.Context, arg UpsertProjectMemberParams) error {
+	_, err := q.db.Exec(ctx, upsertProjectMember,
+		arg.ProjectID,
+		arg.UserID,
+		arg.Role,
+		arg.CreatedBy,
+	)
+	return err
 }

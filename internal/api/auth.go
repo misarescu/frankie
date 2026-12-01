@@ -6,7 +6,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -70,26 +69,10 @@ func (s *Server) requireRead(previewOpen bool, next http.HandlerFunc) http.Handl
 
 // requireAuth authenticates the request (Bearer token or session cookie),
 // enforces CSRF Origin checks on cookie-authenticated writes, and checks that
-// the caller holds at least minRole (D144, D146).
+// the caller holds at least minRole deployment-wide (D144, D146). A route that
+// acts on a project goes through requireProject instead (D173).
 func (s *Server) requireAuth(minRole domain.Role, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		actor, ok := s.authenticate(r)
-		if !ok {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="frankie"`)
-			http.Error(w, "authentication required", http.StatusUnauthorized)
-			return
-		}
-		if actor.ViaSession && isMutatingMethod(r.Method) && !s.validOrigin(r) {
-			http.Error(w, "cross-origin write rejected", http.StatusForbidden)
-			return
-		}
-		if !actor.User.Role.AtLeast(minRole) {
-			http.Error(w, fmt.Sprintf("role %s cannot perform this action", actor.User.Role), http.StatusForbidden)
-			return
-		}
-		ctx := context.WithValue(r.Context(), actorContextKey{}, actor)
-		next(w, r.WithContext(ctx))
-	}
+	return s.guard(access{min: minRole}, next)
 }
 
 func (s *Server) authenticate(r *http.Request) (*Actor, bool) {
@@ -465,6 +448,11 @@ func (s *Server) authMe(w http.ResponseWriter, r *http.Request) {
 	if s.Auth.SSO != nil {
 		sso = s.Auth.SSO.EnabledProviders()
 	}
+	projectRoles, err := s.Store.UserProjectRoles(r.Context(), actor.User.ID)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
 	outIDs := make([]identityJSON, len(ids))
 	for i, id := range ids {
 		outIDs[i] = identityJSON{ID: id.ID, Provider: id.Provider, Email: id.Email, Login: id.Login, CreatedAt: id.CreatedAt}
@@ -474,6 +462,7 @@ func (s *Server) authMe(w http.ResponseWriter, r *http.Request) {
 		"user":          toUserJSON(actor.User, ids),
 		"identities":    outIDs,
 		"sso_providers": sso,
+		"project_roles": projectRoles,
 	})
 }
 

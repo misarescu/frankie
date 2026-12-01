@@ -9,7 +9,7 @@ import { CheckIcon, SendIcon, Undo2Icon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useAnswerQuestion, useDecideGate, useDecideSpec } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
-import { canOperate } from "@/auth";
+import { canOperate, effectiveRole, issueProject } from "@/auth";
 import { WriteError } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,7 +24,7 @@ const decided: Record<Decision, string> = { approve: "Approved", reject: "Reject
 // changes needs one (the coder gets it).
 export function GateDecision({ approval, children }: { approval: Pick<Approval, "step_run_id" | "can_request_changes" | "step" | "issue_key">; children?: ReactNode }) {
   const me = useQuery(meQuery());
-  const writable = canOperate(me.data?.role);
+  const writable = canOperate(effectiveRole(me.data, issueProject(approval.issue_key)));
   const help = approvalHelp(approval);
   const [comment, setComment] = useState("");
   const m = useDecideGate();
@@ -62,7 +62,7 @@ export function GateDecision({ approval, children }: { approval: Pick<Approval, 
 // its tool's result, and later steps of the issue see it (D56).
 export function QuestionAnswer({ question, children }: { question: Pick<Question, "id" | "issue_key">; children?: ReactNode }) {
   const me = useQuery(meQuery());
-  const writable = canOperate(me.data?.role);
+  const writable = canOperate(effectiveRole(me.data, issueProject(question.issue_key)));
   const [text, setText] = useState("");
   const m = useAnswerQuestion();
   if (!writable) {
@@ -98,7 +98,7 @@ export function QuestionAnswer({ question, children }: { question: Pick<Question
 // which needs feedback saying what to change.
 export function SpecDecision({ issueKey, children }: { issueKey: string; children?: ReactNode }) {
   const me = useQuery(meQuery());
-  const writable = canOperate(me.data?.role);
+  const writable = canOperate(effectiveRole(me.data, issueProject(issueKey)));
   const [comment, setComment] = useState("");
   const m = useDecideSpec();
   if (!writable) {

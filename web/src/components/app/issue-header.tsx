@@ -3,7 +3,7 @@ import { CheckIcon, ExternalLinkIcon, FlagIcon, GitPullRequestIcon, PlayIcon, Ro
 import { useState } from "react";
 import { useCancelIssue, useCompleteIssue, useRetryIssue, useStartIssues } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
-import { canOperate } from "@/auth";
+import { canOperate, effectiveRole, issueProject } from "@/auth";
 import { sourceLabel } from "@/activity";
 import { IssueLink } from "@/components/app/IssueLink";
 import { StartReplyPanel } from "@/components/app/StartReplyPanel";
@@ -86,7 +86,7 @@ function CompleteDialog({ issue, open, onOpenChange, onClosed }: {
 // what the issue waits for when there is nothing to do.
 export function IssueHeader({ issue }: { issue: IssueDetail }) {
   const me = useQuery(meQuery());
-  const writable = canOperate(me.data?.role);
+  const writable = canOperate(effectiveRole(me.data, issueProject(issue.key)));
   const actions = issueActions(issue);
   const start = useStartIssues();
   const retry = useRetryIssue();

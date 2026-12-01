@@ -168,7 +168,7 @@ function RunView({ id, run }: { id: string; run: RunSummary | undefined }) {
                   <GateDecision approval={approval} />
                 </div>
               )}
-              {running && sel?.id === running.id && <Intervene key={running.id} step={running} />}
+              {running && sel?.id === running.id && <Intervene key={running.id} step={running} issueKey={run?.IssueKey} />}
               {running && sel?.id !== running.id && (
                 <p className="border-t border-line bg-muted px-4 py-2.5 text-xs text-muted-fg">
                   <span className="mono">{stepName(running)}</span> is running.{" "}

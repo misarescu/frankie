@@ -180,3 +180,25 @@ RETURNING *;
 
 -- name: DeleteInvite :execrows
 DELETE FROM user_invites WHERE id = $1;
+
+-- name: UpsertProjectMember :exec
+INSERT INTO project_members (project_id, user_id, role, created_by)
+VALUES (@project_id, @user_id, @role, @created_by)
+ON CONFLICT (project_id, user_id) DO UPDATE SET role = EXCLUDED.role, updated_at = now();
+
+-- name: DeleteProjectMember :execrows
+DELETE FROM project_members WHERE project_id = @project_id AND user_id = @user_id;
+
+-- name: GetProjectMemberRole :one
+SELECT role FROM project_members WHERE project_id = @project_id AND user_id = @user_id;
+
+-- name: ListProjectMembers :many
+SELECT * FROM project_members WHERE project_id = @project_id ORDER BY created_at ASC, user_id ASC;
+
+-- A person's overrides, with the project key prefix each applies to.
+-- name: ListUserProjectRoles :many
+SELECT p.key_prefix, m.role
+FROM project_members m
+JOIN projects p ON p.id = m.project_id
+WHERE m.user_id = @user_id
+ORDER BY p.key_prefix ASC;

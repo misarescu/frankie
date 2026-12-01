@@ -3,7 +3,7 @@ import { OctagonXIcon, SendIcon } from "lucide-react";
 import { useState } from "react";
 import { useAbort, useSteer } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
-import { canOperate } from "@/auth";
+import { canOperate, effectiveRole, issueProject } from "@/auth";
 import { WriteError } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,12 +16,12 @@ import { stepName, type Step } from "@/steps";
 // Intervene steers or aborts the running agent step (D52): a steer reaches
 // the agent at its next model call without stopping it; an abort stops the
 // session and fails the run with the person's reason.
-export function Intervene({ step }: { step: Step }) {
+export function Intervene({ step, issueKey }: { step: Step; issueKey?: string }) {
   const me = useQuery(meQuery());
   const [text, setText] = useState("");
   const m = useSteer();
   const name = stepName(step);
-  if (!canOperate(me.data?.role)) return null;
+  if (!canOperate(effectiveRole(me.data, issueProject(issueKey)))) return null;
   return (
     <div className="border-t border-line bg-muted px-4 py-3">
       <label htmlFor="steer" className="text-xs font-medium text-muted-fg">

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // ErrCannotClose reports an issue that cannot be completed or canceled as asked.
@@ -47,6 +49,24 @@ func CheckComplete(parent Issue, children []Issue) error {
 		return fmt.Errorf("%w: every sub-issue of %s was canceled; cancel it instead", ErrCannotClose, parent.Key)
 	}
 	return nil
+}
+
+// IsSplitShaped says whether a story's sub-issues are the ones Frankie writes
+// when it splits a story across repositories (D198, D203): at least two tasks,
+// each in a repository of its own. Such a story has a fixed set of sub-issues,
+// so it is completed without a person once they are finished.
+func IsSplitShaped(children []Issue) bool {
+	if len(children) < 2 {
+		return false
+	}
+	seen := make(map[uuid.UUID]bool, len(children))
+	for _, c := range children {
+		if c.Type != IssueTask || c.RepositoryID == nil || seen[*c.RepositoryID] {
+			return false
+		}
+		seen[*c.RepositoryID] = true
+	}
+	return true
 }
 
 // CheckCancel says whether a person may cancel an issue (D70): it is not

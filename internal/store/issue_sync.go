@@ -28,6 +28,10 @@ type SourceIssue struct {
 	BlockedBy []string
 	// Status is the status of a new issue (draft or ready); existing issues keep theirs.
 	Status domain.IssueStatus
+	// ClosedChildRefs are the refs of the sub-issues the source lists as closed.
+	// The tree leaves them out, but one Frankie already finished and lost the
+	// parent of gets it back (D203).
+	ClosedChildRefs []string
 	// FileHints are the paths the source's text names (D63); they follow the text.
 	FileHints []string
 	// UpdatedAt is the source issue's updated_at (zero when the source gives
@@ -47,7 +51,7 @@ type SyncResult struct {
 // title, spec, labels, type, file hints and flag (D64, D159); once its spec is approved or it
 // is ready, the factory's copy is kept. The
 // source is authoritative for the parent and the dependencies of the issues it
-// reports: each is set to what the tree says. A link that breaks the hierarchy
+// reports while it is a draft: each is set to what the tree says (D203). A link that breaks the hierarchy
 // rules or would make an issue wait for itself is skipped with a warning, so one
 // bad link on the source does not stop the rest.
 func (s *Store) SyncIssues(ctx context.Context, projectID uuid.UUID, tree []SourceIssue) (SyncResult, error) {
@@ -79,8 +83,19 @@ func (s *Store) SyncIssues(ctx context.Context, projectID uuid.UUID, tree []Sour
 		}
 		g := &syncGraph{nodes: nodes, deps: deps}
 
+		fresh := make(map[uuid.UUID]bool, len(res.Created))
+		for _, in := range tree {
+			if row := rows[in.Ref]; slices.Contains(res.Created, row.Key) {
+				fresh[row.ID] = true
+			}
+		}
 		for _, in := range tree {
 			row := rows[in.Ref]
+			// A started, merged or released issue keeps its parent whatever the
+			// source reports, as it keeps the rest of its copy (D203).
+			if row.Status != string(domain.IssueDraft) && !fresh[row.ID] {
+				continue
+			}
 			var want *uuid.UUID
 			if p, ok := rows[in.ParentRef]; ok && in.ParentRef != "" && p.ID != row.ID {
 				if domain.ValidParent(domain.IssueType(row.Type), domain.IssueType(p.Type)) {
@@ -101,6 +116,15 @@ func (s *Store) SyncIssues(ctx context.Context, projectID uuid.UUID, tree []Sour
 				return mapErr("set issue parent", err)
 			}
 			rows[in.Ref] = updated
+		}
+
+		for _, in := range tree {
+			parent := rows[in.Ref]
+			for _, ref := range in.ClosedChildRefs {
+				if err := restoreFinishedChild(ctx, q, g, projectID, parent, ref, &res); err != nil {
+					return err
+				}
+			}
 		}
 
 		// Remove stale edges first, so an edge that moved does not look like a cycle.
@@ -157,6 +181,31 @@ func (s *Store) SyncIssues(ctx context.Context, projectID uuid.UUID, tree []Sour
 		return SyncResult{}, err
 	}
 	return res, nil
+}
+
+// restoreFinishedChild gives a sub-issue the source lists as closed its parent
+// back when Frankie has it started or finished and without one: an earlier sync
+// took the parent away while the closed issue was missing from the tree (D203).
+func restoreFinishedChild(ctx context.Context, q *db.Queries, g *syncGraph, projectID uuid.UUID, parent db.Issue, ref string, res *SyncResult) error {
+	r := ref
+	child, err := q.GetIssueBySourceRef(ctx, db.GetIssueBySourceRefParams{ProjectID: projectID, SourceRef: &r})
+	if err = mapErr("get issue by source ref", err); errors.Is(err, ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if child.ParentID != nil || child.ID == parent.ID || child.Status == string(domain.IssueDraft) ||
+		!domain.ValidParent(domain.IssueType(child.Type), domain.IssueType(parent.Type)) {
+		return nil
+	}
+	if err := g.setParent(child.ID, &parent.ID); err != nil {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("%s: parent not restored: %v", child.Key, err))
+		return nil
+	}
+	if _, err := q.SetIssueParent(ctx, db.SetIssueParentParams{ID: child.ID, ParentID: &parent.ID}); err != nil {
+		return mapErr("set issue parent", err)
+	}
+	return nil
 }
 
 // upsertSourceIssue creates the issue for a ref, or refreshes a draft from the

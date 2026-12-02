@@ -87,3 +87,20 @@ func providerName(p Project) string {
 	}
 	return string(p.Provider)
 }
+
+// completer is who a completion made by intake is recorded as.
+const completer = "frankie"
+
+// completeSplitStories completes the project's split stories whose sub-issues
+// are all finished (D203). Frankie closes the provider issue afterwards, as for
+// a story a person completed (D71).
+func (in *Intake) completeSplitStories(ctx context.Context, p Project) {
+	done, err := in.Store.CompleteSplitStories(ctx, p.ID, completer)
+	if err != nil {
+		in.Log.Warn("complete split stories", "project", p.Repo, "error", err)
+		return
+	}
+	for _, is := range done {
+		in.Log.Info("split story completed: all its sub-issues are finished", "issue", is.Key, "project", p.Repo)
+	}
+}

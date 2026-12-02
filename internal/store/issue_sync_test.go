@@ -121,8 +121,8 @@ func TestSyncIssuesFollowsSource(t *testing.T) {
 	if got := parentKey(t, s, res2, "2"); got != "" {
 		t.Errorf("#2 parent = %q after the source dropped it", got)
 	}
-	if got := parentKey(t, s, res2, "3"); got != res.Issues[ghIssues+"1"].Key {
-		t.Errorf("#3 parent = %q, want the epic", got)
+	if got := parentKey(t, s, res2, "3"); got != "" { // an issue that ran keeps its parent, here none (D203)
+		t.Errorf("#3 parent = %q, want it kept as it was", got)
 	}
 	if got := depKeys(t, s, res2, "2"); got != "" {
 		t.Errorf("#2 deps = %q after the source dropped them", got)
@@ -286,5 +286,49 @@ func TestSyncKeepsASplitsEdgeTheHostDoesNotReportYet(t *testing.T) {
 	mustSync(t, s, p, src("1", domain.IssueStory, ""), src("2", domain.IssueTask, "1"), src("3", domain.IssueTask, "1", "2"))
 	if modes, err := s.ListIssueDependencyModes(t.Context(), b.ID); err != nil || modes[a.ID] != domain.DependencyTogether {
 		t.Errorf("after a sync with the blocker: modes = %v, %v; want together", modes, err)
+	}
+}
+
+// D203: an issue that left draft keeps its parent whatever the source reports,
+// as it keeps the rest of its copy; a draft still follows the source.
+func TestSyncKeepsTheParentOfAnIssueThatLeftDraft(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	story, done, draft := src("1", domain.IssueStory, ""), src("2", domain.IssueTask, "1"), src("3", domain.IssueTask, "1")
+	res := mustSync(t, s, p, story, done, draft)
+	walk(t, s, res.Issues[done.Ref], toMerged...)
+
+	// The source lost both sub-issues' parent (a listing that lagged behind a close).
+	done.ParentRef, draft.ParentRef = "", ""
+	res = mustSync(t, s, p, story, done, draft)
+	if got := parentKey(t, s, res, "2"); got != res.Issues[story.Ref].Key {
+		t.Errorf("merged issue's parent = %q, want %s kept", got, res.Issues[story.Ref].Key)
+	}
+	if got := parentKey(t, s, res, "3"); got != "" {
+		t.Errorf("draft's parent = %q, want the source's: none", got)
+	}
+}
+
+// D203: a closed sub-issue the source lists, finished in Frankie and without
+// its parent, gets the parent back; a draft does not.
+func TestSyncRestoresTheParentOfAFinishedClosedSubIssue(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	story, done, draft := src("1", domain.IssueStory, ""), src("2", domain.IssueTask, "1"), src("3", domain.IssueTask, "1")
+	res := mustSync(t, s, p, story, done, draft)
+	walk(t, s, res.Issues[done.Ref], toMerged...)
+	for _, n := range []string{"2", "3"} {
+		if _, err := s.pool.Exec(t.Context(), `UPDATE issues SET parent_id = NULL WHERE id = $1`, res.Issues[ghIssues+n].ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	story.ClosedChildRefs = []string{done.Ref, draft.Ref, ghIssues + "99"}
+	res.Issues[story.Ref] = mustSync(t, s, p, story).Issues[story.Ref]
+	if got := parentKey(t, s, res, "2"); got != res.Issues[story.Ref].Key {
+		t.Errorf("merged closed sub-issue's parent = %q, want %s restored", got, res.Issues[story.Ref].Key)
+	}
+	if got := parentKey(t, s, res, "3"); got != "" {
+		t.Errorf("closed draft's parent = %q, want none", got)
 	}
 }

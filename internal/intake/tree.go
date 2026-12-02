@@ -28,6 +28,7 @@ type treeNode struct {
 	parent    string   // ref of the issue that listed this one as a sub-issue
 	children  []string // refs
 	blockedBy []string // refs
+	closed    []string // refs of closed sub-issues, outside the tree (D203)
 }
 
 // tree is what intake syncs for a project (D60): the open issues carrying the
@@ -74,7 +75,11 @@ func collectTree(ctx context.Context, src IssueSource, repo, label string) (*tre
 				return nil, fmt.Errorf("sub-issues of %s: %w", n.issue.Ref, err)
 			}
 			for _, sub := range subs {
-				if !sub.Open || !sameRepo(sub.Repo, repo) {
+				if !sameRepo(sub.Repo, repo) {
+					continue
+				}
+				if !sub.Open {
+					n.closed = append(n.closed, sub.Ref)
 					continue
 				}
 				ref, err := add(sub)

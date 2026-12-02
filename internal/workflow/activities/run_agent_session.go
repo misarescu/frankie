@@ -92,7 +92,13 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 		// Aliases are unique in the gateway; each attempt mints its own key.
 		alias := fmt.Sprintf("run-%s-step-%s-attempt-%d", run.RunID, run.StepRunID, activity.GetInfo(ctx).Attempt)
 		vkey, err = a.Gateway.CreateKey(ctx, gateway.KeyRequest{RunID: run.RunID, Alias: alias,
-			Models: []string{set.model}, MaxBudgetUSD: keyBudget, TTL: set.timeout + 10*time.Minute})
+			Models: []string{set.model}, MaxBudgetUSD: keyBudget, TTL: set.timeout + 10*time.Minute,
+			// A gateway still starting is waited for, not failed on; the
+			// heartbeat keeps Temporal from timing the Activity out meanwhile.
+			OnWait: func(reason string, wait time.Duration) {
+				a.Log.Warn("waiting for the LLM gateway", "run", run.RunID, "reason", reason, "retryIn", wait)
+				activity.RecordHeartbeat(ctx, progress)
+			}})
 		if err != nil {
 			return SessionResult{}, err
 		}

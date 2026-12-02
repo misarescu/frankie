@@ -22,6 +22,9 @@ type Client struct {
 	baseURL   string
 	masterKey string
 	http      *http.Client
+
+	// Tests shorten how long CreateKey waits for a gateway that is not ready.
+	readyWindow, readyMin time.Duration
 }
 
 // New returns a client for the gateway at baseURL, e.g. http://frankie-llm-gateway.frankie.svc:4000.
@@ -39,6 +42,9 @@ type KeyRequest struct {
 	Models       []string      // the only models the key may call
 	MaxBudgetUSD float64       // spend cap enforced by the gateway
 	TTL          time.Duration // the key expires after this
+	// OnWait, when set, is called before each wait for a gateway that is not
+	// ready, so an Activity can heartbeat and log the reason.
+	OnWait func(reason string, wait time.Duration)
 }
 
 // CreateKey mints a virtual key for a run.
@@ -67,7 +73,8 @@ func (c *Client) CreateKey(ctx context.Context, in KeyRequest) (string, error) {
 	var out struct {
 		Key string `json:"key"`
 	}
-	if err := c.post(ctx, "/key/generate", body, &out); err != nil {
+	err := c.whenReady(ctx, in.OnWait, func() error { return c.post(ctx, "/key/generate", body, &out) })
+	if err != nil {
 		return "", err
 	}
 	if out.Key == "" {

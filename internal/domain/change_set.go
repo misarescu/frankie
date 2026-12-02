@@ -37,7 +37,10 @@ type ChangeSet struct {
 	ProjectID uuid.UUID
 	IssueID   uuid.UUID
 	RunID     uuid.UUID
-	Status    ChangeSetStatus
+	// StoryID is the story whose sub-issues' change requests the set holds, for a
+	// set across issues (D199); IssueID and RunID are then the first member's.
+	StoryID *uuid.UUID
+	Status  ChangeSetStatus
 	// Reason is why the set was released, reverted or broken.
 	Reason    string
 	CreatedAt time.Time

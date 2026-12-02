@@ -13,11 +13,12 @@ import (
 // DependencyMode is how an issue waits for the one it depends on (D198).
 type DependencyMode string
 
-// Dependency modes. Blocks is every dependency before D191: the dependent
-// waits until the other is merged (D62). Together says the two are members of
-// one change set (D179) and Released that the dependent also waits for the
-// other's repository to have released the merged commit. Until the merge queue
-// acts on them they wait exactly as Blocks does.
+// Dependency modes (D191, D199). Blocks is every dependency before D191: the
+// dependent waits until the other is merged (D62). Together says the two are
+// members of one change set (D179): neither waits for the other to start, and
+// they merge as one once both are green. Released says the dependent waits
+// until the other is merged and a release carrying it succeeded, and is then
+// told which version to move to.
 const (
 	DependencyBlocks   DependencyMode = "blocks"
 	DependencyTogether DependencyMode = "together"

@@ -78,6 +78,48 @@ type IssueRunInput struct {
 	// there, the workflow and roles from Repo. Empty when Repo is the primary.
 	PrimaryRepo       string `json:",omitempty"`
 	PrimaryBaseBranch string `json:",omitempty"`
+	// Joint is set when the issue is one member of a change set across the
+	// sub-issues of a story (D199): its change request merges together with the
+	// others' once every member is green, instead of alone. Snapshotted as the
+	// run starts, like the rest of the input (invariant 4).
+	Joint *JointInput `json:",omitempty"`
+	// Released are the issues this one waits for the release of (`released`
+	// dependencies, D191) with the version each came out as, for the coder to
+	// move to (D199).
+	Released []ReleasedInput `json:",omitempty"`
+}
+
+// JointInput says which change set across issues an issue belongs to (D199).
+type JointInput struct {
+	// StoryID is the story the sub-issues are under; with Members it names the
+	// set's group, whatever round of it the issue is in.
+	StoryID string
+	// Members are the issue IDs of every member of the group, the issue's own
+	// included, in merge order; the coordinator admits the set when each of
+	// them has reached its merge queue step.
+	Members []string
+	// Position is where the issue's repository comes in the project's merge
+	// order (D172); members merge in that order.
+	Position int
+	// Partners are the other members, for the coder to know what it merges with.
+	Partners []JointPartner `json:",omitempty"`
+}
+
+// JointPartner is another member of the issue's change set, as the coder sees it.
+type JointPartner struct {
+	Key  string
+	Repo string
+}
+
+// ReleasedInput is one dependency released before the issue starts: the
+// repository whose version to move to, and the version, or the commit when no
+// version was made.
+type ReleasedInput struct {
+	Key     string
+	Title   string
+	Repo    string `json:",omitempty"`
+	Version string `json:",omitempty"`
+	SHA     string `json:",omitempty"`
 }
 
 // RepoRef is one repository of a multi-repository issue.

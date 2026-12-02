@@ -661,6 +661,10 @@ func (it *interpreter) enqueue(ctx workflow.Context, pc int, s config.Step) (int
 	if it.multi() {
 		return it.enqueueRepos(ctx, pc, s)
 	}
+	if it.in.Issue.Joint != nil && workflow.GetVersion(ctx, "joint-change-set", workflow.DefaultVersion, 1) >= 1 {
+		// A member of a change set across issues merges with the others (D199).
+		return it.enqueueJoint(ctx, pc, s)
+	}
 	if it.changeRequest == "" {
 		return 0, "no change request was opened to enqueue"
 	}

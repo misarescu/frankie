@@ -516,3 +516,63 @@ func TestPrepareReleaseVersionsOnlyRepositoriesThatChanged(t *testing.T) {
 		t.Errorf("repos = %+v, want the primary (a new commit) versioned and the member (the same commit) not", got)
 	}
 }
+
+// releaseNotNeeded is whether the issue is marked as needing no release (D199).
+func releaseNotNeeded(t *testing.T, st *store.Store, id uuid.UUID) bool {
+	t.Helper()
+	issues, _, err := st.SchedulingState(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, is := range issues {
+		if is.ID == id {
+			return is.ReleaseNotNeeded
+		}
+	}
+	t.Fatalf("issue %s not found", id)
+	return false
+}
+
+// D199: where no release will carry a merged change, a project with no stage at
+// all, an issue that waits for its release (D191) takes its merge as it. Where
+// stages exist, it waits for the release to succeed.
+func TestPrepareReleaseMarksIssuesThatNeedNoRelease(t *testing.T) {
+	for _, tt := range []struct {
+		name, cfg string
+		want      bool
+	}{
+		{"no stages", "workflow: default-build\n", true},
+		{"no configuration", "", true},
+		{"stages", stagesOK, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newReleaseFixture(t, tt.cfg)
+			f.prepare(t)
+			if got := releaseNotNeeded(t, f.a.Store, f.issue.ID); got != tt.want {
+				t.Errorf("release not needed = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// D199: a repository that declares no stage of a release that has some has its
+// merged changes released by merging them, since nothing deploys them; the
+// repository that declares the stages does not.
+func TestPrepareReleaseMarksTheIssuesOfARepositoryWithNoStage(t *testing.T) {
+	const mobileHead = "dddddddddddddddddddddddddddddddddddddddd"
+	f := newTwoRepoReleaseFixture(t, stagesOK, mobileHead)
+	st := f.a.Store
+	other, err := st.CreateIssue(t.Context(), store.NewIssue{ProjectID: mustProjectID(t, st), Type: domain.IssueTask, Title: "client", Status: domain.IssueReady, CreatedBy: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := mergeIssueIn(t, st, other.ID, mobileRepo, mobileHead, 1)
+
+	f.prepare(t)
+	if releaseNotNeeded(t, st, f.issue.ID) {
+		t.Error("the API issue, whose repository declares the stages, needs no release")
+	}
+	if !releaseNotNeeded(t, st, client.ID) {
+		t.Error("the client issue, whose repository declares no stage, still needs one")
+	}
+}

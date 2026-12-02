@@ -42,6 +42,7 @@ func Prompt(in IssueRunInput, branch string, continuing bool) string {
 	}
 	writeBranch(&b, in, branch)
 	writeFlag(&b, in.Flag)
+	writeDependencyModes(&b, in)
 	if continuing {
 		b.WriteString("The branch already has an earlier attempt at this issue (see git log). " +
 			"Review it, keep what is right and fix what is incomplete or failing; the lint and test checks must pass.\n")
@@ -78,6 +79,7 @@ func StepPrompt(in IssueRunInput, branch string, continuing bool, s AgentStep, a
 	}
 	writeBranch(&b, in, branch)
 	writeFlag(&b, in.Flag)
+	writeDependencyModes(&b, in)
 	if continuing {
 		b.WriteString("The branch already has earlier work on this issue (see git log). Build on it: keep what is right and fix what is not.\n")
 	}
@@ -219,6 +221,37 @@ func writeDiff(b *strings.Builder, in IssueRunInput, diffs []RepoDiff) {
 func writeFlag(b *strings.Builder, flag string) {
 	if flag != "" {
 		fmt.Fprintf(b, "Feature flag: %s (the change ships behind this flag)\n", flag)
+	}
+}
+
+// writeDependencyModes tells the coder what a change set across issues and the
+// releases it waited for ask of it (D199): who it merges together with, and the
+// version of each released dependency to move to.
+func writeDependencyModes(b *strings.Builder, in IssueRunInput) {
+	if j := in.Joint; j != nil && len(j.Partners) > 0 {
+		var partners []string
+		for _, p := range j.Partners {
+			partners = append(partners, fmt.Sprintf("%s (%s)", p.Key, p.Repo))
+		}
+		fmt.Fprintf(b, "This change is one part of a change set across repositories: it merges together with %s, "+
+			"and none of them merges until every part has passed its checks. Keep to the contract the issue states between the parts.\n",
+			strings.Join(partners, ", "))
+	}
+	if len(in.Released) == 0 {
+		return
+	}
+	b.WriteString("This issue waited for the release of the changes below, which are released now. Move this change to what each came out as: " +
+		"update the module, package or schema version this repository depends on (go.mod, package.json, a lock file, a buf or proto dependency, whatever it uses) " +
+		"to that version, and make the build and the tests pass against it.\n")
+	for _, r := range in.Released {
+		switch {
+		case r.Repo != "" && r.Version != "":
+			fmt.Fprintf(b, "- %s (%s): %s is released as %s (commit %s)\n", r.Key, strings.TrimSpace(r.Title), r.Repo, r.Version, r.SHA)
+		case r.Repo != "":
+			fmt.Fprintf(b, "- %s (%s): %s has no version of this change; its merged commit is %s\n", r.Key, strings.TrimSpace(r.Title), r.Repo, r.SHA)
+		default:
+			fmt.Fprintf(b, "- %s (%s)\n", r.Key, strings.TrimSpace(r.Title))
+		}
 	}
 }
 

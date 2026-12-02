@@ -64,19 +64,37 @@ func ChangeSets(ctx workflow.Context, in ChangeSetsInput) error {
 		readies:  workflow.GetSignalChannel(ctx, activities.ChangeSetReadySignal),
 		outcomes: workflow.GetSignalChannel(ctx, MergeQueueOutcomeSignal),
 		pending:  in.Pending,
+		partials: in.Partials,
 	}
-	for done := 0; ; done++ {
+	for i := range c.partials {
+		if c.partials[i].Since.IsZero() { // carried over without a time: counted from now
+			c.partials[i].Since = workflow.Now(ctx)
+		}
+	}
+	for sets := 0; ; {
 		c.drainSubmissions(ctx)
+		c.formJointSets(ctx)
 		if len(c.pending) == 0 {
-			return nil
+			if len(c.partials) == 0 {
+				return nil
+			}
+			if c.waitForParts(ctx); ctx.Err() != nil {
+				return ctx.Err()
+			}
+			continue
 		}
-		if done == maxChangeSetsPerRun {
-			return workflow.NewContinueAsNewError(ctx, ChangeSets, ChangeSetsInput{Project: in.Project, Pending: c.pending})
+		if sets == maxChangeSetsPerRun {
+			return workflow.NewContinueAsNewError(ctx, ChangeSets, ChangeSetsInput{Project: in.Project, Pending: c.pending, Partials: c.partials})
 		}
+		sets++
 		sub := c.pending[0]
 		c.pending = c.pending[1:]
 		out := c.run(ctx, sub)
 		c.ready, c.left = nil, nil
+		if sub.Joint != nil {
+			c.tellMembers(ctx, sub, out)
+			continue
+		}
 		// An issue workflow that ended (canceled, failed) no longer waits.
 		_ = workflow.SignalExternalWorkflow(ctx, sub.WorkflowID, "", activities.ChangeSetOutcomeSignal, out).Get(ctx, nil)
 	}
@@ -87,6 +105,9 @@ func ChangeSets(ctx workflow.Context, in ChangeSetsInput) error {
 type coordinator struct {
 	submits, readies, outcomes workflow.ReceiveChannel
 	pending                    []ChangeSetSubmission
+	// partials are the parts of change sets across issues (D199) whose group is
+	// not complete yet, one per issue, oldest first.
+	partials []ChangeSetSubmission
 	// ready are the members' reports of being green, and left how each entry
 	// left its queue (a member's merge, a release, a failure, or a revert's
 	// merge), for the set under way.
@@ -94,7 +115,11 @@ type coordinator struct {
 	left  []QueueOutcome
 }
 
-func (c *coordinator) addPending(s ChangeSetSubmission) {
+func (c *coordinator) addPending(ctx workflow.Context, s ChangeSetSubmission) {
+	if s.Joint != nil && s.SetID == "" {
+		c.addPart(ctx, s)
+		return
+	}
 	for i, p := range c.pending {
 		if p.SetID == s.SetID { // submitted again: the newer replaces it
 			c.pending[i] = s
@@ -110,7 +135,7 @@ func (c *coordinator) drainSubmissions(ctx workflow.Context) {
 		if !c.submits.ReceiveAsync(&s) {
 			return
 		}
-		c.addPending(s)
+		c.addPending(ctx, s)
 	}
 }
 
@@ -126,7 +151,7 @@ func (c *coordinator) pump(ctx workflow.Context, bound time.Duration, cond func(
 		sel.AddReceive(c.submits, func(ch workflow.ReceiveChannel, _ bool) {
 			var s ChangeSetSubmission
 			ch.Receive(ctx, &s)
-			c.addPending(s)
+			c.addPending(ctx, s)
 		})
 		sel.AddReceive(c.readies, func(ch workflow.ReceiveChannel, _ bool) {
 			var r activities.SetReady
@@ -152,17 +177,23 @@ func (c *coordinator) pump(ctx workflow.Context, bound time.Duration, cond func(
 func (c *coordinator) readyReport(sub ChangeSetSubmission, i int) (activities.SetReady, bool) {
 	m := sub.Members[i]
 	for _, r := range c.ready {
-		if r.SetID == sub.SetID && r.StepID == m.Entry.StepID && r.Attempt == m.Entry.Attempt {
+		if r.SetID == sub.SetID && r.StepID == m.Entry.StepID && r.Attempt == m.Entry.Attempt && sameRun(r.RunID, m.Entry.RunID) {
 			return r, true
 		}
 	}
 	return activities.SetReady{}, false
 }
 
-// leftOf is how the entry of step stepID of set setID left its queue, once it did.
-func (c *coordinator) leftOf(setID, stepID string, attempt int) (QueueOutcome, bool) {
+// sameRun reports whether two run IDs name one run. The members of a set
+// across issues (D199) have the same step IDs and attempts, so the reports tell
+// them apart by run; a report that names none (one from before) matches any.
+func sameRun(a, b string) bool { return a == "" || b == "" || a == b }
+
+// leftOf is how the entry of step stepID, attempt attempt, of run runID, in set
+// setID left its queue, once it did.
+func (c *coordinator) leftOf(setID, runID, stepID string, attempt int) (QueueOutcome, bool) {
 	for _, o := range c.left {
-		if o.SetID == setID && o.StepID == stepID && o.Attempt == attempt {
+		if o.SetID == setID && o.StepID == stepID && o.Attempt == attempt && sameRun(o.RunID, runID) {
 			return o, true
 		}
 	}
@@ -172,7 +203,24 @@ func (c *coordinator) leftOf(setID, stepID string, attempt int) (QueueOutcome, b
 // memberLeft is leftOf for the set's member i.
 func (c *coordinator) memberLeft(sub ChangeSetSubmission, i int) (QueueOutcome, bool) {
 	m := sub.Members[i].Entry
-	return c.leftOf(sub.SetID, m.StepID, m.Attempt)
+	return c.leftOf(sub.SetID, m.RunID, m.StepID, m.Attempt)
+}
+
+// runOf is the run member m's step records belong to: its own for a set across
+// issues, else the run that handed the set over (D199).
+func runOf(sub ChangeSetSubmission, m activities.SetMember) string {
+	if m.Entry.RunID != "" {
+		return m.Entry.RunID
+	}
+	return sub.RunID
+}
+
+// workflowOf is the workflow of member m's issue.
+func workflowOf(sub ChangeSetSubmission, m activities.SetMember) string {
+	if m.Entry.WorkflowID != "" {
+		return m.Entry.WorkflowID
+	}
+	return sub.WorkflowID
 }
 
 // decide tells member i's queue to merge or release it. A queue that cannot be
@@ -184,7 +232,7 @@ func (c *coordinator) decide(ctx workflow.Context, sub ChangeSetSubmission, i in
 	if err == nil {
 		return
 	}
-	left := QueueOutcome{StepID: m.Entry.StepID, Attempt: m.Entry.Attempt, SetID: sub.SetID, Kind: QueueOutcomeReleased,
+	left := QueueOutcome{StepID: m.Entry.StepID, Attempt: m.Entry.Attempt, SetID: sub.SetID, RunID: m.Entry.RunID, Kind: QueueOutcomeReleased,
 		Reason: fmt.Sprintf("the merge queue of %s no longer has the change request: %s", m.Repo, err)}
 	if kind == activities.DecisionMerge {
 		left.Kind = QueueOutcomeError
@@ -297,7 +345,7 @@ func (c *coordinator) run(ctx workflow.Context, sub ChangeSetSubmission) ChangeS
 	n := len(sub.Members)
 	members := make([]activities.MemberResult, n)
 	for i, m := range sub.Members {
-		members[i] = activities.MemberResult{Repo: m.Repo, Dir: m.Dir, BaseBranch: m.Entry.Issue.BaseBranch, ChangeRequestID: m.Entry.ChangeRequestID}
+		members[i] = activities.MemberResult{IssueID: m.Entry.Issue.IssueID, Repo: m.Repo, Dir: m.Dir, BaseBranch: m.Entry.Issue.BaseBranch, ChangeRequestID: m.Entry.ChangeRequestID}
 	}
 	out := ChangeSetOutcome{SetID: sub.SetID, StepID: sub.StepID, Attempt: sub.Attempt}
 	end := func(status domain.ChangeSetStatus, kind, repo, reason string) ChangeSetOutcome {
@@ -318,6 +366,7 @@ func (c *coordinator) run(ctx workflow.Context, sub ChangeSetSubmission) ChangeS
 		repo := ""
 		if at >= 0 {
 			repo = sub.Members[at].Repo
+			out.FailedIssue = sub.Members[at].Entry.Issue.IssueID
 		}
 		if anyMerged(members) {
 			out.FailedKind = kind
@@ -433,6 +482,7 @@ func (c *coordinator) revert(ctx workflow.Context, sub ChangeSetSubmission, memb
 	short := workflow.WithActivityOptions(ctx, shortOptions)
 	type revertEntry struct {
 		member  int
+		run     string
 		stepRun string
 		step    string
 		attempt int
@@ -446,14 +496,14 @@ func (c *coordinator) revert(ctx workflow.Context, sub ChangeSetSubmission, memb
 		m := sub.Members[i].Entry
 		step := m.StepID + revertStepSuffix
 		var stepRunID string
-		err := workflow.ExecuteActivity(short, a.StartStep, activities.StepStart{RunID: sub.RunID, StepID: step, Kind: domain.StepAction, Attempt: m.Attempt}).Get(ctx, &stepRunID)
+		err := workflow.ExecuteActivity(short, a.StartStep, activities.StepStart{RunID: runOf(sub, sub.Members[i]), StepID: step, Kind: domain.StepAction, Attempt: m.Attempt}).Get(ctx, &stepRunID)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s: %s", members[i].Repo, err))
 			continue
 		}
 		var r activities.RevertResult
 		err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, updateOptions), a.RevertMerged, activities.RevertRequest{
-			SetID: sub.SetID, Issue: m.Issue, RunID: sub.RunID, WorkflowID: sub.WorkflowID, Coordinator: sub.Coordinator,
+			SetID: sub.SetID, Issue: m.Issue, RunID: runOf(sub, sub.Members[i]), WorkflowID: workflowOf(sub, sub.Members[i]), Coordinator: sub.Coordinator,
 			StepRunID: stepRunID, StepID: step, Attempt: m.Attempt, Member: members[i], Branch: m.Branch, Number: m.Number,
 			Gates: m.Gates, Method: m.Method, CILogs: m.CILogs,
 		}).Get(ctx, &r)
@@ -462,7 +512,7 @@ func (c *coordinator) revert(ctx workflow.Context, sub ChangeSetSubmission, memb
 			endStep(ctx, stepRunID, false)
 			problems = append(problems, fmt.Sprintf("%s: %s", members[i].Repo, err))
 		case r.Outcome == activities.RevertEnqueued:
-			queued = append(queued, revertEntry{member: i, stepRun: stepRunID, step: step, attempt: m.Attempt})
+			queued = append(queued, revertEntry{member: i, run: runOf(sub, sub.Members[i]), stepRun: stepRunID, step: step, attempt: m.Attempt})
 		case r.Outcome == activities.RevertNothing:
 			members[i].Merged, members[i].Reverted = false, true
 			endStep(ctx, stepRunID, true)
@@ -472,14 +522,14 @@ func (c *coordinator) revert(ctx workflow.Context, sub ChangeSetSubmission, memb
 	}
 	c.pump(ctx, setRevertTimeout, func() bool {
 		for _, q := range queued {
-			if _, ok := c.leftOf(sub.SetID, q.step, q.attempt); !ok {
+			if _, ok := c.leftOf(sub.SetID, q.run, q.step, q.attempt); !ok {
 				return false
 			}
 		}
 		return true
 	})
 	for _, q := range queued {
-		o, ok := c.leftOf(sub.SetID, q.step, q.attempt)
+		o, ok := c.leftOf(sub.SetID, q.run, q.step, q.attempt)
 		if ok && o.Kind == QueueOutcomeMerged {
 			members[q.member].Merged, members[q.member].Reverted = false, true
 			endStep(ctx, q.stepRun, true)
@@ -530,13 +580,13 @@ func (c *coordinator) restore(ctx workflow.Context, sub ChangeSetSubmission, mem
 	short := workflow.WithActivityOptions(ctx, shortOptions)
 	step := m.StepID + restoreStepSuffix
 	var stepRunID string
-	if err := workflow.ExecuteActivity(short, a.StartStep, activities.StepStart{RunID: sub.RunID, StepID: step, Kind: domain.StepAction, Attempt: m.Attempt}).Get(ctx, &stepRunID); err != nil {
+	if err := workflow.ExecuteActivity(short, a.StartStep, activities.StepStart{RunID: runOf(sub, sub.Members[i]), StepID: step, Kind: domain.StepAction, Attempt: m.Attempt}).Get(ctx, &stepRunID); err != nil {
 		members[i].RestoreProblem = err.Error()
 		return
 	}
 	var r activities.RestoreResult
 	err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, updateOptions), a.RestoreBranch, activities.RestoreRequest{
-		Issue: m.Issue, RunID: sub.RunID, StepRunID: stepRunID, StepID: step, Attempt: m.Attempt,
+		Issue: m.Issue, RunID: runOf(sub, sub.Members[i]), StepRunID: stepRunID, StepID: step, Attempt: m.Attempt,
 		Member: members[i], Branch: m.Branch, Number: m.Number, Method: m.Method,
 	}).Get(ctx, &r)
 	switch {
@@ -547,5 +597,116 @@ func (c *coordinator) restore(ctx workflow.Context, sub ChangeSetSubmission, mem
 		members[i].RestoredHead = r.HeadSHA
 	default:
 		members[i].RestoreProblem = r.Reason
+	}
+}
+
+// partialTTL is how long the coordinator keeps the part of a change set across
+// issues whose group does not complete: the run that handed it over waits
+// that long for an outcome and then fails (queueOutcomeTimeout), so the part
+// is of no use after it.
+const partialTTL = queueOutcomeTimeout + time.Hour
+
+// addPart takes in one issue's part of a change set across issues (D199). One
+// issue has one part: a newer one, from its next attempt or its next run,
+// replaces the earlier, and an older one that arrives late is dropped.
+func (c *coordinator) addPart(ctx workflow.Context, s ChangeSetSubmission) {
+	s.Since = workflow.Now(ctx)
+	for i, p := range c.partials {
+		if p.IssueID != s.IssueID {
+			continue
+		}
+		if p.RunID == s.RunID && s.Attempt < p.Attempt {
+			return
+		}
+		c.partials = slices.Delete(slices.Clone(c.partials), i, i+1)
+		break
+	}
+	c.partials = append(c.partials, s)
+}
+
+// completeGroup returns the indexes in partials of a group whose every member
+// has handed its part over, in the order the members merge in (the project's
+// repository order, then the issue key), or nil when no group is complete.
+func (c *coordinator) completeGroup() []int {
+	for _, p := range c.partials {
+		var idx []int
+		for _, id := range p.Joint.Members {
+			i := slices.IndexFunc(c.partials, func(q ChangeSetSubmission) bool { return q.IssueID == id && q.Joint.StoryID == p.Joint.StoryID })
+			if i < 0 {
+				idx = nil
+				break
+			}
+			idx = append(idx, i)
+		}
+		if len(idx) > 0 {
+			slices.SortStableFunc(idx, func(a, b int) int {
+				pa, pb := c.partials[a], c.partials[b]
+				if pa.Joint.Position != pb.Joint.Position {
+					return pa.Joint.Position - pb.Joint.Position
+				}
+				return strings.Compare(pa.IssueKey, pb.IssueKey)
+			})
+			return idx
+		}
+	}
+	return nil
+}
+
+// formJointSets turns every complete group of parts into a set, which the
+// coordinator admits like any other, one at a time (D199). The set's members
+// are each issue's change request, held at the head of its repository's queue
+// once green; the first member in merge order stands for the set where it needs
+// one issue.
+func (c *coordinator) formJointSets(ctx workflow.Context) {
+	for {
+		idx := c.completeGroup()
+		if idx == nil || workflow.GetVersion(ctx, "joint-change-sets", workflow.DefaultVersion, 1) < 1 {
+			return
+		}
+		first := c.partials[idx[0]]
+		sub := ChangeSetSubmission{
+			Coordinator: first.Coordinator, IssueID: first.IssueID, IssueKey: first.IssueKey, RunID: first.RunID,
+			WorkflowID: first.WorkflowID, StepID: first.StepID, Attempt: first.Attempt,
+			Joint: &activities.JointSubmission{StoryID: first.Joint.StoryID, Members: first.Joint.Members},
+		}
+		for _, i := range idx {
+			sub.Members = append(sub.Members, c.partials[i].Members...)
+		}
+		sub.SetID = activities.JointSetID(sub.Joint.StoryID, sub.Participants()).String()
+		for i := range sub.Members {
+			e := &sub.Members[i].Entry
+			e.SetID, e.Hold, e.ReportTo = sub.SetID, true, sub.Coordinator
+		}
+		kept := make([]ChangeSetSubmission, 0, len(c.partials))
+		for i, p := range c.partials {
+			if !slices.Contains(idx, i) {
+				kept = append(kept, p)
+			}
+		}
+		c.partials = kept
+		c.pending = append(c.pending, sub)
+	}
+}
+
+// waitForParts waits until a group of parts is complete, or a part is old
+// enough to be dropped, and drops those that are.
+func (c *coordinator) waitForParts(ctx workflow.Context) {
+	bound := partialTTL
+	for _, p := range c.partials {
+		bound = min(bound, p.Since.Add(partialTTL).Sub(workflow.Now(ctx)))
+	}
+	c.pump(ctx, max(bound, time.Second), func() bool { return len(c.pending) > 0 || c.completeGroup() != nil })
+	now := workflow.Now(ctx)
+	c.partials = slices.DeleteFunc(slices.Clone(c.partials), func(p ChangeSetSubmission) bool { return !p.Since.Add(partialTTL).After(now) })
+}
+
+// tellMembers gives each member's run the set's outcome, with its own run, step
+// and attempt for the run to recognize it by (D199). A run that ended no
+// longer waits.
+func (c *coordinator) tellMembers(ctx workflow.Context, sub ChangeSetSubmission, out ChangeSetOutcome) {
+	for _, p := range sub.Participants() {
+		o := out
+		o.RunID, o.StepID, o.Attempt = p.RunID, p.StepID, p.Attempt
+		_ = workflow.SignalExternalWorkflow(ctx, p.WorkflowID, "", activities.ChangeSetOutcomeSignal, o).Get(ctx, nil)
 	}
 }

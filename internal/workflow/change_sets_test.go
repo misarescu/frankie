@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/mock"
+	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
@@ -68,8 +69,8 @@ type setsFixture struct {
 	subs []ChangeSetSubmission
 }
 
-func memberKey(setID, stepID string, attempt int) string {
-	return fmt.Sprintf("%s|%s/%d", setID, stepID, attempt)
+func memberKey(setID, runID, stepID string, attempt int) string {
+	return fmt.Sprintf("%s|%s|%s/%d", setID, runID, stepID, attempt)
 }
 
 func newSetsFixture(t *testing.T, opts ...func(*setsFixture)) *setsFixture {
@@ -82,10 +83,10 @@ func newSetsFixture(t *testing.T, opts ...func(*setsFixture)) *setsFixture {
 	a := &activities.Activities{}
 	f.env.RegisterActivity(a)
 
-	leave := func(setID, stepID string, attempt int, after time.Duration, out QueueOutcome) {
-		out.StepID, out.Attempt, out.SetID = stepID, attempt, setID
+	leave := func(setID, runID, stepID string, attempt int, after time.Duration, out QueueOutcome) {
+		out.StepID, out.Attempt, out.SetID, out.RunID = stepID, attempt, setID, runID
 		f.env.RegisterDelayedCallback(func() {
-			f.left[memberKey(setID, stepID, attempt)] = true
+			f.left[memberKey(setID, runID, stepID, attempt)] = true
 			f.env.SignalWorkflow(MergeQueueOutcomeSignal, out)
 		}, after)
 	}
@@ -96,6 +97,10 @@ func newSetsFixture(t *testing.T, opts ...func(*setsFixture)) *setsFixture {
 			}
 		}
 		f.admitted = append(f.admitted, sub.SetID)
+		if sub.Joint != nil {
+			// The coordinator formed this set: the queues' answers look it up.
+			f.subs = append(f.subs, sub)
+		}
 		for _, m := range sub.Members {
 			p := member{readyAfter: time.Minute}
 			if f.plan != nil {
@@ -105,10 +110,10 @@ func newSetsFixture(t *testing.T, opts ...func(*setsFixture)) *setsFixture {
 			switch {
 			case p.readyAfter == 0:
 			case p.leaves != "":
-				leave(sub.SetID, e.StepID, e.Attempt, p.readyAfter, QueueOutcome{Kind: p.leaves, Reason: m.Repo + " " + p.leaves, Feedback: "feedback of " + m.Repo, HeadSHA: e.HeadSHA})
+				leave(sub.SetID, e.RunID, e.StepID, e.Attempt, p.readyAfter, QueueOutcome{Kind: p.leaves, Reason: m.Repo + " " + p.leaves, Feedback: "feedback of " + m.Repo, HeadSHA: e.HeadSHA})
 			default:
 				f.env.RegisterDelayedCallback(func() {
-					f.env.SignalWorkflow(activities.ChangeSetReadySignal, activities.SetReady{SetID: sub.SetID, Repo: m.Repo, StepID: e.StepID, Attempt: e.Attempt, HeadSHA: e.HeadSHA, BaseSHA: "base-" + m.Repo})
+					f.env.SignalWorkflow(activities.ChangeSetReadySignal, activities.SetReady{SetID: sub.SetID, Repo: m.Repo, StepID: e.StepID, Attempt: e.Attempt, RunID: e.RunID, HeadSHA: e.HeadSHA, BaseSHA: "base-" + m.Repo})
 				}, p.readyAfter)
 			}
 		}
@@ -137,7 +142,7 @@ func newSetsFixture(t *testing.T, opts ...func(*setsFixture)) *setsFixture {
 			res, leaveKind = f.revert(req)
 		}
 		if res.Outcome == activities.RevertEnqueued {
-			leave(req.SetID, req.StepID, req.Attempt, 10*time.Minute, QueueOutcome{Kind: leaveKind, Reason: "revert " + leaveKind})
+			leave(req.SetID, req.RunID, req.StepID, req.Attempt, 10*time.Minute, QueueOutcome{Kind: leaveKind, Reason: "revert " + leaveKind})
 		}
 		return res, nil
 	})
@@ -166,7 +171,7 @@ func newSetsFixture(t *testing.T, opts ...func(*setsFixture)) *setsFixture {
 					continue
 				}
 				for _, m := range sub.Members {
-					if m.Repo != repo || f.left[memberKey(sub.SetID, m.Entry.StepID, m.Entry.Attempt)] {
+					if m.Repo != repo || f.left[memberKey(sub.SetID, m.Entry.RunID, m.Entry.StepID, m.Entry.Attempt)] {
 						continue
 					}
 					p := member{}
@@ -174,11 +179,11 @@ func newSetsFixture(t *testing.T, opts ...func(*setsFixture)) *setsFixture {
 						p = f.plan(sub, repo)
 					}
 					if d.Kind == activities.DecisionRelease {
-						leave(sub.SetID, m.Entry.StepID, m.Entry.Attempt, time.Minute, QueueOutcome{Kind: QueueOutcomeReleased, Reason: d.Reason})
+						leave(sub.SetID, m.Entry.RunID, m.Entry.StepID, m.Entry.Attempt, time.Minute, QueueOutcome{Kind: QueueOutcomeReleased, Reason: d.Reason})
 						continue
 					}
 					out := QueueOutcome{Kind: cmp.Or(p.mergeKind, QueueOutcomeMerged), MergeSHA: "merge-" + repo, BaseSHA: "base-" + repo, Reason: repo + " " + cmp.Or(p.mergeKind, "merged")}
-					leave(sub.SetID, m.Entry.StepID, m.Entry.Attempt, cmp.Or(p.mergeAfter, time.Minute), out)
+					leave(sub.SetID, m.Entry.RunID, m.Entry.StepID, m.Entry.Attempt, cmp.Or(p.mergeAfter, time.Minute), out)
 				}
 			}
 			return nil
@@ -704,11 +709,226 @@ func TestChangeSetsRestoreTheBranchOfARevertedMember(t *testing.T) {
 	})
 }
 
+// jointPart is the part of a change set across issues that the run of issue key
+// hands over: its one change request, in repo, of a group of two issues.
+func jointPart(key, repo string, position, attempt int) ChangeSetSubmission {
+	in := testInput
+	in.IssueID, in.IssueKey, in.Repo, in.BaseBranch = "id-"+key, key, repo, "main"
+	dir := repo[strings.Index(repo, "/")+1:]
+	return ChangeSetSubmission{
+		Coordinator: "change-sets/gc", IssueID: "id-" + key, IssueKey: key, RunID: "run-" + key, WorkflowID: "wf-" + key, StepID: "enqueue", Attempt: attempt,
+		Joint: &activities.JointSubmission{StoryID: "story", Members: []string{"id-gc-1", "id-gc-2"}, Position: position},
+		Members: []activities.SetMember{{Repo: repo, Dir: dir, Entry: QueueEntry{
+			Issue: in, RunID: "run-" + key, WorkflowID: "wf-" + key, StepID: "enqueue", Attempt: attempt, ChangeRequestID: "cr-" + key,
+			Number: 9, Branch: "agent/" + key + "/x", HeadSHA: "head-" + dir, Method: domain.MergeSquash,
+		}}},
+	}
+}
+
+// runJoint starts the coordinator with the first parts and hands over the rest
+// at the given delays.
+func (f *setsFixture) runJoint(t *testing.T, first []ChangeSetSubmission, later map[time.Duration]ChangeSetSubmission) {
+	t.Helper()
+	for after, part := range later {
+		f.env.RegisterDelayedCallback(func() { f.env.SignalWorkflow(activities.ChangeSetSubmitSignal, part) }, after)
+	}
+	f.env.ExecuteWorkflow(ChangeSets, ChangeSetsInput{Project: "gc", Partials: first})
+	if !f.env.IsWorkflowCompleted() {
+		t.Fatal("coordinator did not complete")
+	}
+	if err := f.env.GetWorkflowError(); err != nil {
+		t.Fatalf("coordinator failed: %v", err)
+	}
+}
+
+// outcomeOf is the outcome the run of issue key was told.
+func (f *setsFixture) outcomeOf(key string) (ChangeSetOutcome, bool) {
+	for _, o := range f.outcomes {
+		if o.RunID == "run-"+key {
+			return o, true
+		}
+	}
+	return ChangeSetOutcome{}, false
+}
+
+// D191, D199: the sub-issues of a story that merge together are two runs that
+// reach their merge queue step at different times. The coordinator admits the
+// set only when both parts are in, merges the members in the project's
+// repository order, whatever order the parts came in, and tells each run
+// the outcome under its own step and attempt.
+func TestChangeSetsAcrossIssuesMergeOnceEveryPartIsIn(t *testing.T) {
+	f := newSetsFixture(t)
+	gateway := jointPart("gc-2", webRepo, 2, 3)
+	api := jointPart("gc-1", apiRepo, 1, 2)
+	f.runJoint(t, []ChangeSetSubmission{gateway}, map[time.Duration]ChangeSetSubmission{20 * time.Minute: api})
+
+	if len(f.admitted) != 1 {
+		t.Fatalf("admitted = %v, want one set, formed when the second part arrived", f.admitted)
+	}
+	if !strings.HasPrefix(f.decisions[0], apiRepo+":merge:") || !strings.HasPrefix(f.decisions[1], webRepo+":merge:") || len(f.decisions) != 2 {
+		t.Fatalf("decisions = %v, want the API's merge then the gateway's, in the project's order, though the gateway's part came first", f.decisions)
+	}
+	if len(f.finished) != 1 || f.finished[0].Status != domain.ChangeSetMerged {
+		t.Fatalf("finished = %+v", f.finished)
+	}
+	if len(f.outcomes) != 2 {
+		t.Fatalf("outcomes = %+v, want one for each run", f.outcomes)
+	}
+	for _, c := range []struct {
+		key     string
+		attempt int
+	}{{"gc-1", 2}, {"gc-2", 3}} {
+		o, ok := f.outcomeOf(c.key)
+		if !ok || !o.Merged() || o.StepID != "enqueue" || o.Attempt != c.attempt || o.SetID != f.admitted[0] {
+			t.Errorf("outcome of %s = %+v, %v; want merged, under its own step and attempt %d", c.key, o, ok, c.attempt)
+		}
+	}
+	for i, m := range f.finished[0].Members {
+		if !m.Merged || m.IssueID != "id-"+[]string{"gc-1", "gc-2"}[i] || m.MergeSHA != "merge-"+m.Repo {
+			t.Errorf("member %d = %+v", i, m)
+		}
+	}
+	// The set's own coordinator, issue and run are the first member's.
+	if got := f.updates[0]; got.IssueID != "id-gc-1" {
+		t.Errorf("update = %+v", got)
+	}
+}
+
+// A red member releases the green one and none merges; both runs hear it, and
+// each can tell whether the failure was its own.
+func TestChangeSetsAcrossIssuesRedMemberReleasesTheOther(t *testing.T) {
+	f := newSetsFixture(t, func(f *setsFixture) {
+		f.plan = func(_ ChangeSetSubmission, repo string) member {
+			if repo == webRepo {
+				return member{readyAfter: 10 * time.Minute, leaves: QueueOutcomeRed}
+			}
+			return member{readyAfter: time.Minute}
+		}
+	})
+	f.runJoint(t, []ChangeSetSubmission{jointPart("gc-1", apiRepo, 1, 1), jointPart("gc-2", webRepo, 2, 1)}, nil)
+
+	if len(f.decisions) != 1 || !strings.HasPrefix(f.decisions[0], apiRepo+":release:") {
+		t.Fatalf("decisions = %v, want only the green API's release", f.decisions)
+	}
+	if len(f.finished) != 1 || f.finished[0].Status != domain.ChangeSetReleased || len(f.reverts) != 0 {
+		t.Fatalf("finished = %+v, reverts %d", f.finished, len(f.reverts))
+	}
+	for _, key := range []string{"gc-1", "gc-2"} {
+		o, ok := f.outcomeOf(key)
+		if !ok || o.Kind != QueueOutcomeRed || o.FailedIssue != "id-gc-2" || o.Repo != webRepo || o.Feedback != "feedback of "+webRepo {
+			t.Errorf("outcome of %s = %+v, %v; want the web's red, naming its issue", key, o, ok)
+		}
+	}
+}
+
+// A merge that fails after the first merged reverts it, in the member's own
+// run, and both runs are told the set was reverted.
+func TestChangeSetsAcrossIssuesRevertTheMergedMember(t *testing.T) {
+	f := newSetsFixture(t, func(f *setsFixture) {
+		f.plan = func(_ ChangeSetSubmission, repo string) member {
+			if repo == webRepo {
+				return member{readyAfter: time.Minute, mergeKind: QueueOutcomeRefused}
+			}
+			return member{readyAfter: time.Minute}
+		}
+	})
+	f.runJoint(t, []ChangeSetSubmission{jointPart("gc-1", apiRepo, 1, 1), jointPart("gc-2", webRepo, 2, 1)}, nil)
+
+	if len(f.reverts) != 1 || f.reverts[0].RunID != "run-gc-1" || f.reverts[0].WorkflowID != "wf-gc-1" || f.reverts[0].Issue.IssueKey != "gc-1" {
+		t.Fatalf("reverts = %+v, want the API's, made in its own run", f.reverts)
+	}
+	if len(f.finished) != 1 || f.finished[0].Status != domain.ChangeSetReverted {
+		t.Fatalf("finished = %+v", f.finished)
+	}
+	for _, key := range []string{"gc-1", "gc-2"} {
+		o, ok := f.outcomeOf(key)
+		if !ok || o.Kind != activities.SetOutcomeReverted || o.FailedIssue != "id-gc-2" || o.FailedKind != QueueOutcomeRefused {
+			t.Fatalf("outcome of %s = %+v, %v; want reverted, the web's merge refused", key, o, ok)
+		}
+		var self activities.MemberResult
+		for _, m := range o.Members {
+			if m.IssueID == "id-"+key {
+				self = m
+			}
+		}
+		if (key == "gc-1") != self.Reverted {
+			t.Errorf("member %s = %+v, want only the API reverted", key, self)
+		}
+	}
+}
+
+// A group whose other part never comes is not kept for ever: the part is
+// dropped once its run's own wait for an outcome has run out.
+func TestChangeSetsAcrossIssuesDropAPartWhoseGroupNeverCompletes(t *testing.T) {
+	f := newSetsFixture(t)
+	f.runJoint(t, []ChangeSetSubmission{jointPart("gc-1", apiRepo, 1, 1)}, nil)
+	if len(f.admitted) != 0 || len(f.outcomes) != 0 {
+		t.Fatalf("admitted %v, outcomes %+v; want nothing for a group of one part", f.admitted, f.outcomes)
+	}
+}
+
+// A newer part of an issue replaces its older, and an older one that arrives
+// late is ignored: the set is formed of what each run waits with now.
+func TestChangeSetsAcrossIssuesKeepTheNewestPartOfAnIssue(t *testing.T) {
+	f := newSetsFixture(t)
+	f.runJoint(t, []ChangeSetSubmission{jointPart("gc-1", apiRepo, 1, 2)}, map[time.Duration]ChangeSetSubmission{
+		time.Minute:     jointPart("gc-1", apiRepo, 1, 1), // late, older
+		2 * time.Minute: jointPart("gc-2", webRepo, 2, 1),
+	})
+	o, ok := f.outcomeOf("gc-1")
+	if !ok || !o.Merged() || o.Attempt != 2 {
+		t.Fatalf("outcome of gc-1 = %+v, %v; want merged under the newer attempt 2", o, ok)
+	}
+}
+
+// A set that is not admitted, because one run left, is released and every
+// member is told, so the others can wait for it to come back.
+func TestChangeSetsAcrossIssuesNotAdmittedTellsEveryMember(t *testing.T) {
+	f := newSetsFixture(t, func(f *setsFixture) {
+		f.admit = func(ChangeSetSubmission) activities.AdmitResult {
+			return activities.AdmitResult{Reason: "gc-2: the issue left the queue"}
+		}
+	})
+	f.runJoint(t, []ChangeSetSubmission{jointPart("gc-1", apiRepo, 1, 1), jointPart("gc-2", webRepo, 2, 1)}, nil)
+	for _, key := range []string{"gc-1", "gc-2"} {
+		o, ok := f.outcomeOf(key)
+		if !ok || o.Kind != QueueOutcomeDequeued || o.FailedIssue != "" || o.Reason != "gc-2: the issue left the queue" {
+			t.Errorf("outcome of %s = %+v, %v; want dequeued, nobody's failure", key, o, ok)
+		}
+	}
+	if len(f.decisions) != 0 {
+		t.Errorf("decisions = %v", f.decisions)
+	}
+}
+
+// Parts that wait are carried over when the coordinator continues as new.
+func TestChangeSetsAcrossIssuesCarryTheirPartsOverContinuingAsNew(t *testing.T) {
+	f := newSetsFixture(t)
+	var sets []ChangeSetSubmission
+	for i := range maxChangeSetsPerRun + 1 {
+		sets = append(sets, testSet(fmt.Sprintf("set-%d", i), fmt.Sprintf("gc-%d", i+10)))
+	}
+	f.subs = sets
+	part := jointPart("gc-1", apiRepo, 1, 1)
+	f.env.ExecuteWorkflow(ChangeSets, ChangeSetsInput{Project: "gc", Pending: sets, Partials: []ChangeSetSubmission{part}})
+	var cont *workflow.ContinueAsNewError
+	if err := f.env.GetWorkflowError(); !errors.As(err, &cont) {
+		t.Fatalf("error = %v, want continue-as-new", err)
+	}
+	var next ChangeSetsInput
+	if err := converter.GetDefaultDataConverter().FromPayloads(cont.Input, &next); err != nil {
+		t.Fatal(err)
+	}
+	if len(next.Partials) != 1 || next.Partials[0].IssueID != "id-gc-1" || len(next.Pending) != 1 {
+		t.Fatalf("next input = %+v, want the waiting part and the set not yet run", next)
+	}
+}
+
 // Recorded histories (record_test.go) of the coordinator keep replaying.
 func TestChangeSetsReplaysRecordedHistories(t *testing.T) {
 	r := worker.NewWorkflowReplayer()
 	r.RegisterWorkflow(ChangeSets)
-	for _, f := range []string{"change_sets_merged.json", "change_sets_red_member.json", "change_sets_reverted.json", "change_sets_reverted_restored.json", "change_sets_two_sets.json"} {
+	for _, f := range []string{"change_sets_merged.json", "change_sets_red_member.json", "change_sets_reverted.json", "change_sets_reverted_restored.json", "change_sets_two_sets.json", "change_sets_joint_merged.json", "change_sets_joint_red_member.json"} {
 		if err := r.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/"+f); err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}

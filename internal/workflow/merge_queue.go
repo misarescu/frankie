@@ -188,7 +188,7 @@ func releasePending(ctx workflow.Context, pending []QueueEntry, decisions []acti
 		}
 		e := pending[i]
 		pending = slices.Delete(slices.Clone(pending), i, i+1)
-		out := QueueOutcome{StepID: e.StepID, Attempt: e.Attempt, SetID: e.SetID, HeadSHA: e.HeadSHA, Kind: QueueOutcomeReleased, Reason: d.Reason}
+		out := QueueOutcome{StepID: e.StepID, Attempt: e.Attempt, SetID: e.SetID, RunID: e.RunID, HeadSHA: e.HeadSHA, Kind: QueueOutcomeReleased, Reason: d.Reason}
 		_ = workflow.SignalExternalWorkflow(ctx, e.OutcomeTarget(), "", MergeQueueOutcomeSignal, out).Get(ctx, nil)
 	}
 	return pending
@@ -236,7 +236,7 @@ func processHeldEntry(ctx workflow.Context, e QueueEntry, h *holdState, decision
 	}
 	var out QueueOutcome
 	if err := result.Get(ctx, &out); err != nil {
-		out = QueueOutcome{StepID: e.StepID, Attempt: e.Attempt, SetID: e.SetID, HeadSHA: e.HeadSHA, Kind: QueueOutcomeError, Reason: err.Error()}
+		out = QueueOutcome{StepID: e.StepID, Attempt: e.Attempt, SetID: e.SetID, RunID: e.RunID, HeadSHA: e.HeadSHA, Kind: QueueOutcomeError, Reason: err.Error()}
 	}
 	h.holding = false
 	if released && (out.Kind == QueueOutcomeError || out.Kind == QueueOutcomeReleased) {
@@ -252,7 +252,7 @@ func processHeldEntry(ctx workflow.Context, e QueueEntry, h *holdState, decision
 // ended (released, or timed out when the coordinator never answered) and why
 // says what happened.
 func holdHead(ctx workflow.Context, e QueueEntry, h *holdState, head, base string) (merge bool, kind, why string) {
-	ready := activities.SetReady{SetID: e.SetID, Repo: e.Issue.Repo, StepID: e.StepID, Attempt: e.Attempt, HeadSHA: head, BaseSHA: base}
+	ready := activities.SetReady{SetID: e.SetID, Repo: e.Issue.Repo, StepID: e.StepID, Attempt: e.Attempt, RunID: e.RunID, HeadSHA: head, BaseSHA: base}
 	if err := workflow.SignalExternalWorkflow(ctx, e.ReportTo, "", activities.ChangeSetReadySignal, ready).Get(ctx, nil); err != nil {
 		if h.decision == activities.DecisionRelease {
 			// The release that stopped the signal is the reason, not the cancellation.
@@ -279,7 +279,7 @@ func holdHead(ctx workflow.Context, e QueueEntry, h *holdState, head, base strin
 // coordinator says so (D179).
 func processQueueEntry(ctx workflow.Context, e QueueEntry, h *holdState) QueueOutcome {
 	var a *activities.Activities
-	out := QueueOutcome{StepID: e.StepID, Attempt: e.Attempt, SetID: e.SetID, HeadSHA: e.HeadSHA}
+	out := QueueOutcome{StepID: e.StepID, Attempt: e.Attempt, SetID: e.SetID, RunID: e.RunID, HeadSHA: e.HeadSHA}
 	short := workflow.WithActivityOptions(ctx, shortOptions)
 	end := func(kind, reason string) QueueOutcome {
 		out.Kind, out.Reason = kind, reason

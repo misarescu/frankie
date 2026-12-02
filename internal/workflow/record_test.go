@@ -66,6 +66,9 @@ type stubActivities struct {
 	submits     chan activities.SubmitSetRequest
 	sets        int // the change sets handed over so far, which name their IDs
 	revertFirst bool
+	// parts receives each part of a change set across issues the run hands
+	// over (M15.1, D199), for the recording to answer.
+	parts chan activities.JointPartRequest
 	// unchanged, when set, says which agent sessions push nothing (D128).
 	unchanged func(run activities.StartRunResult) bool
 }
@@ -89,6 +92,11 @@ func (s *stubActivities) SubmitChangeSet(_ context.Context, req activities.Submi
 	s.mu.Unlock()
 	s.submits <- req
 	return stubSetID(n), nil
+}
+
+func (s *stubActivities) SubmitJointPart(_ context.Context, req activities.JointPartRequest) error {
+	s.parts <- req
+	return nil
 }
 
 // The preview gate's Activities (D126): the first pushed head fails its
@@ -471,6 +479,10 @@ func TestRecordInterpretHistories(t *testing.T) {
 		// ... and a set whose merge failed after the first member merged, which the
 		// coordinator reverted: the run goes back to the coder and the second set merges.
 		{"interpret_multi_repo_change_set_reverted.json", multiSnapshot(t), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, false, false, false},
+		// joint-change-set version (M15.1, D199): a sub-issue that merges together with
+		// another hands its part to their change set; the first set is released because
+		// the other member failed, so it takes its place again, and the second merges.
+		{"interpret_joint_change_set.json", defaultBuildSnapshot(t), func(activities.GateRequest) bool { return false }, nil, true, false, false, false, false, false, false},
 	}
 	// setup adjusts the stub Activities of the scenarios that need more.
 	setup := map[string]func(*stubActivities){
@@ -485,6 +497,7 @@ func TestRecordInterpretHistories(t *testing.T) {
 		"interpret_multi_repo_change_set_reverted.json": func(s *stubActivities) {
 			s.multi, s.submits, s.revertFirst = true, make(chan activities.SubmitSetRequest, 2), true
 		},
+		"interpret_joint_change_set.json": func(s *stubActivities) { s.parts = make(chan activities.JointPartRequest, 2) },
 	}
 	for i, sc := range scenarios {
 		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != sc.file {
@@ -561,6 +574,21 @@ func TestRecordInterpretHistories(t *testing.T) {
 					}
 				}()
 			}
+			if stub.parts != nil {
+				go func() { // the coordinator answers each part: the first set is released, the second merges
+					for n := 1; ; n++ {
+						req, ok := <-stub.parts
+						if !ok {
+							return
+						}
+						out := ChangeSetOutcome{SetID: stubSetID(n), RunID: req.RunID, StepID: req.StepID, Attempt: req.Attempt, Kind: activities.SetOutcomeMerged}
+						if n == 1 {
+							out.Kind, out.Repo, out.FailedIssue, out.Reason = QueueOutcomeRed, "misarescu/gateway", "0198f2a4-1111-7000-8000-000000000002", "the checks failed"
+						}
+						_ = c.SignalWorkflow(t.Context(), run.GetID(), run.GetRunID(), activities.ChangeSetOutcomeSignal, out)
+					}
+				}()
+			}
 			go func() { // a person decides each human gate the run opens
 				first := true
 				for id := range stub.opened {
@@ -579,6 +607,9 @@ func TestRecordInterpretHistories(t *testing.T) {
 				t.Fatal(err)
 			}
 			close(stub.opened)
+			if stub.parts != nil {
+				close(stub.parts)
+			}
 			t.Logf("result: %+v", out)
 			writeHistory(t, c, run, sc.file)
 		})
@@ -1238,6 +1269,12 @@ func TestRecordPreviewCheckHistories(t *testing.T) {
 func recordedIssue(file string) activities.IssueRunInput {
 	if strings.HasPrefix(file, "interpret_multi_repo") {
 		return multiInput()
+	}
+	if file == "interpret_joint_change_set.json" {
+		in := testInput
+		in.Joint = &activities.JointInput{StoryID: "0198f2a4-1111-7000-8000-0000000000aa", Members: []string{in.IssueID, "0198f2a4-1111-7000-8000-000000000002"}, Position: 1,
+			Partners: []activities.JointPartner{{Key: "gc-2", Repo: "misarescu/gateway"}}}
+		return in
 	}
 	if file == "interpret_sub_issue_repository.json" {
 		in := testInput

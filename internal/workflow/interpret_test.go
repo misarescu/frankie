@@ -144,6 +144,11 @@ type interpretFixture struct {
 	pushRepo func(n, repo int) bool
 	// opens records the issues change requests were opened for, by URL.
 	opens []activities.IssueRunInput
+	// parts records the parts of a change set across issues the run handed over
+	// (D199); joint decides each one's outcome (nil: the set merged).
+	parts   []activities.JointPartRequest
+	joint   func(req activities.JointPartRequest) ChangeSetOutcome
+	partErr error
 	// images records the branches the several-repository image was asked for.
 	images []string
 }
@@ -375,6 +380,22 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 		}
 		f.env.RegisterDelayedCallback(func() { f.env.SignalWorkflow(activities.ChangeSetOutcomeSignal, out) }, time.Hour)
 		return setID, nil
+	})
+	// A part of a change set across issues (D199): the coordinator answers it as
+	// the run's own outcome, under the run, step and attempt it was handed over
+	// at; joint, when given, decides (nil: merged).
+	f.env.OnActivity(a.SubmitJointPart, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.JointPartRequest) error {
+		f.parts = append(f.parts, req)
+		if f.partErr != nil {
+			return temporal.NewNonRetryableApplicationError(f.partErr.Error(), "test", nil)
+		}
+		out := ChangeSetOutcome{Kind: activities.SetOutcomeMerged}
+		if f.joint != nil {
+			out = f.joint(req)
+		}
+		out.SetID, out.RunID, out.StepID, out.Attempt = "set-"+req.StepID, req.RunID, req.StepID, req.Attempt
+		f.env.RegisterDelayedCallback(func() { f.env.SignalWorkflow(activities.ChangeSetOutcomeSignal, out) }, time.Hour)
+		return nil
 	})
 	f.env.OnActivity(a.RecordFindings, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.FindingsRequest) (activities.FindingsResult, error) {
 		found, err := domain.ParseBugFindings([]byte(req.Result))
@@ -641,6 +662,7 @@ var interpretHistories = []struct{ file, what string }{
 	{"testdata/interpret_multi_repo_change_set_reverted.json", "M15: change-sets version, a set whose merge failed after the first member merged was reverted, sent back to the coder, and merged the second time"},
 	{"testdata/interpret_config_change.json", "M14: config-change version, a branch the control plane wrote is checked, approved as a protected change and merged"},
 	{"testdata/interpret_sub_issue_repository.json", "M15.1: a sub-issue runs in its own repository alone, its change request merged through that repository's queue"},
+	{"testdata/interpret_joint_change_set.json", "M15.1: a member of a change set across issues is released once for another member failing, takes its place again, and merges with the set"},
 	{"testdata/interpret_open_issue.json", "M15: open-issue version, a coder whose role opens follow-up issues runs with the tool"},
 }
 

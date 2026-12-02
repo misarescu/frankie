@@ -155,12 +155,16 @@ func (a *Activities) PrepareRelease(ctx context.Context, req PrepareReleaseReque
 	if err != nil {
 		return ReleasePlan{}, err
 	}
-	if !found {
-		return ReleasePlan{Skip: "no " + config.ProjectConfigPath + " at " + req.SHA}, nil
-	}
 	repos, err := a.Store.ListProjectRepos(ctx, project.ID)
 	if err != nil {
 		return ReleasePlan{}, err
+	}
+	if !found {
+		// Nothing is released: no repository declares a stage (D199).
+		if err := a.releaseNotNeeded(ctx, project.ID, repos, req.Repo, nil); err != nil {
+			return ReleasePlan{}, err
+		}
+		return ReleasePlan{Skip: "no " + config.ProjectConfigPath + " at " + req.SHA}, nil
 	}
 	known := append([]domain.ReleaseCommit{{Repo: req.Repo, SHA: req.SHA}}, req.Commits...)
 	commits, err := a.releaseCommits(ctx, repos, known)
@@ -171,8 +175,13 @@ func (a *Activities) PrepareRelease(ctx context.Context, req PrepareReleaseReque
 	if err != nil {
 		return ReleasePlan{}, err
 	}
-	if invalid == "" && len(stages) == 0 {
-		return ReleasePlan{Skip: "the project has no release stages"}, nil
+	if invalid == "" {
+		if err := a.releaseNotNeeded(ctx, project.ID, repos, req.Repo, stages); err != nil {
+			return ReleasePlan{}, err
+		}
+		if len(stages) == 0 {
+			return ReleasePlan{Skip: "the project has no release stages"}, nil
+		}
 	}
 
 	rel, _, err := a.Store.CreateRelease(ctx, store.NewRelease{ProjectID: project.ID, Repo: req.Repo, SHA: req.SHA, Commits: commits})
@@ -213,6 +222,32 @@ func (a *Activities) PrepareRelease(ctx context.Context, req PrepareReleaseReque
 	}
 	plan.Stages, plan.Status, plan.Agent = stages, domain.ReleaseInProgress, agent
 	return plan, nil
+}
+
+// releaseNotNeeded records that the project's merged issues whose changes are
+// only in repositories that declare none of the release's stages need no
+// release (D199): nothing deploys them, so an issue that waits for their
+// release (D191) takes their merge as it. primary is the repository the release
+// was asked on, which declares the stages whose Repo is empty.
+func (a *Activities) releaseNotNeeded(ctx context.Context, projectID uuid.UUID, repos []store.ProjectRepo, primary string, stages []ReleaseStage) error {
+	declaring := map[string]bool{}
+	for _, s := range stages {
+		declaring[cmp.Or(s.Repo, primary)] = true
+	}
+	var without []string
+	for _, r := range repos {
+		if !declaring[r.FullName] {
+			without = append(without, r.FullName)
+		}
+	}
+	if len(repos) == 0 && !declaring[primary] {
+		without = append(without, primary)
+	}
+	if len(without) == 0 {
+		return nil
+	}
+	_, err := a.Store.MarkReleaseNotNeeded(ctx, projectID, without)
+	return err
 }
 
 // releaseRepos lists the repositories of a release with their commits and which

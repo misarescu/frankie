@@ -102,6 +102,17 @@ func (s *Store) RecordChangeRequestMerged(ctx context.Context, id uuid.UUID, mer
 		if others > 0 {
 			return nil
 		}
+		if cr.ChangeSetID != nil {
+			// A member of a change set across issues is merged with the set: the
+			// others may still fail, and its merge is then reverted (D199).
+			open, err := q.IsJointChangeSetOpen(ctx, *cr.ChangeSetID)
+			if err != nil {
+				return mapErr("check change set", err)
+			}
+			if open {
+				return nil
+			}
+		}
 		for _, from := range []domain.IssueStatus{domain.IssueAwaitingHuman, domain.IssueQueued} {
 			_, err = q.TransitionIssue(ctx, db.TransitionIssueParams{ID: cr.IssueID,
 				FromStatus: string(from), ToStatus: string(domain.IssueMerged)})

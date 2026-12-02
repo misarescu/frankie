@@ -249,3 +249,100 @@ func TestPlanScheduleSpecApproval(t *testing.T) {
 		t.Errorf("make ready %q, start %q, a waits %q", keys(p.MakeReady), startKeys(p), waitReason(p, "a"))
 	}
 }
+
+// depMode adds a dependency of a given mode to the fixture.
+func (f *schedFixture) depMode(from, to string, mode DependencyMode) {
+	f.deps = append(f.deps, Dependency{IssueID: f.byKey[from].ID, DependsOnID: f.byKey[to].ID, Mode: mode})
+}
+
+// D191, D199: a `together` dependency never holds the start. The two sub-issues
+// run side by side and merge as one change set once both are green.
+func TestPlanScheduleStartsTogetherMembersAtOnce(t *testing.T) {
+	f := newSchedFixture()
+	f.deps = nil
+	f.depMode("b", "a", DependencyTogether)
+	p := f.plan(5)
+	if got := startKeys(p); got != "a,b,c" {
+		t.Fatalf("start = %q, want a,b,c: b does not wait for a", got)
+	}
+	if r := waitReason(p, "b"); r != "" {
+		t.Errorf("b waits because %q", r)
+	}
+	// Still no more than the slots allow.
+	if got := startKeys(f.plan(2)); got != "a,b" {
+		t.Fatalf("start with two slots = %q, want a,b", got)
+	}
+}
+
+// D191, D199: a `released` dependency waits for the release, not for the merge.
+// The merge counts as the release only where no release will carry the change.
+func TestPlanScheduleWaitsForTheReleaseOfAReleasedDependency(t *testing.T) {
+	f := newSchedFixture()
+	f.deps = nil
+	f.depMode("b", "a", DependencyReleased)
+
+	for _, c := range []struct {
+		name    string
+		status  IssueStatus
+		notNeed bool
+		starts  bool
+	}{
+		{"ready", IssueReady, false, false},
+		{"running", IssueRunning, false, false},
+		{"merged", IssueMerged, false, false},
+		{"merged, no release needed", IssueMerged, true, true},
+		{"released", IssueReleased, false, true},
+		{"not merged, no release needed", IssueQueued, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f.byKey["a"].Status, f.byKey["a"].ReleaseNotNeeded = c.status, c.notNeed
+			p := f.plan(5)
+			started := strings.Contains(","+startKeys(p)+",", ",b,")
+			if started != c.starts {
+				t.Fatalf("b started = %v, want %v (plan %+v)", started, c.starts, p)
+			}
+			if !c.starts {
+				if r := waitReason(p, "b"); r != "waits for a to be released" {
+					t.Errorf("b waits because %q", r)
+				}
+			}
+		})
+	}
+}
+
+// A mode applies to a dependency on a parent as to one on a leaf, and a parent is
+// released once its children are.
+func TestPlanScheduleAppliesModesToWholeParents(t *testing.T) {
+	f := newSchedFixture()
+	f.deps = nil
+	f.byKey["o"].Requested = true
+	f.depMode("o", "s", DependencyReleased) // o waits for the release of the story s = {a, b}
+	f.byKey["a"].Status, f.byKey["b"].Status = IssueReleased, IssueMerged
+	if r := waitReason(f.plan(5), "o"); r != "waits for s to be released" {
+		t.Fatalf("o waits because %q, want the story s: b is merged, not released", r)
+	}
+	f.byKey["b"].Status = IssueReleased
+	if got := startKeys(f.plan(5)); !strings.Contains(","+got+",", ",o,") {
+		t.Fatalf("start = %q, want o once both children are released", got)
+	}
+}
+
+// The three modes mix on one issue: it waits for what blocks it and for the
+// release, and not for its partner.
+func TestPlanScheduleMixesModes(t *testing.T) {
+	f := newSchedFixture()
+	f.deps = nil
+	f.byKey["o"].Requested = true
+	f.depMode("b", "a", DependencyReleased)
+	f.depMode("b", "c", DependencyTogether)
+	f.depMode("b", "o", DependencyBlocks)
+	f.byKey["o"].Status = IssueMerged
+	f.byKey["a"].Status = IssueMerged
+	if r := waitReason(f.plan(5), "b"); r != "waits for a to be released" {
+		t.Fatalf("b waits because %q, want a's release (c, its partner, is not waited for)", r)
+	}
+	f.byKey["a"].Status = IssueReleased
+	if got := startKeys(f.plan(5)); !strings.Contains(","+got+",", ",b,") {
+		t.Fatalf("start = %q, want b", got)
+	}
+}

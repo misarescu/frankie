@@ -132,7 +132,7 @@ func (s *Store) SyncIssues(ctx context.Context, projectID uuid.UUID, tree []Sour
 					res.Warnings = append(res.Warnings, fmt.Sprintf("%s: dependency skipped: %v", rows[in.Ref].Key, err))
 					continue
 				}
-				if err := q.AddIssueDependency(ctx, db.AddIssueDependencyParams{IssueID: id, DependsOnID: b}); err != nil {
+				if err := q.AddIssueDependency(ctx, db.AddIssueDependencyParams{IssueID: id, DependsOnID: b, Mode: string(domain.DependencyBlocks)}); err != nil {
 					return mapErr("add dependency", err)
 				}
 			}

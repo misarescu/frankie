@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import type { IssueDetail, Project } from "./issues";
 import {
-  blockerOptions, canBlock, checkPlan, decidePlan, descendants, editPlan, MAX_ITEM_TITLE, planBlocker, planCounts, planIdea, planTree, planWaits,
-  removeItem, samePlan, startPlan, toggleBlocker, updateItem, type PlanItem,
+  blockerOptions, canBlock, canOrder, checkPlan, checkSplit, decidePlan, descendants, dropEdge, editPlan, MAX_ITEM_TITLE, newSplitItem, planBlocker, planCounts,
+  planIdea, planTree, planWaits, removeItem, removeSplitItem, repositoriesLeft, samePlan, setEdge, splitBlocker, splitEdge, startPlan, startSplit, toggleBlocker,
+  updateItem, type PlanEdge, type PlanItem,
 } from "./plan";
 
 const item = (id: string, o: Partial<PlanItem> = {}): PlanItem => ({ id, type: "task", title: `Item ${id}`, body: "", ...o });
@@ -96,8 +97,76 @@ test("an epic is planned when nothing else is going on", () => {
   expect(planBlocker(epic(), { provider: "gitlab", repository: "a/b" })).toContain("cannot keep a parent or blockers");
   expect(planBlocker(epic({ source_ref: undefined }), github)).toContain("no issue on the git host");
   expect(planBlocker(epic({ planning: true }), github)).toBe("the planner is working on it");
-  expect(planBlocker(epic({ plan: { state: "proposed", items: [], written: [] } }), github)).toBe("a plan waits for a decision");
-  expect(planBlocker(epic({ plan: { state: "rejected", items: [], written: [] } }), github)).toBeNull(); // plan again with the feedback
+  expect(planBlocker(epic({ plan: { kind: "breakdown", state: "proposed", items: [], edges: [], written: [] } }), github)).toBe("a plan waits for a decision");
+  expect(planBlocker(epic({ plan: { kind: "breakdown", state: "rejected", items: [], edges: [], written: [] } }), github)).toBeNull(); // plan again with the feedback
+});
+
+// D198: a story is split when the project links several repositories and nothing else is going on.
+const story = (o: Partial<IssueDetail> = {}) => ({ type: "story", status: "draft", source_ref: "https://github.com/a/b/issues/1", children: [], ...o });
+const twoRepos: Pick<Project, "provider" | "repository" | "repositories"> = {
+  provider: "github", repository: "a/b",
+  repositories: [{ id: "1", full_name: "a/b", base_branch: "main", provider: "github", primary: true, position: 0 }, { id: "2", full_name: "a/c", base_branch: "main", provider: "github", primary: false, position: 1 }],
+};
+test("a story is split across repositories when the project has several", () => {
+  expect(splitBlocker(story(), twoRepos)).toBeNull();
+  expect(splitBlocker(story({ type: "epic" }), twoRepos)).toBe("only a story is split across repositories");
+  expect(splitBlocker(story({ status: "merged" }), twoRepos)).toBe("the story is merged");
+  expect(splitBlocker(story(), undefined)).toContain("no repository");
+  expect(splitBlocker(story(), { ...twoRepos, repositories: twoRepos.repositories.slice(0, 1) })).toContain("one repository");
+  expect(splitBlocker(story(), { ...twoRepos, provider: "gitlab" })).toContain("cannot keep a parent or blockers");
+  expect(splitBlocker(story({ source_ref: undefined }), twoRepos)).toContain("no issue on the git host");
+  const child = { key: "gc-2", type: "task", title: "t", status: "draft" };
+  expect(splitBlocker(story({ children: [child] }), twoRepos)).toBe("the story already has issues under it");
+  expect(splitBlocker(story({ children: [{ ...child, status: "canceled" }] }), twoRepos)).toBeNull();
+  expect(splitBlocker(story({ planning: true }), twoRepos)).toBe("the planner is working on it");
+  expect(splitBlocker(story({ plan: { kind: "split", state: "proposed", items: [], edges: [], written: [] } }), twoRepos)).toBe("a plan waits for a decision");
+  expect(splitBlocker(story({ plan: { kind: "split", state: "rejected", items: [], edges: [], written: [] } }), twoRepos)).toBeNull();
+});
+
+const sub = (id: string, repository: string, o: Partial<PlanItem> = {}): PlanItem => ({ id, type: "task", title: `Part ${id}`, body: "", repository, contract: "", ...o });
+const parts: PlanItem[] = [sub("p", "a/proto"), sub("a", "a/api"), sub("g", "a/gateway")];
+const repos = ["a/api", "a/proto", "a/gateway", "a/lib"];
+const edges: PlanEdge[] = [{ from: "p", to: "a", mode: "released" }, { from: "a", to: "g", mode: "together" }];
+
+test("an edited split is checked as the control plane checks it", () => {
+  expect(checkSplit(parts, edges, repos)).toBeNull();
+  expect(checkSplit(parts.slice(0, 1), [], repos)).toContain("at least two");
+  expect(checkSplit([parts[0]!, sub("a", "")], [], repos)).toContain("Choose the repository");
+  expect(checkSplit([parts[0]!, sub("a", "a/other")], [], repos)).toContain("not a repository of this project");
+  expect(checkSplit([parts[0]!, sub("a", "A/PROTO")], [], repos)).toContain("has two sub-issues");
+  expect(checkSplit([parts[0]!, sub("a", "a/api", { title: " " })], [], repos)).toBe("Every issue needs a title.");
+  expect(checkSplit(parts, [...edges, { from: "g", to: "p", mode: "together" }], repos)).toContain("in a circle");
+});
+
+test("the order of a split is edited an edge at a time, without a circle", () => {
+  expect(canOrder(parts, edges, "p", "g")).toBe(true);
+  expect(canOrder(parts, edges, "g", "p")).toBe(false); // p -> a -> g would become a circle
+  expect(canOrder(parts, edges, "a", "p")).toBe(false); // the other way round exists
+  expect(canOrder(parts, edges, "p", "a")).toBe(false); // already there
+  expect(canOrder(parts, edges, "p", "p")).toBe(false);
+  expect(setEdge(edges, "p", "g", "together")).toHaveLength(3);
+  expect(setEdge(edges, "p", "a", "together").find((e) => e.to === "a")!.mode).toBe("together");
+  expect(edges.find((e) => e.to === "a")!.mode).toBe("released"); // the input is not changed
+  expect(dropEdge(edges, "p", "a")).toEqual([{ from: "a", to: "g", mode: "together" }]);
+  expect(splitEdge(edges, "a", "g")?.mode).toBe("together");
+  // Removing a sub-issue takes its edges.
+  const gone = removeSplitItem(parts, edges, "a");
+  expect(gone.items.map((i) => i.id)).toEqual(["p", "g"]);
+  expect(gone.edges).toEqual([]);
+});
+
+test("a repository is offered once and a new sub-issue gets a free name", () => {
+  expect(repositoriesLeft(parts, repos)).toEqual(["a/lib"]);
+  expect(repositoriesLeft(parts, ["A/API"])).toEqual([]); // case does not matter
+  const fresh = newSplitItem([...parts, sub("p4", "a/lib")], "a/lib");
+  expect(fresh).toMatchObject({ type: "task", title: "", repository: "a/lib" });
+  expect(["p", "a", "g", "p4"]).not.toContain(fresh.id);
+  expect(planCounts(parts, edges, "split")).toBe("3 sub-issues, 2 dependencies");
+  expect(planCounts(parts.slice(0, 1), [], "split")).toBe("1 sub-issue");
+  expect(samePlan(parts, parts, edges, edges)).toBe(true);
+  expect(samePlan(parts, parts, edges, setEdge(edges, "p", "a", "together"))).toBe(false);
+  expect(samePlan(parts, updateItem(parts, "p", { contract: "x" }), edges, edges)).toBe(false);
+  expect(samePlan(parts, updateItem(parts, "p", { repository: "a/lib" }), edges, edges)).toBe(false);
 });
 
 const reply = (status: number, body: unknown = {}) => async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
@@ -111,12 +180,22 @@ test("the writes go to the plan routes and say why they were refused", async () 
   expect(calls[0]!.init?.method).toBe("POST");
   await expect(startPlan(reply(409, "a plan already waits for a decision"), "gc-1")).rejects.toThrow("a plan already waits");
 
-  const saved = await editPlan(ok(200, { state: "proposed", items, written: [] }), "gc-1", items);
+  const saved = await editPlan(ok(200, { kind: "breakdown", state: "proposed", items, edges: [], written: [] }), "gc-1", items);
   expect(calls[1]!.url).toBe("/api/issues/gc-1/plan");
   expect(calls[1]!.init?.method).toBe("PUT");
   expect(JSON.parse(String(calls[1]!.init?.body)).items).toHaveLength(4);
   expect(saved.state).toBe("proposed");
   await expect(editPlan(reply(200), "gc-1", [])).rejects.toThrow("at least one"); // refused before it is sent
+
+  // A split is asked for on its own route, and saved with its edges (D198).
+  await startSplit(ok(202, {}), "gc-1");
+  expect(calls[calls.length - 1]!.url).toBe("/api/issues/gc-1/split");
+  await expect(startSplit(reply(422, "the project links one repository"), "gc-1")).rejects.toThrow("one repository");
+  await editPlan(ok(200, { kind: "split", state: "proposed", items: parts, edges, written: [] }), "gc-1", parts, edges);
+  const sent = JSON.parse(String(calls[calls.length - 1]!.init?.body));
+  expect(sent.items).toHaveLength(3);
+  expect(sent.edges).toEqual(edges);
+  calls.length = 2; // the two calls of the split are not counted below
 
   const decided = await decidePlan(ok(200, { written: [{ id: "s1", key: "gc-2" }] }), "gc-1", "approve", " ");
   expect(calls[2]!.url).toBe("/api/issues/gc-1/plan/decision");

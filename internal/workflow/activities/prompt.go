@@ -129,6 +129,7 @@ func StepPrompt(in IssueRunInput, branch string, continuing bool, s AgentStep, a
 // writePlanContext tells the planner what the epic already has and what a
 // person said about its last breakdown (D178).
 func writePlanContext(b *strings.Builder, in IssueRunInput) {
+	writeSplitTask(b, in)
 	if len(in.Children) > 0 {
 		b.WriteString("\nThe epic already has these issues. Plan what is missing; do not repeat them:\n")
 		for _, c := range in.Children {
@@ -136,15 +137,38 @@ func writePlanContext(b *strings.Builder, in IssueRunInput) {
 		}
 	}
 	if f := strings.TrimSpace(in.PlanFeedback); f != "" {
-		b.WriteString("\nAn earlier breakdown of this epic was sent back. Address this:\n\n")
+		noun, of := "breakdown", "epic"
+		if len(in.SplitRepos) > 0 {
+			noun, of = "split", "story"
+		}
+		b.WriteString("\nAn earlier " + noun + " of this " + of + " was sent back. Address this:\n\n")
 		b.WriteString(f)
 		b.WriteString("\n")
 		if prev := strings.TrimSpace(in.PlanPrevious); prev != "" {
-			b.WriteString("\nThe breakdown that was sent back, which you may keep in part:\n\n")
+			b.WriteString("\nThe " + noun + " that was sent back, which you may keep in part:\n\n")
 			b.WriteString(prev)
 			b.WriteString("\n")
 		}
 	}
+}
+
+// writeSplitTask turns the planner's task from breaking an epic down into
+// splitting a story across the project's repositories (D198). The instructions
+// are here, not only in the planner's prompt, so a project's own planner role
+// carries them too; the result is still the `issue-breakdown` contract.
+func writeSplitTask(b *strings.Builder, in IssueRunInput) {
+	if len(in.SplitRepos) == 0 {
+		return
+	}
+	b.WriteString("\nThis is not an epic to break down. It is a story whose work spans several of the project's repositories. Split it into one sub-issue per repository that needs a change, and answer with the same JSON, as follows.\n")
+	b.WriteString("The project's repositories (the one checked out here is the first; you can read only that one, so rely on the story and on what it says about the others):\n")
+	for _, r := range in.SplitRepos {
+		fmt.Fprintf(b, "- %s\n", r)
+	}
+	b.WriteString("- Every item is a `task` with no `parent` and no `blocked_by`, and has a `repository`: one of the names above, at most one item per repository, and only for a repository that needs a change. Give each a `title` and a `body` that says what to change there.\n")
+	b.WriteString("- `contract` on each item: what its part provides to or expects from the other parts (a message, an endpoint, a version or a setting), in the same words in every item that shares it.\n")
+	b.WriteString("- `edges`: for each dependency between two items, `{\"from\": <the id that comes first>, \"to\": <the id that waits for it>, \"mode\": \"together\" or \"released\"}`. Use `together` when both are merged as one change set; use `released` when `to` needs `from` released and published first, as a library or a protobuf package that `to` then moves to the new version. Leave out pairs that do not depend on each other; edges must not form a cycle.\n")
+	b.WriteString("- Do not write `Repo:` lines or the contract section in a `body`; they are added when the split is approved.\n")
 }
 
 // writeBranch names the agent's branch and what it is based on. An issue

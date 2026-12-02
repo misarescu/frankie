@@ -27,7 +27,24 @@
             "maxItems": 20,
             "items": { "type": "string", "description": "The id of an item that must be merged first." }
           },
-          "flag": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "The feature flag the change ships behind, when the project uses flags; omit it for a bug." }
+          "flag": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "The feature flag the change ships behind, when the project uses flags; omit it for a bug." },
+          "repository": { "type": "string", "description": "Only when your task is a story to split across repositories: the full name (owner/name) of the project repository this sub-issue changes. Never in the breakdown of an epic." },
+          "contract": { "type": "string", "maxLength": 20000, "description": "Only when splitting a story: what this part provides to or expects from the other parts. Never in the breakdown of an epic." }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "maxItems": 60,
+      "description": "Only when splitting a story: the dependencies between its sub-issues. Never in the breakdown of an epic.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to", "mode"],
+        "properties": {
+          "from": { "type": "string", "description": "The id of the sub-issue that comes first." },
+          "to": { "type": "string", "description": "The id of the sub-issue that waits for it." },
+          "mode": { "enum": ["together", "released"], "description": "together: both merge as one change set. released: to waits until from is merged and released." }
         }
       }
     }

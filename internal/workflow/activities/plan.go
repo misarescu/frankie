@@ -41,11 +41,29 @@ func (a *Activities) FinishPlan(ctx context.Context, out PlanOutcome) (string, e
 	}
 	reason := out.Reason
 	if out.Succeeded {
-		b, err := domain.ParseIssueBreakdown([]byte(out.Result))
-		if err == nil {
-			return "", a.Store.RecordPlan(ctx, issueID, runID, b)
+		// A story is planned to be split across repositories (D198); an epic
+		// to be broken down (D178). The issue says which, so the workflow
+		// that records the outcome is the same for both.
+		is, err := a.Store.GetIssue(ctx, issueID)
+		if err != nil {
+			return "", fmt.Errorf("finish plan: %w", err)
 		}
-		reason = "the planner's result is not an issue breakdown: " + err.Error()
+		var b domain.IssueBreakdown
+		kind, what := domain.PlanBreakdown, "an issue breakdown"
+		if is.Type == domain.IssueStory {
+			kind, what = domain.PlanSplit, "a split of the story"
+			var linked []string
+			if linked, err = a.Store.LinkedRepoNames(ctx, is.ProjectID); err != nil {
+				return "", fmt.Errorf("finish plan: %w", err)
+			}
+			b, err = domain.ParseIssueSplit([]byte(out.Result), linked)
+		} else {
+			b, err = domain.ParseIssueBreakdown([]byte(out.Result))
+		}
+		if err == nil {
+			return "", a.Store.RecordPlan(ctx, issueID, runID, kind, b)
+		}
+		reason = "the planner's result is not " + what + ": " + err.Error()
 	}
 	if reason == "" {
 		reason = "the planning did not finish"

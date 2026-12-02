@@ -51,6 +51,10 @@ type IssueRunInput struct {
 	// Children are the epic's issues that exist, so the planner plans what is
 	// missing; only planning passes them (D178).
 	Children []ExistingIssue `json:",omitempty"`
+	// SplitRepos are the repositories the project links, in its order, when the
+	// planning is of a story to split across them (D198); empty for the
+	// breakdown of an epic. Only planning passes them.
+	SplitRepos []string `json:",omitempty"`
 	// EgressAllow are the hosts the project adds to the platform's egress
 	// list, from its snapshot (D80); the run's agent, gate and build pods get
 	// a token for them.

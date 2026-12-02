@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, ExternalLinkIcon, FlagIcon, FolderGitIcon, GitPullRequestIcon, ListTreeIcon, PlayIcon, PlusIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { CheckIcon, ExternalLinkIcon, FlagIcon, FolderGitIcon, GitBranchPlusIcon, GitPullRequestIcon, ListTreeIcon, PlayIcon, PlusIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useState } from "react";
-import { useCancelIssue, useCompleteIssue, useRetryIssue, useStartIssues, useStartPlan } from "@/api/mutations";
+import { useCancelIssue, useCompleteIssue, useRetryIssue, useStartIssues, useStartPlan, useStartSplit } from "@/api/mutations";
 import { issuesQuery, meQuery, projectsQuery } from "@/api/queries";
 import { canOperate, effectiveRole, issueProject } from "@/auth";
 import { sourceLabel } from "@/activity";
@@ -22,7 +22,7 @@ import { formatWhen } from "@/format";
 import { toast } from "@/components/ui/toast";
 import { canWriteIssues, relationsSupported } from "@/issue-write";
 import { isFinished, issueActions, type CloseReply, type IssueDetail, type StartReply } from "@/issues";
-import { planBlocker } from "@/plan";
+import { planBlocker, splitBlocker } from "@/plan";
 
 // CancelDialog cancels the issue and everything unfinished under it, with a
 // reason that is also posted on the provider issues (D70, D71).
@@ -112,6 +112,12 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
   const planNote = writable && issue.type === "epic" && project && !relationsSupported(project) && !isFinished(issue.status)
     ? "Planning is unavailable here: this git host cannot keep a parent or blockers on an issue, which a plan is made of."
     : null;
+  // "Split across repositories" asks the planner to split a story into one
+  // sub-issue per repository of the project (D198).
+  const split = useStartSplit();
+  const splitBlock = issue.type === "story" && !isFinished(issue.status) ? splitBlocker(issue, project) : null;
+  const canSplit = writable && issue.type === "story" && !isFinished(issue.status) && !!project && splitBlock === null;
+  const splitAgain = issue.plan?.kind === "split" && issue.plan.state === "rejected";
   const busy = start.isPending || retry.isPending;
   return (
     <div className="space-y-3">
@@ -173,6 +179,13 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
               <ListTreeIcon className="size-3.5" />{planned ? "Plan again" : "Plan"}
             </Button>
           )}
+          {canSplit && (
+            <Button variant="outline" disabled={split.isPending}
+              title="The planner proposes one sub-issue per repository, with the contract between them and how they depend on each other; you edit and approve it in Approvals"
+              onClick={() => split.mutate(issue.key, { onSuccess: () => toast(`The planner is splitting ${issue.key} across repositories.`) })}>
+              <GitBranchPlusIcon className="size-3.5" />{splitAgain ? "Split again" : "Split across repositories"}
+            </Button>
+          )}
           {actions.changeRequest && (
             <Button asChild variant="outline">
               <a href={actions.changeRequest} target="_blank" rel="noreferrer"><GitPullRequestIcon className="size-3.5" />Review change request</a>
@@ -183,7 +196,7 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
       </div>
       {actions.note && <p className="text-[13px] text-muted-fg">{actions.note}.</p>}
       {planNote && <p className="text-[13px] text-muted-fg">{planNote}</p>}
-      <WriteError error={start.error ?? retry.error ?? plan.error} />
+      <WriteError error={start.error ?? retry.error ?? plan.error ?? split.error} />
       {reply && <StartReplyPanel reply={reply} onDismiss={() => setReply(null)} />}
       {closed && closed.closed.length > 1 && (
         <Alert tone="ok" className="items-center justify-between">

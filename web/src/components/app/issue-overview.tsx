@@ -46,6 +46,7 @@ function Refs({ refs }: { refs: IssueRef[] }) {
         <li key={r.key} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <IssueLink issueKey={r.key} title={r.title} className="[overflow-wrap:anywhere]" />
           <StatusBadge status={r.status} />
+          {r.mode && <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{r.mode === "together" ? "merges together" : "after its release"}</span>}
         </li>
       ))}
     </ul>

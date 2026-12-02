@@ -18,7 +18,20 @@ export type PlanItem = {
   parent?: string;
   blocked_by?: string[];
   flag?: string;
+  // Only on a split's sub-issues (D198): the project repository the change is
+  // made in, and the contract between this part and the others.
+  repository?: string;
+  contract?: string;
 };
+
+// PlanEdge orders two sub-issues of a split: `to` waits for `from`, merging
+// together with it or after its release (D191, D198).
+export type EdgeMode = "together" | "released";
+export type PlanEdge = { from: string; to: string; mode: EdgeMode };
+
+// breakdown is an epic's plan (D178); split is a story divided into one
+// sub-issue per repository (D198).
+export type PlanKind = "breakdown" | "split";
 
 // proposed waits for a person (and is where an approval that stopped goes
 // back to), approving is being written, rejected waits for the planner to run
@@ -26,9 +39,11 @@ export type PlanItem = {
 export type PlanState = "proposed" | "approving" | "rejected";
 
 export type Plan = {
+  kind: PlanKind;
   state: PlanState;
   summary?: string;
   items: PlanItem[];
+  edges: PlanEdge[]; // a split's dependencies; none for a breakdown
   run_id?: string;
   edited_by?: string;
   feedback?: string;
@@ -45,6 +60,7 @@ export type PlanInbox = Plan & {
   source_ref?: string;
   labels: string[];
   flags: boolean; // the project ships changes behind feature flags (D159)
+  repositories: string[]; // the project's linked repositories, for a split's sub-issues (D198)
   requested_by?: string;
 };
 
@@ -73,6 +89,26 @@ export function planBlocker(issue: Pick<IssueDetail, "type" | "status" | "source
   if (!project || !canWriteIssues(project)) return "the project has no repository to write the issues to";
   if (!relationsSupported(project)) return "this git host cannot keep a parent or blockers on an issue, which a plan is made of";
   if (!issue.source_ref) return "the epic has no issue on the git host to hang the plan under";
+  if (issue.planning) return "the planner is working on it";
+  if (planWaits(issue.plan)) return "a plan waits for a decision";
+  return null;
+}
+
+// splitBlocker says why a story cannot be split across repositories now, or
+// null when it can: an unfinished story with no issues under it, on a git host
+// that keeps relations, in a project that links several repositories, with no
+// plan waiting and no planner running (D198).
+export function splitBlocker(
+  issue: Pick<IssueDetail, "type" | "status" | "source_ref" | "plan" | "planning" | "children">,
+  project: Pick<Project, "provider" | "repository" | "repositories"> | undefined,
+): string | null {
+  if (issue.type !== "story") return "only a story is split across repositories";
+  if (isFinished(issue.status) || issue.status === "failed") return `the story is ${issue.status}`;
+  if (!project || !canWriteIssues(project)) return "the project has no repository to write the issues to";
+  if (!relationsSupported(project)) return "this git host cannot keep a parent or blockers on an issue, which a split is made of";
+  if ((project.repositories?.length ?? 0) < 2) return "the project links one repository, so there is nothing to split across";
+  if (!issue.source_ref) return "the story has no issue on the git host to hang the sub-issues under";
+  if (issue.children.some((c) => c.status !== "canceled")) return "the story already has issues under it";
   if (issue.planning) return "the planner is working on it";
   if (planWaits(issue.plan)) return "a plan waits for a decision";
   return null;
@@ -190,15 +226,24 @@ export function checkPlan(items: PlanItem[]): string | null {
   return null;
 }
 
-// samePlan says whether two item lists are the same breakdown.
-export const samePlan = (a: PlanItem[], b: PlanItem[]): boolean => JSON.stringify(a.map(normalize)) === JSON.stringify(b.map(normalize));
+// samePlan says whether two item lists, and the edges of a split, are the same proposal.
+export const samePlan = (a: PlanItem[], b: PlanItem[], ea: PlanEdge[] = [], eb: PlanEdge[] = []): boolean =>
+  JSON.stringify(a.map(normalize)) === JSON.stringify(b.map(normalize)) && JSON.stringify(ea.map(edgeKey)) === JSON.stringify(eb.map(edgeKey));
 
 const normalize = (i: PlanItem) => ({
   id: i.id, type: i.type, title: i.title.trim(), body: i.body, parent: i.parent || null, blocked_by: i.blocked_by ?? [], flag: i.flag || null,
+  repository: i.repository || null, contract: i.contract || null,
 });
 
-// counts says in a line what a breakdown holds.
-export function planCounts(items: PlanItem[]): string {
+const edgeKey = (e: PlanEdge) => [e.from, e.to, e.mode];
+
+// counts says in a line what a breakdown holds, or what a split does.
+export function planCounts(items: PlanItem[], edges: PlanEdge[] = [], kind: PlanKind = "breakdown"): string {
+  if (kind === "split") {
+    const parts = [`${items.length} sub-${items.length === 1 ? "issue" : "issues"}`];
+    if (edges.length > 0) parts.push(`${edges.length} ${edges.length === 1 ? "dependency" : "dependencies"}`);
+    return parts.join(", ");
+  }
   const n = (t: PlanItemType) => items.filter((i) => i.type === t).length;
   const parts = [`${n("story")} ${n("story") === 1 ? "story" : "stories"}`, `${n("task")} ${n("task") === 1 ? "task" : "tasks"}`];
   if (n("bug") > 0) parts.push(`${n("bug")} ${n("bug") === 1 ? "bug" : "bugs"}`);
@@ -219,12 +264,23 @@ export async function startPlan(fetchFn: Fetch, key: string): Promise<void> {
   if (r.status !== 202) await fail(r);
 }
 
-// editPlan saves the person's changes to a proposal.
-export async function editPlan(fetchFn: Fetch, key: string, items: PlanItem[]): Promise<Plan> {
-  const err = checkPlan(items);
-  if (err) throw new Error(err);
+// startSplit asks the planner to split a story into one sub-issue per
+// repository; the proposal waits in the inbox (D198).
+export async function startSplit(fetchFn: Fetch, key: string): Promise<void> {
+  const r = await fetchFn(`/api/issues/${encodeURIComponent(key)}/split`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  if (r.status !== 202) await fail(r);
+}
+
+// editPlan saves the person's changes to a proposal: its items, and a split's
+// edges. The editor checks them first (checkPlan, checkSplit); the control
+// plane checks again.
+export async function editPlan(fetchFn: Fetch, key: string, items: PlanItem[], edges: PlanEdge[] = []): Promise<Plan> {
+  if (edges.length === 0 && items.every((i) => i.repository === undefined)) {
+    const err = checkPlan(items);
+    if (err) throw new Error(err);
+  }
   const r = await fetchFn(`/api/issues/${encodeURIComponent(key)}/plan`, {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }),
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items, edges }),
   });
   if (r.status !== 200) await fail(r);
   return r.json() as Promise<Plan>;
@@ -255,3 +311,70 @@ export async function planIdea(fetchFn: Fetch, prefix: string, idea: string): Pr
   if (r.status !== 201) await fail(r);
   return r.json() as Promise<NewIssueReply>;
 }
+
+// A split's sub-issues are tasks under the story, one per repository, ordered by
+// edges (D198). These mirror domain.ValidateSplit, so the editor says what is
+// wrong before the control plane refuses it.
+
+// checkSplit says what keeps an edited split from being saved, or null.
+export function checkSplit(items: PlanItem[], edges: PlanEdge[], repositories: string[]): string | null {
+  if (items.length < 2) return "A split needs at least two sub-issues, one per repository.";
+  const base = checkPlan(items);
+  if (base) return base;
+  const seen = new Set<string>();
+  for (const i of items) {
+    const repo = (i.repository ?? "").trim().toLowerCase();
+    if (repo === "") return `Choose the repository of "${i.title.trim().slice(0, 30)}".`;
+    if (!repositories.some((r) => r.toLowerCase() === repo)) return `"${i.repository}" is not a repository of this project.`;
+    if (seen.has(repo)) return `${i.repository} has two sub-issues; a split has one per repository.`;
+    seen.add(repo);
+    if (new TextEncoder().encode(i.contract ?? "").length > MAX_ITEM_BODY) return `The contract of "${i.title.slice(0, 30)}" is longer than ${MAX_ITEM_BODY} bytes.`;
+  }
+  return edgeCycle(items, edges) ? "The dependencies wait for each other in a circle." : null;
+}
+
+// edgeCycle says whether following the edges leads from a sub-issue back to it.
+function edgeCycle(items: PlanItem[], edges: PlanEdge[]): boolean {
+  const waits = new Map<string, Set<string>>(items.map((i) => [i.id, new Set<string>()]));
+  for (const e of edges) waits.get(e.to)?.add(e.from);
+  return hasCycle(waits);
+}
+
+// splitEdge is the edge that makes `to` wait for `from`, if there is one.
+export const splitEdge = (edges: PlanEdge[], from: string, to: string): PlanEdge | undefined => edges.find((e) => e.from === from && e.to === to);
+
+// canOrder says whether `to` may wait for `from`: they are two sub-issues, not
+// ordered already in either direction, and the edge closes no circle.
+export function canOrder(items: PlanItem[], edges: PlanEdge[], from: string, to: string): boolean {
+  if (from === to || splitEdge(edges, from, to) || splitEdge(edges, to, from)) return false;
+  return !edgeCycle(items, [...edges, { from, to, mode: "together" }]);
+}
+
+// setEdge adds the edge from -> to, or changes its mode.
+export function setEdge(edges: PlanEdge[], from: string, to: string, mode: EdgeMode): PlanEdge[] {
+  return splitEdge(edges, from, to) ? edges.map((e) => (e.from === from && e.to === to ? { ...e, mode } : e)) : [...edges, { from, to, mode }];
+}
+
+// dropEdge removes the edge from -> to.
+export const dropEdge = (edges: PlanEdge[], from: string, to: string): PlanEdge[] => edges.filter((e) => !(e.from === from && e.to === to));
+
+// removeSplitItem takes a sub-issue out with every edge to or from it.
+export function removeSplitItem(items: PlanItem[], edges: PlanEdge[], id: string): { items: PlanItem[]; edges: PlanEdge[] } {
+  return { items: items.filter((i) => i.id !== id), edges: edges.filter((e) => e.from !== id && e.to !== id) };
+}
+
+// repositoriesLeft are the project's repositories that no sub-issue is in yet.
+export const repositoriesLeft = (items: PlanItem[], repositories: string[]): string[] =>
+  repositories.filter((r) => !items.some((i) => (i.repository ?? "").toLowerCase() === r.toLowerCase()));
+
+// newSplitItem is an empty sub-issue in a repository, with a free temporary name.
+export function newSplitItem(items: PlanItem[], repository: string): PlanItem {
+  let n = items.length + 1;
+  while (items.some((i) => i.id === `p${n}`)) n++;
+  return { id: `p${n}`, type: "task", title: "", body: "", repository, contract: "" };
+}
+
+export const EDGE_MODES: { value: EdgeMode; label: string; hint: string }[] = [
+  { value: "together", label: "merge together", hint: "both are merged as one change set" },
+  { value: "released", label: "after it is released", hint: "waits until the other is merged and released" },
+];

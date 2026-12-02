@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -34,10 +35,15 @@ const maxPlanWrite = 4 * time.Minute
 
 // planJSON is an epic's plan proposal as the inbox and the issue page show it.
 type planJSON struct {
+	// Kind is "split" for the split of a story across repositories (D198),
+	// else "breakdown".
+	Kind string `json:"kind"`
 	// State is proposed, approving or rejected.
 	State   string            `json:"state"`
 	Summary string            `json:"summary,omitempty"`
 	Items   []domain.PlanItem `json:"items"`
+	// Edges order a split's sub-issues, each together or released (D198).
+	Edges []domain.PlanEdge `json:"edges"`
 	// RunID is the planning run, for its transcript.
 	RunID    string `json:"run_id,omitempty"`
 	EditedBy string `json:"edited_by,omitempty"`
@@ -59,13 +65,19 @@ func planOf(p *domain.PlanProposal) *planJSON {
 	if p == nil {
 		return nil
 	}
-	out := &planJSON{State: string(p.State), Summary: p.Summary, Items: p.Items, RunID: p.RunID, EditedBy: p.EditedBy, Feedback: p.Feedback,
+	out := &planJSON{Kind: "breakdown", State: string(p.State), Summary: p.Summary, Items: p.Items, Edges: p.Edges, RunID: p.RunID, EditedBy: p.EditedBy, Feedback: p.Feedback,
 		WriteError: p.WriteError, ApprovedBy: p.ApprovedBy, Written: make([]planWrittenJSON, len(p.Written))}
 	for i, w := range p.Written {
 		out.Written[i] = planWrittenJSON{ID: w.ID, Key: w.Key}
 	}
+	if p.Kind == domain.PlanSplit {
+		out.Kind = "split"
+	}
 	if out.Items == nil {
 		out.Items = []domain.PlanItem{}
+	}
+	if out.Edges == nil {
+		out.Edges = []domain.PlanEdge{}
 	}
 	return out
 }
@@ -80,8 +92,11 @@ type planInboxJSON struct {
 	Labels    []string `json:"labels"`
 	// Flags is whether the project ships changes behind feature flags (D159),
 	// so the editor offers a flag per item.
-	Flags       bool   `json:"flags"`
-	RequestedBy string `json:"requested_by,omitempty"`
+	Flags bool `json:"flags"`
+	// Repositories are the repositories the project links, which a split's
+	// sub-issues are made in (D198).
+	Repositories []string `json:"repositories"`
+	RequestedBy  string   `json:"requested_by,omitempty"`
 	planJSON
 }
 
@@ -104,8 +119,13 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 			}
 			projects[e.ProjectID.String()] = p
 		}
+		linked, err := s.Store.LinkedRepoNames(ctx, e.ProjectID)
+		if err != nil {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
 		out = append(out, planInboxJSON{Key: e.Key, Title: e.Title, Project: p.Name, SourceRef: e.SourceRef, Labels: nonNilStrings(e.Labels),
-			Flags: p.FlagsEnabled, planJSON: *planOf(e.PlanProposal)})
+			Flags: p.FlagsEnabled, Repositories: nonNilStrings(linked), planJSON: *planOf(e.PlanProposal)})
 	}
 	writeJSONStatus(w, http.StatusOK, out)
 }
@@ -150,9 +170,18 @@ func (s *Server) beginPlan(ctx context.Context, epic domain.Issue, repo store.Ac
 			in.Children = append(in.Children, activities.ExistingIssue{Key: c.Key, Type: string(c.Type), Title: c.Title, Status: string(c.Status)})
 		}
 	}
+	if epic.Type == domain.IssueStory {
+		// A story is split across the project's repositories, the primary,
+		// which the planner has checked out, first (D198).
+		linked, err := s.Store.LinkedRepoNames(ctx, epic.ProjectID)
+		if err != nil {
+			return err
+		}
+		in.SplitRepos = append([]string{repo.FullName}, slices.DeleteFunc(linked, func(n string) bool { return strings.EqualFold(n, repo.FullName) })...)
+	}
 	if prev != nil && prev.State == domain.PlanRejected {
 		in.PlanFeedback = prev.Feedback
-		if raw, err := json.Marshal(domain.IssueBreakdown{Summary: prev.Summary, Items: prev.Items}); err == nil {
+		if raw, err := json.Marshal(domain.IssueBreakdown{Summary: prev.Summary, Items: prev.Items, Edges: prev.Edges}); err == nil {
 			in.PlanPrevious = string(raw)
 		}
 	}
@@ -223,6 +252,8 @@ func (s *Server) startPlan(w http.ResponseWriter, r *http.Request) {
 // planEditRequest is the body of PUT /api/issues/{key}/plan.
 type planEditRequest struct {
 	Items []domain.PlanItem `json:"items"`
+	// Edges are a split's dependencies (D198); a breakdown sends none.
+	Edges []domain.PlanEdge `json:"edges"`
 }
 
 // editPlan saves a person's edits of a plan waiting for a decision: titles,
@@ -236,11 +267,24 @@ func (s *Server) editPlan(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := domain.ValidatePlanItems(req.Items); err != nil {
+	if epic.PlanProposal != nil && epic.PlanProposal.Kind == domain.PlanSplit {
+		linked, err := s.Store.LinkedRepoNames(r.Context(), epic.ProjectID)
+		if err != nil {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
+		if err := domain.ValidateSplit(req.Items, req.Edges, linked); err != nil {
+			http.Error(w, strings.TrimPrefix(err.Error(), "issue split: "), http.StatusBadRequest)
+			return
+		}
+	} else if len(req.Edges) > 0 || slices.ContainsFunc(req.Items, func(it domain.PlanItem) bool { return it.Repository != "" || it.Contract != "" }) {
+		http.Error(w, "only the split of a story has repositories, contracts and edges", http.StatusBadRequest)
+		return
+	} else if err := domain.ValidatePlanItems(req.Items); err != nil {
 		http.Error(w, strings.TrimPrefix(err.Error(), "issue breakdown: "), http.StatusBadRequest)
 		return
 	}
-	got, err := s.Store.EditPlan(r.Context(), epic.ID, req.Items, actorName(r))
+	got, err := s.Store.EditPlan(r.Context(), epic.ID, req.Items, req.Edges, actorName(r))
 	if errors.Is(err, store.ErrConflict) {
 		http.Error(w, strings.TrimPrefix(err.Error(), "store: "), http.StatusConflict)
 		return
@@ -364,6 +408,18 @@ func (s *Server) approvePlan(w http.ResponseWriter, r *http.Request, epic domain
 	if !relationsOK(repo.Provider) {
 		http.Error(w, noRelationsMessage, http.StatusUnprocessableEntity)
 		return
+	}
+	if p := epic.PlanProposal; p != nil && p.Kind == domain.PlanSplit {
+		// A repository unlinked since the split was saved must not be written.
+		linked, err := s.Store.LinkedRepoNames(r.Context(), epic.ProjectID)
+		if err != nil {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
+		if err := domain.ValidateSplit(p.Items, p.Edges, linked); err != nil {
+			http.Error(w, "the split no longer holds: "+strings.TrimPrefix(err.Error(), "issue split: "), http.StatusConflict)
+			return
+		}
 	}
 	by := actorName(r)
 	claimed, proposal, err := s.Store.ClaimPlanApproval(r.Context(), epic.ID, by, time.Now())

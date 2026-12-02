@@ -44,9 +44,13 @@ FROM issue_dependencies d JOIN issues i ON i.id = d.issue_id
 WHERE i.project_id = @project_id;
 
 -- name: AddIssueDependency :exec
-INSERT INTO issue_dependencies (issue_id, depends_on_id)
-VALUES (@issue_id, @depends_on_id)
+INSERT INTO issue_dependencies (issue_id, depends_on_id, mode)
+VALUES (@issue_id, @depends_on_id, @mode)
 ON CONFLICT DO NOTHING;
+
+-- How each issue this one waits for is waited for (D198).
+-- name: ListIssueDependencyModes :many
+SELECT depends_on_id, mode FROM issue_dependencies WHERE issue_id = @issue_id;
 
 -- name: RemoveIssueDependency :exec
 DELETE FROM issue_dependencies WHERE issue_id = @issue_id AND depends_on_id = @depends_on_id;

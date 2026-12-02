@@ -63,6 +63,10 @@ type Request struct {
 	// Parent and BlockedBy are issues of the project that have a source issue.
 	Parent    *domain.Issue
 	BlockedBy []domain.Issue
+	// BlockModes says how the issue waits for the blockers that are not plain
+	// ones (D198), by the blocker's ID. The source is told of every blocker the
+	// same way; only the store keeps the mode.
+	BlockModes map[uuid.UUID]domain.DependencyMode
 	// CreatedBy is who the issue is attributed to: the person's name, or the
 	// agent's.
 	CreatedBy string
@@ -121,7 +125,7 @@ func (w *Writer) Write(ctx context.Context, req Request) (Result, error) {
 		NewIssue: store.NewIssue{ProjectID: req.ProjectID, ParentID: parentID, Type: req.Type, Title: cmpOr(created.Title, req.Title),
 			Spec: created.Body, SourceRef: created.Ref, Labels: labels, CreatedBy: req.CreatedBy,
 			FileHints: domain.ExtractFileHints(created.Body)},
-		BlockedBy: blockerIDs, SourceUpdatedAt: created.UpdatedAt, Plan: req.Plan, Origin: req.Origin,
+		BlockedBy: blockerIDs, BlockModes: req.BlockModes, SourceUpdatedAt: created.UpdatedAt, Plan: req.Plan, Origin: req.Origin,
 	}
 	res.Issue, _, err = w.Store.RecordWrittenIssue(ctx, written)
 	if err != nil {

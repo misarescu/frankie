@@ -226,6 +226,16 @@ func TestIssueBreakdownSchemaMatchesParser(t *testing.T) {
 			Summary struct {
 				MaxLength int `json:"maxLength"`
 			} `json:"summary"`
+			// Edges are the split of a story's (D198).
+			Edges struct {
+				MaxItems int `json:"maxItems"`
+				Items    struct {
+					Required   []string `json:"required"`
+					Properties map[string]struct {
+						Enum []string `json:"enum"`
+					} `json:"properties"`
+				} `json:"items"`
+			} `json:"edges"`
 			Items struct {
 				MaxItems int `json:"maxItems"`
 				Items    struct {
@@ -247,8 +257,13 @@ func TestIssueBreakdownSchemaMatchesParser(t *testing.T) {
 	if !slices.Equal(s.Required, []string{"items"}) || !slices.Equal(item.Required, []string{"id", "type", "title", "body"}) {
 		t.Errorf("required = %v and %v", s.Required, item.Required)
 	}
-	if keys := slices.Sorted(maps.Keys(item.Properties)); !slices.Equal(keys, []string{"blocked_by", "body", "flag", "id", "parent", "title", "type"}) {
-		t.Errorf("item properties = %v, the parser knows blocked_by, body, flag, id, parent, title, type", keys)
+	if keys := slices.Sorted(maps.Keys(item.Properties)); !slices.Equal(keys, []string{"blocked_by", "body", "contract", "flag", "id", "parent", "repository", "title", "type"}) {
+		t.Errorf("item properties = %v, the parser knows blocked_by, body, contract, flag, id, parent, repository, title, type", keys)
+	}
+	edge := s.Properties.Edges
+	if edge.MaxItems != domain.MaxSplitEdges || !slices.Equal(edge.Items.Required, []string{"from", "to", "mode"}) ||
+		!slices.Equal(edge.Items.Properties["mode"].Enum, []string{"together", "released"}) {
+		t.Errorf("edges = %+v, the parser takes at most %d, each from, to and a mode of together or released", edge, domain.MaxSplitEdges)
 	}
 	if s.Properties.Items.MaxItems != domain.MaxPlanItems || item.Properties["title"].MaxLength != domain.MaxPlanItemTitle ||
 		item.Properties["body"].MaxLength != domain.MaxPlanItemBody || s.Properties.Summary.MaxLength != domain.MaxPlanSummary {

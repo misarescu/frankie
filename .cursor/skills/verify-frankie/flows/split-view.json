@@ -1,0 +1,51 @@
+{
+  "name": "split-view",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "expect": [
+    {"url": "/api/issues/vfy-31/split", "status": 503},
+    {"url": "/api/issues/start", "status": 409}
+  ],
+  "steps": [
+    {"goto": "/approvals?kind=plan"},
+    {"expectPresent": {"role": "heading", "name": "Approve the split of vfy-30"}},
+    {"expectPresent": {"text": "2 sub-issues, 1 dependency"}, "note": "the card says what the split holds"},
+    {"expectPresent": {"role": "button", "name": "Approve and write 2 sub-issues"}, "enabled": true},
+    {"expectPresent": {"label": "Title of api"}},
+    {"expectPresent": {"label": "Repository", "nth": 0}, "note": "each sub-issue has its repository, chosen from the project's"},
+    {"expectPresent": {"text": "waits for"}, "note": "the order between the sub-issues"},
+    {"screenshot": "inbox-split", "full": true},
+
+    {"select": {"label": "How verify/mobile waits for verify/demo"}, "value": "together"},
+    {"expectPresent": {"role": "button", "name": "Save changes"}, "note": "changing how they depend on each other is an edit"},
+    {"select": {"label": "This one", "exact": true}, "value": "app"},
+    {"expectPresent": {"text": "Nothing can be added for verify/mobile"}, "note": "the pair is ordered already, and the editor offers no circle"},
+    {"click": {"role": "button", "name": "Remove: verify/mobile waits for verify/demo"}},
+    {"expectPresent": {"text": "No dependencies"}},
+    {"select": {"label": "This one", "exact": true}, "value": "api"},
+    {"select": {"label": "waits for", "exact": true}, "value": "app"},
+    {"select": {"label": "How", "exact": true}, "value": "released"},
+    {"click": {"role": "button", "name": "Add", "exact": true}},
+    {"expectPresent": {"text": "verify/demo waits for verify/mobile"}, "note": "the order can be turned round"},
+    {"fill": {"label": "Title of app"}, "value": ""},
+    {"expectPresent": {"text": "Every issue needs a title."}, "note": "an edit that cannot be saved says why"},
+    {"expectPresent": {"role": "button", "name": "Approve and write 2 sub-issues"}, "enabled": false},
+    {"screenshot": "inbox-split-edited", "full": true},
+
+    {"goto": "/issues/vfy-30"},
+    {"expectPresent": {"role": "region", "name": "A split waits for approval"}},
+    {"expectPresent": {"text": "2 sub-issues, 1 dependency."}, "note": "the unsaved edit above is gone; the proposal is as the planner wrote it"},
+    {"expectPresent": {"role": "link", "name": "Open in Approvals"}},
+    {"expectAbsent": {"role": "button", "name": "Split across repositories"}, "note": "a split waits: no second one is started"},
+    {"screenshot": "story-split-waits", "full": true},
+
+    {"goto": "/issues/vfy-31"},
+    {"expectPresent": {"role": "button", "name": "Split across repositories"}},
+    {"click": {"role": "button", "name": "Split across repositories"}},
+    {"expectPresent": {"text": "planning needs Temporal"}, "note": "this instance runs no workflows: the refusal is shown, nothing is written"},
+    {"screenshot": "story-split-refused", "full": true},
+    {"click": {"role": "button", "name": "Start"}},
+    {"expectPresent": {"text": "split it into one sub-issue per repository first"}, "note": "a story naming several repositories is not started"},
+    {"screenshot": "story-start-refused", "full": true}
+  ]
+}

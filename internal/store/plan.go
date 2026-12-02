@@ -45,12 +45,27 @@ func savePlan(ctx context.Context, q *db.Queries, id uuid.UUID, p domain.PlanPro
 	return row, mapErr("set plan proposal", err)
 }
 
-// RecordPlan stores the planner's breakdown on the epic, where it waits in the
-// inbox for a person (D178), and ends the planning run as succeeded. It
-// replaces a proposal that was sent back; one a person has yet to decide on, or
-// that is being written, is kept and the call conflicts. Repeating it for the
-// same run is harmless, so a retried Activity is safe.
-func (s *Store) RecordPlan(ctx context.Context, epicID, runID uuid.UUID, b domain.IssueBreakdown) error {
+// LinkedRepoNames are the full names of the repositories a project links, the
+// ones a split's sub-issues may be made in (D198).
+func (s *Store) LinkedRepoNames(ctx context.Context, projectID uuid.UUID) ([]string, error) {
+	repos, err := s.ListProjectRepos(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(repos))
+	for i, r := range repos {
+		names[i] = r.FullName
+	}
+	return names, nil
+}
+
+// RecordPlan stores the planner's breakdown of an epic, or its split of a story
+// (kind, D198), on the issue, where it waits in the inbox for a person (D178),
+// and ends the planning run as succeeded. It replaces a proposal that was sent
+// back; one a person has yet to decide on, or that is being written, is kept
+// and the call conflicts. Repeating it for the same run is harmless, so a
+// retried Activity is safe.
+func (s *Store) RecordPlan(ctx context.Context, epicID, runID uuid.UUID, kind domain.PlanKind, b domain.IssueBreakdown) error {
 	err := s.inTx(ctx, func(q *db.Queries) error {
 		row, cur, err := lockPlan(ctx, q, epicID)
 		if err != nil {
@@ -62,7 +77,7 @@ func (s *Store) RecordPlan(ctx context.Context, epicID, runID uuid.UUID, b domai
 			}
 			return fmt.Errorf("store: record plan of %s: %w: a plan already waits for a decision", row.Key, ErrConflict)
 		}
-		_, err = savePlan(ctx, q, epicID, domain.PlanProposal{State: domain.PlanProposed, Summary: b.Summary, Items: b.Items, RunID: runID.String()})
+		_, err = savePlan(ctx, q, epicID, domain.PlanProposal{Kind: kind, State: domain.PlanProposed, Summary: b.Summary, Items: b.Items, Edges: b.Edges, RunID: runID.String()})
 		return err
 	})
 	if err != nil {
@@ -84,14 +99,12 @@ func (s *Store) FailPlan(ctx context.Context, runID uuid.UUID) error {
 var ErrPlanWritten = fmt.Errorf("%w: some of the plan's issues are already written", ErrConflict)
 
 // EditPlan replaces the items of a proposal that waits for a decision, as a
-// person changed them in the inbox (D178). Issues already written from the
-// proposal cannot change or go. It returns the proposal as saved.
-func (s *Store) EditPlan(ctx context.Context, epicID uuid.UUID, items []domain.PlanItem, by string) (domain.PlanProposal, error) {
+// person changed them in the inbox (D178), and the edges of a split (D198).
+// Issues already written from the proposal cannot change or go. It returns the
+// proposal as saved.
+func (s *Store) EditPlan(ctx context.Context, epicID uuid.UUID, items []domain.PlanItem, edges []domain.PlanEdge, by string) (domain.PlanProposal, error) {
 	if strings.TrimSpace(by) == "" {
 		return domain.PlanProposal{}, errors.New("store: edit plan: empty editor")
-	}
-	if err := domain.ValidatePlanItems(items); err != nil {
-		return domain.PlanProposal{}, err
 	}
 	var out domain.PlanProposal
 	err := s.inTx(ctx, func(q *db.Queries) error {
@@ -102,6 +115,12 @@ func (s *Store) EditPlan(ctx context.Context, epicID uuid.UUID, items []domain.P
 		if cur == nil || cur.State != domain.PlanProposed {
 			return fmt.Errorf("store: edit plan of %s: %w: no plan waits for a decision", row.Key, ErrConflict)
 		}
+		if err := validateEdit(ctx, q, row, cur.Kind, items, edges); err != nil {
+			return err
+		}
+		if !slices.Equal(writtenEdges(cur.Edges, cur.Written), writtenEdges(edges, cur.Written)) {
+			return fmt.Errorf("store: edit plan of %s: %w: an edge into a sub-issue already written changed", row.Key, ErrPlanWritten)
+		}
 		for _, w := range cur.Written {
 			was, _ := planItem(cur.Items, w.ID)
 			now, ok := planItem(items, w.ID)
@@ -110,7 +129,7 @@ func (s *Store) EditPlan(ctx context.Context, epicID uuid.UUID, items []domain.P
 			}
 		}
 		next := *cur
-		next.Items, next.EditedBy = items, by
+		next.Items, next.Edges, next.EditedBy = items, edges, by
 		if _, err = savePlan(ctx, q, epicID, next); err != nil {
 			return err
 		}
@@ -118,6 +137,45 @@ func (s *Store) EditPlan(ctx context.Context, epicID uuid.UUID, items []domain.P
 		return nil
 	})
 	return out, err
+}
+
+// validateEdit checks the items and edges a person saved against the kind of
+// the proposal: a breakdown has no edges, and a split's sub-issues are in
+// repositories the project links now (D198).
+func validateEdit(ctx context.Context, q *db.Queries, row db.Issue, kind domain.PlanKind, items []domain.PlanItem, edges []domain.PlanEdge) error {
+	if kind != domain.PlanSplit {
+		if len(edges) > 0 {
+			return errors.New("issue breakdown: only the split of a story has edges")
+		}
+		if slices.ContainsFunc(items, func(it domain.PlanItem) bool { return it.Repository != "" || it.Contract != "" }) {
+			return errors.New("issue breakdown: only the split of a story has repositories and contracts")
+		}
+		return domain.ValidatePlanItems(items)
+	}
+	repos, err := listProjectRepos(ctx, q, row.ProjectID)
+	if err != nil {
+		return err
+	}
+	linked := make([]string, len(repos))
+	for i, r := range repos {
+		linked[i] = r.FullName
+	}
+	return domain.ValidateSplit(items, edges, linked)
+}
+
+// writtenEdges are the edges into sub-issues already written, whose
+// dependencies the source has, in a fixed order.
+func writtenEdges(edges []domain.PlanEdge, written []domain.PlanWritten) []domain.PlanEdge {
+	var out []domain.PlanEdge
+	for _, e := range edges {
+		if slices.ContainsFunc(written, func(w domain.PlanWritten) bool { return w.ID == e.To }) {
+			out = append(out, e)
+		}
+	}
+	slices.SortFunc(out, func(a, b domain.PlanEdge) int {
+		return strings.Compare(a.From+"|"+a.To+"|"+string(a.Mode), b.From+"|"+b.To+"|"+string(b.Mode))
+	})
+	return out
 }
 
 func planItem(items []domain.PlanItem, id string) (domain.PlanItem, bool) {
@@ -131,6 +189,7 @@ func planItem(items []domain.PlanItem, id string) (domain.PlanItem, bool) {
 // normalizeItem makes equal items compare equal whether a list is nil or empty.
 func normalizeItem(it domain.PlanItem) domain.PlanItem {
 	it.Title = strings.TrimSpace(it.Title)
+	it.Repository = strings.TrimSpace(it.Repository)
 	if len(it.BlockedBy) == 0 {
 		it.BlockedBy = nil
 	}

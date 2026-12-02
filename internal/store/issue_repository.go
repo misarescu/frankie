@@ -85,6 +85,74 @@ func checkReposForStart(ctx context.Context, q *db.Queries, is db.Issue) error {
 	return nil
 }
 
+// SplitNeededError refuses to start stories whose text names several of the
+// project's repositories and chooses none with a `Repo:` line (D198): their
+// work spans repositories, so a person splits them into one sub-issue per
+// repository first. It wraps ErrConflict. Stories are the offending issues, as
+// stored, so a caller can start the planner on those that have no proposal yet.
+type SplitNeededError struct {
+	Start   string // the key the start was asked on
+	Stories []domain.Issue
+	Names   map[string][]string // each story's key to the repositories its text names
+}
+
+func (e *SplitNeededError) Error() string {
+	parts := make([]string, len(e.Stories))
+	for i, st := range e.Stories {
+		parts[i] = fmt.Sprintf("%s names %s", st.Key, strings.Join(e.Names[st.Key], " and "))
+	}
+	return fmt.Sprintf("store: start %s: %v: %s, so its work spans repositories: split it into one sub-issue per repository first (Split across repositories on its page)",
+		e.Start, ErrConflict, strings.Join(parts, "; "))
+}
+
+func (e *SplitNeededError) Unwrap() error { return ErrConflict }
+
+// checkSplitForStart refuses to start an issue, or an issue under it, that is a
+// story with no sub-issues whose text names several linked repositories and no
+// `Repo:` line (D198). A story already split has children and is not asked
+// again; one whose split waits in the inbox is refused until it is decided.
+func checkSplitForStart(ctx context.Context, q *db.Queries, is db.Issue) error {
+	sub, err := q.ListIssueSubtree(ctx, is.ID)
+	if err != nil {
+		return mapErr("list issue subtree", err)
+	}
+	hasChildren := make(map[uuid.UUID]bool, len(sub))
+	for _, r := range sub {
+		if r.ParentID != nil {
+			hasChildren[*r.ParentID] = true
+		}
+	}
+	var linked []string
+	out := &SplitNeededError{Start: is.Key, Names: map[string][]string{}}
+	for _, r := range sub {
+		switch domain.IssueStatus(r.Status) {
+		case domain.IssueDraft, domain.IssueReady, domain.IssueFailed:
+		default:
+			continue
+		}
+		if domain.IssueType(r.Type) != domain.IssueStory || hasChildren[r.ID] || domain.ExtractRepo(r.Spec) != "" {
+			continue
+		}
+		if linked == nil {
+			repos, err := listProjectRepos(ctx, q, r.ProjectID)
+			if err != nil {
+				return err
+			}
+			for _, pr := range repos {
+				linked = append(linked, pr.FullName)
+			}
+		}
+		if names := domain.NamedRepos(r.Spec, linked); len(names) >= 2 {
+			out.Stories = append(out.Stories, issueFromRow(r))
+			out.Names[r.Key] = names
+		}
+	}
+	if len(out.Stories) > 0 {
+		return out
+	}
+	return nil
+}
+
 // checkRepositoryFree refuses to take a repository from issues that name it
 // (D189): with projectID, those of that project that have not ended (unlinking
 // it), else any (deleting it).

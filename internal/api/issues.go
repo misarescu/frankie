@@ -126,6 +126,9 @@ type issueRefJSON struct {
 	Type   string `json:"type"`
 	Title  string `json:"title"`
 	Status string `json:"status"`
+	// Mode is how the issue waits for this one when it is not a plain blocker
+	// (D198): "together" or "released". Only on an issue's depends_on.
+	Mode string `json:"mode,omitempty"`
 }
 
 type issueRunJSON struct {
@@ -322,7 +325,6 @@ func (s *Server) issueDetail(ctx context.Context, is domain.Issue) (issueDetailJ
 		into *[]issueRefJSON
 	}{
 		{func() ([]domain.Issue, error) { return s.Store.ListIssueChildren(ctx, is.ID) }, &out.Children},
-		{func() ([]domain.Issue, error) { return s.Store.ListIssueDependencies(ctx, is.ID) }, &out.DependsOn},
 		{func() ([]domain.Issue, error) { return s.Store.ListIssueDependents(ctx, is.ID) }, &out.Dependents},
 	} {
 		issues, err := rel.list()
@@ -332,6 +334,21 @@ func (s *Server) issueDetail(ctx context.Context, is domain.Issue) (issueDetailJ
 		*rel.into = make([]issueRefJSON, len(issues))
 		for i, x := range issues {
 			(*rel.into)[i] = issueRef(x)
+		}
+	}
+	deps, err := s.Store.ListIssueDependencies(ctx, is.ID)
+	if err != nil {
+		return out, err
+	}
+	modes, err := s.Store.ListIssueDependencyModes(ctx, is.ID)
+	if err != nil {
+		return out, err
+	}
+	out.DependsOn = make([]issueRefJSON, len(deps))
+	for i, d := range deps {
+		out.DependsOn[i] = issueRef(d)
+		if m := modes[d.ID]; m != domain.DependencyBlocks {
+			out.DependsOn[i].Mode = string(m)
 		}
 	}
 	runs, err := s.Store.ListIssueRuns(ctx, is.ID)

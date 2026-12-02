@@ -234,6 +234,63 @@ func TestApproveSpecFollowsTheProposalsRepository(t *testing.T) {
 	}
 }
 
+// D198: a story with no sub-issues whose text names several linked
+// repositories and chooses none is not started: it is split first.
+func TestStartOfAStoryAcrossRepositoriesNeedsASplit(t *testing.T) {
+	s := newTestStore(t)
+	f := newTwoRepoProject(t, s)
+	ctx := t.Context()
+	if _, err := s.LinkRepositoryToProject(ctx, f.project.ID, f.mobile, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	story := func(spec string, parent *uuid.UUID) domain.Issue {
+		t.Helper()
+		is, err := s.CreateIssue(ctx, NewIssue{ProjectID: f.project.ID, Type: domain.IssueStory, Title: "s", Spec: spec, CreatedBy: "t", ParentID: parent})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is
+	}
+	across := story("Add a field in acme/app and show it in acme/mobile.", nil)
+
+	_, err := s.RequestIssueStart(ctx, []uuid.UUID{across.ID}, "ana")
+	var need *SplitNeededError
+	if !errors.As(err, &need) || !errors.Is(err, ErrConflict) || len(need.Stories) != 1 || need.Stories[0].ID != across.ID ||
+		strings.Join(need.Names[across.Key], ",") != "acme/app,acme/mobile" || !strings.Contains(err.Error(), "split it into one sub-issue per repository") {
+		t.Fatalf("start = %v, want a SplitNeededError for %s", err, across.Key)
+	}
+	if cur, _ := s.GetIssue(ctx, across.ID); cur.StartRequestedAt != nil {
+		t.Error("a refused start was recorded")
+	}
+
+	// Choosing one repository, or naming only one, or having been split, starts it.
+	for name, spec := range map[string]string{
+		"a Repo line":      "Repo: acme/app\n\nalso acme/mobile",
+		"one repository":   "Only acme/app.",
+		"no repository":    "Make it faster.",
+		"an unlinked name": "acme/app and acme/web",
+	} {
+		if _, err := s.RequestIssueStart(ctx, []uuid.UUID{story(spec, nil).ID}, "ana"); err != nil {
+			t.Errorf("%s: start = %v", name, err)
+		}
+	}
+	// An epic over the story is refused through it, and a story with sub-issues is not.
+	epic, err := s.CreateIssue(ctx, NewIssue{ProjectID: f.project.ID, Type: domain.IssueEpic, Title: "e", CreatedBy: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	under := story("acme/app and acme/mobile", &epic.ID)
+	if _, err := s.RequestIssueStart(ctx, []uuid.UUID{epic.ID}, "ana"); !errors.As(err, &need) || need.Stories[0].ID != under.ID {
+		t.Errorf("start of the epic = %v, want a SplitNeededError for %s", err, under.Key)
+	}
+	if _, err := s.CreateIssue(ctx, NewIssue{ProjectID: f.project.ID, Type: domain.IssueTask, Title: "t", CreatedBy: "t", ParentID: &under.ID, Spec: "Repo: acme/app"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RequestIssueStart(ctx, []uuid.UUID{epic.ID}, "ana"); err != nil {
+		t.Errorf("start of a story that was split = %v", err)
+	}
+}
+
 func quote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)

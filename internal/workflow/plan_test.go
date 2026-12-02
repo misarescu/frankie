@@ -126,10 +126,16 @@ func TestPlanFailures(t *testing.T) {
 	})
 }
 
+// The breakdown of an epic (D178) and the split of a story (D198) replay on the
+// same workflow: a split only changes the planner's input, not the workflow.
 func TestPlanReplaysRecordedHistories(t *testing.T) {
-	r := worker.NewWorkflowReplayer()
-	r.RegisterWorkflow(Plan)
-	if err := r.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/plan_proposal_recorded.json"); err != nil {
-		t.Fatal(err)
+	for _, file := range []string{"plan_proposal_recorded.json", "plan_split_recorded.json"} {
+		t.Run(file, func(t *testing.T) {
+			r := worker.NewWorkflowReplayer()
+			r.RegisterWorkflow(Plan)
+			if err := r.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/"+file); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

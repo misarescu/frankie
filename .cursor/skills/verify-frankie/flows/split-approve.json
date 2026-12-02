@@ -1,0 +1,31 @@
+{
+  "name": "split-approve",
+  "viewports": ["desktop"],
+  "themes": ["light"],
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "steps": [
+    {"goto": "/approvals?kind=plan"},
+    {"expectPresent": {"role": "heading", "name": "Approve the split of vfy-30"}},
+    {"fill": {"label": "Title of app"}, "value": "Copy the share link on the todo screen"},
+    {"select": {"label": "How verify/mobile waits for verify/demo"}, "value": "together"},
+    {"expectPresent": {"role": "button", "name": "Approve and write 2 sub-issues"}},
+    {"screenshot": "before-approve", "full": true},
+    {"click": {"role": "button", "name": "Approve and write 2 sub-issues"}},
+    {"expectAbsent": {"role": "heading", "name": "Approve the split of vfy-30"}, "note": "the split leaves the inbox once its sub-issues are written"},
+    {"request": {"method": "GET", "url": "${FAKE_GH}/_control/state", "status": 200,
+                 "bodyIncludes": ["\"title\":\"Return the share link from the todo endpoint\"", "\"title\":\"Copy the share link on the todo screen\"",
+                                  "Repo: verify/demo", "Repo: verify/mobile", "## Contract with the other parts", "\"parent\":153"]},
+     "note": "the fake GitHub got both sub-issues under the story, each naming its repository, with its contract (the fake's numbers go on from the other flows, so no flow resets them: the store keys issues by their source)"},
+
+    {"goto": "/issues/vfy-30?tab=issues"},
+    {"expectPresent": {"role": "row"}, "hasText": "Return the share link from the todo endpoint"},
+    {"expectPresent": {"role": "row"}, "hasText": "Copy the share link on the todo screen"},
+    {"expectAbsent": {"role": "region", "name": "A split waits for approval"}},
+    {"screenshot": "story-children", "full": true},
+    {"click": {"role": "link", "name": "Copy the share link on the todo screen"}},
+    {"expectPresent": {"text": "verify/mobile"}, "note": "the sub-issue names the repository its change is made in"},
+    {"expectPresent": {"text": "merges together"}, "note": "and how it waits for the other, as the person set it"},
+    {"screenshot": "sub-issue", "full": true}
+  ]
+}

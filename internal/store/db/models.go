@@ -197,6 +197,7 @@ type IssueDependency struct {
 	IssueID     uuid.UUID
 	DependsOnID uuid.UUID
 	CreatedAt   time.Time
+	Mode        string
 }
 
 type IssueSpecEdit struct {

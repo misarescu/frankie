@@ -53,6 +53,7 @@ type Saved struct {
 	CommitSHA        string   `json:"commit_sha"`
 	ChangeRequest    int      `json:"change_request"`
 	ChangeRequestURL string   `json:"change_request_url"`
+	Repository       string   `json:"repository"`
 	Changes          []Change `json:"changes"`
 }
 
@@ -103,9 +104,16 @@ func (e *Editor) Save(ctx context.Context, t Target, by string, req SaveRequest)
 		}
 	}
 	title := titleOf(res.Changes)
+	// A change to a member repository names it with a `Repo:` line, so the
+	// issue's run works in that repository: its checks, its approval and its
+	// merge queue (D189). A change to the primary names none.
+	spec := specOf(t, res.Changes, by, req.Message)
+	if t.Member {
+		spec = domain.WithRepoLine(spec, t.Repo)
+	}
 	issue, err := e.Issues.CreateIssue(ctx, store.NewIssue{
 		ProjectID: t.ProjectID, Type: domain.IssueTask, Title: title, Status: domain.IssueReady,
-		Spec: specOf(res.Changes, by, req.Message), AcceptanceCriteria: acceptance,
+		Spec: spec, AcceptanceCriteria: acceptance,
 		Labels: []string{domain.LabelConfigChange, domain.LabelNoFlag}, CreatedBy: by, FileHints: paths(res.Changes),
 	})
 	if err != nil {
@@ -129,10 +137,11 @@ func (e *Editor) Save(ctx context.Context, t Target, by string, req SaveRequest)
 		abandon("opening the change request failed: " + err.Error())
 		return Saved{}, fmt.Errorf("configedit: open change request: %w", err)
 	}
+	saved := Saved{IssueKey: issue.Key, Branch: branch, CommitSHA: commit, ChangeRequest: pr.Number, ChangeRequestURL: pr.URL, Repository: t.Repo, Changes: res.Changes}
 	if _, err := e.Issues.RequestIssueStart(ctx, []uuid.UUID{issue.ID}, by); err != nil {
 		return Saved{}, fmt.Errorf("configedit: start %s (its change request %s is open): %w", issue.Key, pr.URL, err)
 	}
-	return Saved{IssueKey: issue.Key, Branch: branch, CommitSHA: commit, ChangeRequest: pr.Number, ChangeRequestURL: pr.URL, Changes: res.Changes}, nil
+	return saved, nil
 }
 
 var acceptance = []string{
@@ -194,9 +203,9 @@ func listChanges(changes []Change) string {
 	return b.String()
 }
 
-func specOf(changes []Change, by, message string) string {
+func specOf(t Target, changes []Change, by, message string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s changed the project's workflows and roles in Frankie's editor. The control plane wrote the files below to this issue's branch; no agent works on it.\n\n%s", by, listChanges(changes))
+	fmt.Fprintf(&b, "%s changed the workflows and roles of %s in Frankie's editor. The control plane wrote the files below to this issue's branch; no agent works on it.\n\n%s", by, t.Repo, listChanges(changes))
 	if m := strings.TrimSpace(message); m != "" {
 		fmt.Fprintf(&b, "\nNote from %s:\n\n%s\n", by, m)
 	}

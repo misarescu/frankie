@@ -24,7 +24,9 @@ export const issueSearch = (s: Raw): IssueSearch => ({ tab: oneOf(s.tab, ["overv
 // The workflow or role the editor shows (M14, D169); a role wins when both are
 // named. The visual view is the default; `view=code` is the code view, with the
 // `.factory/` file it has open, and `step` is the step selected in the flow (D171).
-export type WorkflowsSearch = { workflow?: string; role?: string; view?: "code"; step?: string; file?: string };
+// `repo` is the project's repository whose `.factory/` it edits (M15.1); none is the primary.
+export type WorkflowsSearch = { workflow?: string; role?: string; view?: "code"; step?: string; file?: string; repo?: string };
+const repoName = (v: unknown): string | undefined => (typeof v === "string" && v.length <= 200 && /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)+$/.test(v) && !v.split("/").some((p) => p === "." || p === "..") ? v : undefined);
 const name = (v: unknown): string | undefined => (typeof v === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(v) ? v : undefined);
 const factoryFile = (v: unknown): string | undefined =>
   typeof v === "string" && v.length <= 200 && /^\.factory\/(workflows|roles)\/[A-Za-z0-9._/-]+$/.test(v) && !v.includes("..") ? v : undefined;
@@ -36,6 +38,7 @@ export const workflowsSearch = (s: Raw): WorkflowsSearch => {
     view: code ? "code" : undefined,
     step: code ? undefined : name(s.step),
     file: code ? factoryFile(s.file) : undefined,
+    repo: repoName(s.repo),
   };
 };
 

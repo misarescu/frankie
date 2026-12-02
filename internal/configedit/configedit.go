@@ -71,6 +71,9 @@ type Target struct {
 	ProjectID  uuid.UUID
 	Repo       string
 	BaseBranch string
+	// Member is set when Repo is a repository of the project other than its
+	// primary: a change to it opens its change request there (D189).
+	Member bool
 }
 
 // File is one file of a proposed change: its new content, or its removal.

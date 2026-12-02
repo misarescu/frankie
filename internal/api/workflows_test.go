@@ -26,9 +26,14 @@ type editorRepo struct {
 	commits []domain.FileChange
 	branch  string
 	prs     []string
+	// repos are the repositories the editor read from or wrote to.
+	read, wrote []string
 }
 
-func (r *editorRepo) ResolveRef(context.Context, string, string) (string, error) {
+func (r *editorRepo) ResolveRef(_ context.Context, repo, _ string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.read = append(r.read, repo)
 	return editorBaseSHA, nil
 }
 
@@ -49,16 +54,18 @@ func (r *editorRepo) ListFiles(context.Context, string, string) ([]string, bool,
 	return paths, true, nil
 }
 
-func (r *editorRepo) CommitFiles(_ context.Context, _, branch, _ string, files []domain.FileChange, _ string) (string, error) {
+func (r *editorRepo) CommitFiles(_ context.Context, repo, branch, _ string, files []domain.FileChange, _ string) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.wrote = append(r.wrote, "commit "+repo)
 	r.branch, r.commits = branch, files
 	return "2222222222222222222222222222222222222222", nil
 }
 
-func (r *editorRepo) OpenPullRequest(_ context.Context, _, head, _, title, _ string) (domain.OpenedChangeRequest, error) {
+func (r *editorRepo) OpenPullRequest(_ context.Context, repo, head, _, title, _ string) (domain.OpenedChangeRequest, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.wrote = append(r.wrote, "pr "+repo)
 	r.prs = append(r.prs, head+" "+title)
 	return domain.OpenedChangeRequest{Number: 12, URL: "https://github.com/acme/widgets/pull/12"}, nil
 }
@@ -303,4 +310,77 @@ func mustProject(t *testing.T, st *store.Store, prefix string) domain.Project {
 	}
 	t.Fatalf("no project %s", prefix)
 	return domain.Project{}
+}
+
+// M15.1, D189: the editor reads and changes the repository named by
+// `?repository=`, which must be linked to the project; with none it is the
+// primary. A change to a member opens its change request in the member, and
+// its issue names the member (`Repo:`) and starts, so its run gates there.
+func TestWorkflowsRepositoryParameter(t *testing.T) {
+	st, url, repo, project := editorServer(t)
+	_, member := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	repos, err := st.ListProjectRepos(t.Context(), project.ID)
+	if err != nil || len(repos) != 1 {
+		t.Fatalf("repos = %+v, %v", repos, err)
+	}
+	mobile := freeRepo(t, st, repos[0].ConnectionID, "acme/widgets-mobile", "wdm")
+	if _, err := st.LinkRepositoryToProject(t.Context(), project.ID, mobile, "setup"); err != nil {
+		t.Fatal(err)
+	}
+	registerRepo(t, st, repos[0].ConnectionID, "acme/stranger", "str")
+
+	get := func(query string) (int, workflowsJSON) {
+		code, body := flagsDo(t, http.MethodGet, url+"/api/projects/wdg/workflows"+query, member, "")
+		var got workflowsJSON
+		if code == http.StatusOK {
+			if err := json.Unmarshal(body, &got); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return code, got
+	}
+	if code, got := get(""); code != http.StatusOK || got.Repository != "acme/widgets" || !got.Primary {
+		t.Errorf("default = %d %q primary %v, want the primary", code, got.Repository, got.Primary)
+	}
+	if code, got := get("?repository=acme/widgets-mobile"); code != http.StatusOK || got.Repository != "acme/widgets-mobile" || got.Primary {
+		t.Errorf("member = %d %q primary %v", code, got.Repository, got.Primary)
+	}
+	if !slices.Contains(repo.read, "acme/widgets-mobile") {
+		t.Errorf("read %v, want the member's repository read", repo.read)
+	}
+	for _, q := range []string{"?repository=acme/stranger", "?repository=acme/nope"} {
+		if code, _ := get(q); code != http.StatusBadRequest {
+			t.Errorf("GET %s = %d, want 400", q, code)
+		}
+	}
+	endpoint := url + "/api/projects/wdg/workflows/save"
+	if code, _ := flagsDo(t, http.MethodPost, endpoint+"?repository=acme/stranger", member, changeBody(t, roleFile("anthropic/claude-sonnet-5-5"))); code != http.StatusBadRequest {
+		t.Errorf("save to an unlinked repository = %d, want 400", code)
+	}
+	if code, _ := flagsDo(t, http.MethodPost, url+"/api/projects/wdg/workflows/validate?repository=acme/stranger", member, changeBody(t, roleFile("anthropic/claude-sonnet-5-5"))); code != http.StatusBadRequest {
+		t.Errorf("validate against an unlinked repository = %d, want 400", code)
+	}
+	if len(repo.wrote) != 0 {
+		t.Fatalf("a refused save wrote %v", repo.wrote)
+	}
+
+	code, body := flagsDo(t, http.MethodPost, endpoint+"?repository=acme/widgets-mobile", member, changeBody(t, roleFile("anthropic/claude-sonnet-5-5")))
+	if code != http.StatusCreated {
+		t.Fatalf("member save = %d %s", code, body)
+	}
+	var saved configedit.Saved
+	if err := json.Unmarshal(body, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Repository != "acme/widgets-mobile" || !slices.Equal(repo.wrote, []string{"commit acme/widgets-mobile", "pr acme/widgets-mobile"}) {
+		t.Errorf("saved %+v, wrote %v; want the change request in acme/widgets-mobile", saved, repo.wrote)
+	}
+	is, err := st.GetIssueByKey(t.Context(), saved.IssueKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if is.Status != domain.IssueReady || is.StartRequestedAt == nil || domain.ExtractRepo(is.Spec) != "acme/widgets-mobile" ||
+		is.RepositoryID == nil || *is.RepositoryID != mobile {
+		t.Errorf("issue = %s start %v repository %v spec %q; want a started issue that names the member", is.Status, is.StartRequestedAt, is.RepositoryID, is.Spec)
+	}
 }

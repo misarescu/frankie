@@ -33,7 +33,7 @@
 // and the person who plays "the merge queue merged it":
 //
 //   POST /_control/merge/{branch...}           main becomes that branch's commit
-//   GET  /_control/repo                        main, its files, the branches and the pulls
+//   GET  /_control/repo                        main, its files, the branches and the pulls (every git call here takes ?repo=verify/other)
 //   POST /_control/merge-latest                the newest branch is merged, whatever its name
 //   POST /_control/reset                       back to the seed commit, no branches, no pulls (flows)
 //
@@ -97,15 +97,29 @@ const seedFiles = {
   ".factory/roles/prompts/docs-writer.md": "You write documentation: short, exact, in the repository's own words.\n",
 };
 const sha = (n) => String(n).padStart(40, "0");
-let commitCount = 1;
-const commits = new Map([[sha(1), { files: { ...seedFiles }, message: "seed" }]]);
-let main = sha(1);
-const branches = new Map();
-const pulls = [];
-const trees = new Map();
+// Each repository has its own commits, branches and pull requests (M15.1: the
+// editor works in any repository of a project). verify/other is the primary of
+// project oth, which the editor's flow links to vfy as a member.
+function makeGit(files) {
+  return { seed: files, count: 1, commits: new Map([[sha(1), { files: { ...files }, message: "seed" }]]), main: sha(1), branches: new Map(), pulls: [], trees: new Map() };
+}
+const gits = new Map([
+  [repo, makeGit(seedFiles)],
+  ["verify/other", makeGit({
+    ".factory/roles/mobile-writer.yaml": [
+      "name: mobile-writer",
+      "version: 1",
+      "system_prompt_file: prompts/mobile-writer.md",
+      "allowed_tools: [read, grep, glob, edit, write]",
+      "default_model: anthropic/claude-sonnet-4-5",
+      "",
+    ].join("\n"),
+    ".factory/roles/prompts/mobile-writer.md": "You write the mobile app's release notes.\n",
+  })],
+]);
 
-function headOf(ref) {
-  return ref === "main" ? main : branches.get(ref) ?? (commits.has(ref) ? ref : null);
+function headOf(g, ref) {
+  return ref === "main" ? g.main : g.branches.get(ref) ?? (g.commits.has(ref) ? ref : null);
 }
 
 let last = Date.parse(t0);
@@ -164,97 +178,98 @@ http
         else (i.blockedBy ??= []).push(other.number);
         return json(res, 201, wire(i));
       }
-      const git = /^\/repos\/verify\/demo\/(.*)$/.exec(url.pathname);
+      const git = /^\/repos\/(verify\/(?:demo|other))\/(.*)$/.exec(url.pathname);
       if (git && !issue) {
-        const [, rest] = git;
+        const [, name, rest] = git;
+        const g = gits.get(name);
         let m;
         if (req.method === "GET" && (m = /^commits\/(.+)$/.exec(rest))) {
-          const head = headOf(decodeURIComponent(m[1]));
+          const head = headOf(g, decodeURIComponent(m[1]));
           if (!head) return json(res, 404, { message: "Not Found" });
           res.writeHead(200, { "Content-Type": "text/plain" });
           return res.end(head);
         }
         if (req.method === "GET" && (m = /^git\/trees\/([0-9a-f]+)$/.exec(rest))) {
-          const c = commits.get(m[1]);
+          const c = g.commits.get(m[1]);
           if (!c) return json(res, 404, { message: "Not Found" });
           return json(res, 200, { tree: Object.keys(c.files).sort().map((path) => ({ path, type: "blob" })), truncated: false });
         }
         if (req.method === "GET" && (m = /^contents\/(.+)$/.exec(rest))) {
-          const c = commits.get(headOf(url.searchParams.get("ref") ?? "main") ?? "");
+          const c = g.commits.get(headOf(g, url.searchParams.get("ref") ?? "main") ?? "");
           const text = c?.files[decodeURIComponent(m[1])];
           if (text === undefined) return json(res, 404, { message: "Not Found" });
           res.writeHead(200, { "Content-Type": "text/plain" });
           return res.end(text);
         }
         if (req.method === "GET" && (m = /^git\/commits\/([0-9a-f]+)$/.exec(rest))) {
-          if (!commits.has(m[1])) return json(res, 404, { message: "Not Found" });
+          if (!g.commits.has(m[1])) return json(res, 404, { message: "Not Found" });
           return json(res, 200, { sha: m[1], tree: { sha: m[1] } });
         }
         if (req.method === "POST" && rest === "git/trees") {
           const body = await readJSON(req);
-          const base = commits.get(body.base_tree);
+          const base = g.commits.get(body.base_tree);
           if (!base) return json(res, 422, { message: "bad base_tree" });
           const files = { ...base.files };
           for (const e of body.tree) {
             if (e.sha === null) delete files[e.path];
             else files[e.path] = e.content;
           }
-          const id = `tree-${trees.size + 1}`;
-          trees.set(id, files);
+          const id = `tree-${g.trees.size + 1}`;
+          g.trees.set(id, files);
           return json(res, 201, { sha: id });
         }
         if (req.method === "POST" && rest === "git/commits") {
           const body = await readJSON(req);
-          const files = trees.get(body.tree);
-          if (!files || !commits.has(body.parents?.[0])) return json(res, 422, { message: "bad tree or parent" });
-          const id = sha(++commitCount);
-          commits.set(id, { files, message: body.message, parent: body.parents[0] });
+          const files = g.trees.get(body.tree);
+          if (!files || !g.commits.has(body.parents?.[0])) return json(res, 422, { message: "bad tree or parent" });
+          const id = sha(++g.count);
+          g.commits.set(id, { files, message: body.message, parent: body.parents[0] });
           return json(res, 201, { sha: id });
         }
         if (req.method === "POST" && rest === "git/refs") {
           const body = await readJSON(req);
           const name = String(body.ref).replace(/^refs\/heads\//, "");
-          if (branches.has(name)) return json(res, 422, { message: "Reference already exists" });
-          branches.set(name, body.sha);
+          if (g.branches.has(name)) return json(res, 422, { message: "Reference already exists" });
+          g.branches.set(name, body.sha);
           return json(res, 201, { ref: body.ref, object: { sha: body.sha } });
         }
         if (req.method === "GET" && (m = /^git\/ref\/heads\/(.+)$/.exec(rest))) {
-          const head = branches.get(decodeURIComponent(m[1]));
+          const head = g.branches.get(decodeURIComponent(m[1]));
           return head ? json(res, 200, { object: { sha: head } }) : json(res, 404, { message: "Not Found" });
         }
         if (req.method === "POST" && rest === "pulls") {
           const body = await readJSON(req);
-          const head = branches.get(body.head);
+          const head = g.branches.get(body.head);
           if (!head) return json(res, 422, { message: "head is not a branch" });
-          const number = pulls.length + 1;
-          pulls.push({ number, title: body.title, body: body.body, head: body.head, base: body.base, sha: head });
-          return json(res, 201, { number, html_url: `https://github.com/${repo}/pull/${number}`, head: { sha: head } });
+          const number = g.pulls.length + 1;
+          g.pulls.push({ number, title: body.title, body: body.body, head: body.head, base: body.base, sha: head });
+          return json(res, 201, { number, html_url: `https://github.com/${name}/pull/${number}`, head: { sha: head } });
         }
       }
+      // The control endpoints act on verify/demo, or on the repository named by ?repo=.
+      const cg = gits.get(url.searchParams.get("repo") ?? repo);
       let merge;
       if (req.method === "POST" && (merge = /^\/_control\/merge\/(.+)$/.exec(url.pathname))) {
-        const head = branches.get(decodeURIComponent(merge[1]));
+        const head = cg.branches.get(decodeURIComponent(merge[1]));
         if (!head) return json(res, 404, { message: "no such branch" });
-        main = head;
-        return json(res, 200, { main });
+        cg.main = head;
+        return json(res, 200, { main: cg.main });
       }
       if (req.method === "POST" && url.pathname === "/_control/merge-latest") {
-        const last = [...branches.entries()].pop();
+        const last = [...cg.branches.entries()].pop();
         if (!last) return json(res, 404, { message: "no branch yet" });
-        main = last[1];
-        return json(res, 200, { main, branch: last[0] });
+        cg.main = last[1];
+        return json(res, 200, { main: cg.main, branch: last[0] });
       }
       if (req.method === "POST" && url.pathname === "/_control/reset") {
-        main = sha(1);
-        branches.clear();
-        pulls.length = 0;
+        for (const [name, g] of gits) gits.set(name, makeGit(g.seed));
         for (const n of [...issues.keys()]) if (!SEEDED.has(n)) issues.delete(n);
         nextIssue = 104;
-        return json(res, 200, { main });
+        return json(res, 200, { main: gits.get(repo).main });
       }
       if (url.pathname === "/_control/repo") {
-        return json(res, 200, { main, files: commits.get(main).files, branches: Object.fromEntries(branches), pulls,
-          commits: [...commits.entries()].map(([id, c]) => ({ id, message: c.message, parent: c.parent })) });
+        return json(res, 200, { main: cg.main, files: cg.commits.get(cg.main).files, branches: Object.fromEntries(cg.branches), pulls: cg.pulls,
+          commits: [...cg.commits.entries()].map(([id, c]) => ({ id, message: c.message, parent: c.parent })) });
       }
       if (url.pathname === "/_control/state") {
         return json(res, 200, [...issues.values()]);

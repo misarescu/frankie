@@ -39,6 +39,9 @@ test("M14: the workflow editor's query keys share a prefix", () => {
   expect([...workflowsQuery("vfy").queryKey]).toEqual(["workflows", "vfy"]);
   const files = [{ path: ".factory/roles/coder.yaml", content: "x" }];
   expect([...workflowCheckQuery("vfy", "abc", files).queryKey]).toEqual(["workflows", "vfy", "check", "abc", files]);
+  // M15.1: another repository of the project reads and checks under its own keys.
+  expect([...workflowsQuery("vfy", "acme/mobile").queryKey]).toEqual(["workflows", "vfy", "acme/mobile"]);
+  expect([...workflowCheckQuery("vfy", "abc", files, "acme/mobile").queryKey]).toEqual(["workflows", "vfy", "check", "abc", files, "acme/mobile"]);
   expect(workflowCheckQuery("vfy", "abc", []).enabled).toBe(false);
   expect(workflowCheckQuery("vfy", "abc", files).enabled).toBe(true);
 });

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { CheckCircle2Icon, CodeIcon, GitPullRequestIcon, Loader2Icon, LockIcon, PlusIcon, WorkflowIcon, WorkflowIcon as FlowIcon } from "lucide-react";
+import { CheckCircle2Icon, CodeIcon, GitBranchIcon, GitPullRequestIcon, Loader2Icon, LockIcon, PlusIcon, WorkflowIcon, WorkflowIcon as FlowIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSaveWorkflows } from "@/api/mutations";
 import { meQuery, modelsQuery, workflowCheckQuery, workflowsQuery } from "@/api/queries";
@@ -28,6 +28,7 @@ import { toast } from "@/components/ui/toast";
 import { projectCrumb, projectTitle } from "@/crumbs";
 import { cn } from "@/lib/utils";
 import { paths } from "@/paths";
+import type { ProjectRepo } from "@/project-repos";
 import type { WorkflowsSearch } from "@/search";
 import {
   applyRemoval, createRole, fileEntries, filesOf, newWorkflow, mayChange, promptOf, removalOf, restore, ROLES_DIR, settle, starterPrompt, stateWord, toolsOf, usersOf, WORKFLOWS_DIR, type FileEntry,
@@ -50,17 +51,59 @@ const CHECK_DELAY_MS = 500;
 // person and the merge queue carry to the base branch. A viewer reads.
 export function WorkflowsPage() {
   const project = useProject();
+  const repo = route.useSearch().repo;
+  const navigate = route.useNavigate();
   useCrumbs([projectCrumb(project), { label: "Workflows" }]);
-  const view = useQuery(workflowsQuery(project.key_prefix));
+  const view = useQuery(workflowsQuery(project.key_prefix, repo));
   const header = (
     <PageHeader title="Workflows" icon={<WorkflowIcon className="size-5 text-muted-fg" aria-hidden />}
       sub={`what ${projectTitle(project)}'s issues run, and the roles that run them; a change is a change request that a person approves`} />
   );
-  if (view.isPending) return <div className="space-y-5">{header}<LoadingState rows={4} /></div>;
+  const repos = reposOf(project.repositories);
+  const bar = (dirty: boolean, data?: WorkflowsView) => (
+    <RepoBar repos={repos} current={data?.repository ?? repo ?? repos[0]?.full_name} branch={data?.base_branch} dirty={dirty}
+      onPick={(r) => void navigate({ search: { repo: r.primary ? undefined : r.full_name } })} />
+  );
+  if (view.isPending) return <div className="space-y-5">{header}{bar(false)}<LoadingState rows={4} /></div>;
   if (view.isError && !view.data) {
-    return <div className="space-y-5">{header}<ErrorState error={view.error} what="the workflows" onRetry={() => void view.refetch()} /></div>;
+    return <div className="space-y-5">{header}{bar(false)}<ErrorState error={view.error} what="the workflows" onRetry={() => void view.refetch()} /></div>;
   }
-  return <Editor view={view.data} project={project.key_prefix} header={header} stale={view.isError ? view.error.message : undefined} />;
+  return <Editor key={view.data.repository} view={view.data} project={project.key_prefix} repo={repo} header={header} bar={bar} stale={view.isError ? view.error.message : undefined} />;
+}
+
+// reposOf lists a project's repositories, the primary first and the rest in the
+// project's order.
+function reposOf(repos: ProjectRepo[]): ProjectRepo[] {
+  return [...repos].sort((a, b) => Number(b.primary) - Number(a.primary) || a.position - b.position);
+}
+
+// RepoBar says which repository's `.factory/` the editor shows, on which
+// branch, and where a saved change opens its change request. A project with
+// several repositories also gets a switcher; leaving a repository with unsaved
+// edits asks first, since the edits belong to that repository.
+function RepoBar({ repos, current, branch, dirty, onPick }: {
+  repos: ProjectRepo[]; current?: string; branch?: string; dirty: boolean; onPick: (r: ProjectRepo) => void;
+}) {
+  const here = repos.find((r) => r.full_name === current);
+  return (
+    <section aria-label="Repository" className="space-y-2">
+      {repos.length > 1 && (
+        <Segmented label="Repository" value={current ?? ""} options={repos.map((r) => ({ value: r.full_name, label: <span className="mono">{r.full_name}</span> }))}
+          onValueChange={(v) => {
+            const r = repos.find((x) => x.full_name === v);
+            if (!r || r.full_name === current) return;
+            if (dirty && !window.confirm("Switching repository discards the edits you have not saved. Switch anyway?")) return;
+            onPick(r);
+          }} />
+      )}
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-fg">
+        <GitBranchIcon className="size-3.5" aria-hidden />
+        <span>Editing the <span className="mono">.factory/</span> of <span className="mono font-medium text-fg">{current ?? "the project's repository"}</span>
+          {(branch ?? here?.base_branch) && <> on <span className="mono font-medium text-fg">{branch ?? here?.base_branch}</span></>}
+          {here?.primary && <> (the primary)</>}. Saving opens the change request there.</span>
+      </p>
+    </section>
+  );
 }
 
 // What every part of the editor works with.
@@ -76,6 +119,8 @@ type Ed = {
   edit: (next: Drafts) => void;
   editFile: (path: string, text: string) => void;
   go: (s: WorkflowsSearch) => void;
+  // The editor URL of a workflow, role or file in this repository.
+  href: (s: WorkflowsSearch) => string;
 };
 
 function useModelCatalog() {
@@ -83,7 +128,9 @@ function useModelCatalog() {
   return models.data ?? null;
 }
 
-function Editor({ view, project, header, stale }: { view: WorkflowsView; project: string; header: ReactNode; stale?: string }) {
+function Editor({ view, project, repo, header, bar, stale }: {
+  view: WorkflowsView; project: string; repo?: string; header: ReactNode; bar: (dirty: boolean, data: WorkflowsView) => ReactNode; stale?: string;
+}) {
   const search = route.useSearch();
   const navigate = route.useNavigate();
   const me = useQuery(meQuery());
@@ -107,7 +154,7 @@ function Editor({ view, project, header, stale }: { view: WorkflowsView; project
     return () => clearTimeout(t);
   }, [files]);
   const waiting = JSON.stringify(settled) !== JSON.stringify(files);
-  const check = useQuery(workflowCheckQuery(project, view.base_sha, settled));
+  const check = useQuery(workflowCheckQuery(project, view.base_sha, settled, repo));
   const validation = files.length > 0 ? check.data : undefined;
   const checking = files.length > 0 && (waiting || check.isFetching);
 
@@ -125,8 +172,9 @@ function Editor({ view, project, header, stale }: { view: WorkflowsView; project
     if (byPrompt) return edit(editPrompt(drafts, byPrompt, text));
     edit({ ...drafts, [path]: text });
   };
-  const go = (s: WorkflowsSearch) => void navigate({ search: s });
-  const ed: Ed = { project, view, entries, drafts, writable, catalog, validation, checking, edit, editFile, go };
+  const go = (s: WorkflowsSearch) => void navigate({ search: { ...s, repo } });
+  const href = (s: WorkflowsSearch) => paths.workflows(project, { ...s, repo });
+  const ed: Ed = { project, view, entries, drafts, writable, catalog, validation, checking, edit, editFile, go, href };
 
   const openPath = (e: FileEntry | undefined): string | undefined => e?.path;
   const contextOf = (path: string | undefined): WorkflowsSearch => {
@@ -145,7 +193,7 @@ function Editor({ view, project, header, stale }: { view: WorkflowsView; project
 
   const submit = () => {
     setRefusal(null);
-    save.mutate({ project, files, base: view.base_sha, message: note.trim() }, {
+    save.mutate({ project, files, base: view.base_sha, message: note.trim(), repo }, {
       onSuccess: (s) => { setSaved(s); setDrafts({}); setNote(""); toast(`Opened change request #${s.change_request}.`); },
       onError: (e) => { if (e instanceof SaveRefused) setRefusal(e); },
     });
@@ -171,6 +219,7 @@ function Editor({ view, project, header, stale }: { view: WorkflowsView; project
   return (
     <div className="space-y-5">
       {header}
+      {bar(files.length > 0, view)}
       {stale && <Alert tone="warn">Could not refresh the workflows: {stale}. Showing what loaded last.</Alert>}
       {view.incomplete && <Alert tone="warn">The git host did not list every file, so a workflow of the repo may be missing here.</Alert>}
       {!writable && (
@@ -192,7 +241,7 @@ function Editor({ view, project, header, stale }: { view: WorkflowsView; project
         <CodeSide ed={ed} file={file} onSelect={(p) => go({ ...contextOf(p), view: "code", file: p })} onDiscardFile={(p) => edit(without(drafts, p))} />
       ) : (
         <div className="grid gap-4 md:grid-cols-[14rem_minmax(0,1fr)]">
-          <Picker project={project} entries={entries} selected={role ? { role: role.name } : { workflow: workflow?.name }} go={go} />
+          <Picker href={href} entries={entries} selected={role ? { role: role.name } : { workflow: workflow?.name }} go={go} />
           <div className="min-w-0 space-y-4">
             {role && <RoleEditor key={role.name} ed={ed} role={role} />}
             {workflow && <WorkflowEditor key={workflow.name} ed={ed} entry={workflow} step={search.step} />}
@@ -224,8 +273,8 @@ function defaultWorkflow(view: WorkflowsView, entries: FileEntry[]): FileEntry |
 
 // Picker lists the workflows and the roles; the one open and the ones with an
 // edit in the draft are marked.
-function Picker({ project, entries, selected, go }: {
-  project: string; entries: FileEntry[]; selected: { workflow?: string; role?: string }; go: (s: WorkflowsSearch) => void;
+function Picker({ href, entries, selected, go }: {
+  href: (s: WorkflowsSearch) => string; entries: FileEntry[]; selected: { workflow?: string; role?: string }; go: (s: WorkflowsSearch) => void;
 }) {
   const [tab, setTab] = useState<"workflows" | "roles">(selected.role ? "roles" : "workflows");
   useEffect(() => { setTab(selected.role ? "roles" : "workflows"); }, [selected.role]);
@@ -241,7 +290,7 @@ function Picker({ project, entries, selected, go }: {
       <ul aria-label={tab === "roles" ? "Roles" : "Workflows"} className="flex flex-wrap gap-1.5 md:flex-col md:gap-0.5">
         {items.map((i) => (
           <li key={i.name} className="min-w-0">
-            <AppLink href={paths.workflows(project, tab === "roles" ? { role: i.name } : { workflow: i.name })} aria-current={i.name === current ? "page" : undefined}
+            <AppLink href={href(tab === "roles" ? { role: i.name } : { workflow: i.name })} aria-current={i.name === current ? "page" : undefined}
               className={cn("flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-[13px] md:border-transparent", i.name === current ? "border-primary bg-primary-soft text-fg" : "border-line text-muted-fg hover:bg-muted hover:text-fg")}>
               <span className={cn("mono min-w-0 flex-1 truncate", i.removed && "line-through")}>{i.name}</span>
               {i.mark && <span className="size-1.5 shrink-0 rounded-full bg-warn" title={stateWord(i)} role="img" aria-label={stateWord(i)} />}
@@ -337,7 +386,7 @@ function WorkflowEditor({ ed, entry, step: selectedId }: { ed: Ed; entry: FileEn
         <SourceLine e={entry} />
         <p className="text-xs text-muted-fg">
           {used.length > 0 ? `Run by ${used.join(", ")}.` : "Not run by any issue of this project unless .factory/config.yaml names it."}
-          {outline && rolesOf(outline).length > 0 && <> Roles: {rolesOf(outline).map((r, i) => <span key={r}>{i > 0 && ", "}<AppLink href={paths.workflows(ed.project, { role: r })} className="mono text-primary hover:underline">{r}</AppLink></span>)}.</>}
+          {outline && rolesOf(outline).length > 0 && <> Roles: {rolesOf(outline).map((r, i) => <span key={r}>{i > 0 && ", "}<AppLink href={ed.href({ role: r })} className="mono text-primary hover:underline">{r}</AppLink></span>)}.</>}
         </p>
         {info?.error && !entry.mark && <Alert tone="bad">This definition cannot run: {info.error}</Alert>}
         {ed.writable && (
@@ -351,7 +400,7 @@ function WorkflowEditor({ ed, entry, step: selectedId }: { ed: Ed; entry: FileEn
       {!entry.removed && !outline && (
         <Alert tone="bad" className="flex-col">
           <p>The definition does not parse as YAML, so there is no flow to draw: {parsed.error}</p>
-          <AppLink href={paths.workflows(ed.project, { workflow: entry.name, view: "code", file: entry.path })} className="text-primary hover:underline">Fix it in the code view</AppLink>
+          <AppLink href={ed.href({ workflow: entry.name, view: "code", file: entry.path })} className="text-primary hover:underline">Fix it in the code view</AppLink>
         </Alert>
       )}
       {!entry.removed && outline && (
@@ -398,7 +447,7 @@ function WorkflowEditor({ ed, entry, step: selectedId }: { ed: Ed; entry: FileEn
             <span className="mono text-muted-fg">{entry.path}</span>
             {selected && <span className="text-muted-fg">lines {selected.line} to {selected.endLine} match the selected step</span>}
             <div className="flex-1" />
-            <AppLink href={paths.workflows(ed.project, { workflow: entry.name, view: "code", file: entry.path })} className="font-medium text-primary hover:underline">Open in the code view</AppLink>
+            <AppLink href={ed.href({ workflow: entry.name, view: "code", file: entry.path })} className="font-medium text-primary hover:underline">Open in the code view</AppLink>
           </div>
         </>
       )}
@@ -442,7 +491,7 @@ function RoleEditor({ ed, role }: { ed: Ed; role: FileEntry }) {
         <SourceLine e={role} />
         <p className="text-xs text-muted-fg">
           {users.length > 0
-            ? <>Used by {users.map((w, i) => <span key={w}>{i > 0 && ", "}<AppLink href={paths.workflows(ed.project, { workflow: w })} className="mono text-primary hover:underline">{w}</AppLink></span>)}.</>
+            ? <>Used by {users.map((w, i) => <span key={w}>{i > 0 && ", "}<AppLink href={ed.href({ workflow: w })} className="mono text-primary hover:underline">{w}</AppLink></span>)}.</>
             : "No workflow of this project uses it."}
           {" "}{mayChange(tools) ? "It may change code." : "It only reads."}{tools.length > 0 && <> Tools: <span className="mono">{tools.join(", ")}</span>.</>}
         </p>
@@ -469,7 +518,7 @@ function RoleEditor({ ed, role }: { ed: Ed; role: FileEntry }) {
                 {(role.mark || prompt?.mark) && ed.writable && (
                   <Button variant="outline" size="sm" onClick={() => ed.edit(without(without(ed.drafts, role.path), promptPath ?? ""))}>Revert this role</Button>
                 )}
-                <AppLink href={paths.workflows(ed.project, { role: role.name, view: "code", file: role.path })} className="font-medium text-primary hover:underline">Edit the role file in the code view</AppLink>
+                <AppLink href={ed.href({ role: role.name, view: "code", file: role.path })} className="font-medium text-primary hover:underline">Edit the role file in the code view</AppLink>
               </div>
             </CardContent>
           </Card>
@@ -550,11 +599,11 @@ function ChangePanel({ files, validation, checking, note, onNote, onSave, onDisc
 function SavedAlert({ saved }: { saved: Saved }) {
   return (
     <Alert tone="ok" className="flex-col" aria-label="Saved change">
-      <p className="font-medium">Saved. Frankie opened change request #{saved.change_request}.</p>
+      <p className="font-medium">Saved. Frankie opened change request #{saved.change_request} in <span className="mono">{saved.repository}</span>.</p>
       <p className="text-xs text-muted-fg">
         <a href={saved.change_request_url} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline [overflow-wrap:anywhere]">{saved.change_request_url}</a>
-        {" "}on branch <span className="mono">{saved.branch}</span>. Issue <IssueLink issueKey={saved.issue_key} /> runs the project's checks on it, then waits for a person in the{" "}
-        <AppLink href={paths.approvals("gate")} className="text-primary hover:underline">approvals inbox</AppLink>; the merge queue merges it after.
+        {" "}on branch <span className="mono">{saved.branch}</span>. Issue <IssueLink issueKey={saved.issue_key} /> runs the checks on it, then waits for a person in the{" "}
+        <AppLink href={paths.approvals("gate")} className="text-primary hover:underline">approvals inbox</AppLink>; the merge queue of <span className="mono">{saved.repository}</span> merges it after.
       </p>
     </Alert>
   );

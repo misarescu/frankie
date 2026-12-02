@@ -33,6 +33,12 @@ test("M14 D169: the editor's search names one workflow or one role", () => {
   expect(workflowsSearch({})).toEqual({ workflow: undefined });
 });
 
+test("M15.1: the editor's search names the repository, and drops what is not a repository", () => {
+  expect(workflowsSearch({ repo: "acme/widgets-mobile", workflow: "default-build" })).toEqual({ workflow: "default-build", repo: "acme/widgets-mobile" });
+  expect(workflowsSearch({ repo: "group/sub/app" }).repo).toBe("group/sub/app");
+  for (const bad of ["../etc", "noslash", "a/../b", "a b/c", 3]) expect(workflowsSearch({ repo: bad }).repo).toBeUndefined();
+});
+
 test("M14 D171: the visual view has a selected step, the code view an open file", () => {
   expect(workflowsSearch({ workflow: "default-build", step: "checks" })).toEqual({ workflow: "default-build", step: "checks" });
   expect(workflowsSearch({ workflow: "default-build", view: "code", file: ".factory/workflows/default-build.yaml", step: "checks" })).toEqual({

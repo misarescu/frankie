@@ -19,7 +19,7 @@ import { isLive, type ReleaseDetail, type ReleaseSummary } from "@/releases";
 import { isActiveRun } from "@/runs";
 import type { Spec } from "@/specs";
 import type { PlanStep, Step } from "@/steps";
-import { validateChange, type ChangeFile, type ModelCatalog, type WorkflowsView } from "@/workflows";
+import { repoQuery, validateChange, type ChangeFile, type ModelCatalog, type WorkflowsView } from "@/workflows";
 
 export const keys = {
   me: ["auth", "me"] as const,
@@ -50,8 +50,8 @@ export const keys = {
   flags: (project: string) => ["flags", project] as const,
   projectSettings: (project: string) => ["project-settings", project] as const,
   projectMembers: (project: string) => ["project-members", project] as const,
-  workflows: (project: string) => ["workflows", project] as const,
-  workflowCheck: (project: string, base: string, files: ChangeFile[]) => ["workflows", project, "check", base, files] as const,
+  workflows: (project: string, repo?: string) => (repo ? (["workflows", project, repo] as const) : (["workflows", project] as const)),
+  workflowCheck: (project: string, base: string, files: ChangeFile[], repo?: string) => (repo ? (["workflows", project, "check", base, files, repo] as const) : (["workflows", project, "check", base, files] as const)),
   models: ["models"] as const,
   releases: (project: string) => ["releases", project] as const,
   release: (id: string) => ["release", id] as const,
@@ -271,17 +271,17 @@ export const projectMembersQuery = (project: string) => queryOptions({
 
 // What runs resolve for a project's workflows and roles at its base branch
 // head (M14, D169). It changes only when someone merges, so it does not poll.
-export const workflowsQuery = (project: string) => queryOptions({
-  queryKey: keys.workflows(project),
-  queryFn: () => getJSON<WorkflowsView>(`/api/projects/${enc(project)}/workflows`),
+export const workflowsQuery = (project: string, repo?: string) => queryOptions({
+  queryKey: keys.workflows(project, repo),
+  queryFn: () => getJSON<WorkflowsView>(`/api/projects/${enc(project)}/workflows${repoQuery(repo)}`),
 });
 
 // workflowCheckQuery validates a proposed change against the base commit the
 // editor read; the page asks again, a moment after each edit, with the files
 // then, and keeps the last answer on screen meanwhile.
-export const workflowCheckQuery = (project: string, base: string, files: ChangeFile[]) => queryOptions({
-  queryKey: keys.workflowCheck(project, base, files),
-  queryFn: () => validateChange(apiFetch, project, files, base),
+export const workflowCheckQuery = (project: string, base: string, files: ChangeFile[], repo?: string) => queryOptions({
+  queryKey: keys.workflowCheck(project, base, files, repo),
+  queryFn: () => validateChange(apiFetch, project, files, base, repo),
   enabled: files.length > 0,
   retry: false,
   staleTime: 60_000,

@@ -1,0 +1,62 @@
+{
+  "name": "workflows-member-repository",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "expect": [{"url": "/api/projects/vfy/workflows?repository=acme", "status": 400}],
+  "setup": [
+    {"request": {"method": "POST", "url": "${FAKE_GH}/_control/reset"}, "note": "fake GitHub back to its seed commit, verify/demo and verify/other both"}
+  ],
+  "steps": [
+    {"goto": "/settings/connections", "note": "link verify/other (the primary of oth) to vfy as a member (D190)"},
+    {"click": {"role": "button", "name": "Add repository"}},
+    {"fill": {"label": "Repository path"}, "value": "verify/other"},
+    {"select": {"css": "#repo-project"}, "value": "Add to verify/demo (vfy)"},
+    {"click": {"role": "button", "name": "Link to project", "within": {"role": "dialog", "name": "Add repository"}}},
+    {"waitFor": {"text": "Linked verify/other to project vfy."}},
+
+    {"goto": "/projects/vfy/workflows", "note": "the primary opens first and says so"},
+    {"waitFor": {"role": "region", "name": "Repository"}},
+    {"expectPresent": {"role": "radio", "name": "verify/demo"}, "note": "the switcher lists the primary first"},
+    {"expectPresent": {"role": "radio", "name": "verify/other"}},
+    {"expectPresent": {"text": "Saving opens the change request there.", "within": {"role": "region", "name": "Repository"}}, "hasText": "verify/demo"},
+    {"expectAbsent": {"text": "starts no run"}, "note": "a primary change starts its run"},
+    {"screenshot": "primary"},
+
+    {"click": {"role": "radio", "name": "verify/other"}},
+    {"expectUrl": "repo=verify%2Fother", "note": "the repository is in the URL"},
+    {"waitFor": {"text": "Editing the .factory/ of verify/other", "within": {"role": "region", "name": "Repository"}}},
+    {"click": {"role": "radio", "name": "Roles"}},
+    {"click": {"role": "link", "name": "mobile-writer"}, "note": "the member's own role, from verify/other's .factory/"},
+    {"expectUrl": "repo=verify%2Fother", "note": "links inside the editor keep the repository"},
+    {"fill": {"role": "spinbutton", "name": "Budget (USD)"}, "value": "3"},
+    {"waitFor": {"text": "Passes the checks a run makes"}},
+    {"fill": {"label": "Note for the reviewer"}, "value": "verify-frankie flow: mobile writer budget"},
+    {"screenshot": "member-edited"},
+    {"click": {"role": "button", "name": "Save as change request"}},
+    {"waitFor": {"text": "Saved. Frankie opened change request #1 in verify/other"}, "note": "the change request opens in the member repository"},
+    {"expectPresent": {"text": "the merge queue of verify/other merges it after"}, "note": "its issue runs in the member's queue"},
+    {"screenshot": "member-saved"},
+    {"request": {"url": "${FAKE_GH}/_control/repo?repo=verify/other", "bodyIncludes": ["agent/vfy-", "mobile-writer", "verify-frankie flow: mobile writer budget"]}, "note": "the member's git holds the branch and its pull request"},
+    {"request": {"url": "${FAKE_GH}/_control/repo", "bodyIncludes": ["\"branches\":{}"]}, "note": "the primary's git got nothing"},
+
+    {"click": {"css": "[aria-label='Saved change'] a[href^='/issues/vfy-']"}, "note": "its issue names verify/other (D189); cancel it, or the repository could not be unlinked below"},
+    {"expectPresent": {"text": "Repo: verify/other"}},
+    {"click": {"role": "button", "name": "Cancel…"}},
+    {"fill": {"role": "textbox", "name": "Why is it canceled?"}, "value": "verify-frankie flow"},
+    {"click": {"role": "button", "name": "Cancel issue"}},
+    {"waitFor": {"text": "Canceled by verifier"}},
+
+    {"goto": "/projects/vfy/workflows?repo=verify%2Fother", "note": "a reload keeps the repository"},
+    {"waitFor": {"text": "Editing the .factory/ of verify/other", "within": {"role": "region", "name": "Repository"}}},
+    {"click": {"role": "radio", "name": "verify/demo"}, "note": "back to the primary: no repository in the URL"},
+    {"waitFor": {"text": "Editing the .factory/ of verify/demo", "within": {"role": "region", "name": "Repository"}}},
+    {"expectUrl": "/^\\/projects\\/vfy\\/workflows(\\?(?!.*repo=).*)?$/"},
+
+    {"goto": "/projects/vfy/workflows?repo=acme%2Fnot-linked", "note": "a repository the project does not have is refused, and the switcher stays"},
+    {"expectPresent": {"role": "radio", "name": "verify/demo"}},
+
+    {"goto": "/projects/vfy/settings", "note": "unlink it again"},
+    {"click": {"role": "button", "name": "Unlink verify/other"}},
+    {"expectAbsent": {"role": "button", "name": "Unlink verify/other"}}
+  ]
+}

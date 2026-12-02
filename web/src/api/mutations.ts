@@ -455,7 +455,7 @@ export function useResumeFlagRollout() {
 export function useSaveWorkflows() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { project: string; files: ChangeFile[]; base: string; message: string }) => saveChange(apiFetch, v.project, v.files, v.base, v.message),
+    mutationFn: (v: { project: string; files: ChangeFile[]; base: string; message: string; repo?: string }) => saveChange(apiFetch, v.project, v.files, v.base, v.message, v.repo),
     onSuccess: () => refresh(qc, staleAfter("save-workflows")),
   });
 }

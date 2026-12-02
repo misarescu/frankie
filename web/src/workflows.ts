@@ -77,6 +77,8 @@ export type RoleItem = {
 
 export type WorkflowsView = {
   repository: string;
+  // Whether it is the project's primary repository (M15.1).
+  primary: boolean;
   base_branch: string;
   base_sha: string;
   workflows: WorkflowItem[];
@@ -110,6 +112,7 @@ export type Saved = {
   commit_sha: string;
   change_request: number;
   change_request_url: string;
+  repository: string;
   changes: { path: string; action: string }[];
 };
 
@@ -123,6 +126,9 @@ export class SaveRefused extends Error {
 
 const enc = encodeURIComponent;
 
+// repoQuery names the project's repository the editor works in; none is the primary.
+export const repoQuery = (repo?: string): string => (repo ? `?repository=${enc(repo)}` : "");
+
 function post(fetchFn: Fetch, url: string, body: unknown): Promise<Response> {
   return fetchFn(url, {
     method: "POST",
@@ -134,15 +140,15 @@ function post(fetchFn: Fetch, url: string, body: unknown): Promise<Response> {
 
 // validateChange checks a proposed change against the base branch without
 // writing it. The answer is a result either way; only a failed call throws.
-export async function validateChange(fetchFn: Fetch, project: string, files: ChangeFile[], baseSHA: string): Promise<Validation> {
-  const r = await post(fetchFn, `/api/projects/${enc(project)}/workflows/validate`, { files, base_sha: baseSHA });
+export async function validateChange(fetchFn: Fetch, project: string, files: ChangeFile[], baseSHA: string, repo?: string): Promise<Validation> {
+  const r = await post(fetchFn, `/api/projects/${enc(project)}/workflows/validate${repoQuery(repo)}`, { files, base_sha: baseSHA });
   if (!r.ok) throw new Error((await r.text()).trim() || `status ${r.status}`);
   return (await r.json()) as Validation;
 }
 
 // saveChange writes a change to a branch and opens its change request.
-export async function saveChange(fetchFn: Fetch, project: string, files: ChangeFile[], baseSHA: string, message: string): Promise<Saved> {
-  const r = await post(fetchFn, `/api/projects/${enc(project)}/workflows/save`, { files, base_sha: baseSHA, message });
+export async function saveChange(fetchFn: Fetch, project: string, files: ChangeFile[], baseSHA: string, message: string, repo?: string): Promise<Saved> {
+  const r = await post(fetchFn, `/api/projects/${enc(project)}/workflows/save${repoQuery(repo)}`, { files, base_sha: baseSHA, message });
   if (r.status === 422) {
     const text = await r.text();
     try {

@@ -19,32 +19,42 @@ type mergedCommit struct {
 	SHA        string
 }
 
-// requestProjectRelease asks for the release of the project the merges belong
+// requestIssueRelease asks for the release of the project the merged issue
+// belongs to: a repository can belong to several projects (D190), so the project
+// is the issue's, not the merged repository's. An issue no project has, a
+// repository a project was seeded for by name, is released as the commit of the
+// merge alone.
+func (a *Activities) requestIssueRelease(ctx context.Context, issue IssueRunInput, merged ...mergedCommit) error {
+	project, err := a.issueProject(ctx, issue.IssueID, issue.IssueKey)
+	if errors.Is(err, store.ErrNotFound) {
+		first := merged[0]
+		return a.requestRelease(ctx, first.Repo, ReleaseRequest{SHA: first.SHA, BaseBranch: first.BaseBranch})
+	}
+	if err != nil {
+		return err
+	}
+	return a.requestProjectRelease(ctx, project, merged...)
+}
+
+// requestProjectRelease asks for the release of a project the merges belong
 // to (D180). A release is of the project's primary repository (D114) and
 // records one commit per repository: each merge's commit where there is one,
 // the base branch's head elsewhere. A merge into a member alone, which makes no
 // commit of the primary, so releases the primary's current head with the
 // member's new commit. A project with one repository, or none a repository row
 // says, is released as before: the commit of the merge.
-func (a *Activities) requestProjectRelease(ctx context.Context, merged ...mergedCommit) error {
+func (a *Activities) requestProjectRelease(ctx context.Context, project domain.Project, merged ...mergedCommit) error {
 	if len(merged) == 0 {
 		return nil
 	}
 	first := merged[0]
-	project, err := a.Store.ProjectForRepo(ctx, first.Repo)
-	if errors.Is(err, store.ErrNotFound) {
-		return a.requestRelease(ctx, first.Repo, ReleaseRequest{SHA: first.SHA, BaseBranch: first.BaseBranch})
-	}
-	if err != nil {
-		return err
-	}
 	repos, err := a.Store.ListProjectRepos(ctx, project.ID)
 	if err != nil {
 		return err
 	}
 	primary, ok := primaryProjectRepo(repos)
 	if len(repos) < 2 || !ok {
-		return a.requestRelease(ctx, first.Repo, ReleaseRequest{SHA: first.SHA, BaseBranch: first.BaseBranch})
+		return a.requestRelease(ctx, first.Repo, ReleaseRequest{SHA: first.SHA, BaseBranch: first.BaseBranch, ProjectID: project.ID.String()})
 	}
 	known := make([]domain.ReleaseCommit, 0, len(merged))
 	base := primary.BaseBranch
@@ -64,7 +74,7 @@ func (a *Activities) requestProjectRelease(ctx context.Context, merged ...merged
 			sha = c.SHA
 		}
 	}
-	return a.requestRelease(ctx, primary.FullName, ReleaseRequest{SHA: sha, BaseBranch: base, Commits: commits})
+	return a.requestRelease(ctx, primary.FullName, ReleaseRequest{SHA: sha, BaseBranch: base, Commits: commits, ProjectID: project.ID.String()})
 }
 
 // releaseCommits is the commit of each repository of a project in its order:

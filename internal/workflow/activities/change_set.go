@@ -204,7 +204,7 @@ func (a *Activities) SubmitChangeSet(ctx context.Context, req SubmitSetRequest) 
 	if len(req.Members) < 2 {
 		return "", temporal.NewNonRetryableApplicationError("a change set has several change requests", "input", nil)
 	}
-	project, err := a.Store.ProjectForRepo(ctx, req.Issue.Repo)
+	project, err := a.issueProject(ctx, req.Issue.IssueID, req.Issue.IssueKey)
 	if err != nil {
 		return "", err
 	}
@@ -390,22 +390,31 @@ func (a *Activities) FinishChangeSet(ctx context.Context, fin ChangeSetFinish) e
 		return err
 	}
 	if fin.Status == domain.ChangeSetMerged {
-		return a.releaseChangeSet(ctx, fin.Members)
+		set, err := a.Store.GetChangeSet(ctx, setID)
+		if err != nil {
+			return err
+		}
+		project, err := a.Store.GetProject(ctx, set.ProjectID)
+		if err != nil {
+			return err
+		}
+		return a.releaseChangeSet(ctx, project, fin.Members)
 	}
 	return nil
 }
 
 // releaseChangeSet asks for the release of a merged set (D180): the project's
 // release, which records the commit each member's merge made and the head of the
-// repositories the set did not change (D114).
-func (a *Activities) releaseChangeSet(ctx context.Context, members []MemberResult) error {
+// repositories the set did not change (D114). It is the release of the set's
+// project, the one of the issue the set was made for (D190).
+func (a *Activities) releaseChangeSet(ctx context.Context, project domain.Project, members []MemberResult) error {
 	var merged []mergedCommit
 	for _, m := range members {
 		if m.Merged && m.MergeSHA != "" {
 			merged = append(merged, mergedCommit{Repo: m.Repo, BaseBranch: m.BaseBranch, SHA: m.MergeSHA})
 		}
 	}
-	return a.requestProjectRelease(ctx, merged...)
+	return a.requestProjectRelease(ctx, project, merged...)
 }
 
 // The bounds of a change set (D179). A member holds its queue's head from the

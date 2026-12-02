@@ -336,24 +336,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 			if err != nil {
 				return nil, err
 			}
-			primary := map[uuid.UUID]store.ActiveProjectRepo{}
-			for _, a := range linked {
-				if a.Primary {
-					primary[a.ProjectID] = a
-				}
-			}
-			out := make([]previewcheck.Repo, 0, len(linked))
-			for _, a := range linked {
-				r := previewcheck.Repo{Name: a.FullName, BaseBranch: a.BaseBranch, Provider: a.Provider}
-				if p, ok := primary[a.ProjectID]; ok && !a.Primary {
-					r.ConfigRepo, r.ConfigBranch = p.FullName, p.BaseBranch
-				}
-				// The preview drivers (flux-preview) deploy the primary's image
-				// only, so a member's head cannot be previewed (D182).
-				r.NotDeployed = !a.Primary
-				out = append(out, r)
-			}
-			return out, nil
+			return previewRepos(linked), nil
 		}}
 	go pc.Run(ctx)
 	closer := &intake.Closer{Store: st, Source: prov, Interval: max(cfg.PollInterval, 10*time.Second),

@@ -238,6 +238,25 @@ func (q *Queries) GetGitConnectionByName(ctx context.Context, name string) (GitC
 	return i, err
 }
 
+const getPrimaryLinkOfRepository = `-- name: GetPrimaryLinkOfRepository :one
+SELECT project_id, repository_id, is_primary, created_at, position FROM project_repositories WHERE repository_id = $1 AND is_primary LIMIT 1
+`
+
+// The link that makes a repository some project's primary: there is at most one
+// (D190).
+func (q *Queries) GetPrimaryLinkOfRepository(ctx context.Context, repositoryID uuid.UUID) (ProjectRepository, error) {
+	row := q.db.QueryRow(ctx, getPrimaryLinkOfRepository, repositoryID)
+	var i ProjectRepository
+	err := row.Scan(
+		&i.ProjectID,
+		&i.RepositoryID,
+		&i.IsPrimary,
+		&i.CreatedAt,
+		&i.Position,
+	)
+	return i, err
+}
+
 const getPrimaryRepositoryForProject = `-- name: GetPrimaryRepositoryForProject :one
 SELECT
   r.id, r.connection_id, r.full_name, r.clone_url, r.base_branch, r.created_at, r.updated_at,
@@ -279,18 +298,18 @@ func (q *Queries) GetPrimaryRepositoryForProject(ctx context.Context, projectID 
 	return i, err
 }
 
-const getProjectForRepository = `-- name: GetProjectForRepository :one
+const getProjectForPrimaryRepository = `-- name: GetProjectForPrimaryRepository :one
 SELECT p.id, p.name, p.created_at, p.updated_at, p.key_prefix, p.next_issue_number, p.spec_approval, p.flags_enabled, p.flag_cleanup_days
 FROM project_repositories pr
 JOIN repositories r ON r.id = pr.repository_id
 JOIN projects p ON p.id = pr.project_id
-WHERE lower(r.full_name) = lower($1)
+WHERE lower(r.full_name) = lower($1) AND pr.is_primary
 LIMIT 1
 `
 
-// The project that has a repository linked, however it is linked (case-insensitive).
-func (q *Queries) GetProjectForRepository(ctx context.Context, lower string) (Project, error) {
-	row := q.db.QueryRow(ctx, getProjectForRepository, lower)
+// The project a repository is the primary of (case-insensitive).
+func (q *Queries) GetProjectForPrimaryRepository(ctx context.Context, lower string) (Project, error) {
+	row := q.db.QueryRow(ctx, getProjectForPrimaryRepository, lower)
 	var i Project
 	err := row.Scan(
 		&i.ID,
@@ -317,24 +336,6 @@ type GetProjectRepositoryLinkParams struct {
 
 func (q *Queries) GetProjectRepositoryLink(ctx context.Context, arg GetProjectRepositoryLinkParams) (ProjectRepository, error) {
 	row := q.db.QueryRow(ctx, getProjectRepositoryLink, arg.ProjectID, arg.RepositoryID)
-	var i ProjectRepository
-	err := row.Scan(
-		&i.ProjectID,
-		&i.RepositoryID,
-		&i.IsPrimary,
-		&i.CreatedAt,
-		&i.Position,
-	)
-	return i, err
-}
-
-const getProjectRepositoryLinkByRepository = `-- name: GetProjectRepositoryLinkByRepository :one
-SELECT project_id, repository_id, is_primary, created_at, position FROM project_repositories WHERE repository_id = $1 LIMIT 1
-`
-
-// A repository belongs to one project.
-func (q *Queries) GetProjectRepositoryLinkByRepository(ctx context.Context, repositoryID uuid.UUID) (ProjectRepository, error) {
-	row := q.db.QueryRow(ctx, getProjectRepositoryLinkByRepository, repositoryID)
 	var i ProjectRepository
 	err := row.Scan(
 		&i.ProjectID,
@@ -700,6 +701,46 @@ func (q *Queries) ListProjectRepositories(ctx context.Context, projectID uuid.UU
 	return items, nil
 }
 
+const listProjectsForRepository = `-- name: ListProjectsForRepository :many
+SELECT p.id, p.name, p.created_at, p.updated_at, p.key_prefix, p.next_issue_number, p.spec_approval, p.flags_enabled, p.flag_cleanup_days
+FROM project_repositories pr
+JOIN repositories r ON r.id = pr.repository_id
+JOIN projects p ON p.id = pr.project_id
+WHERE lower(r.full_name) = lower($1)
+ORDER BY p.name ASC
+`
+
+// Every project that links a repository, primary or member (D190).
+func (q *Queries) ListProjectsForRepository(ctx context.Context, lower string) ([]Project, error) {
+	rows, err := q.db.Query(ctx, listProjectsForRepository, lower)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Project
+	for rows.Next() {
+		var i Project
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.KeyPrefix,
+			&i.NextIssueNumber,
+			&i.SpecApproval,
+			&i.FlagsEnabled,
+			&i.FlagCleanupDays,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRepositoriesWithDetails = `-- name: ListRepositoriesWithDetails :many
 SELECT
   r.id,
@@ -722,7 +763,7 @@ FROM repositories r
 JOIN git_connections c ON c.id = r.connection_id
 LEFT JOIN project_repositories pr ON pr.repository_id = r.id
 LEFT JOIN projects p ON p.id = pr.project_id
-ORDER BY r.full_name ASC
+ORDER BY r.full_name ASC, p.name ASC
 `
 
 type ListRepositoriesWithDetailsRow struct {

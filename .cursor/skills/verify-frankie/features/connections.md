@@ -6,6 +6,7 @@ Administrators manage git host connections (GitHub PAT or GitHub App, GitLab, Bi
 
 - Connections list and CRUD (`/settings/connections`, admin only): view seeded Helm connection (`GitHub (migrated from Helm)`), add a new GitHub, GitLab or Bitbucket connection (with optional self-hosted host URL / API URL), edit metadata or rotate credentials, test a connection, and delete an unused connection (connections with repositories attached disable delete and return 409 from the API).
 - Repositories list and CRUD (`/settings/connections`, admin only): view seeded repositories (`verify/demo`, `verify/other`), add a repository under any connection (with optional remote repository picker or manual `owner/repo` + issue key prefix + base branch), edit base branch or connection, and remove a repository (empty projects are cleaned up; projects with issues remain).
+- A repository in several projects (D190): the Project column shows every project's key; Add repository with a path that is registered already (and a project chosen) links it to that project as a member instead of registering it again; the project's settings and Settings > Projects say where else each repository is ("Also in ..."); the delete confirmation names every project. `flows/shared-repository.json` drives it (desktop and phone, light and dark; it leaves `verify/other` linked to `oth` only, as it found it).
 - Role enforcement: non-admins see an access-denied message on `/settings/connections` and get 403 on `/api/connections` and `/api/repositories`.
 
 ## How to get to it (user POV)

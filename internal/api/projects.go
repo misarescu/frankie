@@ -40,6 +40,15 @@ type projectLinkJSON struct {
 	Provider   domain.GitProviderKind `json:"provider"`
 	Primary    bool                   `json:"primary"`
 	Position   int                    `json:"position"`
+	// AlsoIn are the other projects that link the repository, by name: it can
+	// belong to several (D190).
+	AlsoIn []projectRefJSON `json:"also_in"`
+}
+
+// projectRefJSON names a project.
+type projectRefJSON struct {
+	Name      string `json:"name"`
+	KeyPrefix string `json:"key_prefix"`
 }
 
 // listProjects lists every project by name (M5, enriched with primary repository in M11).
@@ -52,12 +61,22 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	byProject := map[uuid.UUID]store.ActiveProjectRepo{}
 	links := map[uuid.UUID][]projectLinkJSON{}
 	if linked, err := s.Store.ListLinkedProjectRepos(r.Context()); err == nil {
+		sharedBy := map[uuid.UUID][]store.ActiveProjectRepo{} // repository -> the links to it
+		for _, a := range linked {
+			sharedBy[a.RepositoryID] = append(sharedBy[a.RepositoryID], a)
+		}
 		for _, a := range linked {
 			if a.Primary {
 				byProject[a.ProjectID] = a
 			}
 			// The query lists each project's repositories in their order.
-			links[a.ProjectID] = append(links[a.ProjectID], projectLinkJSON{ID: a.RepositoryID, FullName: a.FullName, BaseBranch: a.BaseBranch, Provider: a.Provider, Primary: a.Primary, Position: a.Position})
+			also := []projectRefJSON{}
+			for _, o := range sharedBy[a.RepositoryID] {
+				if o.ProjectID != a.ProjectID {
+					also = append(also, projectRefJSON{Name: o.ProjectName, KeyPrefix: o.ProjectKeyPrefix})
+				}
+			}
+			links[a.ProjectID] = append(links[a.ProjectID], projectLinkJSON{ID: a.RepositoryID, FullName: a.FullName, BaseBranch: a.BaseBranch, Provider: a.Provider, Primary: a.Primary, Position: a.Position, AlsoIn: also})
 		}
 	}
 	overviews, err := s.Store.ListProjectOverviews(r.Context())

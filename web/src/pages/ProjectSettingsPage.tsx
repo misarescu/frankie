@@ -19,7 +19,7 @@ import { projectCrumb, projectTitle } from "@/crumbs";
 import { ago, formatWhen } from "@/format";
 import { changeText, cleanupSentence, MAX_CLEANUP_DAYS, parseCleanupDays } from "@/flags";
 import { providerLabel } from "@/connections";
-import { linkable, moved, type ProjectRepo } from "@/project-repos";
+import { alsoIn, linkable, moved, type ProjectRepo } from "@/project-repos";
 
 const selectClass =
   "flex h-9 w-full rounded-md border border-line bg-bg px-3 py-1 text-sm text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
@@ -130,7 +130,7 @@ function RepositoriesCard({ project, repositories, admin }: { project: string; r
   const unlink = useUnlinkProjectRepository();
   const order = useOrderProjectRepositories();
   const [choice, setChoice] = useState("");
-  const free = linkable(all.data ?? []);
+  const free = linkable(all.data ?? [], project);
   const busy = link.isPending || unlink.isPending || order.isPending;
   const failure = link.error ?? unlink.error ?? order.error;
 
@@ -146,7 +146,7 @@ function RepositoriesCard({ project, repositories, admin }: { project: string; r
         <div>
           <CardTitle>Repositories</CardTitle>
           <CardDescription>
-            The project's changes merge in this order. Its issues come from the primary repository, which also holds its .factory/ configuration.
+            The project's changes merge in this order. Its issues come from the primary repository, which also holds its .factory/ configuration. A repository can belong to several projects: it is the primary of one, a member of the others, and has one merge queue.
           </CardDescription>
         </div>
         <Badge tone="neutral">{repositories.length}</Badge>
@@ -161,6 +161,7 @@ function RepositoriesCard({ project, repositories, admin }: { project: string; r
                 <div className="text-xs text-muted-fg">
                   {r.provider ? `${providerLabel(r.provider)}, ` : ""}base branch <span className="mono">{r.base_branch}</span>
                 </div>
+                {alsoIn(r.also_in) && <div className="text-xs text-muted-fg" data-testid="repo-also-in">{alsoIn(r.also_in)}</div>}
               </div>
               {r.primary && <Badge tone="primary">Primary</Badge>}
               {admin && (
@@ -192,7 +193,11 @@ function RepositoriesCard({ project, repositories, admin }: { project: string; r
               Link a registered repository
               <select className={selectClass} value={choice} disabled={busy || free.length === 0} onChange={(e) => setChoice(e.target.value)}>
                 <option value="">{free.length === 0 ? "None left: add one under Git connections" : "Choose a repository…"}</option>
-                {free.map((r) => <option key={r.id} value={r.id}>{r.full_name} ({r.base_branch})</option>)}
+                {free.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.full_name} ({r.base_branch}){r.projects.length > 0 ? `, also in ${r.projects.map((p) => p.key_prefix.toUpperCase()).join(", ")}` : ""}
+                  </option>
+                ))}
               </select>
             </label>
             <Button type="submit" disabled={busy || !choice}><LinkIcon className="size-3.5" />Link</Button>

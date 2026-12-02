@@ -6,7 +6,7 @@ import {
 import { useState, type FormEvent } from "react";
 import {
   useCreateConnection, useCreateRepository, useDeleteConnection, useDeleteRepository,
-  useRegisterWebhooks, useRotateWebhookSecret, useTestConnection, useUpdateConnection, useUpdateRepository,
+  useLinkProjectRepository, useRegisterWebhooks, useRotateWebhookSecret, useTestConnection, useUpdateConnection, useUpdateRepository,
 } from "@/api/mutations";
 import { connectionRemoteReposQuery, connectionsQuery, meQuery, projectsQuery, repositoriesQuery, settingsChangesQuery } from "@/api/queries";
 import { isAdmin } from "@/auth";
@@ -24,7 +24,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import {
-  authTypeLabel, defaultBaseURL, deleteConnectionConfirmation, deleteRepositoryConfirmation, lastDeliveryLabel, rotateSecretConfirmation, settingsChangeLabel, registeredHook, providerLabel, suggestKeyPrefix, webhookFailures, webhookState,
+  authTypeLabel, defaultBaseURL, deleteConnectionConfirmation, deleteRepositoryConfirmation, findRegistered, lastDeliveryLabel, rotateSecretConfirmation, settingsChangeLabel, registeredHook, providerLabel, suggestKeyPrefix, webhookFailures, webhookState,
   type Confirmation, type ConnectionAuthType, type ConnectionTestResult, type GitConnection, type GitProviderKind, type Repository,
   type WebhookResponse,
 } from "@/connections";
@@ -58,6 +58,7 @@ export function ConnectionsPage() {
   const createRepo = useCreateRepository();
   const updateRepo = useUpdateRepository();
   const deleteRepo = useDeleteRepository();
+  const linkRepo = useLinkProjectRepository();
 
   // Connection dialog state
   const [connDialog, setConnDialog] = useState(false);
@@ -225,6 +226,7 @@ export function ConnectionsPage() {
     setLastWarnings([]);
     createRepo.reset();
     updateRepo.reset();
+    linkRepo.reset();
     setRepoDialog(true);
   };
 
@@ -233,7 +235,7 @@ export function ConnectionsPage() {
     setRepoConnID(r.connection_id);
     setRepoFullName(r.full_name);
     setRepoBaseBranch(r.base_branch);
-    setRepoKeyPrefix(r.project_key_prefix ?? "");
+    setRepoKeyPrefix("");
     setRepoCloneURL(r.clone_url);
     setBrowseEnabled(false);
     setLastWarnings([]);
@@ -262,6 +264,15 @@ export function ConnectionsPage() {
       );
       return;
     }
+    if (registered) {
+      // A repository already registered joins the chosen project as a member (D190).
+      if (!chosenProject) return;
+      linkRepo.mutate(
+        { project: chosenProject.key_prefix, repositoryID: registered.id },
+        { onSuccess: () => { setRepoDialog(false); toast(`Linked ${registered.full_name} to project ${chosenProject.key_prefix}.`); } },
+      );
+      return;
+    }
     createRepo.mutate(
       {
         connection_id: repoConnID,
@@ -275,9 +286,10 @@ export function ConnectionsPage() {
         onSuccess: (r) => {
           setRepoDialog(false);
           setLastWarnings(r.warnings ?? []);
-          toast(r.project_primary
-            ? `Added repository ${r.full_name} (${r.project_key_prefix}).`
-            : `Added repository ${r.full_name} to project ${r.project_key_prefix}.`);
+          const joined = r.projects[0];
+          toast(joined?.primary
+            ? `Added repository ${r.full_name} (${joined.key_prefix}).`
+            : `Added repository ${r.full_name} to project ${joined?.key_prefix ?? ""}.`);
         },
       },
     );
@@ -285,8 +297,11 @@ export function ConnectionsPage() {
 
   const connList = connections.data ?? [];
   const repoList = (repositories.data ?? []).map((r) => ({ ...r, webhook: registeredHook(r, connList) }));
-  const existingRepoNames = new Set(repoList.map((r) => r.full_name.toLowerCase()));
-  const selectableRemoteRepos = (remoteRepos.data ?? []).filter((r) => !existingRepoNames.has(r.full_name.toLowerCase()));
+  // A registered repository can still be added to another project (D190), so the picker keeps it, marked.
+  const selectableRemoteRepos = remoteRepos.data ?? [];
+  const registered = editingRepo ? undefined : findRegistered(repoList, repoFullName);
+  const chosenProject = (projects.data ?? []).find((p) => p.name === repoProject);
+  const linkable = (projects.data ?? []).filter((p) => !registered || !registered.projects.some((rp) => rp.id === p.id));
 
   return (
     <div className="space-y-6">
@@ -435,7 +450,7 @@ export function ConnectionsPage() {
             <FolderGit2Icon className="size-4 text-muted-fg" />Repositories
           </CardTitle>
           <CardDescription>
-            Each repository belongs to one Frankie project; a project can have several, ordered in its settings. Intake and the git proxy pick up changes immediately.
+            A repository can belong to several Frankie projects (the primary of one, a member of the others) and a project can have several repositories, ordered in its settings. Intake and the git proxy pick up changes immediately.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -468,8 +483,12 @@ export function ConnectionsPage() {
                         )}
                       </TableCell>
                       <TableCell>
-                        {r.project_key_prefix ? (
-                          <Badge tone="neutral" className="mono">{r.project_key_prefix}</Badge>
+                        {r.projects.length > 0 ? (
+                          <div className="flex flex-wrap gap-1" role="group" aria-label={`Projects of ${r.full_name}`}>
+                            {r.projects.map((p) => (
+                              <Badge key={p.id} tone="neutral" className="mono" title={`${p.name}${p.primary ? ", primary repository" : ""}`}>{p.key_prefix}</Badge>
+                            ))}
+                          </div>
                         ) : "—"}
                       </TableCell>
                       <TableCell className="text-xs">
@@ -726,11 +745,11 @@ export function ConnectionsPage() {
             <DialogDescription>
               {editingRepo
                 ? "Update the repository's base branch or connection."
-                : "Register a repository under a git connection. Frankie creates a project for it, or adds it to a project that has a repository already, and validates .factory/config.yaml against the provider."}
+                : "Register a repository under a git connection. Frankie creates a project for it, or adds it to a project that has a repository already, and validates .factory/config.yaml against the provider. A path that is registered already is linked to the project you choose instead."}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={submitRepo} className="space-y-3">
-            <WriteError error={createRepo.error || updateRepo.error} />
+            <WriteError error={createRepo.error || updateRepo.error || linkRepo.error} />
 
             <div className="space-y-1">
               <label className="text-xs font-medium" htmlFor="repo-conn">Connection</label>
@@ -780,11 +799,11 @@ export function ConnectionsPage() {
                       }}
                     >
                       <option value="">
-                        {selectableRemoteRepos.length === 0 ? "All accessible repositories are already added" : `Select from ${selectableRemoteRepos.length} repositories…`}
+                        {selectableRemoteRepos.length === 0 ? "No accessible repositories" : `Select from ${selectableRemoteRepos.length} repositories…`}
                       </option>
                       {selectableRemoteRepos.map((r) => (
                         <option key={r.full_name} value={r.full_name}>
-                          {r.full_name} ({r.default_branch})
+                          {r.full_name} ({r.default_branch}){findRegistered(repoList, r.full_name) ? " - registered" : ""}
                         </option>
                       ))}
                     </select>
@@ -806,7 +825,7 @@ export function ConnectionsPage() {
                       placeholder="owner/repo or group/subgroup/repo"
                     />
                   </div>
-                  {!repoProject && (
+                  {!repoProject && !registered && (
                     <div className="space-y-1">
                       <label className="text-xs font-medium" htmlFor="repo-prefix">Key prefix</label>
                       <Input
@@ -822,11 +841,16 @@ export function ConnectionsPage() {
                 <div className="space-y-1">
                   <label className="text-xs font-medium" htmlFor="repo-project">Project</label>
                   <select id="repo-project" className={selectClass} value={repoProject} onChange={(e) => setRepoProject(e.target.value)}>
-                    <option value="">A new project, with this repository as its primary</option>
-                    {(projects.data ?? []).map((p) => (
+                    <option value="">{registered ? "Choose a project…" : "A new project, with this repository as its primary"}</option>
+                    {linkable.map((p) => (
                       <option key={p.id} value={p.name}>Add to {p.name} ({p.key_prefix})</option>
                     ))}
                   </select>
+                  {registered && (
+                    <p className="text-xs text-muted-fg" data-testid="repo-registered-note">
+                      {registered.full_name} is registered already: it is linked to the project you choose as a member, and keeps its connection and base branch.
+                    </p>
+                  )}
                 </div>
               </>
             )}
@@ -844,8 +868,8 @@ export function ConnectionsPage() {
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setRepoDialog(false)}>Cancel</Button>
-              <Button type="submit" disabled={createRepo.isPending || updateRepo.isPending}>
-                {editingRepo ? "Save changes" : "Add repository"}
+              <Button type="submit" disabled={createRepo.isPending || updateRepo.isPending || linkRepo.isPending || (!!registered && !chosenProject)}>
+                {editingRepo ? "Save changes" : registered ? "Link to project" : "Add repository"}
               </Button>
             </DialogFooter>
           </form>

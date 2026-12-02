@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -108,17 +109,18 @@ func TestProjectRepositoriesAPI(t *testing.T) {
 		{"link mobile", http.MethodPost, base, body(map[string]any{"repository_id": mobile}), http.StatusCreated},
 		{"link web", http.MethodPost, base, body(map[string]any{"repository_id": web}), http.StatusCreated},
 		{"link mobile twice", http.MethodPost, base, body(map[string]any{"repository_id": mobile}), http.StatusConflict},
-		{"link one a project has", http.MethodPost, base, body(map[string]any{"repository_id": linkedElsewhere}), http.StatusConflict},
+		{"link one another project has (D190)", http.MethodPost, base, body(map[string]any{"repository_id": linkedElsewhere}), http.StatusCreated},
 		{"link nothing", http.MethodPost, base, `{}`, http.StatusBadRequest},
 		{"link an unknown repository", http.MethodPost, base, body(map[string]any{"repository_id": uuid.New()}), http.StatusNotFound},
 		{"link into an unknown project", http.MethodPost, srv.URL + "/api/projects/nope/repositories", body(map[string]any{"repository_id": web}), http.StatusNotFound},
 		{"order missing one", http.MethodPut, base + "/order", body(map[string]any{"ids": []uuid.UUID{app, web}}), http.StatusBadRequest},
 		{"order not JSON", http.MethodPut, base + "/order", `nope`, http.StatusBadRequest},
-		{"order", http.MethodPut, base + "/order", body(map[string]any{"ids": []uuid.UUID{web, app, mobile}}), http.StatusOK},
+		{"order", http.MethodPut, base + "/order", body(map[string]any{"ids": []uuid.UUID{web, app, mobile, linkedElsewhere}}), http.StatusOK},
 		{"unlink the primary", http.MethodDelete, base + "/" + app.String(), "", http.StatusConflict},
-		{"unlink a stranger", http.MethodDelete, base + "/" + linkedElsewhere.String(), "", http.StatusNotFound},
+		{"unlink a stranger", http.MethodDelete, base + "/" + uuid.NewString(), "", http.StatusNotFound},
 		{"unlink a bad id", http.MethodDelete, base + "/nope", "", http.StatusBadRequest},
 		{"unlink web", http.MethodDelete, base + "/" + web.String(), "", http.StatusOK},
+		{"unlink the shared one", http.MethodDelete, base + "/" + linkedElsewhere.String(), "", http.StatusOK},
 	}
 	for _, c := range steps {
 		if code, b := flagsDo(t, c.method, c.path, testToken, c.body); code != c.want {
@@ -163,7 +165,7 @@ func TestProjectRepositoriesAPI(t *testing.T) {
 			continue
 		}
 		if p.Repository != "misarescu/Goodreads-Clone-primary" || len(p.Repositories) != 2 ||
-			p.Repositories[1] != (projectLinkJSON{ID: mobile, FullName: "misarescu/GoodreadsCloneMobile", BaseBranch: "main", Provider: domain.GitProviderGitHub, Position: 1}) {
+			!reflect.DeepEqual(p.Repositories[1], projectLinkJSON{ID: mobile, FullName: "misarescu/GoodreadsCloneMobile", BaseBranch: "main", Provider: domain.GitProviderGitHub, Position: 1, AlsoIn: []projectRefJSON{}}) {
 			t.Errorf("project = %+v", p)
 		}
 	}
@@ -182,4 +184,95 @@ func projectIDOf(t *testing.T, st *store.Store, prefix string) uuid.UUID {
 	}
 	t.Fatalf("no project %s", prefix)
 	return uuid.Nil
+}
+
+// D190: a repository is linked to a second project from its settings; the
+// repositories list shows both projects once, and the project list says which
+// other projects have each repository; unlinking it from one leaves the other;
+// a project with no repository takes it as a member only when it is not the
+// primary of another.
+func TestRepositoryInSeveralProjectsAPI(t *testing.T) {
+	st, srv, _, _ := testServer(t)
+	ctx := t.Context()
+	conn, err := st.CreateGitConnection(ctx, store.NewGitConnection{
+		Name: "GitHub", Provider: domain.GitProviderGitHub, AuthType: domain.AuthTypeToken,
+		EncryptedCredential: []byte("enc"), CredentialHint: "ghp_...",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// proto is the primary of its own project (pro); gateway of gw. The test
+	// project gc has no repository: its first link is its primary.
+	proto := registerRepo(t, st, conn.ID, "acme/proto", "pro")
+	gateway := registerRepo(t, st, conn.ID, "acme/gateway", "gw")
+	own := freeRepo(t, st, conn.ID, "acme/gc-own", "gco")
+	body := func(id uuid.UUID) string { b, _ := json.Marshal(map[string]any{"repository_id": id}); return string(b) }
+	link := func(project string, id uuid.UUID) int {
+		code, _ := flagsDo(t, http.MethodPost, srv.URL+"/api/projects/"+project+"/repositories", testToken, body(id))
+		return code
+	}
+
+	if code := link("gc", proto); code != http.StatusConflict {
+		t.Errorf("a project with no repository taking the primary of another = %d, want 409", code)
+	}
+	if code := link("gc", own); code != http.StatusCreated {
+		t.Fatalf("link gc's own repository = %d", code)
+	}
+	for _, id := range []uuid.UUID{proto, gateway} {
+		if code := link("gc", id); code != http.StatusCreated {
+			t.Fatalf("link %s to gc as a member = %d", id, code)
+		}
+	}
+	if code := link("gc", proto); code != http.StatusConflict {
+		t.Errorf("link proto to gc twice = %d, want 409", code)
+	}
+
+	var repos []repositoryJSON
+	if code := getJSON(t, srv.URL+"/api/repositories", &repos); code != http.StatusOK {
+		t.Fatalf("GET repositories = %d", code)
+	}
+	listed := map[string][]string{}
+	for _, r := range repos {
+		for _, p := range r.Projects {
+			listed[r.FullName] = append(listed[r.FullName], p.KeyPrefix)
+		}
+	}
+	got := listed["acme/proto"]
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"gc", "pro"}) {
+		t.Errorf("acme/proto is in projects %v, want gc and pro, once each", got)
+	}
+	for _, r := range repos {
+		if r.FullName == "acme/proto" {
+			for _, p := range r.Projects {
+				if p.KeyPrefix == "pro" != p.Primary {
+					t.Errorf("acme/proto in %s: primary = %v", p.KeyPrefix, p.Primary)
+				}
+			}
+		}
+	}
+
+	var projects []projectJSON
+	if code := getJSON(t, srv.URL+"/api/projects", &projects); code != http.StatusOK {
+		t.Fatalf("GET projects = %d", code)
+	}
+	for _, p := range projects {
+		for _, r := range p.Repositories {
+			if r.FullName == "acme/proto" && (len(r.AlsoIn) != 1 || r.Primary == (p.KeyPrefix == "gc")) {
+				t.Errorf("%s lists acme/proto as %+v, want also in the other project", p.KeyPrefix, r)
+			}
+		}
+	}
+
+	if code, b := flagsDo(t, http.MethodDelete, srv.URL+"/api/projects/gc/repositories/"+gateway.String(), testToken, ""); code != http.StatusOK {
+		t.Errorf("unlink the shared repository from gc = %d: %s", code, b)
+	}
+	if code := getJSON(t, srv.URL+"/api/repositories", &repos); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	for _, r := range repos {
+		if r.FullName == "acme/gateway" && (len(r.Projects) != 1 || r.Projects[0].KeyPrefix != "gw" || !r.Projects[0].Primary) {
+			t.Errorf("acme/gateway after the unlink = %+v, want the primary of gw alone", r.Projects)
+		}
+	}
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/misarescu/frankie/internal/config"
@@ -27,6 +28,9 @@ type PrepareReleaseRequest struct {
 	Repo    string
 	SHA     string
 	Commits []domain.ReleaseCommit `json:",omitempty"`
+	// ProjectID is the project the release is of (D190); empty for a request
+	// from before, which is of the project Repo is the primary of.
+	ProjectID string `json:",omitempty"`
 	// BaseBranch is the branch SHA is on; empty means the repository's own.
 	BaseBranch string `json:",omitempty"`
 }
@@ -108,6 +112,15 @@ type ReleasePlan struct {
 	Agent bool `json:",omitempty"`
 }
 
+// releaseProject is the project a release request is of: the one it names, else
+// the one its repository is the primary of.
+func (a *Activities) releaseProject(ctx context.Context, req PrepareReleaseRequest) (domain.Project, error) {
+	if id, err := uuid.Parse(req.ProjectID); err == nil {
+		return a.Store.GetProject(ctx, id)
+	}
+	return a.Store.ProjectForPrimaryRepo(ctx, req.Repo)
+}
+
 // PrepareRelease reads the stages each repository of the project declares in
 // its `.factory/config.yaml` at the commit the release records for it (D185)
 // and, when they include release stages, records the release of the commits
@@ -127,7 +140,7 @@ func (a *Activities) PrepareRelease(ctx context.Context, req PrepareReleaseReque
 	if req.Repo == "" || req.SHA == "" {
 		return ReleasePlan{}, temporal.NewNonRetryableApplicationError("prepare release: repo and commit are required", "input", nil)
 	}
-	project, err := a.Store.ProjectForRepo(ctx, req.Repo)
+	project, err := a.releaseProject(ctx, req)
 	if errors.Is(err, store.ErrNotFound) {
 		return ReleasePlan{Skip: req.Repo + " is not a project"}, nil
 	}

@@ -40,6 +40,11 @@ type ReleaseRequest struct {
 	// D180: the release then records the primary's commit, and the members' as
 	// they are when it is prepared.
 	Commits []domain.ReleaseCommit `json:",omitempty"`
+	// ProjectID is the project the release is of: the one of the merged issue,
+	// which is not always the one that has the merged repository as its primary
+	// (a repository can belong to several projects, D190). Empty in requests
+	// from before: the project the repository is the primary of.
+	ProjectID string `json:",omitempty"`
 }
 
 // requestRelease signals repo's release workflow to release req, starting the

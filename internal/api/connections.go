@@ -81,24 +81,18 @@ func (s *Server) connectionBase(r store.GitConnectionRecord) connectionJSON {
 }
 
 type repositoryJSON struct {
-	ID               uuid.UUID              `json:"id"`
-	ConnectionID     uuid.UUID              `json:"connection_id"`
-	ConnectionName   string                 `json:"connection_name"`
-	Provider         domain.GitProviderKind `json:"provider"`
-	FullName         string                 `json:"full_name"`
-	CloneURL         string                 `json:"clone_url"`
-	BaseBranch       string                 `json:"base_branch"`
-	ProjectID        *uuid.UUID             `json:"project_id,omitempty"`
-	ProjectName      string                 `json:"project_name,omitempty"`
-	ProjectKeyPrefix string                 `json:"project_key_prefix,omitempty"`
-	ProjectPrimary   bool                   `json:"project_primary,omitempty"`
-	// What deleting the repository touches (the project is removed with its
-	// last repository only when it has no issues and no releases).
-	ProjectIssueCount      int64                       `json:"project_issue_count"`
-	ProjectReleaseCount    int64                       `json:"project_release_count"`
-	ProjectRepositoryCount int64                       `json:"project_repository_count"`
-	Capabilities           domain.ProviderCapabilities `json:"capabilities"`
-	Warnings               []string                    `json:"warnings,omitempty"`
+	ID             uuid.UUID              `json:"id"`
+	ConnectionID   uuid.UUID              `json:"connection_id"`
+	ConnectionName string                 `json:"connection_name"`
+	Provider       domain.GitProviderKind `json:"provider"`
+	FullName       string                 `json:"full_name"`
+	CloneURL       string                 `json:"clone_url"`
+	BaseBranch     string                 `json:"base_branch"`
+	// Projects are the projects that link the repository, by name: it can
+	// belong to several (D190), the primary of at most one.
+	Projects     []repositoryProjectJSON     `json:"projects"`
+	Capabilities domain.ProviderCapabilities `json:"capabilities"`
+	Warnings     []string                    `json:"warnings,omitempty"`
 	// Webhook is the last result of registering this repository's webhook
 	// (D155); absent when none was tried.
 	Webhook *webhookJSON `json:"webhook,omitempty"`
@@ -107,6 +101,28 @@ type repositoryJSON struct {
 	WebhookLastDeliveryAt *time.Time `json:"webhook_last_delivery_at,omitempty"`
 	CreatedAt             time.Time  `json:"created_at"`
 	UpdatedAt             time.Time  `json:"updated_at"`
+}
+
+// repositoryProjectJSON is a project that links a repository, with what
+// deleting the repository touches there (the project is removed with its last
+// repository only when it has no issues and no releases).
+type repositoryProjectJSON struct {
+	ID              uuid.UUID `json:"id"`
+	Name            string    `json:"name"`
+	KeyPrefix       string    `json:"key_prefix"`
+	Primary         bool      `json:"primary"`
+	IssueCount      int64     `json:"issue_count"`
+	ReleaseCount    int64     `json:"release_count"`
+	RepositoryCount int64     `json:"repository_count"`
+}
+
+func toRepositoryProjectsJSON(in []store.RepositoryProject) []repositoryProjectJSON {
+	out := make([]repositoryProjectJSON, len(in))
+	for i, p := range in {
+		out[i] = repositoryProjectJSON{ID: p.ID, Name: p.Name, KeyPrefix: p.KeyPrefix, Primary: p.Primary,
+			IssueCount: p.IssueCount, ReleaseCount: p.ReleaseCount, RepositoryCount: p.RepositoryCount}
+	}
+	return out
 }
 
 type webhookJSON struct {
@@ -118,24 +134,18 @@ type webhookJSON struct {
 
 func toRepositoryJSON(r store.RepositoryDetail, warnings []string) repositoryJSON {
 	return repositoryJSON{
-		ID:                     r.ID,
-		ConnectionID:           r.ConnectionID,
-		ConnectionName:         r.ConnectionName,
-		Provider:               r.ConnectionProvider,
-		FullName:               r.FullName,
-		CloneURL:               r.CloneURL,
-		BaseBranch:             r.BaseBranch,
-		ProjectID:              r.ProjectID,
-		ProjectName:            r.ProjectName,
-		ProjectKeyPrefix:       r.ProjectKeyPrefix,
-		ProjectPrimary:         r.ProjectPrimary,
-		ProjectIssueCount:      r.ProjectIssueCount,
-		ProjectReleaseCount:    r.ProjectReleaseCount,
-		ProjectRepositoryCount: r.ProjectRepositoryCount,
-		Capabilities:           domain.CapabilitiesFor(r.ConnectionProvider),
-		Warnings:               warnings,
-		CreatedAt:              r.CreatedAt,
-		UpdatedAt:              r.UpdatedAt,
+		ID:             r.ID,
+		ConnectionID:   r.ConnectionID,
+		ConnectionName: r.ConnectionName,
+		Provider:       r.ConnectionProvider,
+		FullName:       r.FullName,
+		CloneURL:       r.CloneURL,
+		BaseBranch:     r.BaseBranch,
+		Projects:       toRepositoryProjectsJSON(r.Projects),
+		Capabilities:   domain.CapabilitiesFor(r.ConnectionProvider),
+		Warnings:       warnings,
+		CreatedAt:      r.CreatedAt,
+		UpdatedAt:      r.UpdatedAt,
 	}
 }
 
@@ -724,11 +734,11 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 // repositoryChangeDetail is what a change record keeps of a repository, so it
 // reads after the repository and its project are gone.
 func repositoryChangeDetail(d store.RepositoryDetail) map[string]any {
-	return map[string]any{
-		"repository_id": d.ID, "connection": d.ConnectionName,
-		"project_key": d.ProjectKeyPrefix, "project_name": d.ProjectName, "project_primary": d.ProjectPrimary,
-		"project_issues": d.ProjectIssueCount, "project_releases": d.ProjectReleaseCount,
+	projects := make([]map[string]any, len(d.Projects))
+	for i, p := range d.Projects {
+		projects[i] = map[string]any{"key": p.KeyPrefix, "name": p.Name, "primary": p.Primary, "issues": p.IssueCount, "releases": p.ReleaseCount}
 	}
+	return map[string]any{"repository_id": d.ID, "connection": d.ConnectionName, "projects": projects}
 }
 
 // recordChange writes an admin change to the settings_changes table and the

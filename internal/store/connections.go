@@ -64,22 +64,29 @@ type UpdateGitConnectionParams struct {
 	CredentialHint      string
 }
 
-// RepositoryDetail combines a repository with its connection and the project it is linked to, if any.
+// RepositoryDetail combines a repository with its connection and the projects
+// it is linked to, if any: a repository can belong to several (D190).
 type RepositoryDetail struct {
 	domain.Repository
 	ConnectionName     string
 	ConnectionProvider domain.GitProviderKind
-	ProjectID          *uuid.UUID
-	ProjectName        string
-	ProjectKeyPrefix   string
-	// ProjectPrimary is whether the repository is its project's primary one.
-	ProjectPrimary bool
-	// ProjectIssueCount, ProjectReleaseCount and ProjectRepositoryCount say what
-	// deleting the repository touches: the project is removed with its last
-	// repository only when it has no issues and no releases (DeleteRepository).
-	ProjectIssueCount      int64
-	ProjectReleaseCount    int64
-	ProjectRepositoryCount int64
+	// Projects are the projects that link it, by name.
+	Projects []RepositoryProject
+}
+
+// RepositoryProject is a project a repository is linked to, with what deleting
+// the repository touches there: the project is removed with its last
+// repository only when it has no issues and no releases (DeleteRepository).
+type RepositoryProject struct {
+	ID        uuid.UUID
+	Name      string
+	KeyPrefix string
+	// Primary is whether the repository is this project's primary one: the
+	// repository is the primary of at most one project (D190).
+	Primary         bool
+	IssueCount      int64
+	ReleaseCount    int64
+	RepositoryCount int64
 }
 
 // NewRepository is the input to CreateRepositoryWithProject.
@@ -400,15 +407,11 @@ func (s *Store) CreateRepositoryWithProject(ctx context.Context, in NewRepositor
 				return err
 			}
 		}
-		pid := proj.ID
 		detail = RepositoryDetail{
 			Repository:         repoFromDB(repo),
 			ConnectionName:     conn.Name,
 			ConnectionProvider: provider,
-			ProjectID:          &pid,
-			ProjectName:        proj.Name,
-			ProjectKeyPrefix:   proj.KeyPrefix,
-			ProjectPrimary:     primary,
+			Projects:           []RepositoryProject{{ID: proj.ID, Name: proj.Name, KeyPrefix: proj.KeyPrefix, Primary: primary, RepositoryCount: int64(len(linked))}},
 		}
 		return nil
 	})
@@ -433,35 +436,43 @@ func (s *Store) GetRepositoryByFullName(ctx context.Context, fullName string) (d
 	return repoFromDB(row), nil
 }
 
-// ListRepositories returns all repositories with their connection and project metadata.
+// ListRepositories returns all repositories with their connection and the
+// projects each is linked to.
 func (s *Store) ListRepositories(ctx context.Context) ([]RepositoryDetail, error) {
 	rows, err := s.q.ListRepositoriesWithDetails(ctx)
 	if err != nil {
 		return nil, mapErr("list repositories", err)
 	}
-	out := make([]RepositoryDetail, len(rows))
-	for i, r := range rows {
-		out[i] = RepositoryDetail{
-			Repository: domain.Repository{
-				ID:           r.ID,
-				ConnectionID: r.ConnectionID,
-				FullName:     r.FullName,
-				CloneURL:     r.CloneUrl,
-				BaseBranch:   r.BaseBranch,
-				CreatedAt:    r.CreatedAt,
-				UpdatedAt:    r.UpdatedAt,
-			},
-			ConnectionName:     r.ConnectionName,
-			ConnectionProvider: domain.GitProviderKind(r.ConnectionProvider),
-			ProjectID:          r.ProjectID,
-			ProjectName:        deref(r.ProjectName),
-			ProjectKeyPrefix:   deref(r.ProjectKeyPrefix),
-			ProjectPrimary:     r.ProjectPrimary != nil && *r.ProjectPrimary,
-
-			ProjectIssueCount:      r.ProjectIssueCount,
-			ProjectReleaseCount:    r.ProjectReleaseCount,
-			ProjectRepositoryCount: r.ProjectRepositoryCount,
+	var out []RepositoryDetail
+	for _, r := range rows {
+		if n := len(out); n == 0 || out[n-1].ID != r.ID {
+			out = append(out, RepositoryDetail{
+				Repository: domain.Repository{
+					ID:           r.ID,
+					ConnectionID: r.ConnectionID,
+					FullName:     r.FullName,
+					CloneURL:     r.CloneUrl,
+					BaseBranch:   r.BaseBranch,
+					CreatedAt:    r.CreatedAt,
+					UpdatedAt:    r.UpdatedAt,
+				},
+				ConnectionName:     r.ConnectionName,
+				ConnectionProvider: domain.GitProviderKind(r.ConnectionProvider),
+			})
 		}
+		if r.ProjectID == nil {
+			continue
+		}
+		d := &out[len(out)-1]
+		d.Projects = append(d.Projects, RepositoryProject{
+			ID:              *r.ProjectID,
+			Name:            deref(r.ProjectName),
+			KeyPrefix:       deref(r.ProjectKeyPrefix),
+			Primary:         r.ProjectPrimary != nil && *r.ProjectPrimary,
+			IssueCount:      r.ProjectIssueCount,
+			ReleaseCount:    r.ProjectReleaseCount,
+			RepositoryCount: r.ProjectRepositoryCount,
+		})
 	}
 	return out, nil
 }
@@ -507,17 +518,12 @@ func (s *Store) UpdateRepository(ctx context.Context, in UpdateRepositoryParams)
 			ConnectionName:     conn.Name,
 			ConnectionProvider: domain.GitProviderKind(conn.Provider),
 		}
-		projIDs, err := q.ListProjectIDsByRepository(ctx, updated.ID)
+		projs, err := q.ListProjectsForRepository(ctx, updated.FullName)
 		if err != nil {
 			return mapErr("list repository projects", err)
 		}
-		if len(projIDs) > 0 {
-			if proj, err := q.GetProject(ctx, projIDs[0]); err == nil {
-				pid := proj.ID
-				detail.ProjectID = &pid
-				detail.ProjectName = proj.Name
-				detail.ProjectKeyPrefix = proj.KeyPrefix
-			}
+		for _, p := range projs {
+			detail.Projects = append(detail.Projects, RepositoryProject{ID: p.ID, Name: p.Name, KeyPrefix: p.KeyPrefix})
 		}
 		return nil
 	})
@@ -575,6 +581,13 @@ func (s *Store) DeleteRepository(ctx context.Context, id uuid.UUID) error {
 				return mapErr("count project releases", err)
 			}
 			if issues == 0 && releases == 0 {
+				// Its recorded changes and members go with it: they cannot outlive it.
+				if err := q.PurgeProjectSettingChanges(ctx, pid); err != nil {
+					return mapErr("delete empty project changes", err)
+				}
+				if err := q.PurgeProjectMembers(ctx, pid); err != nil {
+					return mapErr("delete empty project members", err)
+				}
 				if err := q.DeleteProject(ctx, pid); err != nil {
 					return mapErr("delete empty project", err)
 				}

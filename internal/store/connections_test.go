@@ -134,7 +134,7 @@ func TestRepositoryAndProjectLifecycle(t *testing.T) {
 	if repo.CloneURL != "https://bitbucket.org/acme/widgets.git" {
 		t.Fatalf("CloneURL = %q, want bitbucket default", repo.CloneURL)
 	}
-	if repo.ProjectID == nil || repo.ProjectKeyPrefix != "wdg" {
+	if len(repo.Projects) != 1 || repo.Projects[0].KeyPrefix != "wdg" {
 		t.Fatalf("project link missing: %+v", repo)
 	}
 
@@ -164,7 +164,7 @@ func TestRepositoryAndProjectLifecycle(t *testing.T) {
 	}
 
 	// Deleting a repo whose project has no issues cleans up the empty project.
-	projID := *repo.ProjectID
+	projID := repo.Projects[0].ID
 	if err := s.DeleteRepository(ctx, repo.ID); err != nil {
 		t.Fatalf("DeleteRepository: %v", err)
 	}
@@ -183,12 +183,12 @@ func TestRepositoryAndProjectLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateRepositoryWithProject(2): %v", err)
 	}
-	mustIssue(t, s, *repo2.ProjectID, domain.IssueReady)
+	mustIssue(t, s, repo2.Projects[0].ID, domain.IssueReady)
 
 	if err := s.DeleteRepository(ctx, repo2.ID); err != nil {
 		t.Fatalf("DeleteRepository(2): %v", err)
 	}
-	if _, err := s.GetProject(ctx, *repo2.ProjectID); err != nil {
+	if _, err := s.GetProject(ctx, repo2.Projects[0].ID); err != nil {
 		t.Fatalf("project with issues should remain after repo delete: %v", err)
 	}
 	// Connection is now free to delete.
@@ -274,14 +274,14 @@ func TestRepositoriesJoinAProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	app, err := s.CreateRepositoryWithProject(ctx, NewRepository{ConnectionID: conn.ID, FullName: "acme/app", ProjectKeyPrefix: "app"})
-	if err != nil || !app.ProjectPrimary {
+	if err != nil || len(app.Projects) != 1 || !app.Projects[0].Primary {
 		t.Fatalf("first repository = %+v, %v; want the primary", app, err)
 	}
-	mobile, err := s.CreateRepositoryWithProject(ctx, NewRepository{ConnectionID: conn.ID, FullName: "acme/mobile", ProjectName: app.ProjectName, By: "ana"})
+	mobile, err := s.CreateRepositoryWithProject(ctx, NewRepository{ConnectionID: conn.ID, FullName: "acme/mobile", ProjectName: app.Projects[0].Name, By: "ana"})
 	if err != nil {
 		t.Fatalf("registering a second repository under the project: %v", err)
 	}
-	if mobile.ProjectPrimary || mobile.ProjectID == nil || *mobile.ProjectID != *app.ProjectID {
+	if len(mobile.Projects) != 1 || mobile.Projects[0].Primary || mobile.Projects[0].ID != app.Projects[0].ID {
 		t.Fatalf("second repository = %+v, want a non-primary of the same project", mobile)
 	}
 	other, err := s.CreateRepositoryWithProject(ctx, NewRepository{ConnectionID: conn.ID, FullName: "acme/other", ProjectKeyPrefix: "oth"})
@@ -304,7 +304,7 @@ func TestRepositoriesJoinAProject(t *testing.T) {
 	}
 	var names []string
 	for _, l := range linked {
-		if l.ProjectID == *app.ProjectID {
+		if l.ProjectID == app.Projects[0].ID {
 			names = append(names, l.FullName)
 		}
 	}
@@ -317,11 +317,11 @@ func TestRepositoriesJoinAProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, d := range listed {
-		if d.FullName == "acme/mobile" && (d.ProjectKeyPrefix != "app" || d.ProjectPrimary) {
+		if d.FullName == "acme/mobile" && (len(d.Projects) != 1 || d.Projects[0].KeyPrefix != "app" || d.Projects[0].Primary) {
 			t.Errorf("listed mobile = %+v, want the project app and not primary", d)
 		}
 	}
-	changes, _ := s.ListProjectSettingChanges(ctx, *app.ProjectID)
+	changes, _ := s.ListProjectSettingChanges(ctx, app.Projects[0].ID)
 	if len(changes) != 1 || changes[0].Setting != SettingRepositoryLinked || changes[0].NewValue != "acme/mobile" || changes[0].ChangedBy != "ana" {
 		t.Errorf("changes = %+v, want the link by ana", changes)
 	}

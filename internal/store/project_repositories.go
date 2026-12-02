@@ -20,9 +20,15 @@ var (
 	ErrPrimaryRepository = errors.New("store: the primary repository cannot be unlinked")
 	// ErrLastRepository is returned when unlinking a project's only repository.
 	ErrLastRepository = errors.New("store: a project keeps at least one repository")
-	// ErrRepositoryLinked is returned when linking a repository that already
-	// belongs to a project: a repository belongs to one project.
-	ErrRepositoryLinked = errors.New("store: the repository is linked to a project already")
+	// ErrRepositoryLinked is returned when linking a repository the project
+	// already has. A repository can belong to several projects (D190), but to
+	// each once.
+	ErrRepositoryLinked = errors.New("store: the repository is linked to this project already")
+	// ErrPrimaryElsewhere is returned when a project with no repository would
+	// take as its primary one that is the primary of another project: a
+	// repository's issues and .factory/ serve one project, and the others link
+	// it as a member (D190).
+	ErrPrimaryElsewhere = errors.New("store: the repository is the primary of another project")
 	// ErrBadOrder is returned when a new order does not list each linked
 	// repository exactly once.
 	ErrBadOrder = errors.New("store: the order must list every linked repository once")
@@ -82,27 +88,46 @@ func listProjectRepos(ctx context.Context, q *db.Queries, projectID uuid.UUID) (
 	return out, nil
 }
 
-// ProjectForRepo finds the project a repository is linked to, however it is
-// linked, case-insensitively by full name. It replaces looking a project up by
-// its own name, which only holds for the primary repository of a project that
-// was named after it. A project named after the repository with no repository
-// row (the configuration-seeded kind) is found by its name.
-func (s *Store) ProjectForRepo(ctx context.Context, fullName string) (domain.Project, error) {
+// ProjectForPrimaryRepo finds the project a repository is the primary of,
+// case-insensitively by full name. A repository is the primary of at most one
+// project, however many projects link it (D190), so the answer is unique. A
+// project named after the repository with no repository row (the
+// configuration-seeded kind) is found by its name. It is for what only knows
+// the repository a release was asked on, which is its project's primary;
+// whatever has an issue, a run, a release or a change set takes the project
+// from that.
+func (s *Store) ProjectForPrimaryRepo(ctx context.Context, fullName string) (domain.Project, error) {
 	fullName = strings.TrimSpace(fullName)
-	row, err := s.q.GetProjectForRepository(ctx, fullName)
+	row, err := s.q.GetProjectForPrimaryRepository(ctx, fullName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s.GetProjectByName(ctx, fullName)
 	}
 	if err != nil {
-		return domain.Project{}, mapErr("get project for repository", err)
+		return domain.Project{}, mapErr("get project for primary repository", err)
 	}
 	return projectFromRow(row), nil
 }
 
+// ProjectsForRepo lists every project that links a repository, primary or
+// member, by name (D190). Empty when none does.
+func (s *Store) ProjectsForRepo(ctx context.Context, fullName string) ([]domain.Project, error) {
+	rows, err := s.q.ListProjectsForRepository(ctx, strings.TrimSpace(fullName))
+	if err != nil {
+		return nil, mapErr("list projects for repository", err)
+	}
+	out := make([]domain.Project, len(rows))
+	for i, r := range rows {
+		out[i] = projectFromRow(r)
+	}
+	return out, nil
+}
+
 // LinkRepositoryToProject links a registered repository to a project, last in
 // the project's order, and records who did it. It is the primary only when the
-// project has no repository yet. A repository belongs to one project: linking
-// one that is linked already fails with ErrRepositoryLinked. It returns the
+// project has no repository yet, and then only if no other project has it as
+// its primary (ErrPrimaryElsewhere). A repository can belong to several
+// projects (D190), the primary of one and a member of the others: linking one
+// the project has already fails with ErrRepositoryLinked. It returns the
 // project's repositories.
 func (s *Store) LinkRepositoryToProject(ctx context.Context, projectID, repositoryID uuid.UUID, by string) ([]ProjectRepo, error) {
 	if strings.TrimSpace(by) == "" {
@@ -130,16 +155,24 @@ func (s *Store) LinkRepositoryToProject(ctx context.Context, projectID, reposito
 }
 
 // appendRepository links a repository to a project last in its order, as the
-// primary when the project has none, and refuses one linked elsewhere.
+// primary when the project has none. It refuses one the project has, and one
+// that is another project's primary as this project's own.
 func appendRepository(ctx context.Context, q *db.Queries, projectID, repositoryID uuid.UUID, fullName string) error {
-	if _, err := q.GetProjectRepositoryLinkByRepository(ctx, repositoryID); err == nil {
+	if _, err := q.GetProjectRepositoryLink(ctx, db.GetProjectRepositoryLinkParams{ProjectID: projectID, RepositoryID: repositoryID}); err == nil {
 		return fmt.Errorf("store: link repository %s: %w", fullName, ErrRepositoryLinked)
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return mapErr("get repository link", err)
 	}
-	existing, err := q.ListProjectRepositories(ctx, projectID)
+	existing, err := q.CountProjectRepositories(ctx, projectID)
 	if err != nil {
-		return mapErr("list project repositories", err)
+		return mapErr("count project repositories", err)
+	}
+	if existing == 0 {
+		if _, err := q.GetPrimaryLinkOfRepository(ctx, repositoryID); err == nil {
+			return fmt.Errorf("store: link repository %s: %w", fullName, ErrPrimaryElsewhere)
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return mapErr("get repository primary link", err)
+		}
 	}
 	position, err := q.NextProjectRepositoryPosition(ctx, projectID)
 	if err != nil {
@@ -148,7 +181,7 @@ func appendRepository(ctx context.Context, q *db.Queries, projectID, repositoryI
 	return mapErr("link project repository", q.LinkProjectRepository(ctx, db.LinkProjectRepositoryParams{
 		ProjectID:    projectID,
 		RepositoryID: repositoryID,
-		IsPrimary:    len(existing) == 0,
+		IsPrimary:    existing == 0,
 		Position:     position,
 	}))
 }

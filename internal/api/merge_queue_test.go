@@ -369,3 +369,36 @@ func TestGetMergeQueueOfSeveralRepositories(t *testing.T) {
 		t.Errorf("revert entry = %+v", r)
 	}
 }
+
+// D190: a repository's merge queue is one whichever project an issue is in, so
+// the database view of a project that shares a repository lists the other
+// project's queued issues in it too.
+func TestGetMergeQueueFromDatabaseOfASharedRepository(t *testing.T) {
+	st, _, _, _ := testServer(t)
+	p := queueProject(t, st)
+	conns, err := st.ListGitConnections(t.Context())
+	if err != nil || len(conns) != 1 {
+		t.Fatalf("connections = %v, %v", conns, err)
+	}
+	other, err := st.CreateRepositoryWithProject(t.Context(), store.NewRepository{ConnectionID: conns[0].ID, FullName: "acme/gateway", ProjectKeyPrefix: "gw"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	widgets, err := st.GetRepositoryByFullName(t.Context(), queueRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.LinkRepositoryToProject(t.Context(), other.Projects[0].ID, widgets.ID, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	mine, _ := queuedIssue(t, st, p.ID, "Add search", 1)
+	theirs, _ := queuedIssue(t, st, other.Projects[0].ID, "Route it", 2)
+
+	var got mergeQueueJSON
+	if code := getJSON(t, queueServer(t, st, nil, nil).URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK {
+		t.Fatalf("GET = %d", code)
+	}
+	if len(got.Entries) != 2 || got.Entries[0].IssueKey != mine.IssueKey || got.Entries[1].IssueKey != theirs.IssueKey {
+		t.Errorf("queue of acme/widgets = %+v, want both projects' issues in arrival order", got.Entries)
+	}
+}

@@ -84,18 +84,28 @@ DELETE FROM project_repositories WHERE project_id = $1 AND repository_id = $2;
 -- name: SetProjectRepositoryPosition :execrows
 UPDATE project_repositories SET position = $3 WHERE project_id = $1 AND repository_id = $2;
 
--- A repository belongs to one project.
--- name: GetProjectRepositoryLinkByRepository :one
-SELECT * FROM project_repositories WHERE repository_id = $1 LIMIT 1;
+-- The link that makes a repository some project's primary: there is at most one
+-- (D190).
+-- name: GetPrimaryLinkOfRepository :one
+SELECT * FROM project_repositories WHERE repository_id = $1 AND is_primary LIMIT 1;
 
--- The project that has a repository linked, however it is linked (case-insensitive).
--- name: GetProjectForRepository :one
+-- The project a repository is the primary of (case-insensitive).
+-- name: GetProjectForPrimaryRepository :one
+SELECT p.*
+FROM project_repositories pr
+JOIN repositories r ON r.id = pr.repository_id
+JOIN projects p ON p.id = pr.project_id
+WHERE lower(r.full_name) = lower($1) AND pr.is_primary
+LIMIT 1;
+
+-- Every project that links a repository, primary or member (D190).
+-- name: ListProjectsForRepository :many
 SELECT p.*
 FROM project_repositories pr
 JOIN repositories r ON r.id = pr.repository_id
 JOIN projects p ON p.id = pr.project_id
 WHERE lower(r.full_name) = lower($1)
-LIMIT 1;
+ORDER BY p.name ASC;
 
 -- A project's linked repositories in their declared order (D172).
 -- name: ListProjectRepositories :many
@@ -166,7 +176,7 @@ FROM repositories r
 JOIN git_connections c ON c.id = r.connection_id
 LEFT JOIN project_repositories pr ON pr.repository_id = r.id
 LEFT JOIN projects p ON p.id = pr.project_id
-ORDER BY r.full_name ASC;
+ORDER BY r.full_name ASC, p.name ASC;
 
 -- Each project's primary repository: where its issues come from (intake, flag
 -- cleanup) and its .factory/ lives (D172).

@@ -24,7 +24,7 @@ func twoRepoProject(t *testing.T, heads map[string]string) (*Activities, *fakeSt
 	if err != nil {
 		t.Fatal(err)
 	}
-	project, err := st.GetProject(t.Context(), *app.ProjectID)
+	project, err := st.GetProject(t.Context(), app.Projects[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,10 +39,10 @@ func twoRepoProject(t *testing.T, heads map[string]string) (*Activities, *fakeSt
 // records the commit the merge made and the head of every other repository.
 func TestRequestProjectReleaseOfAPrimaryMergeRecordsTheMembersHeads(t *testing.T) {
 	a, q := twoRepoProject(t, map[string]string{"acme/mobile:main": "mobile-head"})
-	if err := a.requestProjectRelease(t.Context(), mergedCommit{Repo: "acme/app", BaseBranch: "main", SHA: "m1"}); err != nil {
+	if err := a.requestProjectRelease(t.Context(), primaryProject(t, a), mergedCommit{Repo: "acme/app", BaseBranch: "main", SHA: "m1"}); err != nil {
 		t.Fatal(err)
 	}
-	want := ReleaseRequest{SHA: "m1", BaseBranch: "main", Commits: []domain.ReleaseCommit{{Repo: "acme/app", SHA: "m1"}, {Repo: "acme/mobile", SHA: "mobile-head"}}}
+	want := ReleaseRequest{SHA: "m1", BaseBranch: "main", Commits: []domain.ReleaseCommit{{Repo: "acme/app", SHA: "m1"}, {Repo: "acme/mobile", SHA: "mobile-head"}}, ProjectID: primaryProject(t, a).ID.String()}
 	if len(q.calls) != 1 || q.calls[0].id != "release/acme/app" || !reflect.DeepEqual(q.calls[0].arg, want) {
 		t.Errorf("calls = %+v, want one request %+v", q.calls, want)
 	}
@@ -52,10 +52,10 @@ func TestRequestProjectReleaseOfAPrimaryMergeRecordsTheMembersHeads(t *testing.T
 // primary's current head with the member's new commit.
 func TestRequestProjectReleaseOfAMemberMergeRecordsThePrimarysHead(t *testing.T) {
 	a, q := twoRepoProject(t, map[string]string{"acme/app:main": "app-head"})
-	if err := a.requestProjectRelease(t.Context(), mergedCommit{Repo: "acme/mobile", BaseBranch: "develop", SHA: "m1"}); err != nil {
+	if err := a.requestProjectRelease(t.Context(), primaryProject(t, a), mergedCommit{Repo: "acme/mobile", BaseBranch: "develop", SHA: "m1"}); err != nil {
 		t.Fatal(err)
 	}
-	want := ReleaseRequest{SHA: "app-head", BaseBranch: "main", Commits: []domain.ReleaseCommit{{Repo: "acme/app", SHA: "app-head"}, {Repo: "acme/mobile", SHA: "m1"}}}
+	want := ReleaseRequest{SHA: "app-head", BaseBranch: "main", Commits: []domain.ReleaseCommit{{Repo: "acme/app", SHA: "app-head"}, {Repo: "acme/mobile", SHA: "m1"}}, ProjectID: primaryProject(t, a).ID.String()}
 	if len(q.calls) != 1 || q.calls[0].id != "release/acme/app" || !reflect.DeepEqual(q.calls[0].arg, want) {
 		t.Errorf("calls = %+v, want one request %+v on the primary's workflow and base branch", q.calls, want)
 	}
@@ -65,31 +65,42 @@ func TestRequestProjectReleaseOfAMemberMergeRecordsThePrimarysHead(t *testing.T)
 // without one cannot be released.
 func TestRequestProjectReleaseWithAnEmptyRepository(t *testing.T) {
 	a, q := twoRepoProject(t, nil)
-	if err := a.requestProjectRelease(t.Context(), mergedCommit{Repo: "acme/app", BaseBranch: "main", SHA: "m1"}); err != nil {
+	if err := a.requestProjectRelease(t.Context(), primaryProject(t, a), mergedCommit{Repo: "acme/app", BaseBranch: "main", SHA: "m1"}); err != nil {
 		t.Fatal(err)
 	}
-	want := ReleaseRequest{SHA: "m1", BaseBranch: "main", Commits: []domain.ReleaseCommit{{Repo: "acme/app", SHA: "m1"}}}
+	want := ReleaseRequest{SHA: "m1", BaseBranch: "main", Commits: []domain.ReleaseCommit{{Repo: "acme/app", SHA: "m1"}}, ProjectID: primaryProject(t, a).ID.String()}
 	if len(q.calls) != 1 || !reflect.DeepEqual(q.calls[0].arg, want) {
 		t.Errorf("calls = %+v, want %+v", q.calls, want)
 	}
-	if err := a.requestProjectRelease(t.Context(), mergedCommit{Repo: "acme/mobile", BaseBranch: "main", SHA: "m2"}); err == nil {
+	if err := a.requestProjectRelease(t.Context(), primaryProject(t, a), mergedCommit{Repo: "acme/mobile", BaseBranch: "main", SHA: "m2"}); err == nil {
 		t.Error("a release of a project whose primary has no commit was requested")
 	}
 }
 
-// A repository no project links, and a project of one repository, are released
-// by the commit of the merge alone, as before D180.
-func TestRequestProjectReleaseOfASingleRepository(t *testing.T) {
+// An issue no project has (a repository a project was seeded for by name) is
+// released by the commit of the merge alone, as before D180.
+func TestRequestIssueReleaseWithoutAProject(t *testing.T) {
 	st := storetest.New(t)
 	q := &fakeStarter{}
 	a := &Activities{Store: st, Queue: q, TaskQueue: "frankie"}
-	if err := a.requestProjectRelease(t.Context(), mergedCommit{Repo: "acme/unlinked", BaseBranch: "main", SHA: "m1"}); err != nil {
+	issue := IssueRunInput{IssueID: "not-an-id", IssueKey: "gone-1", Repo: "acme/unlinked"}
+	if err := a.requestIssueRelease(t.Context(), issue, mergedCommit{Repo: "acme/unlinked", BaseBranch: "main", SHA: "m1"}); err != nil {
 		t.Fatal(err)
 	}
 	if want := (ReleaseRequest{SHA: "m1", BaseBranch: "main"}); len(q.calls) != 1 || q.calls[0].id != "release/acme/unlinked" || !reflect.DeepEqual(q.calls[0].arg, want) {
 		t.Errorf("calls = %+v, want %+v", q.calls, want)
 	}
-	if err := a.requestProjectRelease(t.Context()); err != nil || len(q.calls) != 1 {
+	if err := a.requestProjectRelease(t.Context(), domain.Project{}); err != nil || len(q.calls) != 1 {
 		t.Errorf("no merge: %v, %d calls; want none more", err, len(q.calls))
 	}
+}
+
+// primaryProject is the project acme/app is the primary of.
+func primaryProject(t *testing.T, a *Activities) domain.Project {
+	t.Helper()
+	p, err := a.Store.ProjectForPrimaryRepo(t.Context(), "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

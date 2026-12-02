@@ -5,7 +5,7 @@ The platform keeps its **own issue store** even when Jira or GitHub Issues is th
 ## Entities
 
 ```
-GitConnection 1--* Repository *--* Project (project_repositories: ordered by position, one primary per project, D148, D172)
+GitConnection 1--* Repository *--* Project (project_repositories: ordered by position, one primary per project, the primary of at most one project, D148, D172, D190, D193)
 Project 1--* Issue            (self-referential: parent_id for epic > story > task)
 Issue   *--* Issue            (depends_on: DAG)
 Issue   1--* Run              (a retry/rerun creates a new Run)
@@ -22,6 +22,8 @@ Project 1--* WorkflowDefinition (versioned)   Role (versioned)
 
 ### Project
 `id, name, key_prefix, repos[], issue_source, git_provider, workflow_ref, stages[], features{flags: bool}, flag_cleanup_days, toolchain_ref, budgets, created_at`. Per-project config lives in `.factory/config.yaml` in the repo and is synced to the DB; the repo copy is authoritative. `key_prefix` (D22) is 2-10 lowercase letters or digits starting with a letter, unique, and immutable.
+
+A repository can belong to several projects (D190, D193): the primary of at most one, whose issues and `.factory/` it carries, and a member of the others, each of which orders it for its own merges. Its queue is one. Whatever knows only a repository takes its project from an issue, a release or a change set, never from the repository.
 
 ### Issue
 `id, project_id, number, key, parent_id?, type (epic|story|task|bug), title, spec (markdown), acceptance_criteria[], flag_name?, depends_on[], status, priority/order, source_ref? (e.g. GitHub issue URL), file_hints[]? (for overlap warnings), created_by, labels`.

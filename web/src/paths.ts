@@ -21,8 +21,8 @@ export const paths = {
   releases: (project: string) => `/projects/${enc(project)}/releases`,
   queue: (project: string) => `/projects/${enc(project)}/queue`,
   flags: (project: string) => `/projects/${enc(project)}/flags`,
-  workflows: (project: string, s: { workflow?: string; role?: string; view?: "code"; step?: string; file?: string } = {}) =>
-    `/projects/${enc(project)}/workflows${query({ workflow: s.role ? undefined : s.workflow, role: s.role, view: s.view, step: s.view ? undefined : s.step, file: s.view ? s.file : undefined })}`,
+  workflows: (project: string, s: { workflow?: string; role?: string; view?: "code"; step?: string; file?: string; repo?: string } = {}) =>
+    `/projects/${enc(project)}/workflows${query({ workflow: s.role ? undefined : s.workflow, role: s.role, view: s.view, step: s.view ? undefined : s.step, file: s.view ? s.file : undefined, repo: s.repo })}`,
   projectSettings: (project: string) => `/projects/${enc(project)}/settings`,
   issue: (key: string, tab?: IssueTab) => `/issues/${enc(key)}${query({ tab: tab === "overview" ? undefined : tab })}`,
   run: (id: string, step?: string) => `/runs/${enc(id)}${query({ step })}`,

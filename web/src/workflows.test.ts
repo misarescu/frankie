@@ -147,6 +147,20 @@ test("M14 D169: validation and save post the files with the base commit the edit
   ]);
 });
 
+test("M15.1: validation and save name the repository they work in; none means the primary", async () => {
+  const urls: string[] = [];
+  const fetchFn = async (url: string) => {
+    urls.push(url);
+    return jsonResponse(url.includes("/validate") ? 200 : 201, url.includes("/validate") ? { ok: true, problems: [] } : { issue_key: "wdg-9" });
+  };
+  await validateChange(fetchFn, "wdg", [], "abc", "acme/widgets-mobile");
+  await saveChange(fetchFn, "wdg", [], "abc", "", "acme/widgets-mobile");
+  expect(urls).toEqual([
+    "/api/projects/wdg/workflows/validate?repository=acme%2Fwidgets-mobile",
+    "/api/projects/wdg/workflows/save?repository=acme%2Fwidgets-mobile",
+  ]);
+});
+
 test("M14 D169: a refused save says why, with the problems of the change", async () => {
   const refuse = (status: number, body: unknown) => () => Promise.resolve(jsonResponse(status, body));
   const err = await saveChange(refuse(422, { error: "invalid change", problems: [{ path: "a.yaml", message: "bad" }] }), "wdg", [], "s", "").catch((e: unknown) => e);

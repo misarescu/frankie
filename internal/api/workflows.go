@@ -5,6 +5,7 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/misarescu/frankie/internal/config"
@@ -24,6 +25,8 @@ const maxWorkflowBody = 2 << 20
 type workflowsJSON struct {
 	configedit.View
 	Repository string `json:"repository"`
+	// Primary is whether Repository is the project's primary.
+	Primary bool `json:"primary"`
 	// Harnesses, RoleTools and OutputContracts come from the config package, so
 	// the page offers what the platform accepts and no list of its own.
 	Harnesses       []config.HarnessInfo `json:"harnesses"`
@@ -33,8 +36,10 @@ type workflowsJSON struct {
 	DefaultHarness string `json:"default_harness"`
 }
 
-// editorTarget finds the project and its repository; it answers the request
-// itself and returns false when it cannot.
+// editorTarget finds the project and the repository whose `.factory/` the
+// request reads or changes: the one named by the `repository` query parameter,
+// which must be linked to the project (400 otherwise), or its primary. It
+// answers the request itself and returns false when it cannot.
 func (s *Server) editorTarget(w http.ResponseWriter, r *http.Request) (configedit.Target, bool) {
 	ctx := r.Context()
 	p, ok, err := s.projectByPrefix(ctx, r.PathValue("project"))
@@ -50,16 +55,25 @@ func (s *Server) editorTarget(w http.ResponseWriter, r *http.Request) (configedi
 		http.Error(w, "the workflow editor is not available: no git connection router", http.StatusServiceUnavailable)
 		return configedit.Target{}, false
 	}
-	repo, err := s.Store.GetPrimaryRepoForProject(ctx, p.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		http.Error(w, "the project has no repository", http.StatusConflict)
-		return configedit.Target{}, false
-	}
+	repos, err := s.Store.ListProjectRepos(ctx, p.ID)
 	if err != nil {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return configedit.Target{}, false
 	}
-	return configedit.Target{ProjectID: p.ID, Repo: repo.FullName, BaseBranch: repo.BaseBranch}, true
+	i := slices.IndexFunc(repos, func(r store.ProjectRepo) bool { return r.Primary })
+	if i < 0 {
+		http.Error(w, "the project has no repository", http.StatusConflict)
+		return configedit.Target{}, false
+	}
+	if name := strings.TrimSpace(r.URL.Query().Get("repository")); name != "" {
+		i = slices.IndexFunc(repos, func(r store.ProjectRepo) bool { return strings.EqualFold(r.FullName, name) })
+		if i < 0 {
+			http.Error(w, "the repository is not linked to the project", http.StatusBadRequest)
+			return configedit.Target{}, false
+		}
+	}
+	repo := repos[i]
+	return configedit.Target{ProjectID: p.ID, Repo: repo.FullName, BaseBranch: repo.BaseBranch, Member: !repo.Primary}, true
 }
 
 // getWorkflows lists a project's effective workflows and roles at its base
@@ -75,7 +89,7 @@ func (s *Server) getWorkflows(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read the repository", http.StatusBadGateway)
 		return
 	}
-	writeJSON(w, workflowsJSON{View: v, Repository: t.Repo, Harnesses: config.Harnesses(), RoleTools: config.RoleTools(),
+	writeJSON(w, workflowsJSON{View: v, Repository: t.Repo, Primary: !t.Member, Harnesses: config.Harnesses(), RoleTools: config.RoleTools(),
 		OutputContracts: config.OutputContracts(), DefaultHarness: config.DefaultHarness})
 }
 

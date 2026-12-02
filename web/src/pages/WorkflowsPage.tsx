@@ -61,7 +61,7 @@ export function WorkflowsPage() {
   );
   const repos = reposOf(project.repositories);
   const bar = (dirty: boolean, data?: WorkflowsView) => (
-    <RepoBar repos={repos} current={data?.repository ?? repo ?? repos[0]?.full_name} branch={data?.base_branch} member={data ? !data.primary : false} dirty={dirty}
+    <RepoBar repos={repos} current={data?.repository ?? repo ?? repos[0]?.full_name} branch={data?.base_branch} dirty={dirty}
       onPick={(r) => void navigate({ search: { repo: r.primary ? undefined : r.full_name } })} />
   );
   if (view.isPending) return <div className="space-y-5">{header}{bar(false)}<LoadingState rows={4} /></div>;
@@ -81,8 +81,8 @@ function reposOf(repos: ProjectRepo[]): ProjectRepo[] {
 // branch, and where a saved change opens its change request. A project with
 // several repositories also gets a switcher; leaving a repository with unsaved
 // edits asks first, since the edits belong to that repository.
-function RepoBar({ repos, current, branch, member, dirty, onPick }: {
-  repos: ProjectRepo[]; current?: string; branch?: string; member: boolean; dirty: boolean; onPick: (r: ProjectRepo) => void;
+function RepoBar({ repos, current, branch, dirty, onPick }: {
+  repos: ProjectRepo[]; current?: string; branch?: string; dirty: boolean; onPick: (r: ProjectRepo) => void;
 }) {
   const here = repos.find((r) => r.full_name === current);
   return (
@@ -102,9 +102,6 @@ function RepoBar({ repos, current, branch, member, dirty, onPick }: {
           {(branch ?? here?.base_branch) && <> on <span className="mono font-medium text-fg">{branch ?? here?.base_branch}</span></>}
           {here?.primary && <> (the primary)</>}. Saving opens the change request there.</span>
       </p>
-      {member && (
-        <p className="text-xs text-muted-fg">This is not the project's primary repository: its issue stays a draft and starts no run, so review and merge the change request in the repository itself.</p>
-      )}
     </section>
   );
 }
@@ -228,7 +225,7 @@ function Editor({ view, project, repo, header, bar, stale }: {
       {!writable && (
         <p className="flex items-center gap-2 text-xs text-muted-fg"><LockIcon className="size-3" aria-hidden />Only a member can change workflows and roles.</p>
       )}
-      {saved && <SavedAlert saved={saved} draft={!view.primary} />}
+      {saved && <SavedAlert saved={saved} />}
       <div className="flex flex-wrap items-center gap-2">
         <Segmented label="View" value={mode} onValueChange={switchTo}
           options={[{ value: "visual", label: "Visual", icon: <FlowIcon className="size-3.5" aria-hidden /> }, { value: "code", label: "Code", icon: <CodeIcon className="size-3.5" aria-hidden /> }]} />
@@ -599,16 +596,14 @@ function ChangePanel({ files, validation, checking, note, onNote, onSave, onDisc
 
 // SavedAlert says where a saved change went: the change request, and the issue
 // that carries it through the checks, the approval and the queue.
-function SavedAlert({ saved, draft }: { saved: Saved; draft: boolean }) {
+function SavedAlert({ saved }: { saved: Saved }) {
   return (
     <Alert tone="ok" className="flex-col" aria-label="Saved change">
       <p className="font-medium">Saved. Frankie opened change request #{saved.change_request} in <span className="mono">{saved.repository}</span>.</p>
       <p className="text-xs text-muted-fg">
         <a href={saved.change_request_url} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline [overflow-wrap:anywhere]">{saved.change_request_url}</a>
-        {" "}on branch <span className="mono">{saved.branch}</span>. {draft
-          ? <>Issue <IssueLink issueKey={saved.issue_key} /> stays a draft and starts no run; review and merge the change request in the repository.</>
-          : <>Issue <IssueLink issueKey={saved.issue_key} /> runs the project's checks on it, then waits for a person in the{" "}
-            <AppLink href={paths.approvals("gate")} className="text-primary hover:underline">approvals inbox</AppLink>; the merge queue merges it after.</>}
+        {" "}on branch <span className="mono">{saved.branch}</span>. Issue <IssueLink issueKey={saved.issue_key} /> runs the checks on it, then waits for a person in the{" "}
+        <AppLink href={paths.approvals("gate")} className="text-primary hover:underline">approvals inbox</AppLink>; the merge queue of <span className="mono">{saved.repository}</span> merges it after.
       </p>
     </Alert>
   );

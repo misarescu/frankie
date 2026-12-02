@@ -314,8 +314,8 @@ func mustProject(t *testing.T, st *store.Store, prefix string) domain.Project {
 
 // M15.1, D189: the editor reads and changes the repository named by
 // `?repository=`, which must be linked to the project; with none it is the
-// primary. A change to a member opens its change request in the member and
-// leaves its issue a draft, since no run of the primary can gate it.
+// primary. A change to a member opens its change request in the member, and
+// its issue names the member (`Repo:`) and starts, so its run gates there.
 func TestWorkflowsRepositoryParameter(t *testing.T) {
 	st, url, repo, project := editorServer(t)
 	_, member := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
@@ -379,7 +379,8 @@ func TestWorkflowsRepositoryParameter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if is.Status != domain.IssueDraft || is.StartRequestedAt != nil || !strings.Contains(is.Spec, "acme/widgets-mobile") {
-		t.Errorf("issue = %s start %v spec %q; want a draft that names the repository", is.Status, is.StartRequestedAt, is.Spec)
+	if is.Status != domain.IssueReady || is.StartRequestedAt == nil || domain.ExtractRepo(is.Spec) != "acme/widgets-mobile" ||
+		is.RepositoryID == nil || *is.RepositoryID != mobile {
+		t.Errorf("issue = %s start %v repository %v spec %q; want a started issue that names the member", is.Status, is.StartRequestedAt, is.RepositoryID, is.Spec)
 	}
 }

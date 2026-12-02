@@ -329,7 +329,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 		Log: log.With("component", "mergequeue")}
 	go mw.Run(ctx)
 	// Open change requests no run opened are checked in a preview (D151, D158).
-	pc := &previewcheck.Poller{Store: st, Source: prov, Files: prov, Drivers: acts.Drivers, Starter: previewCheckStarter{c: c},
+	pc := &previewcheck.Poller{Store: st, Source: prov, Files: prov, Drivers: acts.Drivers, Starter: previewCheckStarter{c: c}, Statuses: prov,
 		Interval: max(cfg.PollInterval, 30*time.Second), Log: log.With("component", "previewcheck"),
 		ListRepos: func(ctx context.Context) ([]previewcheck.Repo, error) {
 			linked, err := st.ListLinkedProjectRepos(ctx)
@@ -348,6 +348,9 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 				if p, ok := primary[a.ProjectID]; ok && !a.Primary {
 					r.ConfigRepo, r.ConfigBranch = p.FullName, p.BaseBranch
 				}
+				// The preview drivers (flux-preview) deploy the primary's image
+				// only, so a member's head cannot be previewed (D182).
+				r.NotDeployed = !a.Primary
 				out = append(out, r)
 			}
 			return out, nil

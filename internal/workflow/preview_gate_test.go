@@ -206,3 +206,42 @@ func TestInterpretPreviewGateRemoveFails(t *testing.T) {
 		t.Errorf("details = %+v", d)
 	}
 }
+
+// multiPreviewSnapshot is the preview definition with the base commits of the
+// app (primary) and the mobile client.
+func multiPreviewSnapshot(t *testing.T) snapshot.Snapshot {
+	t.Helper()
+	s := previewSnapshot(t)
+	s.Members = []snapshot.Member{{Repo: primaryRepoName, BaseSHA: "base"}, {Repo: mobileRepoName, BaseSHA: mobileSHA}}
+	return s
+}
+
+// D182: a run that changed only a member repository deploys nothing as a
+// preview, since the stage's driver deploys the primary and the member's
+// commit is not the primary's.
+func TestInterpretPreviewGateSkipsAMemberOnlyChange(t *testing.T) {
+	f := newMultiFixture(t, func(f *interpretFixture) { f.pushRepo = func(_, repo int) bool { return repo == 1 } })
+	out := f.run(t, multiPreviewSnapshot(t))
+	if !out.Succeeded {
+		t.Fatalf("result = %+v", out)
+	}
+	if len(f.previewOps) != 0 || len(f.previews) != 0 {
+		t.Errorf("preview ops = %v, previews = %+v, want none", f.previewOps, f.previews)
+	}
+	if strings.Contains(f.stepIDs(), "preview") {
+		t.Errorf("steps = %s", f.stepIDs())
+	}
+}
+
+// D182: when the primary changed too, the preview deploys the primary's
+// commit, never the member's.
+func TestInterpretPreviewGateDeploysThePrimaryCommitOfAMultiRepoRun(t *testing.T) {
+	f := newMultiFixture(t)
+	out := f.run(t, multiPreviewSnapshot(t))
+	if !out.Succeeded {
+		t.Fatalf("result = %+v", out)
+	}
+	if want := []string{"ci@r0-sha1", "publish@r0-sha1", "await@r0-sha1", "verify@r0-sha1", "remove@r0-sha1"}; !slices.Equal(f.previewOps, want) {
+		t.Errorf("preview ops = %v, want %v", f.previewOps, want)
+	}
+}

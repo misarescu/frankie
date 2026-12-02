@@ -41,6 +41,47 @@ func (s *Store) CompleteIssue(ctx context.Context, id uuid.UUID, by string) (dom
 	return out, err
 }
 
+// CompleteSplitStories completes, as by, the project's stories that Frankie
+// split across repositories and whose sub-issues are all finished (D203). A
+// story counts as split when its sub-issues are tasks in one repository each
+// (domain.IsSplitShaped) and no plan is waiting on it; domain.CheckComplete
+// still decides, so a story with an unfinished or only canceled sub-issue stays.
+// It is idempotent: a completed story is no longer a candidate.
+func (s *Store) CompleteSplitStories(ctx context.Context, projectID uuid.UUID, by string) ([]domain.Issue, error) {
+	if by == "" {
+		return nil, errors.New("store: complete split stories: empty closer")
+	}
+	var out []domain.Issue
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		out = nil
+		if err := q.LockProject(ctx, projectID); err != nil {
+			return mapErr("lock project", err)
+		}
+		rows, err := q.ListOpenStoriesWithoutPlan(ctx, projectID)
+		if err != nil {
+			return mapErr("list open stories", err)
+		}
+		for _, row := range rows {
+			kids, err := q.ListIssueChildren(ctx, &row.ID)
+			children, err := issuesFromRows("list children", kids, err)
+			if err != nil {
+				return err
+			}
+			story := issueFromRow(row)
+			if !domain.IsSplitShaped(children) || domain.CheckComplete(story, children) != nil {
+				continue
+			}
+			done, err := closeIssue(ctx, q, story, domain.IssueMerged, by, "")
+			if err != nil {
+				return err
+			}
+			out = append(out, done)
+		}
+		return nil
+	})
+	return out, err
+}
+
 // CancelIssue cancels an unfinished issue and every unfinished issue under it,
 // recording who canceled them and why (D70); finished ones keep their status.
 // It refuses, with domain.ErrCannotClose, while any of them has a run in

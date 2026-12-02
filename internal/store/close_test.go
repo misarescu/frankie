@@ -292,3 +292,68 @@ func TestIssuesToCloseAtSourceMergedInMemberRepository(t *testing.T) {
 		t.Errorf("after marking %s: %v", member.Key, got)
 	}
 }
+
+// D203: a story Frankie split across repositories is completed by `frankie`
+// once its sub-issues are finished, with no person asking.
+func TestCompleteSplitStories(t *testing.T) {
+	s := newTestStore(t)
+	f := newTwoRepoProject(t, s)
+	ctx := t.Context()
+	if _, err := s.LinkRepositoryToProject(ctx, f.project.ID, f.web, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(typ domain.IssueType, parent *domain.Issue, spec string) domain.Issue {
+		t.Helper()
+		in := NewIssue{ProjectID: f.project.ID, Type: typ, Title: string(typ), Spec: spec, CreatedBy: "t"}
+		if parent != nil {
+			in.ParentID = &parent.ID
+		}
+		is, err := s.CreateIssue(ctx, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is
+	}
+	complete := func() []domain.Issue {
+		t.Helper()
+		got, err := s.CompleteSplitStories(ctx, f.project.ID, "frankie")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	split := mk(domain.IssueStory, nil, "")
+	walk(t, s, mk(domain.IssueTask, &split, "Repo: acme/app"), toMerged...)
+	b := mk(domain.IssueTask, &split, "Repo: acme/web")
+	// Not split-shaped: one repository twice; and a story with a plan waiting.
+	plain := mk(domain.IssueStory, nil, "")
+	walk(t, s, mk(domain.IssueTask, &plain, "Repo: acme/app"), toMerged...)
+	walk(t, s, mk(domain.IssueTask, &plain, "Repo: acme/app"), toMerged...)
+	planned := mk(domain.IssueStory, nil, "")
+	walk(t, s, mk(domain.IssueTask, &planned, "Repo: acme/app"), toMerged...)
+	walk(t, s, mk(domain.IssueTask, &planned, "Repo: acme/web"), toMerged...)
+	if _, err := s.pool.Exec(ctx, `UPDATE issues SET plan_proposal = '{"state":"approving","items":[]}' WHERE id = $1`, planned.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := complete(); len(got) != 0 {
+		t.Fatalf("completed %v while %s is unfinished", got, b.Key)
+	}
+	walk(t, s, b, toMerged...)
+	got := complete()
+	if len(got) != 1 || got[0].ID != split.ID || got[0].Status != domain.IssueMerged || got[0].ClosedBy != "frankie" || got[0].ClosedAt == nil {
+		t.Fatalf("completed = %+v, want only %s merged by frankie", got, split.Key)
+	}
+	if got := complete(); len(got) != 0 {
+		t.Errorf("second pass completed %v, want nothing (idempotent)", got)
+	}
+	// The provider issue closes through the outbox of D71.
+	if _, err := s.pool.Exec(ctx, `UPDATE issues SET source_ref = 'https://github.com/acme/app/issues/90' WHERE id = $1`, split.ID); err != nil {
+		t.Fatal(err)
+	}
+	due, err := s.ListIssuesToCloseAtSource(ctx, 10)
+	if err != nil || len(due) != 1 || due[0].ID != split.ID {
+		t.Errorf("to close at the source = %v, %v; want %s", due, err, split.Key)
+	}
+}

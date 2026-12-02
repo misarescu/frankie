@@ -47,6 +47,10 @@ func TestCollectTree(t *testing.T) {
 	if !slices.Equal(n[task.Ref].blockedBy, []string{blocker.Ref}) {
 		t.Errorf("blockers = %v", n[task.Ref].blockedBy)
 	}
+	// D203: the closed sub-issue is not in the tree but is remembered for its parent.
+	if _, in := n[done.Ref]; in || !slices.Equal(n[epic.Ref].closed, []string{done.Ref}) {
+		t.Errorf("closed sub-issues of the epic = %v, in tree %v; want only %s outside it", n[epic.Ref].closed, in, done.Ref)
+	}
 }
 
 func TestCollectTreeIsBounded(t *testing.T) {

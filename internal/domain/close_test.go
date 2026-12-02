@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestFinished(t *testing.T) {
@@ -82,5 +84,29 @@ func TestToCancel(t *testing.T) {
 	}
 	if strings.Join(keys, ",") != "e,b,d" {
 		t.Errorf("ToCancel = %v, want e,b,d", keys)
+	}
+}
+
+func TestIsSplitShaped(t *testing.T) {
+	r1, r2 := uuid.New(), uuid.New()
+	task := func(repo *uuid.UUID) Issue { return Issue{Type: IssueTask, RepositoryID: repo} }
+	tests := []struct {
+		name     string
+		children []Issue
+		want     bool
+	}{
+		{"none", nil, false},
+		{"one", []Issue{task(&r1)}, false},
+		{"two repositories", []Issue{task(&r1), task(&r2)}, true},
+		{"same repository twice", []Issue{task(&r1), task(&r1)}, false},
+		{"no repository", []Issue{task(&r1), task(nil)}, false},
+		{"a bug", []Issue{task(&r1), {Type: IssueBug, RepositoryID: &r2}}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := IsSplitShaped(tt.children); got != tt.want {
+				t.Errorf("IsSplitShaped = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

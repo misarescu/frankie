@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -45,6 +46,9 @@ type newIssueRequest struct {
 	ParentKey     string   `json:"parent_key"`
 	BlockedByKeys []string `json:"blocked_by_keys"`
 	Labels        []string `json:"labels"`
+	// Repository is the project's linked repository the change is made in
+	// (D189); empty leaves it to the project (its primary).
+	Repository string `json:"repository"`
 }
 
 // newIssueReply is the written issue as the issue page reads it, with a warning
@@ -113,6 +117,19 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := issuewrite.Request{ProjectID: p.ID, Repo: repo.FullName, Type: typ, Title: title, Body: req.Body, Labels: labels, CreatedBy: actorName(r)}
+	if name := strings.TrimSpace(req.Repository); name != "" {
+		linked, err := s.Store.ListProjectRepos(ctx, p.ID)
+		if err != nil {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
+		i := slices.IndexFunc(linked, func(l store.ProjectRepo) bool { return strings.EqualFold(l.FullName, name) })
+		if i < 0 {
+			http.Error(w, fmt.Sprintf("repository: %s is not linked to this project", name), http.StatusBadRequest)
+			return
+		}
+		in.Repository = linked[i].FullName
+	}
 	if req.ParentKey != "" {
 		parent, ok, err := s.relatedIssue(ctx, p, req.ParentKey)
 		if err != nil {

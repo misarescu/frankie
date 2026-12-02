@@ -291,3 +291,47 @@ func TestChooseWorkflowOfOneRepositoryHasNoMembers(t *testing.T) {
 		t.Errorf("%v, members %+v", err, arg.(workflow.InterpretInput).Snapshot.Members)
 	}
 }
+
+// M15.1, D189: the run of an issue made in a repository of its own is
+// snapshotted from that repository's `.factory/`: its workflow, its commit, and
+// the hosts its own configuration adds.
+func TestChooseWorkflowOfAnIssueInItsOwnRepository(t *testing.T) {
+	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.StaticProviders{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
+	files := reposFiles{
+		"acme/app": {".factory/config.yaml": "workflow: fast\n", ".factory/workflows/fast.yaml": runnableDefinition},
+		"acme/mobile": {".factory/config.yaml": "workflow: mobile\negress:\n  allow: [pub.dev]\n",
+			".factory/workflows/mobile.yaml": strings.Replace(runnableDefinition, "name: fast", "name: mobile", 1)},
+	}
+	in := activities.IssueRunInput{IssueKey: "app-4", Repo: "acme/mobile", BaseBranch: "develop"}
+	_, arg, err := chooseWorkflow(t.Context(), files, models, true, nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := arg.(workflow.InterpretInput)
+	if got.Snapshot.Error != "" || got.Snapshot.Workflow.Name != "mobile" || got.Snapshot.BaseSHA != "sha-acme/mobile" || len(got.Snapshot.Members) != 0 {
+		t.Errorf("snapshot = %+v, want the mobile repository's own workflow and commit, no members", got.Snapshot)
+	}
+	if !slices.Equal(got.Issue.EgressAllow, []string{"pub.dev"}) {
+		t.Errorf("egress hosts = %v, want the mobile repository's own", got.Issue.EgressAllow)
+	}
+}
+
+// M15.1, D189: the change request of an issue made in another repository than
+// its source issue's names no issue number, which would be that repository's.
+func TestClosedSourceNumber(t *testing.T) {
+	tests := []struct {
+		name string
+		in   activities.IssueRunInput
+		want int
+	}{
+		{"the repository the issue lives in", activities.IssueRunInput{Repo: "acme/app", SourceURL: "https://github.com/acme/app/issues/7"}, 7},
+		{"case is ignored", activities.IssueRunInput{Repo: "Acme/App", SourceURL: "https://github.com/acme/app/issues/7"}, 7},
+		{"another repository", activities.IssueRunInput{Repo: "acme/mobile", SourceURL: "https://github.com/acme/app/issues/7"}, 0},
+		{"a native issue", activities.IssueRunInput{Repo: "acme/app"}, 0},
+	}
+	for _, tt := range tests {
+		if got := closedSourceNumber(tt.in); got != tt.want {
+			t.Errorf("%s: closedSourceNumber = %d, want %d", tt.name, got, tt.want)
+		}
+	}
+}

@@ -50,11 +50,16 @@ type Request struct {
 	ProjectID uuid.UUID
 	// Repo is the project's primary repository, "owner/name"; parent and
 	// blockers must be issues of it.
-	Repo   string
-	Type   domain.IssueType
-	Title  string
-	Body   string
-	Labels []string
+	Repo string
+	// Repository is the repository the issue's change is made in, when it is
+	// not left to the project (D189): the issue's text then ends with the
+	// `Repo: <owner/name>` line intake and the store read back. It must be one
+	// the project links. Empty writes no line.
+	Repository string
+	Type       domain.IssueType
+	Title      string
+	Body       string
+	Labels     []string
 	// Parent and BlockedBy are issues of the project that have a source issue.
 	Parent    *domain.Issue
 	BlockedBy []domain.Issue
@@ -127,7 +132,7 @@ func (w *Writer) Write(ctx context.Context, req Request) (Result, error) {
 
 // newIssue is the issue as the source is asked to write it.
 func (w *Writer) newIssue(req Request) (domain.NewExternalIssue, error) {
-	in := domain.NewExternalIssue{Title: strings.TrimSpace(req.Title), Body: req.Body, Type: req.Type, Labels: slices.Clone(req.Labels)}
+	in := domain.NewExternalIssue{Title: strings.TrimSpace(req.Title), Body: domain.WithRepoLine(req.Body, req.Repository), Type: req.Type, Labels: slices.Clone(req.Labels)}
 	if !req.Type.Valid() {
 		return in, fmt.Errorf("issuewrite: unknown issue type %q", req.Type)
 	}

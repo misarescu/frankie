@@ -213,6 +213,9 @@ func (s *Store) UnlinkRepositoryFromProject(ctx context.Context, projectID, repo
 		case len(cur) == 1:
 			return fmt.Errorf("store: unlink repository %s: %w", cur[i].FullName, ErrLastRepository)
 		}
+		if err := checkRepositoryFree(ctx, q, repositoryID, &projectID); err != nil {
+			return fmt.Errorf("store: unlink repository %s: %w", cur[i].FullName, err)
+		}
 		if _, err := q.UnlinkProjectRepository(ctx, db.UnlinkProjectRepositoryParams{ProjectID: projectID, RepositoryID: repositoryID}); err != nil {
 			return mapErr("unlink project repository", err)
 		}

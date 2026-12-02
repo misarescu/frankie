@@ -196,7 +196,11 @@ func upsertSourceIssue(ctx context.Context, q *db.Queries, projectID uuid.UUID, 
 	}
 	row, err = q.UpdateDraftIssueFromSource(ctx, db.UpdateDraftIssueFromSourceParams{ID: row.ID, Title: in.Title, Spec: in.Spec,
 		Labels: nonNil(in.Labels), Type: string(typ), FileHints: nonNil(in.FileHints), FlagName: flag, SourceUpdatedAt: at})
-	return row, false, warn, mapErr("update issue from source", err)
+	if err = mapErr("update issue from source", err); err != nil {
+		return row, false, warn, err
+	}
+	row, err = syncIssueRepository(ctx, q, row)
+	return row, false, warn, err
 }
 
 // syncGraph is the project's graph in memory, so each change is checked before

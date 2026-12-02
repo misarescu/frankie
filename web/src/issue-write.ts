@@ -15,6 +15,8 @@ export type NewIssue = {
   parent_key?: string;
   blocked_by_keys?: string[];
   labels?: string[];
+  // The project's linked repository the change is made in (D189); none leaves it to the project.
+  repository?: string;
 };
 
 // What a written issue comes back as: the issue page's JSON, with a warning

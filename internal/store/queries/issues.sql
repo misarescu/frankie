@@ -280,3 +280,18 @@ SELECT * FROM issues
 WHERE project_id = @project_id AND status = 'draft' AND source_ref IS NOT NULL AND source_ref <> ''
   AND NOT (source_ref = ANY(@reported::text[]))
 ORDER BY number;
+
+-- The repository an issue's change is made in (D189); null is the project's
+-- primary.
+-- name: SetIssueRepository :one
+UPDATE issues SET repository_id = sqlc.narg('repository_id'), updated_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- Issues that name a repository, in one project or in all (D189); open_only
+-- leaves out the ones that ended.
+-- name: CountIssuesOfRepository :one
+SELECT count(*) FROM issues
+WHERE repository_id = @repository_id
+  AND (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id')::uuid)
+  AND (NOT @open_only::bool OR status NOT IN ('merged', 'released', 'canceled'));

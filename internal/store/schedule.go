@@ -59,7 +59,8 @@ func (s *Store) StartRequester(ctx context.Context, is domain.Issue) (by, via st
 
 // RequestIssueStart asks to start each issue, and so everything under it (D62).
 // Asking again keeps the first request. A terminal issue (released or canceled)
-// cannot be started, and neither can one that needs a flag and has none (D159).
+// cannot be started, and neither can one that needs a flag and has none (D159) or
+// names a repository its project does not link (D189).
 func (s *Store) RequestIssueStart(ctx context.Context, ids []uuid.UUID, by string) ([]domain.Issue, error) {
 	if by == "" {
 		return nil, errors.New("store: request start: empty requester")
@@ -75,6 +76,9 @@ func (s *Store) RequestIssueStart(ctx context.Context, ids []uuid.UUID, by strin
 				return fmt.Errorf("store: start %s: %w: it is %s", is.Key, ErrConflict, st)
 			}
 			if err := checkFlagsForStart(ctx, q, is); err != nil {
+				return err
+			}
+			if err := checkReposForStart(ctx, q, is); err != nil {
 				return err
 			}
 			row, err := q.RequestIssueStart(ctx, db.RequestIssueStartParams{ID: id, RequestedBy: by})

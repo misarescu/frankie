@@ -61,6 +61,9 @@ func (s *Store) EditDraftSource(ctx context.Context, id uuid.UUID, spec string, 
 		} else if err != nil {
 			return err
 		}
+		if row, err = syncIssueRepository(ctx, q, row); err != nil {
+			return err
+		}
 		out = issueFromRow(row)
 		_, err = recordSpecEdit(ctx, q, id, domain.SpecEditSource, by)
 		return err
@@ -144,6 +147,9 @@ func (s *Store) EditSpecCopy(ctx context.Context, id uuid.UUID, spec, by string)
 		if err = mapErr("set spec copy", err); errors.Is(err, ErrNotFound) {
 			return fmt.Errorf("store: edit spec of %s: %w: it changed meanwhile", cur.Key, ErrConflict)
 		} else if err != nil {
+			return err
+		}
+		if row, err = syncIssueRepository(ctx, q, row); err != nil {
 			return err
 		}
 		out = issueFromRow(row)

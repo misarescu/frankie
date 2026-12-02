@@ -147,7 +147,17 @@ func (s *Scheduler) start(ctx context.Context, id uuid.UUID, refine bool) error 
 		Repo: p.Repo, BaseBranch: p.BaseBranch, Labels: is.Labels, Type: string(is.Type), Flag: is.FlagName,
 	}
 	// Refinement reads the primary alone: the spec is written there.
-	if len(p.Repos) > 1 && !refine {
+	switch {
+	case refine:
+	case is.RepositoryID != nil:
+		// An issue that names its repository is a single-repository run in it,
+		// on that repository's own .factory/ (D189).
+		r, err := s.Store.GetRepository(ctx, *is.RepositoryID)
+		if err != nil {
+			return fmt.Errorf("find the repository of the issue: %w", err)
+		}
+		in.Repo, in.BaseBranch = r.FullName, r.BaseBranch
+	case len(p.Repos) > 1:
 		in.Repos = p.Repos
 	}
 	startFn := s.Starter.StartIssueRun

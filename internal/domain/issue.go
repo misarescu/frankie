@@ -127,6 +127,10 @@ type Issue struct {
 	// FlagName is the feature flag the change ships behind (D159); empty for a
 	// bug and for an issue without one.
 	FlagName string
+	// RepositoryID is the repository the issue's change is made in (D189): the
+	// one its text names with a `Repo: <owner/name>` line. Nil is the project's
+	// primary, or every repository of the project (D175).
+	RepositoryID *uuid.UUID
 	// SpecProposal is the refiner's result waiting for approval while the issue
 	// is refining (D66); approving applies it.
 	SpecProposal *RefinedSpec

@@ -19,18 +19,21 @@ import (
 // dependencies are keys of issues in the same project, so a client can draw
 // the hierarchy and the dependency graph from one list.
 type issueSummaryJSON struct {
-	Key       string      `json:"key"`
-	Number    int         `json:"number"`
-	Type      string      `json:"type"`
-	Title     string      `json:"title"`
-	Status    string      `json:"status"`
-	Priority  int         `json:"priority"`
-	Parent    string      `json:"parent,omitempty"`
-	DependsOn []string    `json:"depends_on"`
-	Labels    []string    `json:"labels"`
-	SourceRef string      `json:"source_ref,omitempty"`
-	CostUSD   float64     `json:"cost_usd"`
-	LatestRun *runRefJSON `json:"latest_run,omitempty"`
+	Key       string   `json:"key"`
+	Number    int      `json:"number"`
+	Type      string   `json:"type"`
+	Title     string   `json:"title"`
+	Status    string   `json:"status"`
+	Priority  int      `json:"priority"`
+	Parent    string   `json:"parent,omitempty"`
+	DependsOn []string `json:"depends_on"`
+	Labels    []string `json:"labels"`
+	SourceRef string   `json:"source_ref,omitempty"`
+	// Repository is the repository the issue's change is made in, when its text
+	// names one (D189); empty is the project's primary.
+	Repository string      `json:"repository,omitempty"`
+	CostUSD    float64     `json:"cost_usd"`
+	LatestRun  *runRefJSON `json:"latest_run,omitempty"`
 	// ChangeRequest is the issue's newest change request (M5.1).
 	ChangeRequest *crRefJSON `json:"change_request,omitempty"`
 	// StartRequestedAt is set once someone asked to start the issue itself (D62).
@@ -87,11 +90,20 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 	for _, d := range deps {
 		dependsOn[d.IssueID] = append(dependsOn[d.IssueID], byID[d.DependsOnID])
 	}
+	repoNames := map[uuid.UUID]string{}
+	if linked, err := s.Store.ListProjectRepos(r.Context(), p.ID); err == nil {
+		for _, l := range linked {
+			repoNames[l.RepositoryID] = l.FullName
+		}
+	}
 	out := make([]issueSummaryJSON, len(issues))
 	for i, is := range issues {
 		js := issueSummaryJSON{Key: is.Key, Number: is.Number, Type: string(is.Type), Title: is.Title, Status: string(is.Status),
 			Priority: is.Priority, DependsOn: []string{}, Labels: nonNilStrings(is.Labels),
 			SourceRef: is.SourceRef, CostUSD: is.CostUSD, StartRequestedAt: is.StartRequestedAt, TotalCostUSD: is.TotalCostUSD}
+		if is.RepositoryID != nil {
+			js.Repository = repoNames[*is.RepositoryID]
+		}
 		deps := dependsOn[is.ID]
 		slices.SortFunc(deps, func(a, b store.IssueSummary) int { return a.Number - b.Number })
 		for _, d := range deps {
@@ -226,6 +238,9 @@ type issueDetailJSON struct {
 	TotalCostUSD float64 `json:"total_cost_usd"`
 	// Flag is the feature flag the issue's change ships behind (D159).
 	Flag string `json:"flag,omitempty"`
+	// Repository is the repository the issue's change is made in, when its text
+	// names one (D189); empty is the project's primary.
+	Repository string `json:"repository,omitempty"`
 	// Plan is the planner's breakdown of an epic while it waits for a person,
 	// is being written or was sent back; Planning is true while the planner
 	// runs (D178).
@@ -267,6 +282,13 @@ func (s *Server) issueDetail(ctx context.Context, is domain.Issue) (issueDetailJ
 		return out, err
 	}
 	out.Project = p.Name
+	if is.RepositoryID != nil {
+		repo, err := s.Store.GetRepository(ctx, *is.RepositoryID)
+		if err != nil {
+			return out, err
+		}
+		out.Repository = repo.FullName
+	}
 	out.SourceUpdatedAt = is.SourceUpdatedAt
 	if o, ok, err := s.Store.GetAgentIssueOrigin(ctx, is.ID); err != nil {
 		return out, err

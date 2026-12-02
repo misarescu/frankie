@@ -26,12 +26,13 @@ Project 1--* WorkflowDefinition (versioned)   Role (versioned)
 A repository can belong to several projects (D190, D193): the primary of at most one, whose issues and `.factory/` it carries, and a member of the others, each of which orders it for its own merges. Its queue is one. Whatever knows only a repository takes its project from an issue, a release or a change set, never from the repository.
 
 ### Issue
-`id, project_id, number, key, parent_id?, type (epic|story|task|bug), title, spec (markdown), acceptance_criteria[], flag_name?, depends_on[], status, priority/order, source_ref? (e.g. GitHub issue URL), file_hints[]? (for overlap warnings), created_by, labels`.
+`id, project_id, number, key, parent_id?, type (epic|story|task|bug), title, spec (markdown), acceptance_criteria[], flag_name?, repository_id?, depends_on[], status, priority/order, source_ref? (e.g. GitHub issue URL), file_hints[]? (for overlap warnings), created_by, labels`.
 
 - `number` is allocated per project starting at 1; `key` is `<key_prefix>-<number>` (e.g. `frk-42`), globally unique (D22). Agent branches are `agent/<key>/<slug>`.
 - `parent_id` (D57): an epic is a root, a story sits under an epic, a task or bug under an epic or a story; any type but epic may also be a root. The parent is in the same project.
 - `depends_on` (D57) is stored as `issue_dependencies` rows, between issues of the same project. An issue waits for its own dependencies and for those of every ancestor; a parent is finished only once all its children are. A change after which an issue would wait for itself, through dependencies and the hierarchy together, is rejected.
 - `flag_name` (D159) is the feature flag the change ships behind: the first `Flag: <key>` line of the issue's text, or the refiner's `flag`; empty for bug fixes. On a project with flags enabled, a story or task that runs needs one unless it is labelled `no-flag`, or its start is refused.
+- `repository_id` (D189, D195) is the repository the change is made in: the project's linked repository that the issue's text names with a `Repo: <owner/name>` line (compared without regard to case), kept in step with the text where it is written (sync, an edit of the copy, writing an issue) and kept when the refiner rewrites it. Null is the project's primary, or every repository of the project for a project that has several (D175). Naming a repository the project does not link refuses the start, and a repository that issues name cannot be deleted, nor unlinked while an issue of the project that has not ended names it.
 - Acceptance criteria are first-class: the e2e test agent writes tests from them and tags each test with the issue key.
 
 **Issue status**

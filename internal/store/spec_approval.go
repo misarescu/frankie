@@ -39,6 +39,15 @@ func (s *Store) ApproveSpec(ctx context.Context, id uuid.UUID, by string) (domai
 			return fmt.Errorf("store: approve spec of %s: %w: the refiner has not returned a spec yet", cur.Key, ErrConflict)
 		case from == domain.IssueRefining:
 			p := proposalFromRow(cur.SpecProposal)
+			if cur.RepositoryID != nil {
+				// The refiner rewrites the text; the repository the issue is
+				// made in stays, and its line with it (D189).
+				repo, err := q.GetRepository(ctx, *cur.RepositoryID)
+				if err != nil {
+					return mapErr("get repository", err)
+				}
+				p.Spec = domain.WithRepoLine(p.Spec, repo.FullName)
+			}
 			if _, err := q.ApplySpecProposal(ctx, db.ApplySpecProposalParams{ID: id, Spec: p.Spec,
 				AcceptanceCriteria: nonNil(p.AcceptanceCriteria), FileHints: nonNil(p.FileHints), FlagName: p.Flag}); err != nil {
 				return mapErr("apply spec proposal", err)

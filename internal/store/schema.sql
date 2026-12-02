@@ -64,6 +64,11 @@ CREATE TABLE issues (
   -- `Flag: <key>` line of the provider issue's text, or the refiner's flag.
   -- Empty for a bug and for an issue without one.
   flag_name           text        NOT NULL DEFAULT '' CHECK (flag_name = '' OR flag_name ~ '^[a-z][a-z0-9-]{0,62}$'),
+  -- The repository the issue's change is made in (D189): the one its text names
+  -- with a `Repo: <owner/name>` line, which the project links. Null runs it where
+  -- it always ran, in the project's primary (or in all of the project's
+  -- repositories, D175). A repository an issue names cannot be deleted.
+  repository_id       uuid,
   -- Closing by a person (D70): completing a parent (-> merged) or canceling,
   -- who did it, when, and the reason a cancel gave.
   closed_at           timestamptz,
@@ -646,6 +651,9 @@ CREATE TABLE repositories (
 );
 
 CREATE INDEX repositories_connection_id_idx ON repositories (connection_id);
+
+ALTER TABLE issues ADD CONSTRAINT issues_repository_id_fkey FOREIGN KEY (repository_id) REFERENCES repositories (id);
+CREATE INDEX issues_repository_id_idx ON issues (repository_id) WHERE repository_id IS NOT NULL;
 
 -- Projects linked to their repositories (M11, M15): one primary repository
 -- per project (its issues, its .factory/), and any number of others. position

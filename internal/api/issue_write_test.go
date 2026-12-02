@@ -166,3 +166,58 @@ func TestCreateIssueHostErrors(t *testing.T) {
 		t.Errorf("project without a repository = %d, want 409", code)
 	}
 }
+
+// M15.1, D189: an issue is written for a repository the project links, with
+// the line that names it, and the issue and the list say which repository it
+// is made in; one for a repository the project does not link is refused.
+func TestCreateIssueForARepository(t *testing.T) {
+	st, url, host, p := writeServer(t)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	conns, err := st.ListGitConnections(t.Context())
+	if err != nil || len(conns) == 0 {
+		t.Fatalf("connections: %v", err)
+	}
+	mobile := freeRepo(t, st, conns[0].ID, "acme/mobile", "mob")
+	freeRepo(t, st, conns[0].ID, "acme/free", "fre")
+	if _, err := st.LinkRepositoryToProject(t.Context(), p.ID, mobile, "setup"); err != nil {
+		t.Fatal(err)
+	}
+	post := func(repo string) (int, []byte) {
+		return flagsDo(t, http.MethodPost, url+"/api/projects/wdg/issues", memberTok,
+			fmt.Sprintf(`{"type":"task","title":"Screen","body":"Build it.","repository":%q}`, repo))
+	}
+
+	code, raw := post("Acme/Mobile")
+	if code != http.StatusCreated {
+		t.Fatalf("POST = %d %s", code, raw)
+	}
+	var got issueDetailJSON
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Build it.\n\nRepo: acme/mobile\n"; host.got[0].Body != want || got.Spec != want || got.Repository != "acme/mobile" {
+		t.Errorf("host body %q, spec %q, repository %q; want the line and acme/mobile", host.got[0].Body, got.Spec, got.Repository)
+	}
+	if host.repos[0] != queueRepo {
+		t.Errorf("written to %s, want the project's primary %s (the issues live there)", host.repos[0], queueRepo)
+	}
+	code, raw = flagsDo(t, http.MethodGet, url+"/api/issues?project="+p.Name, memberTok, "")
+	var list []issueSummaryJSON
+	if code != http.StatusOK || json.Unmarshal(raw, &list) != nil || len(list) != 1 || list[0].Repository != "acme/mobile" {
+		t.Errorf("list = %d %s, want the repository on the issue", code, raw)
+	}
+
+	_, adminTok := createUserWithToken(t, st, "admin1", "admin password 1", domain.RoleAdmin)
+	if code, raw := flagsDo(t, http.MethodDelete, url+"/api/projects/wdg/repositories/"+mobile.String(), adminTok, ""); code != http.StatusConflict {
+		t.Errorf("unlinking a repository an open issue names = %d %s, want 409", code, raw)
+	}
+	if code, raw := flagsDo(t, http.MethodDelete, url+"/api/repositories/"+mobile.String(), adminTok, ""); code != http.StatusConflict {
+		t.Errorf("deleting a repository an issue names = %d %s, want 409", code, raw)
+	}
+	if code, raw := post("acme/free"); code != http.StatusBadRequest {
+		t.Errorf("a repository the project does not link = %d %s, want 400", code, raw)
+	}
+	if code, _ := post(""); code != http.StatusCreated || len(host.got) != 2 || host.got[1].Body != "Build it." {
+		t.Errorf("no repository = %d, host got %d, body %q; want a plain issue", code, len(host.got), host.got[len(host.got)-1].Body)
+	}
+}

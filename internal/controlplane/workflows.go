@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -76,8 +77,8 @@ type temporalStarter struct {
 const schedulerInterval = 5 * time.Second
 
 func (t temporalStarter) StartIssueRun(ctx context.Context, in activities.IssueRunInput) error {
-	if n, ok := connectors.IssueNumber(in.SourceURL); ok && in.SourceNumber == 0 {
-		in.SourceNumber = n // the change request then closes the source issue
+	if in.SourceNumber == 0 {
+		in.SourceNumber = closedSourceNumber(in) // the change request then closes the source issue
 	}
 	wf, arg, err := chooseWorkflow(ctx, t.files, t.models, t.egressAllowed, t.drivers, in)
 	if err != nil {
@@ -90,6 +91,19 @@ func (t temporalStarter) StartIssueRun(ctx context.Context, in activities.IssueR
 		WorkflowIDReusePolicy:    enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE,
 	}, wf, arg)
 	return err
+}
+
+// closedSourceNumber is the number of the source issue the run's change request
+// closes: the issue's own, when the change request is opened in the repository
+// the issue lives in. A change request in another repository (D189) names no
+// issue number, which would be that repository's; Frankie closes the issue
+// itself when the issue is done (D71). 0 is none.
+func closedSourceNumber(in activities.IssueRunInput) int {
+	repo, n, ok := connectors.ParseIssueRef(in.SourceURL)
+	if !ok || !strings.EqualFold(repo, in.Repo) {
+		return 0
+	}
+	return n
 }
 
 // previewCheckStarter runs the PreviewCheck workflow of one head of a change

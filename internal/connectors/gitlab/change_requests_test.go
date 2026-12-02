@@ -156,3 +156,89 @@ func TestSetCommitStatus(t *testing.T) {
 		t.Error("a status without a state was sent")
 	}
 }
+
+// A 5xx on the merge is waited out, and the merge happens once.
+func TestMergeChangeRequestRetriesServerErrors(t *testing.T) {
+	var puts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if puts++; puts <= 2 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(`{"iid":7,"state":"merged","merge_commit_sha":"merged1","sha":"abc"}`))
+	}))
+	defer srv.Close()
+	c, _ := instantWaits(NewClient("tok", "", srv.URL))
+	sha, err := c.MergeChangeRequest(t.Context(), "acme/app", 7, domain.MergeRequest{HeadSHA: "abc", Method: domain.MergeSquash})
+	if err != nil || sha != "merged1" || puts != 3 {
+		t.Fatalf("sha = %q, err = %v, puts = %d", sha, err, puts)
+	}
+}
+
+// A 5xx that did merge: the repeated merge is refused, and the merge request,
+// read again, is merged at that head, so that is success.
+func TestMergeChangeRequestAfterServerErrorThatMerged(t *testing.T) {
+	var puts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method != http.MethodPut:
+			_, _ = w.Write([]byte(`{"iid":7,"state":"merged","merge_commit_sha":"merged1","sha":"abc"}`))
+		case puts == 0:
+			puts++
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			puts++
+			http.Error(w, `{"message":"405 Method Not Allowed"}`, http.StatusMethodNotAllowed)
+		}
+	}))
+	defer srv.Close()
+	c, _ := instantWaits(NewClient("tok", "", srv.URL))
+	sha, err := c.MergeChangeRequest(t.Context(), "acme/app", 7, domain.MergeRequest{HeadSHA: "abc", Method: domain.MergeSquash})
+	if err != nil || sha != "merged1" || puts != 2 {
+		t.Fatalf("sha = %q, err = %v, puts = %d", sha, err, puts)
+	}
+}
+
+// Creating an MR is not repeated blindly after a 5xx: the MR the first call
+// created is found, not duplicated.
+func TestOpenPullRequestAfterServerErrorFindsTheCreatedOne(t *testing.T) {
+	var posts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			posts++
+			w.WriteHeader(http.StatusBadGateway) // it did create the MR
+			return
+		}
+		_, _ = w.Write([]byte(`[{"iid":31,"web_url":"https://gitlab.com/acme/app/-/merge_requests/31","sha":"abc"}]`))
+	}))
+	defer srv.Close()
+	c, _ := instantWaits(NewClient("tok", "", srv.URL))
+	mr, err := c.OpenPullRequest(t.Context(), "acme/app", "agent/x", "main", "t", "b")
+	if err != nil || mr.Number != 31 || posts != 1 {
+		t.Fatalf("mr = %+v, err = %v, posts = %d", mr, err, posts)
+	}
+}
+
+// A 5xx that did not create the MR is followed by a second creation.
+func TestOpenPullRequestAfterServerErrorCreatesAgain(t *testing.T) {
+	var posts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`[]`))
+		case posts == 0:
+			posts++
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			posts++
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"iid":9,"web_url":"u","sha":"abc"}`))
+		}
+	}))
+	defer srv.Close()
+	c, _ := instantWaits(NewClient("tok", "", srv.URL))
+	mr, err := c.OpenPullRequest(t.Context(), "acme/app", "agent/x", "main", "t", "b")
+	if err != nil || mr.Number != 9 || posts != 2 {
+		t.Fatalf("mr = %+v, err = %v, posts = %d", mr, err, posts)
+	}
+}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,6 +36,10 @@ type releaseSummaryJSON struct {
 	Reason  string              `json:"reason,omitempty"`
 	Version string              `json:"version,omitempty"`
 	Bump    string              `json:"bump,omitempty"`
+	// Versions are what each repository of the release got (D186); a
+	// repository with no change since its last version has none. Version and
+	// Bump above are the primary's.
+	Versions []releaseVersionJSON `json:"versions"`
 	// Issues are the keys of the issues it contains, in the order they merged.
 	Issues     []string          `json:"issues"`
 	Stages     []stageStatusJSON `json:"stages"`
@@ -50,8 +55,26 @@ type releaseCommitJSON struct {
 	Primary bool `json:"primary"`
 }
 
+// releaseVersionJSON is a repository's version of a release (D186): its bump
+// and version in the list, its notes and provider release too in the detail.
+type releaseVersionJSON struct {
+	Repo    string `json:"repo"`
+	SHA     string `json:"sha"`
+	Primary bool   `json:"primary"`
+	Version string `json:"version,omitempty"`
+	Bump    string `json:"bump,omitempty"`
+
+	Notes              string `json:"notes,omitempty"`
+	NotesSource        string `json:"notes_source,omitempty"`
+	ProviderReleaseURL string `json:"provider_release_url,omitempty"`
+	PublishError       string `json:"publish_error,omitempty"`
+}
+
 type stageStatusJSON struct {
-	Stage  string `json:"stage"`
+	Stage string `json:"stage"`
+	// Repo is the repository that declares the stage and whose commit it
+	// deploys (D185).
+	Repo   string `json:"repo"`
 	Status string `json:"status"`
 }
 
@@ -80,6 +103,9 @@ type releaseIssueJSON struct {
 type deploymentJSON struct {
 	Stage  string `json:"stage"`
 	Driver string `json:"driver"`
+	// Repo is the repository that declares the stage and whose commit it
+	// deploys (D185).
+	Repo   string `json:"repo"`
 	Status string `json:"status"`
 	Reason string `json:"reason,omitempty"`
 	// NotDeployed are the repositories of the release's commits the stage's
@@ -197,13 +223,17 @@ func (s *Server) releaseDetail(ctx context.Context, rel domain.Release) (release
 		Notes: rel.Notes, NotesSource: string(rel.NotesSource), ProviderReleaseURL: rel.ProviderReleaseURL,
 		PublishError: rel.PublishError, BugIssueRef: rel.BugIssueRef,
 		IssueDetails: []releaseIssueJSON{}, Deployments: make([]deploymentJSON, 0, len(deps)), Runs: []releaseRunJSON{}}
+	for i, v := range rel.Versions {
+		out.Versions[i].Notes, out.Versions[i].NotesSource = v.Notes, string(v.NotesSource)
+		out.Versions[i].ProviderReleaseURL, out.Versions[i].PublishError = v.ProviderReleaseURL, v.PublishError
+	}
 	for _, id := range rel.IssueIDs {
 		if is, ok := issues[id]; ok {
 			out.IssueDetails = append(out.IssueDetails, releaseIssueJSON{Key: is.Key, Type: string(is.Type), Title: is.Title, Status: string(is.Status)})
 		}
 	}
 	for _, d := range deps {
-		out.Deployments = append(out.Deployments, deploymentJSON{Stage: d.Stage, Driver: d.Driver, Status: string(d.Status),
+		out.Deployments = append(out.Deployments, deploymentJSON{Stage: d.Stage, Driver: d.Driver, Repo: cmp.Or(d.Repo, rel.Repo), Status: string(d.Status),
 			Reason: d.Reason, NotDeployed: d.NotDeployed, Verification: d.Verification, FlagVerifications: d.FlagVerifications, StartedAt: d.StartedAt, FinishedAt: d.FinishedAt})
 	}
 	runs, err := s.Store.ListReleaseRuns(ctx, rel.ID)
@@ -241,7 +271,7 @@ func (s *Server) projectIssues(ctx context.Context, projectID uuid.UUID) (map[uu
 
 func releaseSummary(rel domain.Release, deps []domain.Deployment, issues map[uuid.UUID]domain.Issue) releaseSummaryJSON {
 	out := releaseSummaryJSON{ID: rel.ID, Repo: rel.Repo, SHA: rel.SHA, Commits: make([]releaseCommitJSON, 0, len(rel.Commits)), Status: string(rel.Status), Reason: rel.Reason,
-		Version: rel.Version, Bump: string(rel.Bump), Issues: make([]string, 0, len(rel.IssueIDs)),
+		Version: rel.Version, Bump: string(rel.Bump), Versions: []releaseVersionJSON{}, Issues: make([]string, 0, len(rel.IssueIDs)),
 		Stages: make([]stageStatusJSON, 0, len(deps)), CreatedAt: rel.CreatedAt, FinishedAt: rel.FinishedAt}
 	for _, c := range rel.Commits {
 		out.Commits = append(out.Commits, releaseCommitJSON{Repo: c.Repo, SHA: c.SHA, Primary: c.Repo == rel.Repo})
@@ -251,8 +281,11 @@ func releaseSummary(rel domain.Release, deps []domain.Deployment, issues map[uui
 			out.Issues = append(out.Issues, is.Key)
 		}
 	}
+	for _, v := range rel.Versions {
+		out.Versions = append(out.Versions, releaseVersionJSON{Repo: v.Repo, SHA: v.SHA, Primary: v.Repo == rel.Repo, Version: v.Version, Bump: string(v.Bump)})
+	}
 	for _, d := range deps {
-		out.Stages = append(out.Stages, stageStatusJSON{Stage: d.Stage, Status: string(d.Status)})
+		out.Stages = append(out.Stages, stageStatusJSON{Stage: d.Stage, Repo: cmp.Or(d.Repo, rel.Repo), Status: string(d.Status)})
 	}
 	return out
 }

@@ -405,3 +405,114 @@ func TestPrepareReleaseRecordsACommitPerRepository(t *testing.T) {
 		t.Errorf("member commit = %s, want the request's", got)
 	}
 }
+
+// withMemberConfig serves the project's repositories for newTwoRepoReleaseFixture
+// with the mobile client's own configuration at its head.
+func (f *releaseFixture) withMemberConfig(t *testing.T, primaryCfg, memberCfg, mobileHead string) {
+	t.Helper()
+	files := map[string]string{"branch:main": mobileHead}
+	if memberCfg != "" {
+		files[mobileHead+":"+config.ProjectConfigPath] = memberCfg
+	}
+	f.a.GitHub = fakeRepos(t, map[string]map[string]string{
+		relRepo:    {relSHA + ":" + config.ProjectConfigPath: primaryCfg},
+		mobileRepo: files,
+	})
+}
+
+// M15.1, D185: each repository declares its own stages; the release runs the
+// primary's, then the member's, each deploying its own repository's commit.
+func TestPrepareReleaseStagesOfEveryRepository(t *testing.T) {
+	const mobileHead = "dddddddddddddddddddddddddddddddddddddddd"
+	f := newTwoRepoReleaseFixture(t, agentOn, mobileHead)
+	f.withMemberConfig(t, agentOn, "workflow: default-build\nstages: [{name: store, driver: plain, gate: human}]\n", mobileHead)
+	plan := f.prepare(t)
+	if plan.Failed != "" || plan.Skip != "" {
+		t.Fatalf("plan = %+v", plan)
+	}
+	var got []string
+	for _, s := range plan.Stages {
+		got = append(got, s.Repo+":"+s.Name)
+	}
+	if want := []string{relRepo + ":staging", relRepo + ":production", mobileRepo + ":store"}; !slices.Equal(got, want) {
+		t.Errorf("stages = %v, want %v", got, want)
+	}
+	if plan.Stages[2].Gate != config.GateHuman {
+		t.Errorf("the member's stage lost its gate: %+v", plan.Stages[2])
+	}
+	want := []ReleaseRepo{{Repo: relRepo, SHA: relSHA, BaseBranch: "main", Versioned: true}, {Repo: mobileRepo, SHA: mobileHead, BaseBranch: "main", Versioned: true}}
+	if !slices.Equal(plan.Repos, want) {
+		t.Errorf("repos = %+v, want %+v", plan.Repos, want)
+	}
+}
+
+// A member that declares stages alone makes a release of a project whose
+// primary declares none; without the release agent nothing is versioned.
+func TestPrepareReleaseOfAMemberStageAlone(t *testing.T) {
+	const mobileHead = "dddddddddddddddddddddddddddddddddddddddd"
+	f := newTwoRepoReleaseFixture(t, "workflow: default-build\n", mobileHead)
+	f.withMemberConfig(t, "workflow: default-build\n", "stages: [{name: store, driver: plain}]\n", mobileHead)
+	plan := f.prepare(t)
+	if len(plan.Stages) != 1 || plan.Stages[0].Repo != mobileRepo || len(plan.Repos) != 2 || plan.Repos[0].Versioned || plan.Repos[1].Versioned {
+		t.Errorf("plan = %+v, want the member's stage and no versions without the release agent", plan)
+	}
+}
+
+func TestPrepareReleaseFailsInvalidStagesOfAMember(t *testing.T) {
+	const mobileHead = "dddddddddddddddddddddddddddddddddddddddd"
+	tests := []struct{ name, cfg, want string }{
+		{"a stage name of the primary", "stages: [{name: staging, driver: plain}]", relRepo + " also declares it"},
+		{"a driver that cannot", "stages: [{name: store, driver: plain, rollback: true}]", mobileRepo + ": .factory/config.yaml: stages.store: driver plain cannot roll back"},
+		{"does not parse", "stages: [{name: Store, driver: plain}]", mobileRepo + ": "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newTwoRepoReleaseFixture(t, stagesOK, mobileHead)
+			f.withMemberConfig(t, stagesOK, tt.cfg, mobileHead)
+			plan := f.prepare(t)
+			if !strings.Contains(plan.Failed, tt.want) || plan.Status != domain.ReleaseFailed || len(plan.Stages) != 0 {
+				t.Fatalf("plan = %+v, want failed: %s", plan, tt.want)
+			}
+			if rel := f.release(t, plan.ReleaseID); rel.Status != domain.ReleaseFailed || !strings.Contains(rel.Reason, tt.want) {
+				t.Errorf("release = %s %q", rel.Status, rel.Reason)
+			}
+		})
+	}
+}
+
+// M15.1, D186: a repository with no change since its last version is not
+// versioned; the one that changed is, and a repository that never had one is.
+func TestPrepareReleaseVersionsOnlyRepositoriesThatChanged(t *testing.T) {
+	const mobileHead = "dddddddddddddddddddddddddddddddddddddddd"
+	f := newTwoRepoReleaseFixture(t, agentOn, mobileHead)
+	ctx := t.Context()
+	pid := mustProjectID(t, f.a.Store)
+	// The release before this one: the primary's older commit and the member's
+	// current head.
+	oldWeb := strings.Repeat("1", 40)
+	earlier, _, err := f.a.Store.CreateRelease(ctx, store.NewRelease{ProjectID: pid, Repo: relRepo, SHA: oldWeb,
+		Commits: []domain.ReleaseCommit{{Repo: relRepo, SHA: oldWeb}, {Repo: mobileRepo, SHA: mobileHead}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range [][2]domain.ReleaseStatus{{domain.ReleasePending, domain.ReleaseInProgress}, {domain.ReleaseInProgress, domain.ReleaseSucceeded}} {
+		if _, err := f.a.Store.TransitionRelease(ctx, earlier.ID, step[0], step[1], ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Neither has a version yet: both are versioned.
+	if got := f.prepare(t).Repos; !got[0].Versioned || !got[1].Versioned {
+		t.Fatalf("repos = %+v, want both versioned for the first time", got)
+	}
+	for _, repo := range []string{relRepo, mobileRepo} {
+		if _, err := f.a.Store.SetReleaseVersion(ctx, earlier.ID, repo, domain.FirstVersion, "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A retry of the release prepares the same plan.
+	got := f.prepare(t).Repos
+	if !got[0].Versioned || got[1].Versioned {
+		t.Errorf("repos = %+v, want the primary (a new commit) versioned and the member (the same commit) not", got)
+	}
+}

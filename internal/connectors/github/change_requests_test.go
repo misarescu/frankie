@@ -219,7 +219,7 @@ func TestCommitStatusReportsOtherErrors(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer srv.Close()
-	if _, err := NewClient("pat", srv.URL).CommitStatus(t.Context(), "o/r", "abc"); err == nil {
+	if _, err := noRetries(NewClient("pat", srv.URL)).CommitStatus(t.Context(), "o/r", "abc"); err == nil {
 		t.Fatal("a server error was not reported")
 	}
 }
@@ -332,5 +332,61 @@ func TestSetCommitStatus(t *testing.T) {
 	}
 	if err := c.SetCommitStatus(t.Context(), "o/r", "abc", "ctx", domain.CheckPending, "d", ""); err != nil || got["target_url"] != "" {
 		t.Errorf("without a link: %v, sent %v", err, got)
+	}
+}
+
+// A 5xx on the merge is waited out, and the merge happens once.
+func TestMergeChangeRequestRetriesServerErrors(t *testing.T) {
+	var puts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if puts++; puts <= 2 {
+			w.WriteHeader(http.StatusInternalServerError) // GitHub's empty-bodied 500
+			return
+		}
+		_, _ = w.Write([]byte(`{"sha":"merged1","merged":true}`))
+	}))
+	defer srv.Close()
+	c, waits := instantWaits(NewClient("pat", srv.URL))
+	sha, err := c.MergeChangeRequest(t.Context(), "o/r", 9, domain.MergeRequest{HeadSHA: "abc", Method: domain.MergeSquash})
+	if err != nil || sha != "merged1" || puts != 3 || len(*waits) != 2 {
+		t.Fatalf("sha = %q, err = %v, puts = %d, waits = %v", sha, err, puts, *waits)
+	}
+}
+
+// A 5xx that did merge: the repeated merge is refused as not mergeable, and
+// the pull request, read again, is merged at that head, so that is success.
+func TestMergeChangeRequestAfterServerErrorThatMerged(t *testing.T) {
+	var puts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method != http.MethodPut:
+			_, _ = w.Write([]byte(`{"merged":true,"state":"closed","merge_commit_sha":"merged1","head":{"sha":"abc"}}`))
+		case puts == 0:
+			puts++
+			w.WriteHeader(http.StatusBadGateway)
+		default:
+			puts++
+			http.Error(w, `{"message":"Pull Request is not mergeable"}`, http.StatusMethodNotAllowed)
+		}
+	}))
+	defer srv.Close()
+	c, _ := instantWaits(NewClient("pat", srv.URL))
+	sha, err := c.MergeChangeRequest(t.Context(), "o/r", 9, domain.MergeRequest{HeadSHA: "abc", Method: domain.MergeSquash})
+	if err != nil || sha != "merged1" || puts != 2 {
+		t.Fatalf("sha = %q, err = %v, puts = %d", sha, err, puts)
+	}
+}
+
+// A merge that keeps failing with a 5xx returns the error once the window is spent.
+func TestMergeChangeRequestGivesUpOnPersistentServerError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	c, _ := instantWaits(NewClient("pat", srv.URL))
+	_, err := c.MergeChangeRequest(t.Context(), "o/r", 9, domain.MergeRequest{HeadSHA: "abc", Method: domain.MergeSquash})
+	var se *StatusError
+	if !errors.As(err, &se) || se.Code != http.StatusInternalServerError {
+		t.Fatalf("err = %v", err)
 	}
 }

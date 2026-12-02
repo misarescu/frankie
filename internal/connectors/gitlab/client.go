@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/misarescu/frankie/internal/connectors/transient"
 	"github.com/misarescu/frankie/internal/domain"
 )
 
@@ -23,6 +24,8 @@ type Client struct {
 	apiBaseURL string
 	token      string
 	http       *http.Client
+	// retry bounds the waiting out of a transient error (see send).
+	retry transient.Policy
 }
 
 // NewClient returns a GitLab client. webBaseURL defaults to https://gitlab.com
@@ -46,8 +49,9 @@ func NewClient(token, webBaseURL, apiBaseURL string) *Client {
 
 // StatusError is a non-2xx GitLab API response.
 type StatusError struct {
-	Code int
-	Body string
+	Code   int
+	Body   string
+	Header http.Header
 }
 
 func (e *StatusError) Error() string   { return fmt.Sprintf("gitlab: status %d: %s", e.Code, e.Body) }
@@ -142,13 +146,47 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	return nil
 }
 
+// send performs a request and returns the body of a 2xx response. A
+// transient failure is waited out (transient): any request is repeated after a
+// rate limit or a connection that never reached GitLab, and one that is safe
+// to send twice (GET, PUT, DELETE) after a 500, 502, 503, 504 or a dropped
+// connection. A POST that may have run is never repeated here; a caller that
+// can tell whether it did repeats it (OpenPullRequest). PUT merge is
+// repeatable because it carries the head SHA it expects and
+// MergeChangeRequest reads the merge request again when GitLab then refuses.
 func (c *Client) send(ctx context.Context, method, path string, body any) ([]byte, error) {
-	var rdr io.Reader
+	var raw []byte
 	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
+		var err error
+		if raw, err = json.Marshal(body); err != nil {
 			return nil, fmt.Errorf("gitlab: encode: %w", err)
 		}
+	}
+	backoff := c.retry.Begin(ctx, transient.IsWrite(method))
+	for {
+		data, err := c.sendOnce(ctx, method, path, raw)
+		if err == nil {
+			return data, nil
+		}
+		d, again := c.classify(method, err)
+		if !again || !backoff.Wait(ctx, d) {
+			return nil, err
+		}
+	}
+}
+
+// classify says whether err of a request with method is worth repeating.
+func (c *Client) classify(method string, err error) (transient.Decision, bool) {
+	var se *StatusError
+	if errors.As(err, &se) {
+		return transient.ClassifyStatus(method, se.Code, se.Header, se.Body)
+	}
+	return transient.ClassifyTransport(method, err)
+}
+
+func (c *Client) sendOnce(ctx context.Context, method, path string, raw []byte) ([]byte, error) {
+	var rdr io.Reader
+	if raw != nil {
 		rdr = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.apiBaseURL+path, rdr)
@@ -158,7 +196,7 @@ func (c *Client) send(ctx context.Context, method, path string, body any) ([]byt
 	if c.token != "" {
 		req.Header.Set("PRIVATE-TOKEN", c.token)
 	}
-	if body != nil {
+	if raw != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := c.http.Do(req)
@@ -168,7 +206,7 @@ func (c *Client) send(ctx context.Context, method, path string, body any) ([]byt
 	defer func() { _ = resp.Body.Close() }()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode/100 != 2 {
-		return nil, &StatusError{Code: resp.StatusCode, Body: strings.TrimSpace(string(data))}
+		return nil, &StatusError{Code: resp.StatusCode, Body: strings.TrimSpace(string(data)), Header: resp.Header}
 	}
 	return data, nil
 }

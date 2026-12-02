@@ -36,7 +36,7 @@ func (a *Activities) OpenReleaseGate(ctx context.Context, req ReleaseGateRequest
 	if err != nil {
 		return "", err
 	}
-	run, err := a.releaseRun(ctx, rel, req.Repo)
+	run, err := a.releaseRun(ctx, rel)
 	if err != nil {
 		return "", err
 	}

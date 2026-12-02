@@ -68,8 +68,9 @@ func (a *Activities) VerifyStage(ctx context.Context, req StageRequest) (Verific
 	if a.Verifier == nil {
 		return Verification{}, temporal.NewNonRetryableApplicationError("no verifier for "+req.Stage.Verify, "config", nil)
 	}
-	vr := VerifyRequest{ReleaseID: req.ReleaseID, DeploymentID: req.DeploymentID, Repo: req.Repo,
-		BaseBranch: req.BaseBranch, SHA: req.SHA, Stage: req.Stage.Name, Kind: req.Stage.Verify, URL: req.Stage.URL}
+	subject := req.subject()
+	vr := VerifyRequest{ReleaseID: req.ReleaseID, DeploymentID: req.DeploymentID, Repo: subject.Repo,
+		BaseBranch: subject.BaseBranch, SHA: subject.SHA, Stage: req.Stage.Name, Kind: req.Stage.Verify, URL: req.Stage.URL}
 	if req.FlagState != "" && req.Stage.Flags != nil {
 		vr.Flags, vr.FlagState = req.Stage.Flags.Keys, req.FlagState
 	}

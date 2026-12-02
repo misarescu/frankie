@@ -7,12 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/misarescu/frankie/internal/connectors/transient"
 	"github.com/misarescu/frankie/internal/domain"
 )
 
@@ -23,17 +23,9 @@ type Client struct {
 	token      string
 	appSource  *appTokenSource
 	http       *http.Client
-	// retryWaits are the waits before retrying a request that never reached
-	// GitHub; nil means no retries.
-	retryWaits []time.Duration
+	// retry bounds the waiting out of a transient error (see send).
+	retry transient.Policy
 }
-
-// unsentRetryWaits are the waits before retrying a request that failed before
-// it reached GitHub, on a DNS lookup or a refused connection (M5.2: a short
-// network outage failed a run). About 45 s in all, under the one-minute
-// heartbeat timeout of the activities that call GitHub. A request that may
-// have reached GitHub is never retried, so a write is never sent twice.
-var unsentRetryWaits = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second, 15 * time.Second}
 
 // NewClient returns a client for api.github.com (or baseURL, for tests).
 func NewClient(token, baseURL string) *Client {
@@ -49,7 +41,6 @@ func NewClientWithWebURL(token, webBaseURL, apiBaseURL string) *Client {
 		webBaseURL: web,
 		token:      token,
 		http:       &http.Client{Timeout: 30 * time.Second},
-		retryWaits: unsentRetryWaits,
 	}
 }
 
@@ -66,7 +57,6 @@ func NewAppClient(appID, installationID int64, privateKeyPEM []byte, webBaseURL,
 		webBaseURL: web,
 		appSource:  src,
 		http:       hc,
-		retryWaits: unsentRetryWaits,
 	}, nil
 }
 
@@ -190,7 +180,10 @@ func (c *Client) ListRepositories(ctx context.Context) ([]domain.RemoteRepositor
 type PullRequest = domain.OpenedChangeRequest
 
 // OpenPullRequest opens head -> base, or returns the open PR that already exists
-// for head (so retried Activities do not fail).
+// for head (so retried Activities do not fail). Creating is not repeatable
+// blindly: after a 5xx or a dropped connection, which may have created the PR,
+// it waits, looks for the open PR of head and sends the creation again only if
+// there is none.
 func (c *Client) OpenPullRequest(ctx context.Context, repo, head, base, title, body string) (PullRequest, error) {
 	var pr struct {
 		Number  int    `json:"number"`
@@ -199,37 +192,66 @@ func (c *Client) OpenPullRequest(ctx context.Context, repo, head, base, title, b
 			SHA string `json:"sha"`
 		} `json:"head"`
 	}
-	err := c.do(ctx, http.MethodPost, "/repos/"+repo+"/pulls",
-		map[string]any{"title": title, "head": head, "base": base, "body": body, "maintainer_can_modify": true}, &pr)
-	var se *StatusError
-	if errors.As(err, &se) && se.Code == http.StatusUnprocessableEntity && strings.Contains(se.Body, "already exists") {
-		owner, _, _ := strings.Cut(repo, "/")
-		var existing []struct {
-			Number  int    `json:"number"`
-			HTMLURL string `json:"html_url"`
-			Head    struct {
-				SHA string `json:"sha"`
-			} `json:"head"`
+	backoff := c.retry.Begin(ctx, true)
+	for {
+		err := c.do(ctx, http.MethodPost, "/repos/"+repo+"/pulls",
+			map[string]any{"title": title, "head": head, "base": base, "body": body, "maintainer_can_modify": true}, &pr)
+		var se *StatusError
+		if errors.As(err, &se) && se.Code == http.StatusUnprocessableEntity && strings.Contains(se.Body, "already exists") {
+			return c.existingPullRequest(ctx, repo, head, "reported as existing but not found")
 		}
-		q := url.Values{"state": {"open"}, "head": {owner + ":" + head}}
-		if err := c.do(ctx, http.MethodGet, "/repos/"+repo+"/pulls?"+q.Encode(), nil, &existing); err != nil {
+		if err == nil {
+			return PullRequest{Number: pr.Number, URL: pr.HTMLURL, Head: pr.Head.SHA}, nil
+		}
+		// A failure send did not wait out for a POST, but would for a PUT, may
+		// have created the PR.
+		_, waitedOut := c.classify(http.MethodPost, err)
+		d, maybeRan := c.classify(http.MethodPut, err)
+		if waitedOut || !maybeRan || !backoff.Wait(ctx, d) {
 			return PullRequest{}, err
 		}
-		if len(existing) == 0 {
-			return PullRequest{}, fmt.Errorf("github: PR for %s reported as existing but not found", head)
+		if existing, found, lerr := c.openPullRequestOf(ctx, repo, head); lerr == nil && found {
+			return existing, nil
 		}
-		return PullRequest{Number: existing[0].Number, URL: existing[0].HTMLURL, Head: existing[0].Head.SHA}, nil
 	}
+}
+
+func (c *Client) existingPullRequest(ctx context.Context, repo, head, missing string) (PullRequest, error) {
+	pr, found, err := c.openPullRequestOf(ctx, repo, head)
 	if err != nil {
 		return PullRequest{}, err
 	}
-	return PullRequest{Number: pr.Number, URL: pr.HTMLURL, Head: pr.Head.SHA}, nil
+	if !found {
+		return PullRequest{}, fmt.Errorf("github: PR for %s %s", head, missing)
+	}
+	return pr, nil
+}
+
+// openPullRequestOf finds the open PR whose head is branch head of repo.
+func (c *Client) openPullRequestOf(ctx context.Context, repo, head string) (PullRequest, bool, error) {
+	owner, _, _ := strings.Cut(repo, "/")
+	var existing []struct {
+		Number  int    `json:"number"`
+		HTMLURL string `json:"html_url"`
+		Head    struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+	}
+	q := url.Values{"state": {"open"}, "head": {owner + ":" + head}}
+	if err := c.do(ctx, http.MethodGet, "/repos/"+repo+"/pulls?"+q.Encode(), nil, &existing); err != nil {
+		return PullRequest{}, false, err
+	}
+	if len(existing) == 0 {
+		return PullRequest{}, false, nil
+	}
+	return PullRequest{Number: existing[0].Number, URL: existing[0].HTMLURL, Head: existing[0].Head.SHA}, true, nil
 }
 
 // StatusError is a non-2xx GitHub response.
 type StatusError struct {
-	Code int
-	Body string
+	Code   int
+	Body   string
+	Header http.Header
 }
 
 func (e *StatusError) Error() string   { return fmt.Sprintf("github: status %d: %s", e.Code, e.Body) }
@@ -248,8 +270,15 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	return nil
 }
 
-// send performs a request and returns the body of a 2xx response. A request
-// that failed before reaching GitHub is retried (unsentRetryWaits).
+// send performs a request and returns the body of a 2xx response. A
+// transient failure is waited out (transient): any request is repeated after a
+// rate limit or a connection that never reached GitHub, and one that is safe
+// to send twice (GET, PUT, DELETE) after a 500, 502, 503, 504 or a dropped
+// connection. A POST or PATCH that may have run is never repeated here; a
+// caller that can tell whether it did repeats it (OpenPullRequest). PUT merge
+// is repeatable because the merge carries the head SHA it expects and
+// MergeChangeRequest reads the pull request again when GitHub then answers
+// that it is not mergeable.
 func (c *Client) send(ctx context.Context, method, path, accept string, body any) ([]byte, error) {
 	var raw []byte
 	if body != nil {
@@ -258,17 +287,26 @@ func (c *Client) send(ctx context.Context, method, path, accept string, body any
 			return nil, fmt.Errorf("github: encode: %w", err)
 		}
 	}
-	for attempt := 0; ; attempt++ {
+	backoff := c.retry.Begin(ctx, transient.IsWrite(method))
+	for {
 		data, err := c.sendOnce(ctx, method, path, accept, raw)
-		if err == nil || attempt >= len(c.retryWaits) || !unsent(err) {
+		if err == nil {
+			return data, nil
+		}
+		d, again := c.classify(method, err)
+		if !again || !backoff.Wait(ctx, d) {
 			return data, err
 		}
-		select {
-		case <-ctx.Done():
-			return nil, err
-		case <-time.After(c.retryWaits[attempt]):
-		}
 	}
+}
+
+// classify says whether err of a request with method is worth repeating.
+func (c *Client) classify(method string, err error) (transient.Decision, bool) {
+	var se *StatusError
+	if errors.As(err, &se) {
+		return transient.ClassifyStatus(method, se.Code, se.Header, se.Body)
+	}
+	return transient.ClassifyTransport(method, err)
 }
 
 // stream GETs path and hands a 2xx response's body to read, unbuffered, for
@@ -313,14 +351,6 @@ func (c *Client) stream(ctx context.Context, path string, read func(io.Reader) e
 	return read(resp.Body)
 }
 
-// unsent reports whether a request failed before any of it reached the
-// server: its host did not resolve or the connection was refused.
-func unsent(err error) bool {
-	var dns *net.DNSError
-	var op *net.OpError
-	return errors.As(err, &dns) || (errors.As(err, &op) && op.Op == "dial")
-}
-
 func (c *Client) sendOnce(ctx context.Context, method, path, accept string, raw []byte) ([]byte, error) {
 	tok, err := c.accessToken(ctx)
 	if err != nil {
@@ -349,7 +379,7 @@ func (c *Client) sendOnce(ctx context.Context, method, path, accept string, raw 
 	defer func() { _ = resp.Body.Close() }()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode/100 != 2 {
-		return nil, &StatusError{Code: resp.StatusCode, Body: strings.TrimSpace(string(data))}
+		return nil, &StatusError{Code: resp.StatusCode, Body: strings.TrimSpace(string(data)), Header: resp.Header}
 	}
 	return data, nil
 }

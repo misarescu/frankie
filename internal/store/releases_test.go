@@ -401,40 +401,92 @@ func TestReleaseNotesAndVersion(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
 	p := mustProject(t, s)
-	if _, ok, err := s.LatestReleaseVersion(ctx, p.ID, releaseRepo); err != nil || ok {
+	if _, _, ok, err := s.LatestRepoVersion(ctx, p.ID, releaseRepo, uuid.Nil); err != nil || ok {
 		t.Fatalf("latest version of a new repo = %v, %v", ok, err)
 	}
 	rel := mustRelease(t, s, p.ID, "v1")
-	got, err := s.SetReleaseNotes(ctx, rel.ID, domain.BumpMinor, "- gc-77: similar books", domain.NotesByAgent)
+	got, err := s.SetReleaseNotes(ctx, rel.ID, "", domain.BumpMinor, "- gc-77: similar books", domain.NotesByAgent)
 	if err != nil || got.Bump != domain.BumpMinor || got.Notes != "- gc-77: similar books" || got.NotesSource != domain.NotesByAgent {
 		t.Fatalf("SetReleaseNotes = %+v, %v", got, err)
 	}
-	if _, err := s.SetReleaseNotes(ctx, rel.ID, "huge", "", domain.NotesByAgent); err == nil {
+	if _, err := s.SetReleaseNotes(ctx, rel.ID, "", "huge", "", domain.NotesByAgent); err == nil {
 		t.Error("an unknown bump was accepted")
 	}
-	if _, err := s.SetReleaseNotes(ctx, rel.ID, domain.BumpPatch, "", "someone"); err == nil {
+	if _, err := s.SetReleaseNotes(ctx, rel.ID, "", domain.BumpPatch, "", "someone"); err == nil {
 		t.Error("an unknown notes source was accepted")
 	}
 	// Only a succeeded release gets a version.
-	if _, err := s.SetReleaseVersion(ctx, rel.ID, domain.FirstVersion, "", ""); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SetReleaseVersion(ctx, rel.ID, "", domain.FirstVersion, "", ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("version of a pending release: %v, want ErrNotFound", err)
 	}
 	mustTransitionRelease(t, s, rel.ID, domain.ReleasePending, domain.ReleaseInProgress, domain.ReleaseSucceeded)
-	got, err = s.SetReleaseVersion(ctx, rel.ID, domain.FirstVersion, "https://github.com/o/r/releases/tag/v0.1.0", "")
+	got, err = s.SetReleaseVersion(ctx, rel.ID, "", domain.FirstVersion, "https://github.com/o/r/releases/tag/v0.1.0", "")
 	if err != nil || got.Version != "v0.1.0" || got.ProviderReleaseURL == "" || got.PublishError != "" {
 		t.Fatalf("SetReleaseVersion = %+v, %v", got, err)
 	}
 
 	next := mustRelease(t, s, p.ID, "v2")
 	mustTransitionRelease(t, s, next.ID, domain.ReleasePending, domain.ReleaseInProgress, domain.ReleaseSucceeded)
-	if got, err := s.SetReleaseVersion(ctx, next.ID, domain.Version{Minor: 2}, "", "tag v0.2.0 names another commit"); err != nil || got.PublishError == "" {
+	if got, err := s.SetReleaseVersion(ctx, next.ID, "", domain.Version{Minor: 2}, "", "tag v0.2.0 names another commit"); err != nil || got.PublishError == "" {
 		t.Fatalf("SetReleaseVersion with an error = %+v, %v", got, err)
 	}
-	if v, ok, err := s.LatestReleaseVersion(ctx, p.ID, releaseRepo); err != nil || !ok || v != (domain.Version{Minor: 2}) {
-		t.Errorf("latest version = %v, %v, %v; want v0.2.0", v, ok, err)
+	if v, sha, ok, err := s.LatestRepoVersion(ctx, p.ID, releaseRepo, uuid.Nil); err != nil || !ok || v != (domain.Version{Minor: 2}) || sha != "v2" {
+		t.Errorf("latest version = %v at %s, %v, %v; want v0.2.0 at v2", v, sha, ok, err)
 	}
-	if _, ok, err := s.LatestReleaseVersion(ctx, p.ID, "misarescu/other"); err != nil || ok {
+	if v, _, ok, err := s.LatestRepoVersion(ctx, p.ID, releaseRepo, next.ID); err != nil || !ok || v != domain.FirstVersion {
+		t.Errorf("latest version without the newest release = %v, %v, %v; want v0.1.0", v, ok, err)
+	}
+	if _, _, ok, err := s.LatestRepoVersion(ctx, p.ID, "misarescu/other", uuid.Nil); err != nil || ok {
 		t.Errorf("another repo's latest version = %v, %v", ok, err)
+	}
+	// The primary's are kept on the release and as its version.
+	rel, err = s.GetRelease(ctx, rel.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := rel.VersionOf(releaseRepo); !ok || v.Version != "v0.1.0" || v.Bump != domain.BumpMinor || v.SHA != "v1" || rel.Version != "v0.1.0" {
+		t.Errorf("versions = %+v, want the primary's, as the release's too", rel.Versions)
+	}
+}
+
+// M15.1, D186: each repository of a release has its own bump, notes and
+// version, and the newest version of one does not depend on the other's.
+func TestReleaseVersionPerRepository(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	p := mustProject(t, s)
+	rel, _, err := s.CreateRelease(ctx, NewRelease{ProjectID: p.ID, Repo: releaseRepo, SHA: "w1", Commits: commitsOf("w1", "a1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetReleaseNotes(ctx, rel.ID, releaseMember, domain.BumpMinor, "- app", domain.NotesByAgent); err != nil {
+		t.Fatalf("SetReleaseNotes of the member: %v", err)
+	}
+	if _, err := s.SetReleaseNotes(ctx, rel.ID, "misarescu/elsewhere", domain.BumpMinor, "-", domain.NotesByAgent); !errors.Is(err, ErrNotFound) {
+		t.Errorf("notes of a repository the release does not record: %v, want ErrNotFound", err)
+	}
+	got, err := s.GetRelease(ctx, rel.ID)
+	if err != nil || got.Bump != "" || got.Notes != "" {
+		t.Fatalf("the member's notes reached the primary's: %+v, %v", got, err)
+	}
+	mustTransitionRelease(t, s, rel.ID, domain.ReleasePending, domain.ReleaseInProgress, domain.ReleaseSucceeded)
+	if _, err := s.SetReleaseVersion(ctx, rel.ID, releaseMember, domain.FirstVersion, "https://github.com/o/m/releases/tag/v0.1.0", ""); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.GetRelease(ctx, rel.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []domain.ReleaseVersion{{Repo: releaseMember, SHA: "a1", Bump: domain.BumpMinor, Notes: "- app", NotesSource: domain.NotesByAgent,
+		Version: "v0.1.0", ProviderReleaseURL: "https://github.com/o/m/releases/tag/v0.1.0"}}
+	if !slices.Equal(got.Versions, want) || got.Version != "" {
+		t.Errorf("versions = %+v, release version %q; want %+v and none on the release", got.Versions, got.Version, want)
+	}
+	if v, sha, ok, err := s.LatestRepoVersion(ctx, p.ID, releaseMember, uuid.Nil); err != nil || !ok || v != domain.FirstVersion || sha != "a1" {
+		t.Errorf("member's latest = %v at %s, %v, %v", v, sha, ok, err)
+	}
+	if _, _, ok, err := s.LatestRepoVersion(ctx, p.ID, releaseRepo, uuid.Nil); err != nil || ok {
+		t.Errorf("the primary was not versioned, latest = %v, %v", ok, err)
 	}
 }
 

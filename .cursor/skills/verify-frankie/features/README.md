@@ -49,6 +49,8 @@ The maintained source for verifying what an operator sees in Frankie's web UI. R
   | `fedcba9` | `…0602` | in progress: `staging` passed, waiting at the `production` human gate (D139); release run `…0208` |
   | `b0b0b0b` | `…0603` | rolled back: `staging` verification 12 of 14 with two failed tests (one naming vfy-15), bug issue ref, release agent cost $0.19 |
   | `v0.1.0` | `…0601` | succeeded: `staging` passed, `production` pending |
+  | `v0.4.1` | `…0620` | succeeded, two repositories (M15.1): `v0.4.1` of verify/demo and `v0.2.0` of verify/mobile, `staging` and `store` |
+  | `mobile v0.2.1` | `…0621` | succeeded, only verify/mobile changed: `v0.2.1`, the primary not versioned |
 
   The inbox (`/approvals`) lists three gates (`vfy-6`, `release-fedcba9` and `flag-new-search`), one question (vfy-12), one spec (vfy-5) and two plans (vfy-27, vfy-29).
 

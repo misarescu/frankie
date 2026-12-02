@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/misarescu/frankie/internal/connectors/transient"
 	"github.com/misarescu/frankie/internal/domain"
 )
 
@@ -104,7 +105,7 @@ func TestFileAt(t *testing.T) {
 				_, _ = w.Write([]byte(tt.body))
 			}))
 			defer srv.Close()
-			got, found, err := NewClient("pat", srv.URL).FileAt(t.Context(), "o/r", ".factory/config.yaml", "abc")
+			got, found, err := noRetries(NewClient("pat", srv.URL)).FileAt(t.Context(), "o/r", ".factory/config.yaml", "abc")
 			if (err != nil) != tt.wantErr || found != tt.wantFound {
 				t.Fatalf("FileAt = %q, %v, %v", got, found, err)
 			}
@@ -127,7 +128,7 @@ func TestBranchHead(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := NewClient("pat", srv.URL)
+	c := noRetries(NewClient("pat", srv.URL))
 	if sha, found, err := c.BranchHead(t.Context(), "o/r", "agent/gc-2/add-health"); err != nil || !found || sha != "15d3b56dc87b1d230a78cc373b793a9307ad9422" {
 		t.Errorf("existing branch: %q %v %v", sha, found, err)
 	}
@@ -236,7 +237,7 @@ func (f *failingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func retryingClient(url string, rt http.RoundTripper) *Client {
 	c := NewClient("pat", url)
 	c.http = &http.Client{Transport: rt}
-	c.retryWaits = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
+	c.retry = transient.Policy{Min: time.Millisecond, Max: time.Millisecond, ReadWindow: 3 * time.Millisecond, WriteWindow: 3 * time.Millisecond}
 	return c
 }
 
@@ -287,7 +288,7 @@ func TestClientRetriesRequestsThatNeverReachedGitHub(t *testing.T) {
 func TestClientStopsRetryingWhenCanceled(t *testing.T) {
 	rt := &failingTransport{fail: 10, err: &net.DNSError{Err: "no such host", Name: "api.github.com"}}
 	c := retryingClient("http://api.invalid", rt)
-	c.retryWaits = []time.Duration{time.Hour}
+	c.retry = transient.Policy{Min: time.Hour, ReadWindow: 2 * time.Hour}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
 	if _, err := c.ResolveRef(ctx, "o/r", "main"); err == nil {
@@ -295,5 +296,168 @@ func TestClientStopsRetryingWhenCanceled(t *testing.T) {
 	}
 	if rt.calls != 1 {
 		t.Errorf("calls = %d, want 1", rt.calls)
+	}
+}
+
+// noRetries makes c fail on the first transient error, for tests of what a
+// server error means to a caller.
+func noRetries(c *Client) *Client {
+	c.retry = transient.Policy{Min: time.Hour, ReadWindow: time.Millisecond, WriteWindow: time.Millisecond}
+	return c
+}
+
+// instantWaits makes c wait without sleeping and records each wait.
+func instantWaits(c *Client) (*Client, *[]time.Duration) {
+	var waits []time.Duration
+	c.retry = transient.Policy{After: func(d time.Duration) <-chan time.Time {
+		waits = append(waits, d)
+		ch := make(chan time.Time, 1)
+		ch <- time.Time{}
+		return ch
+	}}
+	return c, &waits
+}
+
+// A host's passing 5xx does not fail a read.
+func TestClientRetriesServerErrorsOfReads(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls++; calls <= 2 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte("abc123\n"))
+	}))
+	defer srv.Close()
+	c, waits := instantWaits(NewClient("pat", srv.URL))
+	sha, err := c.ResolveRef(t.Context(), "o/r", "main")
+	if err != nil || sha != "abc123" || calls != 3 {
+		t.Fatalf("sha = %q, err = %v, calls = %d", sha, err, calls)
+	}
+	if len(*waits) != 2 || (*waits)[0] != time.Second || (*waits)[1] != 2*time.Second {
+		t.Errorf("waits = %v, want 1s then 2s", *waits)
+	}
+}
+
+// An answer that is not transient (a revoked token, a missing object, a plain
+// 403) fails at once.
+func TestClientDoesNotRetryAnswers(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusNotFound, http.StatusForbidden} {
+		var calls int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+			http.Error(w, "no", status)
+		}))
+		c, waits := instantWaits(NewClient("pat", srv.URL))
+		if _, err := c.ResolveRef(t.Context(), "o/r", "main"); err == nil || calls != 1 || len(*waits) != 0 {
+			t.Errorf("status %d: err = %v, calls = %d, waits = %v", status, err, calls, *waits)
+		}
+		srv.Close()
+	}
+}
+
+// A rate limit's Retry-After is honored, for a write too: the host refused it
+// before it ran.
+func TestClientHonorsRetryAfter(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls++; calls == 1 {
+			w.Header().Set("Retry-After", "17")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		if calls == 2 {
+			http.Error(w, `{"message":"You have exceeded a secondary rate limit."}`, http.StatusForbidden)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"number":9,"html_url":"u","head":{"sha":"abc"}}`))
+	}))
+	defer srv.Close()
+	c, waits := instantWaits(NewClient("pat", srv.URL))
+	if _, err := c.OpenPullRequest(t.Context(), "o/r", "agent/gc-1/x", "main", "t", "b"); err != nil || calls != 3 {
+		t.Fatalf("err = %v, calls = %d", err, calls)
+	}
+	if len(*waits) != 2 || (*waits)[0] != 17*time.Second || (*waits)[1] != time.Minute {
+		t.Errorf("waits = %v, want 17s (Retry-After) then 1m (secondary rate limit without one)", *waits)
+	}
+}
+
+// A read gives up with the host's error once its window is spent.
+func TestClientGivesUpAfterItsWindow(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	c, waits := instantWaits(NewClient("pat", srv.URL))
+	_, err := c.ResolveRef(t.Context(), "o/r", "main")
+	var se *StatusError
+	if !errors.As(err, &se) || se.Code != http.StatusServiceUnavailable {
+		t.Fatalf("err = %v", err)
+	}
+	// 1s + 2s + 4s + 8s + 16s = 31s fits the minute; the next, 30s, does not.
+	if calls != 6 || len(*waits) != 5 {
+		t.Errorf("calls = %d, waits = %v", calls, *waits)
+	}
+}
+
+// Creating a PR is not repeated blindly after a 5xx: the PR the first call
+// created is found, not duplicated.
+func TestOpenPullRequestAfterServerErrorFindsTheCreatedOne(t *testing.T) {
+	var posts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			posts++
+			w.WriteHeader(http.StatusBadGateway) // it did create the PR
+			return
+		}
+		_, _ = w.Write([]byte(`[{"number":131,"html_url":"https://github.com/o/r/pull/131","head":{"sha":"abc"}}]`))
+	}))
+	defer srv.Close()
+	c, _ := instantWaits(NewClient("pat", srv.URL))
+	pr, err := c.OpenPullRequest(t.Context(), "o/r", "agent/gc-1/x", "main", "t", "b")
+	if err != nil || pr.Number != 131 || posts != 1 {
+		t.Fatalf("pr = %+v, err = %v, posts = %d", pr, err, posts)
+	}
+}
+
+// A 5xx that did not create the PR is followed by a second creation.
+func TestOpenPullRequestAfterServerErrorCreatesAgain(t *testing.T) {
+	var posts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`[]`))
+		case posts == 0:
+			posts++
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			posts++
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"number":9,"html_url":"u","head":{"sha":"abc"}}`))
+		}
+	}))
+	defer srv.Close()
+	c, _ := instantWaits(NewClient("pat", srv.URL))
+	pr, err := c.OpenPullRequest(t.Context(), "o/r", "agent/gc-1/x", "main", "t", "b")
+	if err != nil || pr.Number != 9 || posts != 2 {
+		t.Fatalf("pr = %+v, err = %v, posts = %d", pr, err, posts)
+	}
+}
+
+// Other writes (an issue, a comment) are not repeated after a 5xx: nothing
+// says whether the first created one.
+func TestClientDoesNotRepeatWritesThatMayHaveRun(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	c, _ := instantWaits(NewClient("pat", srv.URL))
+	if err := c.do(t.Context(), http.MethodPost, "/repos/o/r/issues", map[string]string{"title": "t"}, nil); err == nil || calls != 1 {
+		t.Errorf("err = %v, calls = %d, want one failed call", err, calls)
 	}
 }

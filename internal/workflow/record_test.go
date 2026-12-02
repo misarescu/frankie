@@ -737,9 +737,31 @@ type releaseStub struct {
 	// (D162); failFlagState is the flag state whose verification fails.
 	flags         bool
 	failFlagState string
+	// repositories makes the release one of two repositories with a stage in
+	// each (D185) and the release agent on; mobileUnchanged leaves the
+	// mobile client without a version of its own (D186).
+	repositories    bool
+	mobileUnchanged bool
 }
 
 func (s *releaseStub) PrepareRelease(_ context.Context, req activities.PrepareReleaseRequest) (activities.ReleasePlan, error) {
+	if s.repositories {
+		mobile := req.SHA
+		for _, c := range req.Commits {
+			if c.Repo == "misarescu/GoodreadsCloneMobile" {
+				mobile = c.SHA
+			}
+		}
+		return activities.ReleasePlan{ReleaseID: "0198f2a4-5555-7000-8000-" + req.SHA[:12], Status: domain.ReleaseInProgress, Issues: []string{"gc-1", "gc-2"}, Agent: true,
+			Stages: []activities.ReleaseStage{
+				{Name: "staging", Driver: "flux", Repo: "misarescu/Goodreads-Clone", Config: []byte(`{"path":"apps/goodreads/staging"}`), URL: "https://goodreads-stg.example.ts.net", Verify: "e2e-suite", Rollback: true},
+				{Name: "store", Driver: "github-releases", Repo: "misarescu/GoodreadsCloneMobile", Config: []byte(`{}`)},
+			},
+			Repos: []activities.ReleaseRepo{
+				{Repo: "misarescu/Goodreads-Clone", SHA: req.SHA, BaseBranch: "main", Versioned: true},
+				{Repo: "misarescu/GoodreadsCloneMobile", SHA: mobile, BaseBranch: "main", Versioned: !s.mobileUnchanged},
+			}}, nil
+	}
 	if s.rollout {
 		return activities.ReleasePlan{ReleaseID: "0198f2a4-5555-7000-8000-" + req.SHA[:12], Status: domain.ReleaseInProgress, Issues: []string{"gc-1"}, Flags: []string{"new-ui"},
 			Stages: []activities.ReleaseStage{
@@ -769,7 +791,7 @@ func (s *releaseStub) OpenReleaseGate(context.Context, activities.ReleaseGateReq
 func (s *releaseStub) CloseHumanGate(context.Context, activities.HumanGateClose) error { return nil }
 
 func (s *releaseStub) StartDeployment(_ context.Context, req activities.StageRequest) (string, error) {
-	return "0198f2a4-6666-7000-8000-00000000000" + map[string]string{"staging": "1", "production": "2", "rollout": "3"}[req.Stage.Name], nil
+	return "0198f2a4-6666-7000-8000-00000000000" + map[string]string{"staging": "1", "production": "2", "rollout": "3", "store": "4"}[req.Stage.Name], nil
 }
 
 func (s *releaseStub) StartFlagRollouts(_ context.Context, req activities.StartFlagRolloutsRequest) ([]string, error) {
@@ -829,6 +851,9 @@ func (s *releaseStub) ReportReleaseFailure(context.Context, activities.ReleaseFa
 
 func (s *releaseStub) PrepareReleaseSession(_ context.Context, req activities.ReleaseAgentRequest) (activities.ReleaseSession, error) {
 	step := map[string]string{activities.ReleaseStepNotes: "1", activities.ReleaseStepAnalysis: "2"}[req.Step]
+	if strings.Contains(req.Repo, "Mobile") {
+		step = "3"
+	}
 	return activities.ReleaseSession{
 		Issue: activities.IssueRunInput{IssueKey: "release-0000000", Title: "Release 0000000", Spec: "Write the release notes.", Repo: "misarescu/Goodreads-Clone", BaseBranch: "main"},
 		Run: activities.StartRunResult{RunID: "0198f2a4-7777-7000-8000-000000000001", StepRunID: "0198f2a4-8888-7000-8000-00000000000" + step,
@@ -861,6 +886,10 @@ func (s *releaseStub) RecordReleaseNotes(context.Context, activities.ReleaseNote
 
 func (s *releaseStub) PublishVersion(context.Context, string) (activities.PublishedVersion, error) {
 	return activities.PublishedVersion{Version: "v0.1.0", URL: "https://github.com/misarescu/Goodreads-Clone/releases/tag/v0.1.0"}, nil
+}
+
+func (s *releaseStub) PublishRepoVersion(_ context.Context, req activities.PublishRepoVersionRequest) (activities.PublishedVersion, error) {
+	return activities.PublishedVersion{Version: "v0.1.0", URL: "https://github.com/" + req.Repo + "/releases/tag/v0.1.0"}, nil
 }
 
 func (s *releaseStub) FinishReleaseRun(context.Context, string) error { return nil }
@@ -920,6 +949,11 @@ func TestRecordReleaseHistories(t *testing.T) {
 		{"release_several_repositories.json", &releaseStub{}, nil, []ReleaseRequest{{SHA: sha(1), Commits: releaseCommits(sha(1), sha(2))}}},
 		{"release_member_only.json", &releaseStub{awaitFor: 2 * time.Second}, nil, []ReleaseRequest{
 			{SHA: sha(1), Commits: releaseCommits(sha(1), sha(2))}, {SHA: sha(1), Commits: releaseCommits(sha(1), sha(3))}}},
+		// release-per-repo (D185, D186): each repository declares its own
+		// stage and gets its own notes and version; and one that did not
+		// change gets neither.
+		{"release_repository_versions.json", &releaseStub{repositories: true}, nil, []ReleaseRequest{{SHA: sha(1), Commits: releaseCommits(sha(1), sha(2))}}},
+		{"release_unchanged_repository.json", &releaseStub{repositories: true, mobileUnchanged: true}, nil, []ReleaseRequest{{SHA: sha(1), Commits: releaseCommits(sha(1), sha(2))}}},
 	} {
 		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != rec.file {
 			continue

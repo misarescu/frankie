@@ -745,6 +745,9 @@ type releaseStub struct {
 	// mobile client without a version of its own (D186).
 	repositories    bool
 	mobileUnchanged bool
+	// versions gives the mobile client's stage a driver that publishes its
+	// version (D196).
+	versions bool
 }
 
 func (s *releaseStub) PrepareRelease(_ context.Context, req activities.PrepareReleaseRequest) (activities.ReleasePlan, error) {
@@ -758,7 +761,7 @@ func (s *releaseStub) PrepareRelease(_ context.Context, req activities.PrepareRe
 		return activities.ReleasePlan{ReleaseID: "0198f2a4-5555-7000-8000-" + req.SHA[:12], Status: domain.ReleaseInProgress, Issues: []string{"gc-1", "gc-2"}, Agent: true,
 			Stages: []activities.ReleaseStage{
 				{Name: "staging", Driver: "flux", Repo: "misarescu/Goodreads-Clone", Config: []byte(`{"path":"apps/goodreads/staging"}`), URL: "https://goodreads-stg.example.ts.net", Verify: "e2e-suite", Rollback: true},
-				{Name: "store", Driver: "github-releases", Repo: "misarescu/GoodreadsCloneMobile", Config: []byte(`{}`)},
+				{Name: "store", Driver: "github-releases", Repo: "misarescu/GoodreadsCloneMobile", Config: []byte(`{}`), Versions: s.versions},
 			},
 			Repos: []activities.ReleaseRepo{
 				{Repo: "misarescu/Goodreads-Clone", SHA: req.SHA, BaseBranch: "main", Versioned: true},
@@ -957,6 +960,9 @@ func TestRecordReleaseHistories(t *testing.T) {
 		// change gets neither.
 		{"release_repository_versions.json", &releaseStub{repositories: true}, nil, []ReleaseRequest{{SHA: sha(1), Commits: releaseCommits(sha(1), sha(2))}}},
 		{"release_unchanged_repository.json", &releaseStub{repositories: true, mobileUnchanged: true}, nil, []ReleaseRequest{{SHA: sha(1), Commits: releaseCommits(sha(1), sha(2))}}},
+		// release-github-releases (D185, D196): the mobile client's stage
+		// publishes its version, after its notes.
+		{"release_github_releases.json", &releaseStub{repositories: true, versions: true}, nil, []ReleaseRequest{{SHA: sha(1), Commits: releaseCommits(sha(1), sha(2))}}},
 	} {
 		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != rec.file {
 			continue

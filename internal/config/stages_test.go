@@ -32,6 +32,7 @@ func testDrivers(t *testing.T) *drivers.Registry {
 		&driverstest.Fake{DriverName: "flux", Caps: drivers.Capabilities{Rollback: true, Health: true}, RejectKey: "token"},
 		&driverstest.Fake{DriverName: "flux-preview", Caps: drivers.Capabilities{Health: true, Preview: true}},
 		&driverstest.Fake{DriverName: "plain"},
+		&driverstest.Fake{DriverName: "github-releases", Caps: drivers.Capabilities{Versions: true}},
 		&stepper{Fake: driverstest.Fake{DriverName: "flagd", Caps: drivers.Capabilities{Rollback: true, Progressive: true, Health: true}}},
 	)
 	if err != nil {

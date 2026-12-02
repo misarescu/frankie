@@ -23,6 +23,7 @@ import (
 	"github.com/misarescu/frankie/internal/drivers"
 	"github.com/misarescu/frankie/internal/drivers/flagd"
 	"github.com/misarescu/frankie/internal/drivers/flux"
+	"github.com/misarescu/frankie/internal/drivers/githubreleases"
 	"github.com/misarescu/frankie/internal/egress"
 	"github.com/misarescu/frankie/internal/flagcleanup"
 	"github.com/misarescu/frankie/internal/gateway"
@@ -328,8 +329,9 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	// Release drivers run in-process (D109): flux commits to a stage's GitOps
 	// repository with the provider credential (D117), flux-preview to a
 	// preview stage's ResourceSet inputs (D124, D125), and flagd to a flag
-	// file there (D160).
-	if acts.Drivers, err = drivers.NewRegistry(flux.New(prov, nil), flux.NewPreview(prov, nil), flagd.New(prov, nil)); err != nil {
+	// file there (D160), and github-releases tags a repository's commit and
+	// publishes its GitHub Release (D185, D196).
+	if acts.Drivers, err = drivers.NewRegistry(flux.New(prov, nil), flux.NewPreview(prov, nil), flagd.New(prov, nil), githubreleases.New(prov)); err != nil {
 		return nil, nil, fmt.Errorf("controlplane: release drivers: %w", err)
 	}
 	w.RegisterActivity(acts)

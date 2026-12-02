@@ -415,11 +415,15 @@ func TestReleaseNotesAndVersion(t *testing.T) {
 	if _, err := s.SetReleaseNotes(ctx, rel.ID, "", domain.BumpPatch, "", "someone"); err == nil {
 		t.Error("an unknown notes source was accepted")
 	}
-	// Only a succeeded release gets a version.
+	// Only a release in progress or succeeded gets a version (D196).
 	if _, err := s.SetReleaseVersion(ctx, rel.ID, "", domain.FirstVersion, "", ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("version of a pending release: %v, want ErrNotFound", err)
 	}
-	mustTransitionRelease(t, s, rel.ID, domain.ReleasePending, domain.ReleaseInProgress, domain.ReleaseSucceeded)
+	mustTransitionRelease(t, s, rel.ID, domain.ReleasePending, domain.ReleaseInProgress)
+	if got, err := s.SetReleaseVersion(ctx, rel.ID, "", domain.FirstVersion, "", ""); err != nil || got.Version != "v0.1.0" {
+		t.Errorf("version of a release in progress = %+v, %v; want v0.1.0 recorded", got, err)
+	}
+	mustTransitionRelease(t, s, rel.ID, domain.ReleaseInProgress, domain.ReleaseSucceeded)
 	got, err = s.SetReleaseVersion(ctx, rel.ID, "", domain.FirstVersion, "https://github.com/o/r/releases/tag/v0.1.0", "")
 	if err != nil || got.Version != "v0.1.0" || got.ProviderReleaseURL == "" || got.PublishError != "" {
 		t.Fatalf("SetReleaseVersion = %+v, %v", got, err)

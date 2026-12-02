@@ -27,7 +27,7 @@ func NewServer(d Driver) driverv1.ReleaseDriverServiceServer {
 func (s *server) Describe(context.Context, *driverv1.DescribeRequest) (*driverv1.DescribeResponse, error) {
 	c := s.d.Capabilities()
 	return &driverv1.DescribeResponse{Name: s.d.Name(), Capabilities: &driverv1.Capabilities{
-		Rollback: c.Rollback, Progressive: c.Progressive, Health: c.Health, Preview: c.Preview,
+		Rollback: c.Rollback, Progressive: c.Progressive, Health: c.Health, Preview: c.Preview, Versions: c.Versions,
 	}}, nil
 }
 
@@ -107,7 +107,7 @@ func requestFromProto(stage *driverv1.Stage, subj *driverv1.Subject, dep *driver
 	return Request{
 		Stage: Stage{Name: stage.GetName(), Config: stage.GetConfigJson()},
 		Subject: Subject{Repo: subj.GetRepo(), SHA: subj.GetSha(), ReleaseID: releaseID,
-			ChangeRequest: int(subj.GetChangeRequest()), Flags: subj.GetFlags(), Commits: commitsFromProto(subj.GetCommits())},
+			ChangeRequest: int(subj.GetChangeRequest()), Flags: subj.GetFlags(), Commits: commitsFromProto(subj.GetCommits()), Version: subj.GetVersion(), Notes: subj.GetNotes()},
 		Deployment: Deployment{ID: depID, State: dep.GetStateJson()},
 	}, nil
 }

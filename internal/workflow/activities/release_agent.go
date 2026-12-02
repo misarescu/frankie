@@ -456,7 +456,10 @@ type PublishRepoVersionRequest struct {
 // repository whose notes were never prepared gets the fallback first. A tag
 // that names another commit, or another provider error that is not worth
 // retrying, is recorded on the repository's version instead. Idempotent: a
-// repository that has a version keeps it.
+// repository that has a version keeps it. A repository whose own stage
+// published the release already (the `github-releases` driver, D196) is not
+// published twice: the provider returns the release that exists for the tag
+// and this records its page.
 func (a *Activities) PublishRepoVersion(ctx context.Context, req PublishRepoVersionRequest) (PublishedVersion, error) {
 	relID, err := uuid.Parse(req.ReleaseID)
 	if err != nil {
@@ -478,32 +481,11 @@ func (a *Activities) PublishRepoVersion(ctx context.Context, req PublishRepoVers
 	if rv.Version != "" && (rv.ProviderReleaseURL != "" || rv.PublishError != "") {
 		return PublishedVersion{Version: rv.Version, URL: rv.ProviderReleaseURL, Error: rv.PublishError}, nil
 	}
-	if rv.Bump == "" {
-		if _, err := a.RecordReleaseNotes(ctx, ReleaseNotesRequest{ReleaseID: req.ReleaseID, Repo: repo, Failed: "no notes were prepared"}); err != nil {
-			return PublishedVersion{}, err
-		}
-		if rel, err = a.Store.GetRelease(ctx, relID); err != nil {
-			return PublishedVersion{}, err
-		}
-		rv, _ = rel.VersionOf(repo)
+	version, notes, err := a.repoVersion(ctx, relID, repo)
+	if err != nil {
+		return PublishedVersion{}, err
 	}
-	version := rv.Version
-	if version == "" {
-		prev, err := a.previousVersion(ctx, rel, repo)
-		if err != nil {
-			return PublishedVersion{}, err
-		}
-		next := domain.FirstVersion
-		if prev != nil {
-			next = prev.version.Next(rv.Bump)
-		}
-		version = next.String()
-		// Recorded before publishing, so a retry publishes the same version.
-		if _, err := a.Store.SetReleaseVersion(ctx, relID, repo, next, "", ""); err != nil {
-			return PublishedVersion{}, err
-		}
-	}
-	url, err := a.GitHub.CreateRelease(ctx, repo, domain.NewProviderRelease{Tag: version, SHA: sha, Name: version, Body: rv.Notes})
+	url, err := a.GitHub.CreateRelease(ctx, repo, domain.NewProviderRelease{Tag: version, SHA: sha, Name: version, Body: notes})
 	var se connectors.HTTPStatusError
 	publishErr := ""
 	switch {
@@ -519,6 +501,43 @@ func (a *Activities) PublishRepoVersion(ctx context.Context, req PublishRepoVers
 		return PublishedVersion{}, err
 	}
 	return PublishedVersion{Version: version, URL: url, Error: publishErr}, nil
+}
+
+// repoVersion gives a repository of a release its version, recorded before
+// anything publishes it so every attempt, the release's stage (D196) and its
+// publishing after the last stage (D186), uses the same one, and returns it
+// with the repository's notes. A repository whose notes were never prepared
+// gets the fallback first. Idempotent: a repository that has a version keeps it.
+func (a *Activities) repoVersion(ctx context.Context, relID uuid.UUID, repo string) (version, notes string, err error) {
+	rel, err := a.Store.GetRelease(ctx, relID)
+	if err != nil {
+		return "", "", err
+	}
+	rv, _ := rel.VersionOf(repo)
+	if rv.Bump == "" {
+		if _, err := a.RecordReleaseNotes(ctx, ReleaseNotesRequest{ReleaseID: relID.String(), Repo: repo, Failed: "no notes were prepared"}); err != nil {
+			return "", "", err
+		}
+		if rel, err = a.Store.GetRelease(ctx, relID); err != nil {
+			return "", "", err
+		}
+		rv, _ = rel.VersionOf(repo)
+	}
+	if rv.Version != "" {
+		return rv.Version, rv.Notes, nil
+	}
+	prev, err := a.previousVersion(ctx, rel, repo)
+	if err != nil {
+		return "", "", err
+	}
+	next := domain.FirstVersion
+	if prev != nil {
+		next = prev.version.Next(rv.Bump)
+	}
+	if _, err := a.Store.SetReleaseVersion(ctx, relID, repo, next, "", ""); err != nil {
+		return "", "", err
+	}
+	return next.String(), rv.Notes, nil
 }
 
 func (c ReleaseConfig) agentBudget() float64 { return cmp.Or(c.AgentBudgetUSD, 1) }

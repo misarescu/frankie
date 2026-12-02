@@ -25,7 +25,7 @@
                                    Git provider (GitHub)
 
    Release drivers (in-process, gRPC contract; plugins later) <- executed only by control plane Activities
-     flux, flux-preview, flagd, (later: argocd, github-releases, registries)
+     flux, flux-preview, flagd, github-releases, (later: argocd, registries)
 ```
 
 ## Components

@@ -38,6 +38,11 @@ type StageRequest struct {
 	// FlagDriverState is the state the stage's flag driver returned for the
 	// deployment, which later calls to it get back (D162).
 	FlagDriverState json.RawMessage `json:",omitempty"`
+	// Versioned: the release gives the stage's repository a version (D186)
+	// and the stage's driver publishes it (D196), so the driver's subject
+	// carries the version and the notes. Set by the release workflow once the
+	// repository's notes are recorded.
+	Versioned bool `json:",omitempty"`
 }
 
 // StageSubject is one repository's commit of a release.
@@ -87,9 +92,15 @@ func (a *Activities) resolve(ctx context.Context, req StageRequest) (stageCall, 
 		return stageCall{}, err
 	}
 	subject := req.subject()
+	ds := drivers.Subject{Repo: subject.Repo, SHA: subject.SHA, ReleaseID: releaseID, Flags: req.Flags, Commits: commits}
+	if req.Versioned {
+		if ds.Version, ds.Notes, err = a.repoVersion(ctx, releaseID, subject.Repo); err != nil {
+			return stageCall{}, err
+		}
+	}
 	return stageCall{driver: d, deployment: dep, request: drivers.Request{
 		Stage:      drivers.Stage{Name: req.Stage.Name, Config: req.Stage.Config},
-		Subject:    drivers.Subject{Repo: subject.Repo, SHA: subject.SHA, ReleaseID: releaseID, Flags: req.Flags, Commits: commits},
+		Subject:    ds,
 		Deployment: drivers.Deployment{ID: dep.ID, State: dep.DriverState},
 	}}, nil
 }

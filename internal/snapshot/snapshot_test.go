@@ -429,6 +429,22 @@ func TestResolvePreviewStage(t *testing.T) {
 	}
 }
 
+// M15.1 (D200): the preview stage deploys the primary, so an issue made in a
+// member repository has none and its preview gate is skipped; one made in the
+// primary keeps it.
+func TestResolveMemberHasNoPreviewStage(t *testing.T) {
+	r := &repo{files: map[string]string{".factory/config.yaml": "workflow: checked\n" + previewStages, ".factory/workflows/checked.yaml": previewWorkflow}}
+	ds := previewDrivers(t)
+	s, err := ResolveForRepository(t.Context(), r, "acme/lib", "main", "acme/app", "main", "task", nil, ds)
+	if err != nil || s.PreviewStage != nil {
+		t.Errorf("member: preview stage = %+v, %v", s.PreviewStage, err)
+	}
+	s, err = ResolveForRepository(t.Context(), r, "acme/app", "main", "acme/app", "main", "task", nil, ds)
+	if err != nil || s.PreviewStage == nil {
+		t.Errorf("primary: preview stage = %+v, %v", s.PreviewStage, err)
+	}
+}
+
 // M7 (D129): the release agent's role is read at the release commit: the
 // repo's own, else the built-in; a broken one is the repo's to fix.
 func TestRoleAt(t *testing.T) {

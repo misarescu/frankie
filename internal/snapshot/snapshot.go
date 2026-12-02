@@ -119,7 +119,8 @@ func ResolveForLabels(ctx context.Context, r FileReader, repo, baseBranch, issue
 // project's is read from the primary's `.factory/config.yaml` at primaryBranch
 // (D175): the issue budget, merge method and approval, CI log limits, preview
 // stage and end-to-end suite. An empty primary, or the same repository, reads
-// everything from repo.
+// everything from repo. The preview stage deploys the primary (D192), so an
+// issue made in a member has none and its preview gate is skipped (D200).
 func ResolveForRepository(ctx context.Context, r FileReader, repo, baseBranch, primary, primaryBranch, issueType string, labels []string, ds config.StageDrivers) (Snapshot, error) {
 	rd, err := open(ctx, r, repo, baseBranch)
 	if err != nil {
@@ -134,7 +135,8 @@ func ResolveForRepository(ctx context.Context, r FileReader, repo, baseBranch, p
 	// policy is the project-level configuration: the primary's when the issue
 	// is made elsewhere.
 	policy := project
-	if primary != "" && !strings.EqualFold(primary, repo) {
+	member := primary != "" && !strings.EqualFold(primary, repo)
+	if member {
 		prd, err := open(ctx, r, primary, primaryBranch)
 		if err != nil {
 			return Snapshot{}, err
@@ -171,7 +173,7 @@ func ResolveForRepository(ctx context.Context, r FileReader, repo, baseBranch, p
 	// A preview gate deploys to the project's preview stage (D126), checked
 	// against its driver now, so a run never starts towards a stage it
 	// cannot use.
-	if s.Workflow.HasGate(domain.GatePreview) && len(policy.Stages) > 0 {
+	if s.Workflow.HasGate(domain.GatePreview) && len(policy.Stages) > 0 && !member {
 		if ds == nil {
 			return Snapshot{}, errors.New("snapshot: the workflow has a preview gate, but no release drivers were given to find the preview stage")
 		}

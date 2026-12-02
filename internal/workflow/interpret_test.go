@@ -640,6 +640,7 @@ var interpretHistories = []struct{ file, what string }{
 	{"testdata/interpret_multi_repo_change_set.json", "M15: change-sets version, the two change requests handed to the project's coordinator as one set and merged together"},
 	{"testdata/interpret_multi_repo_change_set_reverted.json", "M15: change-sets version, a set whose merge failed after the first member merged was reverted, sent back to the coder, and merged the second time"},
 	{"testdata/interpret_config_change.json", "M14: config-change version, a branch the control plane wrote is checked, approved as a protected change and merged"},
+	{"testdata/interpret_sub_issue_repository.json", "M15.1: a sub-issue runs in its own repository alone, its change request merged through that repository's queue"},
 	{"testdata/interpret_open_issue.json", "M15: open-issue version, a coder whose role opens follow-up issues runs with the tool"},
 }
 

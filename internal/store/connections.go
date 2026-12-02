@@ -554,6 +554,9 @@ func (s *Store) DeleteRepository(ctx context.Context, id uuid.UUID) error {
 				return fmt.Errorf("store: delete repository: %w", ErrPrimaryRepository)
 			}
 		}
+		if err := checkRepositoryFree(ctx, q, id, nil); err != nil {
+			return fmt.Errorf("store: delete repository: %w", err)
+		}
 		if err := q.UnlinkRepository(ctx, id); err != nil {
 			return mapErr("unlink repository", err)
 		}

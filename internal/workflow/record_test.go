@@ -453,6 +453,9 @@ func TestRecordInterpretHistories(t *testing.T) {
 		// so the session is started with it; the control plane writes what the
 		// agent opens, so the workflow only records the version.
 		{"interpret_open_issue.json", loopSnapshot(t, loopDefinition), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
+		// A sub-issue (M15.1, D189): a run in the project's second repository
+		// alone, with that repository's own base branch, merged through its queue.
+		{"interpret_sub_issue_repository.json", defaultBuildSnapshot(t), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
 		// change-sets version (M15, D179): the same run, whose two change requests are
 		// handed to the project's coordinator as one set and merge together.
 		{"interpret_multi_repo_change_set.json", multiSnapshot(t), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, false, false, false},
@@ -1226,6 +1229,11 @@ func TestRecordPreviewCheckHistories(t *testing.T) {
 func recordedIssue(file string) activities.IssueRunInput {
 	if strings.HasPrefix(file, "interpret_multi_repo") {
 		return multiInput()
+	}
+	if file == "interpret_sub_issue_repository.json" {
+		in := testInput
+		in.Repo, in.BaseBranch = mobileRepoName, "develop"
+		return in
 	}
 	return testInput
 }

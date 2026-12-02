@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -77,8 +78,8 @@ type temporalStarter struct {
 const schedulerInterval = 5 * time.Second
 
 func (t temporalStarter) StartIssueRun(ctx context.Context, in activities.IssueRunInput) error {
-	if n, ok := connectors.IssueNumber(in.SourceURL); ok && in.SourceNumber == 0 {
-		in.SourceNumber = n // the change request then closes the source issue
+	if in.SourceNumber == 0 {
+		in.SourceNumber = closedSourceNumber(in) // the change request then closes the source issue
 	}
 	wf, arg, err := chooseWorkflow(ctx, t.files, t.models, t.egressAllowed, t.drivers, in)
 	if err != nil {
@@ -91,6 +92,19 @@ func (t temporalStarter) StartIssueRun(ctx context.Context, in activities.IssueR
 		WorkflowIDReusePolicy:    enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE,
 	}, wf, arg)
 	return err
+}
+
+// closedSourceNumber is the number of the source issue the run's change request
+// closes: the issue's own, when the change request is opened in the repository
+// the issue lives in. A change request in another repository (D189) names no
+// issue number, which would be that repository's; Frankie closes the issue
+// itself when the issue is done (D71). 0 is none.
+func closedSourceNumber(in activities.IssueRunInput) int {
+	repo, n, ok := connectors.ParseIssueRef(in.SourceURL)
+	if !ok || !strings.EqualFold(repo, in.Repo) {
+		return 0
+	}
+	return n
 }
 
 // previewCheckStarter runs the PreviewCheck workflow of one head of a change
@@ -173,7 +187,7 @@ func (t temporalStarter) StartRefinement(ctx context.Context, in activities.Issu
 // tries again on its next poll. IssueRun is no longer started; it stays
 // registered until its runs drain.
 func chooseWorkflow(ctx context.Context, files snapshot.FileReader, models Models, egressAllowed bool, ds config.StageDrivers, in activities.IssueRunInput) (any, any, error) {
-	snap, err := snapshot.ResolveForLabels(ctx, files, in.Repo, in.BaseBranch, in.Type, in.Labels, ds)
+	snap, err := snapshot.ResolveForRepository(ctx, files, in.Repo, in.BaseBranch, in.PrimaryRepo, in.PrimaryBaseBranch, in.Type, in.Labels, ds)
 	if err == nil && len(in.Repos) > 1 {
 		// Each repository's base commit, protected paths and egress hosts
 		// are fixed now too (M15, D175); the definition is the primary's.

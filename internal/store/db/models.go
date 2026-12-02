@@ -190,6 +190,7 @@ type Issue struct {
 	SourceUpdatedAt    *time.Time
 	FlagName           string
 	PlanProposal       []byte
+	RepositoryID       *uuid.UUID
 }
 
 type IssueDependency struct {

@@ -35,6 +35,7 @@ export function NewIssueDialog({ project, issues, open, onOpenChange, parentKey,
   const [blockers, setBlockers] = useState<ReadonlySet<string>>(new Set());
   const [filter, setFilter] = useState("");
   const [labels, setLabels] = useState("");
+  const [repository, setRepository] = useState("");
   const [touched, setTouched] = useState(false);
   const relations = relationsSupported(project);
   const parents = parentChoices(type, issues);
@@ -45,7 +46,7 @@ export function NewIssueDialog({ project, issues, open, onOpenChange, parentKey,
   const tooLong = new TextEncoder().encode(body).length > MAX_BODY_BYTES;
 
   const reset = () => {
-    setType(defaultType ?? "task"); setTitle(""); setBody(""); setParent(parentKey ?? ""); setBlockers(new Set()); setFilter(""); setLabels("");
+    setType(defaultType ?? "task"); setTitle(""); setBody(""); setParent(parentKey ?? ""); setBlockers(new Set()); setFilter(""); setLabels(""); setRepository("");
     setTouched(false); create.reset();
   };
   const submit = () => {
@@ -56,6 +57,7 @@ export function NewIssueDialog({ project, issues, open, onOpenChange, parentKey,
       parent_key: effectiveParent || undefined,
       blocked_by_keys: relations && blockers.size > 0 ? [...blockers] : undefined,
       labels: parseLabels(labels),
+      repository: repository || undefined,
     }, {
       onSuccess: (issue) => {
         toast(issue.warning ? `Wrote ${issue.key}, without its links.` : `Wrote ${issue.key}.`);
@@ -139,6 +141,16 @@ export function NewIssueDialog({ project, issues, open, onOpenChange, parentKey,
             <p className="text-xs text-muted-fg">
               {project.provider === "gitlab" ? "GitLab" : "This git host"} keeps no parent or blockers that Frankie reads back, so this issue is written without them.
             </p>
+          )}
+          {project.repositories.length > 1 && (
+            <div className="space-y-1.5">
+              <label htmlFor={`${id}-repository`} className="text-[12.5px] font-medium">Repository</label>
+              <select id={`${id}-repository`} className={selectClass} value={repository} disabled={create.isPending} onChange={(e) => setRepository(e.target.value)}>
+                <option value="">The project's (all its repositories)</option>
+                {project.repositories.map((r) => <option key={r.id} value={r.full_name}>{r.full_name}{r.primary ? " (primary)" : ""}</option>)}
+              </select>
+              <p className="text-xs text-muted-fg">The change runs in this repository alone, on its own workflow. The issue is still written to {project.repository ?? project.name}.</p>
+            </div>
           )}
           <div className="space-y-1.5">
             <label htmlFor={`${id}-labels`} className="text-[12.5px] font-medium">Labels <span className="font-normal text-muted-fg">(comma separated, optional)</span></label>

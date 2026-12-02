@@ -402,3 +402,99 @@ func TestSchedulerPassesTheProjectsRepositories(t *testing.T) {
 		t.Errorf("run inputs = %+v, want no repositories", one.inputs)
 	}
 }
+
+// M15.1 (D189): an issue that names a repository of its project runs in it
+// alone, on its base branch, in a project of several repositories too; its
+// refinement stays in the primary, and an issue naming none keeps its run.
+func TestSchedulerRunsAnIssueInItsRepository(t *testing.T) {
+	s := storetest.New(t)
+	ctx := t.Context()
+	conn, err := s.CreateGitConnection(ctx, store.NewGitConnection{Name: "GitHub", Provider: domain.GitProviderGitHub,
+		AuthType: domain.AuthTypeToken, EncryptedCredential: []byte("enc"), CredentialHint: "ghp_..."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	primary, err := s.CreateRepositoryWithProject(ctx, store.NewRepository{ConnectionID: conn.ID, FullName: "o/r", ProjectKeyPrefix: "or"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mobile, err := s.CreateRepositoryWithProject(ctx, store.NewRepository{ConnectionID: conn.ID, FullName: "o/mobile", BaseBranch: "develop",
+		ProjectName: "o/mobile", ProjectKeyPrefix: "mob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.GetProject(ctx, primary.Projects[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.LinkRepositoryToProject(ctx, p.ID, mobile.ID, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := s.CreateIssue(ctx, store.NewIssue{ProjectID: p.ID, Type: domain.IssueTask, Title: "t", CreatedBy: "t", Spec: "Repo: o/mobile"})
+	plain, _ := s.CreateIssue(ctx, store.NewIssue{ProjectID: p.ID, Type: domain.IssueTask, Title: "t", CreatedBy: "t"})
+	if sub.RepositoryID == nil || *sub.RepositoryID != mobile.ID {
+		t.Fatalf("the issue's repository = %v", sub.RepositoryID)
+	}
+	if _, err := s.RequestIssueStart(ctx, []uuid.UUID{sub.ID, plain.ID}, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	repos := []activities.RepoRef{{FullName: "o/r", BaseBranch: "main", Primary: true}, {FullName: "o/mobile", BaseBranch: "develop"}}
+	starter := &fakeStarter{s: s}
+	sch := &Scheduler{Store: s, Starter: starter, Projects: map[uuid.UUID]Project{p.ID: {Repo: "o/r", BaseBranch: "main", Repos: repos}},
+		Limit: 5, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if err := sch.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	byKey := map[string]activities.IssueRunInput{}
+	for _, in := range starter.inputs {
+		byKey[in.IssueKey] = in
+	}
+	if got := byKey[sub.Key]; got.Repo != "o/mobile" || got.BaseBranch != "develop" || got.Repos != nil || got.PrimaryRepo != "o/r" || got.PrimaryBaseBranch != "main" {
+		t.Errorf("sub-issue run = %+v, want a single-repository run in o/mobile on develop with the primary o/r for the project's settings", got)
+	}
+	if got := byKey[plain.Key]; got.Repo != "o/r" || !slices.Equal(got.Repos, repos) || got.PrimaryRepo != "" {
+		t.Errorf("issue with no repository = %+v, want the project's repositories as before", got)
+	}
+}
+
+// D195: an issue whose text came to name a repository its project does not
+// link after the start was asked fails with the reason, instead of running in
+// the primary; nothing starts.
+func TestSchedulerFailsAnIssueNamingAnUnlinkedRepository(t *testing.T) {
+	s := storetest.New(t)
+	ctx := t.Context()
+	p, err := s.CreateProject(ctx, "o/r", "or")
+	if err != nil {
+		t.Fatal(err)
+	}
+	is, err := s.CreateIssue(ctx, store.NewIssue{ProjectID: p.ID, Type: domain.IssueTask, Title: "t", CreatedBy: "t", Spec: "Build it."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RequestIssueStart(ctx, []uuid.UUID{is.ID}, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TransitionIssue(ctx, is.ID, domain.IssueDraft, domain.IssueReady); err != nil {
+		t.Fatal(err)
+	}
+	// The text changes after the start was asked.
+	if _, _, err := s.EditSpecCopy(ctx, is.ID, "Build it.\n\nRepo: o/web\n", "ana"); err != nil {
+		t.Fatal(err)
+	}
+	starter := &fakeStarter{s: s}
+	sch := &Scheduler{Store: s, Starter: starter, Projects: map[uuid.UUID]Project{p.ID: {Repo: "o/r", BaseBranch: "main"}},
+		Limit: 5, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if err := sch.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(starter.inputs) != 0 {
+		t.Errorf("started %+v, want no run in the primary", starter.inputs)
+	}
+	got, err := s.GetIssue(ctx, is.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != domain.IssueFailed || !strings.Contains(got.SpecFeedback, `"o/web"`) {
+		t.Errorf("issue = %s, reason %q; want failed, naming o/web", got.Status, got.SpecFeedback)
+	}
+}

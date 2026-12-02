@@ -217,3 +217,18 @@ func TestRepoResultsFollowTheOrderOfTheRepositories(t *testing.T) {
 		t.Errorf("without a Primary mark the issue's repository is primary, got %d", p)
 	}
 }
+
+// D195: the source issue's number is the primary's, so a member repository's
+// change request must not say "Closes #n" (it would close the member's own
+// issue n); the primary's keeps it.
+func TestForRepoKeepsTheSourceNumberOnlyInTheIssuesOwnRepository(t *testing.T) {
+	in := IssueRunInput{IssueKey: "gc-1", Repo: "acme/app", BaseBranch: "main", SourceNumber: 7, Repos: []RepoRef{
+		{FullName: "acme/app", BaseBranch: "main", Primary: true}, {FullName: "acme/mobile", BaseBranch: "develop"}}}
+	if got := in.ForRepo(in.Repos[0]); got.SourceNumber != 7 || !strings.Contains(PRBody(got, SessionResult{}, ""), "Closes #7") {
+		t.Errorf("the primary's input has source number %d, want 7", got.SourceNumber)
+	}
+	got := in.ForRepo(in.Repos[1])
+	if got.SourceNumber != 0 || strings.Contains(PRBody(got, SessionResult{}, ""), "Closes") {
+		t.Errorf("the member's input has source number %d, want none", got.SourceNumber)
+	}
+}

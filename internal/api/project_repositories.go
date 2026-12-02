@@ -146,6 +146,8 @@ func writeRepositoryChange(w http.ResponseWriter, err error, notFound string) bo
 		http.Error(w, "the project has the repository already", http.StatusConflict)
 	case errors.Is(err, store.ErrPrimaryElsewhere):
 		http.Error(w, "the repository is the primary of another project, so a project with no repository cannot take it as its primary", http.StatusConflict)
+	case errors.Is(err, store.ErrRepositoryHasIssues):
+		http.Error(w, "issues of the project that have not ended name the repository with a `Repo:` line: finish or change them first", http.StatusConflict)
 	case errors.Is(err, store.ErrBadOrder):
 		http.Error(w, "ids must list every linked repository once", http.StatusBadRequest)
 	default:

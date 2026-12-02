@@ -77,8 +77,13 @@ func primaryRepo(in IssueRunInput) int {
 // ForRepo is the issue as one of its repositories sees it: that repository
 // and its base branch, and no others, so the Activities that work in one
 // repository (a gate pod, the merge queue, a change request) treat it as a
-// single-repository issue.
+// single-repository issue. The source issue's number belongs to the repository
+// the issue lives in (in.Repo, the primary): in another repository a change
+// request's "Closes #n" would close that repository's own issue n, so it has none.
 func (in IssueRunInput) ForRepo(r RepoRef) IssueRunInput {
+	if !strings.EqualFold(r.FullName, in.Repo) {
+		in.SourceNumber = 0
+	}
 	in.Repo, in.BaseBranch, in.Repos = r.FullName, r.BaseBranch, nil
 	return in
 }

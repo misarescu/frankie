@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"strings"
 
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
@@ -108,6 +109,18 @@ func ResolveFor(ctx context.Context, r FileReader, repo, baseBranch, issueType s
 // selects a built-in definition (workflows.ForLabels, D163) wins over what the
 // project names, since the issue is a particular kind of work.
 func ResolveForLabels(ctx context.Context, r FileReader, repo, baseBranch, issueType string, labels []string, ds config.StageDrivers) (Snapshot, error) {
+	return ResolveForRepository(ctx, r, repo, baseBranch, "", "", issueType, labels, ds)
+}
+
+// ResolveForRepository is ResolveForLabels for an issue made in repo, which
+// may be a member of its project rather than the primary (D189, D195). What
+// the issue's repository decides is read from it: the workflow and roles,
+// protected paths, egress hosts, services and dependencies. What is the
+// project's is read from the primary's `.factory/config.yaml` at primaryBranch
+// (D175): the issue budget, merge method and approval, CI log limits, preview
+// stage and end-to-end suite. An empty primary, or the same repository, reads
+// everything from repo.
+func ResolveForRepository(ctx context.Context, r FileReader, repo, baseBranch, primary, primaryBranch, issueType string, labels []string, ds config.StageDrivers) (Snapshot, error) {
 	rd, err := open(ctx, r, repo, baseBranch)
 	if err != nil {
 		return Snapshot{}, err
@@ -118,8 +131,21 @@ func ResolveForLabels(ctx context.Context, r FileReader, repo, baseBranch, issue
 	}
 	project.Workflow = cmp.Or(workflows.ForLabels(labels), project.WorkflowFor(issueType), workflows.DefaultFor(issueType))
 
-	s := Snapshot{BaseSHA: rd.sha, IssueBudgetUSD: project.Budgets.IssueUSD, EgressAllow: project.Egress.Allow, MergeMethod: project.MergeMethod(),
-		CILogs: project.Merge.CILogs, MergeApproval: project.MergeApprovalRequired(nil)}
+	// policy is the project-level configuration: the primary's when the issue
+	// is made elsewhere.
+	policy := project
+	if primary != "" && !strings.EqualFold(primary, repo) {
+		prd, err := open(ctx, r, primary, primaryBranch)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		if policy, err = prd.project(); err != nil {
+			return Snapshot{}, err
+		}
+	}
+
+	s := Snapshot{BaseSHA: rd.sha, IssueBudgetUSD: policy.Budgets.IssueUSD, EgressAllow: project.Egress.Allow, MergeMethod: policy.MergeMethod(),
+		CILogs: policy.Merge.CILogs, MergeApproval: policy.MergeApprovalRequired(nil)}
 	raw, found, err := rd.read(config.ProtectedPathsFile)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("snapshot: %w", err)
@@ -138,21 +164,21 @@ func ResolveForLabels(ctx context.Context, r FileReader, repo, baseBranch, issue
 	s.Workflow, s.Roles, s.Source = def.Workflow, def.Roles, def.Source
 	// The e2e test writer writes the project's end-to-end suite (D122), so
 	// the project must say which suite that is.
-	if _, writes := s.Roles[E2ETestWriterRole]; writes && project.E2E == nil {
+	if _, writes := s.Roles[E2ETestWriterRole]; writes && policy.E2E == nil {
 		return Snapshot{}, fmt.Errorf("snapshot: %w: workflow %q runs the %s role, which needs the project's end-to-end suite: declare e2e.command in %s",
 			ErrInvalid, s.Workflow.Name, E2ETestWriterRole, config.ProjectConfigPath)
 	}
 	// A preview gate deploys to the project's preview stage (D126), checked
 	// against its driver now, so a run never starts towards a stage it
 	// cannot use.
-	if s.Workflow.HasGate(domain.GatePreview) && len(project.Stages) > 0 {
+	if s.Workflow.HasGate(domain.GatePreview) && len(policy.Stages) > 0 {
 		if ds == nil {
 			return Snapshot{}, errors.New("snapshot: the workflow has a preview gate, but no release drivers were given to find the preview stage")
 		}
-		if err := config.ValidateProjectStages(ctx, project, ds); err != nil {
+		if err := config.ValidateProjectStages(ctx, policy, ds); err != nil {
 			return Snapshot{}, fmt.Errorf("snapshot: %w: %w", ErrInvalid, err)
 		}
-		if st, ok := config.PreviewStage(project.Stages, ds); ok {
+		if st, ok := config.PreviewStage(policy.Stages, ds); ok {
 			s.PreviewStage = &st
 		}
 	}

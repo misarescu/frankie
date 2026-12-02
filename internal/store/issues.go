@@ -124,7 +124,7 @@ func createIssue(ctx context.Context, q *db.Queries, in NewIssue) (db.Issue, err
 	if err != nil {
 		return db.Issue{}, mapErr("create issue", err)
 	}
-	return row, nil
+	return syncIssueRepository(ctx, q, row)
 }
 
 // GetIssueByKey returns an issue by its key, e.g. "frk-42".
@@ -231,6 +231,7 @@ func issueFromRow(r db.Issue) domain.Issue {
 		SpecRejectedAt:     r.SpecRejectedAt,
 		SpecFeedback:       r.SpecFeedback,
 		FlagName:           r.FlagName,
+		RepositoryID:       r.RepositoryID,
 		SpecProposal:       proposalFromRow(r.SpecProposal),
 		PlanProposal:       planFromRow(r.PlanProposal),
 		ClosedAt:           r.ClosedAt,

@@ -91,18 +91,14 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 		dependsOn[d.IssueID] = append(dependsOn[d.IssueID], byID[d.DependsOnID])
 	}
 	repoNames := map[uuid.UUID]string{}
-	if linked, err := s.Store.ListProjectRepos(r.Context(), p.ID); err == nil {
-		for _, l := range linked {
-			repoNames[l.RepositoryID] = l.FullName
-		}
-	}
 	out := make([]issueSummaryJSON, len(issues))
 	for i, is := range issues {
 		js := issueSummaryJSON{Key: is.Key, Number: is.Number, Type: string(is.Type), Title: is.Title, Status: string(is.Status),
 			Priority: is.Priority, DependsOn: []string{}, Labels: nonNilStrings(is.Labels),
 			SourceRef: is.SourceRef, CostUSD: is.CostUSD, StartRequestedAt: is.StartRequestedAt, TotalCostUSD: is.TotalCostUSD}
-		if is.RepositoryID != nil {
-			js.Repository = repoNames[*is.RepositoryID]
+		if js.Repository, err = s.repositoryName(r.Context(), repoNames, is.RepositoryID); err != nil {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
 		}
 		deps := dependsOn[is.ID]
 		slices.SortFunc(deps, func(a, b store.IssueSummary) int { return a.Number - b.Number })
@@ -282,12 +278,8 @@ func (s *Server) issueDetail(ctx context.Context, is domain.Issue) (issueDetailJ
 		return out, err
 	}
 	out.Project = p.Name
-	if is.RepositoryID != nil {
-		repo, err := s.Store.GetRepository(ctx, *is.RepositoryID)
-		if err != nil {
-			return out, err
-		}
-		out.Repository = repo.FullName
+	if out.Repository, err = s.repositoryName(ctx, nil, is.RepositoryID); err != nil {
+		return out, err
 	}
 	out.SourceUpdatedAt = is.SourceUpdatedAt
 	if o, ok, err := s.Store.GetAgentIssueOrigin(ctx, is.ID); err != nil {
@@ -396,4 +388,24 @@ func nonNilStrings(s []string) []string {
 		return []string{}
 	}
 	return s
+}
+
+// repositoryName is the full name of the repository an issue's change is made in
+// (D189), "" for none, looked up the same way for the list and the page. cache,
+// when given, holds what the list already read.
+func (s *Server) repositoryName(ctx context.Context, cache map[uuid.UUID]string, id *uuid.UUID) (string, error) {
+	if id == nil {
+		return "", nil
+	}
+	if name, ok := cache[*id]; ok {
+		return name, nil
+	}
+	repo, err := s.Store.GetRepository(ctx, *id)
+	if err != nil {
+		return "", err
+	}
+	if cache != nil {
+		cache[*id] = repo.FullName
+	}
+	return repo.FullName, nil
 }

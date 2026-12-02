@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -149,6 +150,16 @@ func (s *Scheduler) start(ctx context.Context, id uuid.UUID, refine bool) error 
 	// Refinement reads the primary alone: the spec is written there.
 	switch {
 	case refine:
+	case is.RepositoryID == nil && domain.ExtractRepo(is.Spec) != "":
+		// The text names a repository the project does not link: it changed
+		// after the start was asked, and running in the primary instead would
+		// put the change where the text says it is not (D195).
+		reason := fmt.Sprintf("could not start: its text names the repository %q, which its project does not link; link it in the project's settings or fix its `Repo: <owner/name>` line, then retry", domain.ExtractRepo(is.Spec))
+		if err := s.Store.FailIssueAtStart(ctx, is.ID, reason); err != nil {
+			return fmt.Errorf("fail %s: %w", is.Key, err)
+		}
+		s.Log.Warn("issue failed at start", "issue", is.Key, "reason", reason)
+		return nil
 	case is.RepositoryID != nil:
 		// An issue that names its repository is a single-repository run in it,
 		// on that repository's own .factory/ (D189).
@@ -157,6 +168,10 @@ func (s *Scheduler) start(ctx context.Context, id uuid.UUID, refine bool) error 
 			return fmt.Errorf("find the repository of the issue: %w", err)
 		}
 		in.Repo, in.BaseBranch = r.FullName, r.BaseBranch
+		if !strings.EqualFold(r.FullName, p.Repo) {
+			// The project's settings stay the primary's (D175, D195).
+			in.PrimaryRepo, in.PrimaryBaseBranch = p.Repo, p.BaseBranch
+		}
 	case len(p.Repos) > 1:
 		in.Repos = p.Repos
 	}

@@ -129,6 +129,10 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		in.Repository = linked[i].FullName
+		if named := domain.ExtractRepo(req.Body); named != "" && !strings.EqualFold(named, in.Repository) {
+			http.Error(w, fmt.Sprintf("repository: the body's `Repo:` line names %s, not %s", named, in.Repository), http.StatusBadRequest)
+			return
+		}
 	}
 	if req.ParentKey != "" {
 		parent, ok, err := s.relatedIssue(ctx, p, req.ParentKey)

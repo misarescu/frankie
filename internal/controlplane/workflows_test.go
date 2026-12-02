@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/misarescu/frankie/internal/config"
+	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/workflow"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
@@ -310,6 +311,34 @@ func TestChooseWorkflowOfAnIssueInItsOwnRepository(t *testing.T) {
 	got := arg.(workflow.InterpretInput)
 	if got.Snapshot.Error != "" || got.Snapshot.Workflow.Name != "mobile" || got.Snapshot.BaseSHA != "sha-acme/mobile" || len(got.Snapshot.Members) != 0 {
 		t.Errorf("snapshot = %+v, want the mobile repository's own workflow and commit, no members", got.Snapshot)
+	}
+	if !slices.Equal(got.Issue.EgressAllow, []string{"pub.dev"}) {
+		t.Errorf("egress hosts = %v, want the mobile repository's own", got.Issue.EgressAllow)
+	}
+}
+
+// D195: the project's settings of an issue made in a member repository come
+// from the primary's configuration (D175), not the member's; its workflow and
+// egress hosts from the member's.
+func TestChooseWorkflowTakesProjectSettingsFromThePrimary(t *testing.T) {
+	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.StaticProviders{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
+	files := reposFiles{
+		"acme/app": {".factory/config.yaml": "mergeApproval: required\nbudgets: {issueUSD: 12}\nmerge: {method: rebase}\negress: {allow: [nodejs.org]}\n"},
+		"acme/mobile": {".factory/config.yaml": "workflow: mobile\nbudgets: {issueUSD: 1}\nmerge: {method: merge}\negress: {allow: [pub.dev]}\n",
+			".factory/workflows/mobile.yaml": strings.Replace(runnableDefinition, "name: fast", "name: mobile", 1)},
+	}
+	in := activities.IssueRunInput{IssueKey: "app-4", Repo: "acme/mobile", BaseBranch: "develop", PrimaryRepo: "acme/app", PrimaryBaseBranch: "main"}
+	_, arg, err := chooseWorkflow(t.Context(), files, models, true, nil, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := arg.(workflow.InterpretInput)
+	snap := got.Snapshot
+	if snap.Error != "" || snap.Workflow.Name != "mobile" || snap.BaseSHA != "sha-acme/mobile" {
+		t.Fatalf("snapshot = %+v, want the mobile repository's workflow and commit", snap)
+	}
+	if !snap.MergeApproval || snap.IssueBudgetUSD != 12 || snap.MergeMethod != domain.MergeRebase {
+		t.Errorf("merge approval %v, budget %v, merge method %v; want the primary's (required, 12, rebase)", snap.MergeApproval, snap.IssueBudgetUSD, snap.MergeMethod)
 	}
 	if !slices.Equal(got.Issue.EgressAllow, []string{"pub.dev"}) {
 		t.Errorf("egress hosts = %v, want the mobile repository's own", got.Issue.EgressAllow)

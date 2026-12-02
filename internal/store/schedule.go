@@ -130,6 +130,21 @@ func checkFlagsForStart(ctx context.Context, q *db.Queries, is db.Issue) error {
 	return nil
 }
 
+// FailIssueAtStart fails a ready issue the scheduler cannot start, with the
+// reason shown on it, and a state_change event (D195). A person retries it
+// once the cause is fixed. A concurrent move of the issue is a conflict.
+func (s *Store) FailIssueAtStart(ctx context.Context, id uuid.UUID, reason string) error {
+	if strings.TrimSpace(reason) == "" {
+		return errors.New("store: fail issue at start: empty reason")
+	}
+	return s.inTx(ctx, func(q *db.Queries) error {
+		if err := transitionIssueTx(ctx, q, id, domain.IssueReady, domain.IssueFailed); err != nil {
+			return err
+		}
+		return mapErr("set start failure", q.SetIssueStartFailure(ctx, db.SetIssueStartFailureParams{ID: id, Reason: reason}))
+	})
+}
+
 // RetryIssue re-arms a failed issue (failed -> ready, with its state_change event)
 // and asks to start it, replacing the manual SQL of M2-M4.
 func (s *Store) RetryIssue(ctx context.Context, id uuid.UUID, by string) (domain.Issue, error) {

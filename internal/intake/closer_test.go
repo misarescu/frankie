@@ -115,3 +115,57 @@ func TestCloserPoll(t *testing.T) {
 		t.Errorf("third pass = %v, %v; want nothing left to do", src.calls, err)
 	}
 }
+
+// D195: an issue that merged in a repository other than the project's primary
+// is closed at the source by Frankie, with a comment that says it merged and
+// where, once, because its change request carries no "Closes #n".
+func TestCloserClosesIssueMergedInMemberRepository(t *testing.T) {
+	s := storetest.New(t)
+	ctx := t.Context()
+	conn, err := s.CreateGitConnection(ctx, store.NewGitConnection{
+		Name: "GitHub", Provider: domain.GitProviderGitHub, AuthType: domain.AuthTypeToken,
+		EncryptedCredential: []byte("enc"), CredentialHint: "ghp_...",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	primary, err := s.CreateRepositoryWithProject(ctx, store.NewRepository{ConnectionID: conn.ID, FullName: "acme/app", ProjectKeyPrefix: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mobile, err := s.CreateRepositoryWithProject(ctx, store.NewRepository{ConnectionID: conn.ID, FullName: "acme/mobile", ProjectName: "mobile", ProjectKeyPrefix: "mob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := primary.Projects[0].ID
+	if _, err := s.LinkRepositoryToProject(ctx, project, mobile.ID, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	ref := "https://github.com/acme/app/issues/7"
+	is, err := s.CreateIssue(ctx, store.NewIssue{ProjectID: project, Type: domain.IssueTask, Title: "t", Spec: "Repo: acme/mobile", CreatedBy: "t", SourceRef: ref})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []domain.IssueStatus{domain.IssueReady, domain.IssueRunning, domain.IssueAwaitingHuman, domain.IssueMerged} {
+		if _, err := s.TransitionIssue(ctx, is.ID, is.Status, to); err != nil {
+			t.Fatal(err)
+		}
+		is.Status = to
+	}
+
+	src := &fakeWriter{closed: map[string]bool{}}
+	c := &Closer{Store: s, Source: src, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	for range 2 {
+		if err := c.Poll(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{
+		"get " + ref,
+		"comment " + ref + " Merged in Frankie (" + is.Key + "): its change was merged in acme/mobile.",
+		"status " + ref + " merged",
+	}
+	if !slices.Equal(src.calls, want) {
+		t.Errorf("calls =\n%s\nwant\n%s", strings.Join(src.calls, "\n"), strings.Join(want, "\n"))
+	}
+}

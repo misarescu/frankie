@@ -68,6 +68,12 @@ type IssueRunInput struct {
 	// order (M15): every agent step works in all of them. Empty or one element
 	// is a single-repository issue, which runs on Repo and BaseBranch alone.
 	Repos []RepoRef `json:",omitempty"`
+	// PrimaryRepo and PrimaryBaseBranch name the project's primary repository
+	// when the issue is made in another one (D189, D195): the project's
+	// settings (merge approval, budget, merge method, previews) are read from
+	// there, the workflow and roles from Repo. Empty when Repo is the primary.
+	PrimaryRepo       string `json:",omitempty"`
+	PrimaryBaseBranch string `json:",omitempty"`
 }
 
 // RepoRef is one repository of a multi-repository issue.

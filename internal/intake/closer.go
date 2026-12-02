@@ -77,7 +77,15 @@ func (c *Closer) close(ctx context.Context, is domain.Issue) error {
 	case err != nil:
 		return err
 	case ext.Open:
-		if err := c.Source.Comment(ctx, is.SourceRef, CloseComment(is)); err != nil {
+		repo := ""
+		if is.ClosedAt == nil && is.RepositoryID != nil {
+			r, err := c.Store.GetRepository(ctx, *is.RepositoryID)
+			if err != nil {
+				return err
+			}
+			repo = r.FullName
+		}
+		if err := c.Source.Comment(ctx, is.SourceRef, CloseComment(is, repo)); err != nil {
 			return err
 		}
 		if err := c.Source.UpdateStatus(ctx, is.SourceRef, is.Status); err != nil {
@@ -89,8 +97,13 @@ func (c *Closer) close(ctx context.Context, is domain.Issue) error {
 }
 
 // CloseComment is what the provider issue says about its closing: who closed it
-// in the factory, and why.
-func CloseComment(is domain.Issue) string {
+// in the factory, and why. An issue nobody closed merged in repo, a repository
+// other than the primary's, where its change request could not close this issue
+// itself (D195).
+func CloseComment(is domain.Issue, repo string) string {
+	if is.ClosedAt == nil {
+		return fmt.Sprintf("Merged in Frankie (%s): its change was merged in %s.", is.Key, repo)
+	}
 	by := is.ClosedBy
 	if by == "" {
 		by = "someone"

@@ -1034,14 +1034,20 @@ func (q *Queries) ListIssuesByStatus(ctx context.Context, arg ListIssuesByStatus
 
 const listIssuesToCloseAtSource = `-- name: ListIssuesToCloseAtSource :many
 SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id FROM issues
-WHERE closed_at IS NOT NULL AND source_ref IS NOT NULL AND source_ref <> '' AND source_closed_at IS NULL
-  AND status IN ('merged', 'canceled')
-ORDER BY closed_at, number
+WHERE source_ref IS NOT NULL AND source_ref <> '' AND source_closed_at IS NULL
+  AND ((closed_at IS NOT NULL AND status IN ('merged', 'canceled'))
+    OR (status IN ('merged', 'released') AND repository_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM project_repositories pr
+                        WHERE pr.project_id = issues.project_id AND pr.repository_id = issues.repository_id AND pr.is_primary)))
+ORDER BY coalesce(closed_at, updated_at), number
 LIMIT $1
 `
 
-// Issues a person completed or canceled whose provider issue is still to close
-// (D71), oldest first.
+// Issues whose provider issue is still to close (D71), oldest first: those a
+// person completed or canceled, and those that merged or were released in a
+// repository other than the project's primary, whose change request carries no
+// "Closes #n" (D195, the number would be the primary's). The second kind has no
+// closed_at, so it is ordered by when it last changed.
 func (q *Queries) ListIssuesToCloseAtSource(ctx context.Context, maxIssues int32) ([]Issue, error) {
 	rows, err := q.db.Query(ctx, listIssuesToCloseAtSource, maxIssues)
 	if err != nil {
@@ -1774,6 +1780,22 @@ type SetIssueSpecEditNoteParams struct {
 
 func (q *Queries) SetIssueSpecEditNote(ctx context.Context, arg SetIssueSpecEditNoteParams) error {
 	_, err := q.db.Exec(ctx, setIssueSpecEditNote, arg.Note, arg.ID)
+	return err
+}
+
+const setIssueStartFailure = `-- name: SetIssueStartFailure :exec
+UPDATE issues SET spec_feedback = $1, updated_at = now() WHERE id = $2
+`
+
+type SetIssueStartFailureParams struct {
+	Reason string
+	ID     uuid.UUID
+}
+
+// Why an issue could not start, shown with it (D195); the text is the same
+// column a rejection's feedback uses, without its hold.
+func (q *Queries) SetIssueStartFailure(ctx context.Context, arg SetIssueStartFailureParams) error {
+	_, err := q.db.Exec(ctx, setIssueStartFailure, arg.Reason, arg.ID)
 	return err
 }
 

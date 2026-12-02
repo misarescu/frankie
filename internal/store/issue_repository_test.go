@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -180,4 +181,60 @@ func TestApproveSpecKeepsTheRepository(t *testing.T) {
 	if got.RepositoryID == nil || *got.RepositoryID != f.mobile || domain.ExtractRepo(got.Spec) != "acme/mobile" {
 		t.Errorf("approved issue: repository %v, spec %q", got.RepositoryID, got.Spec)
 	}
+}
+
+// D195: a person editing the refiner's proposal can change its `Repo:` line;
+// approving moves the issue to the repository the approved text names, and
+// refuses one the project does not link, leaving the issue as it was.
+func TestApproveSpecFollowsTheProposalsRepository(t *testing.T) {
+	s := newTestStore(t)
+	f := newTwoRepoProject(t, s)
+	ctx := t.Context()
+	if _, err := s.LinkRepositoryToProject(ctx, f.project.ID, f.mobile, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	refine := func(proposalSpec string) domain.Issue {
+		t.Helper()
+		is := newTask(t, s, f.project, "Build it.")
+		if _, err := s.pool.Exec(ctx, `UPDATE issues SET status = 'refining', spec_proposal = $2 WHERE id = $1`, is.ID,
+			`{"spec":`+quote(proposalSpec)+`,"acceptance_criteria":["it works"]}`); err != nil {
+			t.Fatal(err)
+		}
+		return is
+	}
+
+	is := refine("A refined text.\n\nRepo: acme/mobile\n")
+	got, err := s.ApproveSpec(ctx, is.ID, "ana")
+	if err != nil {
+		t.Fatalf("ApproveSpec: %v", err)
+	}
+	if got.RepositoryID == nil || *got.RepositoryID != f.mobile {
+		t.Errorf("approved issue's repository = %v, want the one its approved text names (%v)", got.RepositoryID, f.mobile)
+	}
+
+	bad := refine("A refined text.\n\nRepo: acme/web\n")
+	if _, err := s.ApproveSpec(ctx, bad.ID, "ana"); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "acme/web") {
+		t.Fatalf("approving a text that names an unlinked repository = %v, want ErrConflict naming it", err)
+	}
+	after, err := s.GetIssue(ctx, bad.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Status != domain.IssueRefining || after.SpecProposal == nil {
+		t.Errorf("refused issue = %s, proposal %v; want it left refining with its proposal", after.Status, after.SpecProposal)
+	}
+
+	// A draft approved as written follows its text the same way.
+	draft := newTask(t, s, f.project, "Build it.\nRepo: acme/mobile")
+	if _, err := s.pool.Exec(ctx, `UPDATE issues SET repository_id = NULL WHERE id = $1`, draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = s.ApproveSpec(ctx, draft.ID, "ana"); err != nil || got.RepositoryID == nil || *got.RepositoryID != f.mobile {
+		t.Errorf("approved draft = %v, %v; want repository %v", got.RepositoryID, err, f.mobile)
+	}
+}
+
+func quote(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }

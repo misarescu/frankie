@@ -55,6 +55,24 @@ func (s *Store) ApproveSpec(ctx context.Context, id uuid.UUID, by string) (domai
 		case from != domain.IssueDraft:
 			return fmt.Errorf("store: approve spec of %s: %w: it is %s", cur.Key, ErrConflict, from)
 		}
+		// The text just approved decides the repository (D195): the column
+		// follows it, and a repository the project does not link refuses the
+		// approval, so the issue is not made ready to fail at its start.
+		cur, err = q.GetIssue(ctx, id)
+		if err != nil {
+			return mapErr("get issue", err)
+		}
+		if cur, err = syncIssueRepository(ctx, q, cur); err != nil {
+			return err
+		}
+		if name := domain.ExtractRepo(cur.Spec); name != "" && cur.RepositoryID == nil {
+			p, err := q.GetProject(ctx, cur.ProjectID)
+			if err != nil {
+				return mapErr("get project", err)
+			}
+			return fmt.Errorf("store: approve spec of %s: %w: it names the repository %q, which project %s does not link: link it in the project's settings, or fix its `Repo: <owner/name>` line",
+				cur.Key, ErrConflict, name, p.Name)
+		}
 		if err := transitionIssueTx(ctx, q, id, from, domain.IssueReady); err != nil {
 			return err
 		}

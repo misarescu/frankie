@@ -19,7 +19,7 @@ type fakePreview struct {
 	// leftover adds pr7dum-0, an issue an earlier preview opened that the
 	// setup closed before anything started it.
 	leftover bool
-	polls       atomic.Int32
+	polls    atomic.Int32
 }
 
 func (p *fakePreview) serve(t *testing.T) *httptest.Server {

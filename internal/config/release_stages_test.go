@@ -88,3 +88,29 @@ func TestProjectStagesOneRepository(t *testing.T) {
 		t.Errorf("release stages = %v, want %v", stageNames(release), want)
 	}
 }
+
+// M15.1, D185, D196: a member may declare a github-releases stage when the
+// project's release agent writes the notes it publishes; the driver cannot
+// roll back.
+func TestProjectStagesGithubReleases(t *testing.T) {
+	member := parseStages(t, "stages: [{name: store, driver: github-releases}]")
+	check := func(primaryYAML string) error {
+		primary := parseStages(t, primaryYAML)
+		_, err := ProjectStages(t.Context(), primary, []RepoStages{
+			{Repo: "o/api", Primary: true, Stages: primary.Stages},
+			{Repo: "o/mobile", Stages: member.Stages},
+		}, testDrivers(t))
+		return err
+	}
+	if err := check("release: {agent: true}\nstages: [{name: staging, driver: flux}]"); err != nil {
+		t.Errorf("with the release agent: %v", err)
+	}
+	if err := check("stages: [{name: staging, driver: flux}]"); err == nil || !strings.Contains(err.Error(), "o/mobile: stages.store: driver github-releases publishes the release agent's version and notes, so the project needs release.agent") {
+		t.Errorf("without the release agent: %v, want a refusal naming release.agent", err)
+	}
+	rollback := parseStages(t, "release: {agent: true}\nstages: [{name: store, driver: github-releases, rollback: true}]")
+	_, err := ProjectStages(t.Context(), rollback, []RepoStages{{Repo: "o/api", Primary: true, Stages: rollback.Stages}}, testDrivers(t))
+	if err == nil || !strings.Contains(err.Error(), "cannot roll back") {
+		t.Errorf("rollback: true = %v, want a refusal", err)
+	}
+}

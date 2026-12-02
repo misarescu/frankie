@@ -746,7 +746,7 @@ func (q *Queries) SetReleaseNotes(ctx context.Context, arg SetReleaseNotesParams
 const setReleaseVersion = `-- name: SetReleaseVersion :one
 UPDATE releases
 SET version = $1::text, provider_release_url = $2::text, publish_error = $3::text, updated_at = now()
-WHERE id = $4 AND status = 'succeeded'
+WHERE id = $4 AND status IN ('in_progress', 'succeeded')
 RETURNING id, project_id, repo, sha, status, finished_at, created_at, updated_at, reason, bug_issue_ref, bump, notes, notes_source, version, provider_release_url, publish_error, member_key
 `
 
@@ -757,8 +757,9 @@ type SetReleaseVersionParams struct {
 	ID                 uuid.UUID
 }
 
-// Records the version a succeeded release got, its provider release and why
-// publishing it failed (D129).
+// Records the version a release got, its provider release and why publishing
+// it failed (D129); a release gets its version once it is in progress, for a
+// stage whose driver publishes it (D196).
 func (q *Queries) SetReleaseVersion(ctx context.Context, arg SetReleaseVersionParams) (Release, error) {
 	row := q.db.QueryRow(ctx, setReleaseVersion,
 		arg.Version,
@@ -889,7 +890,7 @@ INSERT INTO release_versions (release_id, repo, sha, position, version, provider
 SELECT r.id, $1::text, coalesce(rc.sha, r.sha), coalesce(rc.position, 1), $2::text, $3::text, $4::text
 FROM releases r
 LEFT JOIN release_commits rc ON rc.release_id = r.id AND rc.repo = $1::text
-WHERE r.id = $5 AND r.status = 'succeeded' AND (rc.repo IS NOT NULL OR r.repo = $1::text)
+WHERE r.id = $5 AND r.status IN ('in_progress', 'succeeded') AND (rc.repo IS NOT NULL OR r.repo = $1::text)
 ON CONFLICT (release_id, repo) DO UPDATE
 SET version = EXCLUDED.version, provider_release_url = EXCLUDED.provider_release_url, publish_error = EXCLUDED.publish_error, updated_at = now()
 RETURNING release_id, repo, sha, position, bump, notes, notes_source, version, provider_release_url, publish_error, created_at, updated_at
@@ -903,8 +904,8 @@ type UpsertReleaseVersionParams struct {
 	ReleaseID          uuid.UUID
 }
 
-// Records the version a repository of a succeeded release got, its provider
-// release and why publishing it failed (D129, D186).
+// Records the version a repository of a release in progress or succeeded got,
+// its provider release and why publishing it failed (D129, D186, D196).
 func (q *Queries) UpsertReleaseVersion(ctx context.Context, arg UpsertReleaseVersionParams) (ReleaseVersion, error) {
 	row := q.db.QueryRow(ctx, upsertReleaseVersion,
 		arg.Repo,

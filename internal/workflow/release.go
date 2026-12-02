@@ -107,6 +107,9 @@ func runRelease(ctx workflow.Context, repo string, req ReleaseRequest) {
 	agent := plan.Agent && workflow.GetVersion(ctx, "release-agent", workflow.DefaultVersion, 1) >= 1
 	agentReq := activities.ReleaseAgentRequest{ReleaseID: plan.ReleaseID, Repo: repo, SHA: sha, BaseBranch: req.BaseBranch}
 	notes := workflow.NewWaitGroup(ctx)
+	// notesOf waits for one repository's notes, for a stage whose driver
+	// publishes them (D196).
+	notesOf := map[string]workflow.WaitGroup{}
 	if agent {
 		if perRepo {
 			// A session for each repository that changed, at once.
@@ -115,8 +118,12 @@ func runRelease(ctx workflow.Context, repo string, req ReleaseRequest) {
 					continue
 				}
 				notes.Add(1)
+				own := workflow.NewWaitGroup(ctx)
+				own.Add(1)
+				notesOf[vr.Repo] = own
 				workflow.Go(ctx, func(c workflow.Context) {
 					defer notes.Done()
+					defer own.Done()
 					r := agentReq
 					r.Repo, r.SHA, r.BaseBranch = vr.Repo, vr.SHA, vr.BaseBranch
 					r.Step = activities.ReleaseStepNotes
@@ -152,6 +159,15 @@ func runRelease(ctx workflow.Context, repo string, req ReleaseRequest) {
 		subject := stageSubject(plan, st, perRepo, repo, sha, req.BaseBranch)
 		if subject.Repo != repo {
 			stageReq.Subject = &subject
+		}
+		// A stage whose driver publishes a repository's version waits for
+		// that repository's notes, which the agent writes next to the
+		// stages, and has the driver publish the version they give (D196).
+		if st.Versions && perRepo && workflow.GetVersion(ctx, "release-github-releases", workflow.DefaultVersion, 1) >= 1 {
+			if own, ok := notesOf[subject.Repo]; ok {
+				own.Wait(ctx)
+				stageReq.Versioned = true
+			}
 		}
 		// A progressive stage publishes the release's flags, off, and starts
 		// their rollouts once it serves them (D161).

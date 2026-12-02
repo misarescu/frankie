@@ -74,10 +74,9 @@ stages:
 ```
 
 ```yaml
-# CLI tool or library (later drivers and verifications)
+# A repository that deploys nothing, such as a mobile app (D185, D196)
 stages:
-  - { name: beta,   driver: github-releases, config: { channel: beta },   verify: smoke-tests }
-  - { name: stable, driver: github-releases, config: { channel: stable }, gate: human }
+  - { name: store, driver: github-releases, gate: human }
 ```
 
 A stage (D113) has a `name`, a `driver`, the driver's own `config` (a JSON object), the `url` it serves the project at, `verify` (`e2e-suite`, which needs the `url`, or nothing), `gate` (`human` or nothing: a person approves in the approvals inbox before the release deploys to the stage, and a rejection or no decision within 72 hours stops the release there, D139), `rollback` (`true` requires it, `false` never, unset when the driver can) and `readyTimeout` (how long the stage may take to run a deployment, from 1 to 25 minutes; the platform's default when unset: 15 minutes for a release, 10 for a preview, D134). The stage whose driver deploys previews, at most one, comes first and has no gate; a release moves through the others in order. A stage whose driver is progressive (D160), at most one, comes last, has no `verify` and has `steps`: its rollout. A stage may also carry `flags: {driver, config}`, a progressive driver and its config for the flag file the stage's own app reads.
@@ -106,8 +105,12 @@ A project with member repositories (D172) ships them together. The `Release` wor
 
 - **Which commits.** A merge asks for the project's release with the commit it made in its repository and the head of every other repository's base branch at that moment. A merge into a member alone asks for it too, with the primary's current head, so a change of only the mobile client is released; a release is then named by all its commits, not by the primary's alone. A change set asks once, when it is complete (D179), with each merged member's commit. The commits travel in the release request, so retries prepare the same release.
 - **Which issues.** An issue is in a release when each of its merged change requests merged no later than the commit its repository's entry records (D110, per repository). The release agent's task lists every commit and the issues of every repository; the bump is proposed from all of them.
-- **What a driver does with them.** The Subject of a release carries every commit (`Subject.Commits`, `Subject.commits` in the proto). A driver deploys the commits it knows how to and reports the others in `Status.NotDeployed`; the control plane records them on the deployment and the releases page shows them. That is not an error. `flux` deploys the subject's own commit (D117) and reports every other repository as not deployed by the stage; `flagd` publishes flags and reports none. The GitHub Releases driver (M17) is what deploys a mobile repository's commit.
+- **What a driver does with them.** The Subject of a release carries every commit (`Subject.Commits`, `Subject.commits` in the proto). A driver deploys the commits it knows how to and reports the others in `Status.NotDeployed`; the control plane records them on the deployment and the releases page shows them. That is not an error. `flux` deploys the subject's own commit (D117) and reports every other repository as not deployed by the stage; `flagd` publishes flags and reports none. `github-releases` (D196) is what publishes a mobile repository's commit.
 - A project with one repository sends no commits and runs as before.
+
+### The `github-releases` driver (D185, D196)
+
+A stage with driver `github-releases` tags the commit of the repository that declares it with that repository's version and publishes a GitHub Release with the release agent's notes, through the git provider (the call the core publishes versions with, D129). It has no `config`, cannot roll back (a published release stays; the stage cannot ask for `rollback: true`) and has no health to verify, and it reports the release's other repositories as not deployed. Its capability is `versions`: a driver that has it needs the repository's version, so the project must have `release.agent` on (checked when the configuration is saved), and the release waits, before the stage, for that repository's notes session, which runs next to the earlier stages, then gives the driver `Subject.Version` and `Subject.Notes`. A repository with nothing new in the release has no version and the stage publishes nothing. The version is recorded before the driver runs, so a retry publishes the same one. The core's publishing after the last stage does not publish a repository twice: the provider returns the release that exists for the tag, and the core records its page. A later stage failing leaves the release published, since a stage that publishes cannot be undone.
 
 ### Stages and versions per repository (D185, D186, D192)
 
@@ -217,7 +220,7 @@ type Driver interface {
 ```
 
 - The contract is a **gRPC service** (`proto/driver.proto`), so a driver can be an **out-of-process plugin** (hashicorp/go-plugin, like Terraform providers) and a new target never touches the control plane. M7's built-in drivers implement the same interface in-process; the plugin host comes with the first driver built outside this repository (D109). Either way drivers run only in control-plane Activities.
-- **First drivers**: `flux`, `flux-preview`, `flagd`. Later candidates: Argo CD, GitHub Releases, Helm chart/OCI registries, npm/PyPI/Go module tags, update feeds.
+- **First drivers**: `flux`, `flux-preview`, `flagd`, `github-releases` (D196). Later candidates: Argo CD, GitLab Releases, Helm chart/OCI registries, npm/PyPI/Go module tags, update feeds.
 - **Executors**: all steps (builds, verification) run in Kubernetes pods for now, so supported projects are limited to what the cluster can build. A later `runsOn:` field can target external executors (e.g. macOS/Windows hosts for signing and notarization).
 
 ## Feature flags (optional, per project)

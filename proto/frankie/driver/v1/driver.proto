@@ -47,6 +47,9 @@ message Capabilities {
   // Preview deploys change requests before they merge (D14), one
   // environment each, rather than releases.
   bool preview = 4;
+  // Versions: the driver publishes the version and notes of the subject's
+  // repository (D185, D196), which the release carries in Subject.
+  bool versions = 5;
 }
 
 // Stage is the stage being deployed to, from the project's configuration.
@@ -78,6 +81,12 @@ message Subject {
   // deploys the commits it knows how to and reports the others in the
   // not_deployed field of Status.
   repeated Commit commits = 6;
+  // version is the subject repository's version (vX.Y.Z) for a driver with
+  // capabilities.versions (D196); empty when the repository has no new
+  // version in the release.
+  string version = 7;
+  // notes are that version's release notes, Markdown.
+  string notes = 8;
 }
 
 // Commit is the commit of one repository.

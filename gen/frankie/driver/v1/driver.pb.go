@@ -89,7 +89,10 @@ type Capabilities struct {
 	Health bool `protobuf:"varint,3,opt,name=health,proto3" json:"health,omitempty"`
 	// Preview deploys change requests before they merge (D14), one
 	// environment each, rather than releases.
-	Preview       bool `protobuf:"varint,4,opt,name=preview,proto3" json:"preview,omitempty"`
+	Preview bool `protobuf:"varint,4,opt,name=preview,proto3" json:"preview,omitempty"`
+	// Versions: the driver publishes the version and notes of the subject's
+	// repository (D185, D196), which the release carries in Subject.
+	Versions      bool `protobuf:"varint,5,opt,name=versions,proto3" json:"versions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -148,6 +151,13 @@ func (x *Capabilities) GetHealth() bool {
 func (x *Capabilities) GetPreview() bool {
 	if x != nil {
 		return x.Preview
+	}
+	return false
+}
+
+func (x *Capabilities) GetVersions() bool {
+	if x != nil {
+		return x.Versions
 	}
 	return false
 }
@@ -228,7 +238,13 @@ type Subject struct {
 	// for a preview and for a release of a project with one repository. A driver
 	// deploys the commits it knows how to and reports the others in the
 	// not_deployed field of Status.
-	Commits       []*Commit `protobuf:"bytes,6,rep,name=commits,proto3" json:"commits,omitempty"`
+	Commits []*Commit `protobuf:"bytes,6,rep,name=commits,proto3" json:"commits,omitempty"`
+	// version is the subject repository's version (vX.Y.Z) for a driver with
+	// capabilities.versions (D196); empty when the repository has no new
+	// version in the release.
+	Version string `protobuf:"bytes,7,opt,name=version,proto3" json:"version,omitempty"`
+	// notes are that version's release notes, Markdown.
+	Notes         string `protobuf:"bytes,8,opt,name=notes,proto3" json:"notes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -303,6 +319,20 @@ func (x *Subject) GetCommits() []*Commit {
 		return x.Commits
 	}
 	return nil
+}
+
+func (x *Subject) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *Subject) GetNotes() string {
+	if x != nil {
+		return x.Notes
+	}
+	return ""
 }
 
 // Commit is the commit of one repository.
@@ -1101,16 +1131,17 @@ var File_frankie_driver_v1_driver_proto protoreflect.FileDescriptor
 
 const file_frankie_driver_v1_driver_proto_rawDesc = "" +
 	"\n" +
-	"\x1efrankie/driver/v1/driver.proto\x12\x11frankie.driver.v1\"~\n" +
+	"\x1efrankie/driver/v1/driver.proto\x12\x11frankie.driver.v1\"\x9a\x01\n" +
 	"\fCapabilities\x12\x1a\n" +
 	"\brollback\x18\x01 \x01(\bR\brollback\x12 \n" +
 	"\vprogressive\x18\x02 \x01(\bR\vprogressive\x12\x16\n" +
 	"\x06health\x18\x03 \x01(\bR\x06health\x12\x18\n" +
-	"\apreview\x18\x04 \x01(\bR\apreview\"<\n" +
+	"\apreview\x18\x04 \x01(\bR\apreview\x12\x1a\n" +
+	"\bversions\x18\x05 \x01(\bR\bversions\"<\n" +
 	"\x05Stage\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
 	"\vconfig_json\x18\x02 \x01(\fR\n" +
-	"configJson\"\xc0\x01\n" +
+	"configJson\"\xf0\x01\n" +
 	"\aSubject\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x10\n" +
 	"\x03sha\x18\x02 \x01(\tR\x03sha\x12\x1d\n" +
@@ -1118,7 +1149,9 @@ const file_frankie_driver_v1_driver_proto_rawDesc = "" +
 	"release_id\x18\x03 \x01(\tR\treleaseId\x12%\n" +
 	"\x0echange_request\x18\x04 \x01(\x03R\rchangeRequest\x12\x14\n" +
 	"\x05flags\x18\x05 \x03(\tR\x05flags\x123\n" +
-	"\acommits\x18\x06 \x03(\v2\x19.frankie.driver.v1.CommitR\acommits\".\n" +
+	"\acommits\x18\x06 \x03(\v2\x19.frankie.driver.v1.CommitR\acommits\x12\x18\n" +
+	"\aversion\x18\a \x01(\tR\aversion\x12\x14\n" +
+	"\x05notes\x18\b \x01(\tR\x05notes\".\n" +
 	"\x06Commit\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x10\n" +
 	"\x03sha\x18\x02 \x01(\tR\x03sha\";\n" +

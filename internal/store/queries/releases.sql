@@ -141,12 +141,13 @@ SET bump = @bump::text, notes = @notes::text, notes_source = @notes_source::text
 WHERE id = @id
 RETURNING *;
 
--- Records the version a succeeded release got, its provider release and why
--- publishing it failed (D129).
+-- Records the version a release got, its provider release and why publishing
+-- it failed (D129); a release gets its version once it is in progress, for a
+-- stage whose driver publishes it (D196).
 -- name: SetReleaseVersion :one
 UPDATE releases
 SET version = @version::text, provider_release_url = @provider_release_url::text, publish_error = @publish_error::text, updated_at = now()
-WHERE id = @id AND status = 'succeeded'
+WHERE id = @id AND status IN ('in_progress', 'succeeded')
 RETURNING *;
 
 -- The version each repository of a release got (D186), in the project's order.
@@ -166,14 +167,14 @@ ON CONFLICT (release_id, repo) DO UPDATE
 SET bump = EXCLUDED.bump, notes = EXCLUDED.notes, notes_source = EXCLUDED.notes_source, updated_at = now()
 RETURNING *;
 
--- Records the version a repository of a succeeded release got, its provider
--- release and why publishing it failed (D129, D186).
+-- Records the version a repository of a release in progress or succeeded got,
+-- its provider release and why publishing it failed (D129, D186, D196).
 -- name: UpsertReleaseVersion :one
 INSERT INTO release_versions (release_id, repo, sha, position, version, provider_release_url, publish_error)
 SELECT r.id, @repo::text, coalesce(rc.sha, r.sha), coalesce(rc.position, 1), @version::text, @provider_release_url::text, @publish_error::text
 FROM releases r
 LEFT JOIN release_commits rc ON rc.release_id = r.id AND rc.repo = @repo::text
-WHERE r.id = @release_id AND r.status = 'succeeded' AND (rc.repo IS NOT NULL OR r.repo = @repo::text)
+WHERE r.id = @release_id AND r.status IN ('in_progress', 'succeeded') AND (rc.repo IS NOT NULL OR r.repo = @repo::text)
 ON CONFLICT (release_id, repo) DO UPDATE
 SET version = EXCLUDED.version, provider_release_url = EXCLUDED.provider_release_url, publish_error = EXCLUDED.publish_error, updated_at = now()
 RETURNING *;

@@ -38,6 +38,13 @@ ORDER BY priority DESC, number;
 -- name: ListIssueNodes :many
 SELECT id, key, type, parent_id FROM issues WHERE project_id = @project_id;
 
+-- The project's dependencies a split made (D198): `together` and `released`,
+-- which only Frankie records, so a sync never removes them (D202).
+-- name: ListProjectSplitDependencies :many
+SELECT d.issue_id, d.depends_on_id
+FROM issue_dependencies d JOIN issues i ON i.id = d.issue_id
+WHERE i.project_id = @project_id AND d.mode <> 'blocks';
+
 -- name: ListProjectDependencies :many
 SELECT d.issue_id, d.depends_on_id
 FROM issue_dependencies d JOIN issues i ON i.id = d.issue_id

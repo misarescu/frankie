@@ -113,8 +113,19 @@ func (s *Store) SyncIssues(ctx context.Context, projectID uuid.UUID, tree []Sour
 				}
 			}
 		}
+		// A split's together and released edges are Frankie's alone: the host
+		// carries them as plain blockers, and only after the issue exists, so
+		// a sync in between must not drop them (D202).
+		splitRows, err := q.ListProjectSplitDependencies(ctx, projectID)
+		if err != nil {
+			return mapErr("list split dependencies", err)
+		}
+		split := make([]domain.Dependency, len(splitRows))
+		for i, r := range splitRows {
+			split[i] = domain.Dependency{IssueID: r.IssueID, DependsOnID: r.DependsOnID}
+		}
 		for _, d := range slices.Clone(g.deps) {
-			if inTree[d.IssueID] && !slices.Contains(want[d.IssueID], d.DependsOnID) {
+			if inTree[d.IssueID] && !slices.Contains(want[d.IssueID], d.DependsOnID) && !slices.Contains(split, d) {
 				if err := q.RemoveIssueDependency(ctx, db.RemoveIssueDependencyParams{IssueID: d.IssueID, DependsOnID: d.DependsOnID}); err != nil {
 					return mapErr("remove dependency", err)
 				}

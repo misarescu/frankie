@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -122,10 +123,16 @@ func repoHandler(files map[string]string, repo string, reads *[]string) http.Han
 
 var shaRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
+// memMu guards the in-memory fakes below: a gate across several
+// repositories ensures each repository's image from its own goroutine.
+var memMu sync.Mutex
+
 // memRegistry holds manifests by repository@digest.
 type memRegistry map[string]bool
 
 func (m memRegistry) HasManifest(_ context.Context, repository, digest string) (bool, error) {
+	memMu.Lock()
+	defer memMu.Unlock()
 	return m[repository+"@"+digest], nil
 }
 
@@ -135,11 +142,15 @@ func (m memRegistry) Tag(context.Context, string, string, string) error { return
 type memDigests map[string]string
 
 func (m memDigests) Lookup(_ context.Context, repository, tag string) (string, bool, error) {
+	memMu.Lock()
+	defer memMu.Unlock()
 	d, ok := m[repository+":"+tag]
 	return d, ok, nil
 }
 
 func (m memDigests) Record(_ context.Context, repository, tag, digest string) error {
+	memMu.Lock()
+	defer memMu.Unlock()
 	m[repository+":"+tag] = digest
 	return nil
 }
@@ -151,6 +162,8 @@ type memBuilder struct {
 }
 
 func (b *memBuilder) Build(_ context.Context, r images.BuildRequest) (string, error) {
+	memMu.Lock()
+	defer memMu.Unlock()
 	b.builds = append(b.builds, r)
 	if r.Progress != nil {
 		r.Progress.Output("mise install go@1.27\n")

@@ -57,7 +57,9 @@ export const isAgentProposed = (labels: readonly string[]): boolean => labels.so
 // run works on.
 export type ProposedBy = { run_id: string; step_run_id: string; step_id: string; issue_key?: string };
 
-export type IssueRef = { key: string; type: string; title: string; status: string };
+// mode is how the issue waits for this one when it is not a plain blocker: a
+// split's sub-issues merge together or after the other's release (D198).
+export type IssueRef = { key: string; type: string; title: string; status: string; mode?: "together" | "released" };
 
 export type RefinedSpec = { spec: string; acceptance_criteria: string[]; file_hints?: string[]; summary?: string; edited_by?: string };
 

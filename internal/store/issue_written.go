@@ -20,8 +20,10 @@ type WrittenIssue struct {
 	// FileHints as the source reports them, so the next sync finds nothing to
 	// change. Status is always draft.
 	NewIssue
-	// BlockedBy are the issues the new one waits for.
-	BlockedBy []uuid.UUID
+	// BlockedBy are the issues the new one waits for; BlockModes says how, for
+	// the ones that are not plain blockers (D198), as of a split's edges.
+	BlockedBy  []uuid.UUID
+	BlockModes map[uuid.UUID]domain.DependencyMode
 	// SourceUpdatedAt is the source issue's updated_at, kept as the precondition
 	// of an in-page edit (D153); zero when unknown.
 	SourceUpdatedAt time.Time
@@ -120,7 +122,7 @@ func (s *Store) RecordWrittenIssue(ctx context.Context, in WrittenIssue) (is dom
 				continue
 			}
 			added = append(added, b)
-			if err := q.AddIssueDependency(ctx, db.AddIssueDependencyParams{IssueID: row.ID, DependsOnID: b}); err != nil {
+			if err := q.AddIssueDependency(ctx, db.AddIssueDependencyParams{IssueID: row.ID, DependsOnID: b, Mode: string(modeOf(in.BlockModes, b))}); err != nil {
 				return mapErr("add dependency", err)
 			}
 		}
@@ -134,4 +136,12 @@ func (s *Store) RecordWrittenIssue(ctx context.Context, in WrittenIssue) (is dom
 		return nil
 	})
 	return is, created, err
+}
+
+// modeOf is how a blocker is waited for: blocks unless the write says otherwise.
+func modeOf(modes map[uuid.UUID]domain.DependencyMode, blocker uuid.UUID) domain.DependencyMode {
+	if m, ok := modes[blocker]; ok && m.Valid() {
+		return m
+	}
+	return domain.DependencyBlocks
 }

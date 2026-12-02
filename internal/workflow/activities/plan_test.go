@@ -9,6 +9,7 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/snapshot"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/store/storetest"
 )
 
 const breakdownJSON = `{"summary":"two steps","items":[
@@ -71,6 +72,95 @@ func TestPlanSucceeds(t *testing.T) {
 	}
 	if r, _ := st.GetRun(t.Context(), uuid.MustParse(run.RunID)); r.Status != domain.ExecSucceeded {
 		t.Errorf("run = %s, want succeeded", r.Status)
+	}
+}
+
+const splitJSON = `{"summary":"api then mobile","items":[
+  {"id":"a","type":"task","title":"API","body":"Serve it.","repository":"acme/app","contract":"GET /x"},
+  {"id":"m","type":"task","title":"Mobile","body":"Show it.","repository":"ACME/Mobile","contract":"GET /x"}],
+ "edges":[{"from":"a","to":"m","mode":"released"}]}`
+
+// storyAcrossRepos is a story of a project that links acme/app and acme/mobile.
+func storyAcrossRepos(t *testing.T) (*store.Store, IssueRunInput) {
+	t.Helper()
+	st := storetest.New(t)
+	ctx := t.Context()
+	conn, err := st.CreateGitConnection(ctx, store.NewGitConnection{Name: "GitHub", Provider: domain.GitProviderGitHub, AuthType: domain.AuthTypeToken,
+		EncryptedCredential: []byte("enc"), CredentialHint: "ghp_..."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := st.CreateRepositoryWithProject(ctx, store.NewRepository{ConnectionID: conn.ID, FullName: "acme/app", ProjectKeyPrefix: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mobile, err := st.CreateRepositoryWithProject(ctx, store.NewRepository{ConnectionID: conn.ID, FullName: "acme/mobile", ProjectName: "scratch", ProjectKeyPrefix: "mob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `DELETE FROM project_repositories WHERE repository_id = $1`, mobile.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.LinkRepositoryToProject(ctx, app.Projects[0].ID, mobile.ID, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	story, err := st.CreateIssue(ctx, store.NewIssue{ProjectID: app.Projects[0].ID, Type: domain.IssueStory, Title: "Show it", Status: domain.IssueDraft, CreatedBy: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st, IssueRunInput{IssueID: story.ID.String(), IssueKey: story.Key, Title: story.Title, Repo: "acme/app", BaseBranch: "main"}
+}
+
+// D198: planning a story is the split of it across repositories: a valid split
+// waits on the story, its repositories checked against the ones the project
+// links, and the story keeps its status.
+func TestPlanSplitsAStory(t *testing.T) {
+	st, in := storyAcrossRepos(t)
+	a := &Activities{Store: st, Log: quietLog()}
+	run := startPlan(t, a, in)
+
+	if reason := finishPlan(t, a, PlanOutcome{IssueID: in.IssueID, RunID: run.RunID, Succeeded: true, Result: splitJSON}); reason != "" {
+		t.Fatalf("reason = %q", reason)
+	}
+	is, _ := st.GetIssueByKey(t.Context(), in.IssueKey)
+	p := is.PlanProposal
+	if is.Status != domain.IssueDraft || p == nil || p.Kind != domain.PlanSplit || p.State != domain.PlanProposed || len(p.Items) != 2 || len(p.Edges) != 1 || p.Edges[0].Mode != domain.DependencyReleased {
+		t.Fatalf("story = %s, plan %+v", is.Status, p)
+	}
+
+	for name, result := range map[string]string{
+		"a breakdown":             breakdownJSON,
+		"a repository not linked": strings.Replace(splitJSON, "acme/app", "acme/web", 1),
+		"one sub-issue":           `{"items":[{"id":"a","type":"task","title":"API","body":"","repository":"acme/app"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			st, in := storyAcrossRepos(t)
+			a := &Activities{Store: st, Log: quietLog()}
+			run := startPlan(t, a, in)
+			reason := finishPlan(t, a, PlanOutcome{IssueID: in.IssueID, RunID: run.RunID, Succeeded: true, Result: result})
+			if !strings.Contains(reason, "not a split of the story") {
+				t.Errorf("reason = %q", reason)
+			}
+			if is, _ := st.GetIssueByKey(t.Context(), in.IssueKey); is.PlanProposal != nil {
+				t.Errorf("a bad split left %+v", is.PlanProposal)
+			}
+		})
+	}
+}
+
+// D198: the planner is told to split a story, and which repositories it may use.
+func TestStepPromptForASplit(t *testing.T) {
+	in := IssueRunInput{IssueKey: "app-1", Title: "Show it", Spec: "Add a field.", BaseBranch: "main", SplitRepos: []string{"acme/app", "acme/mobile"},
+		PlanFeedback: "Put the library first.", PlanPrevious: `{"items":[]}`}
+	p := StepPrompt(in, "agent/app-1/x", false, AgentStep{StepID: "plan", Contract: "issue-breakdown", Inputs: []string{"spec"}}, nil)
+	for _, want := range []string{"It is a story whose work spans several", "- acme/app\n- acme/mobile\n", "one sub-issue per repository", "`contract`", "\"mode\": \"together\" or \"released\"",
+		"An earlier split of this story was sent back", "Put the library first.", "The split that was sent back"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, p)
+		}
+	}
+	if plain := StepPrompt(IssueRunInput{IssueKey: "gc-1", Title: "Search", BaseBranch: "main"}, "b", false, AgentStep{StepID: "plan", Contract: "issue-breakdown"}, nil); strings.Contains(plain, "split") {
+		t.Errorf("the plan of an epic mentions a split:\n%s", plain)
 	}
 }
 

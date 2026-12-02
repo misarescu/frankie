@@ -60,7 +60,7 @@ func proposedPlan(t *testing.T, st *store.Store, epic domain.Issue, b domain.Iss
 	if _, err := st.TransitionRun(t.Context(), r.ID, domain.ExecPending, domain.ExecRunning); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.RecordPlan(t.Context(), epic.ID, r.ID, b); err != nil {
+	if err := st.RecordPlan(t.Context(), epic.ID, r.ID, domain.PlanBreakdown, b); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -162,7 +162,7 @@ func TestStartPlanRefusals(t *testing.T) {
 	if code, raw := flagsDo(t, http.MethodPost, url2+"/api/issues/"+e2.Key+"/plan", tok2, `{}`); code != http.StatusConflict || !strings.Contains(string(raw), "already working") {
 		t.Errorf("planning while the planner runs = %d %s, want 409", code, raw)
 	}
-	if err := st2.RecordPlan(t.Context(), e2.ID, r.ID, testBreakdown); err != nil {
+	if err := st2.RecordPlan(t.Context(), e2.ID, r.ID, domain.PlanBreakdown, testBreakdown); err != nil {
 		t.Fatal(err)
 	}
 	if code, raw := flagsDo(t, http.MethodPost, url2+"/api/issues/"+e2.Key+"/plan", tok2, `{}`); code != http.StatusConflict || !strings.Contains(string(raw), "already waits") {

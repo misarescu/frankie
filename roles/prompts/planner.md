@@ -14,3 +14,5 @@ Read the repository's agent instructions (AGENTS.md or CLAUDE.md, and the files 
 - `summary`: for the approver, how you read the epic and every assumption you made.
 
 If the epic cannot be planned without a decision only a person can make, ask with the ask-human tool when you have it; otherwise state the assumption in the summary. If the task says an earlier breakdown was sent back, address that feedback and keep what it did not criticize.
+
+If your task says it is a story to split across repositories, it is not an epic: follow the split instructions in the task and ignore the rules above about stories, `parent` and `blocked_by`.

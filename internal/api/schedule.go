@@ -103,6 +103,12 @@ func (s *Server) startIssues(w http.ResponseWriter, r *http.Request) {
 		ids = append(ids, is.ID)
 	}
 	requested, err := s.Store.RequestIssueStart(ctx, ids, by)
+	var needSplit *store.SplitNeededError
+	if errors.As(err, &needSplit) {
+		// A story across repositories is split first (D198); starting waits.
+		http.Error(w, strings.TrimPrefix(err.Error(), "store: ")+s.splitForStart(ctx, needSplit), http.StatusConflict)
+		return
+	}
 	if errors.Is(err, store.ErrConflict) {
 		http.Error(w, strings.TrimPrefix(err.Error(), "store: "), http.StatusConflict)
 		return

@@ -106,9 +106,13 @@ CREATE INDEX issue_spec_edits_issue_idx ON issue_spec_edits (issue_id, created_a
 
 -- The dependency DAG (D57): issue_id waits for depends_on_id. Both are in the same
 -- project, and the store rejects edges that close a cycle (counting the hierarchy).
+-- mode (D198) says how: blocks waits until merged (D62); together and released
+-- are the sub-issues of a split (D191), which wait the same until the merge
+-- queue acts on them.
 CREATE TABLE issue_dependencies (
   issue_id      uuid        NOT NULL REFERENCES issues (id),
   depends_on_id uuid        NOT NULL REFERENCES issues (id),
+  mode          text        NOT NULL DEFAULT 'blocks' CHECK (mode IN ('blocks', 'together', 'released')),
   created_at    timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (issue_id, depends_on_id),
   CONSTRAINT issue_dependencies_not_self CHECK (issue_id <> depends_on_id)

@@ -11,7 +11,7 @@ import { putProjectMember } from "@/members";
 import { deleteProject, renameProject } from "@/projects-admin";
 import { linkRepository, orderRepositories, unlinkRepository } from "@/project-repos";
 import { createIssue, type NewIssue } from "@/issue-write";
-import { decidePlan, editPlan, planIdea, startPlan, type PlanDecision, type PlanItem } from "@/plan";
+import { decidePlan, editPlan, planIdea, startPlan, startSplit, type PlanDecision, type PlanEdge, type PlanItem } from "@/plan";
 import { cancelIssue, completeIssue, retryIssue, startIssues } from "@/issues";
 import type { DiscoverRequest, DiscoverResponse, LookupResponse, ProviderDelete, ProviderKind, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
@@ -21,7 +21,7 @@ import { abort, steer } from "@/steps";
 import { saveChange, type ChangeFile } from "@/workflows";
 import { keys } from "./queries";
 
-export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "project-repositories" | "project-admin" | "start-plan" | "edit-plan" | "decide-plan" | "plan-idea";
+export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "project-repositories" | "project-admin" | "start-plan" | "start-split" | "edit-plan" | "decide-plan" | "plan-idea";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -34,6 +34,7 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
     case "cancel":
       return [["issues"], ["issue"], keys.runs, keys.specs];
     case "start-plan":
+    case "start-split":
     case "plan-idea":
       return [["issues"], ["issue"], keys.runs, keys.plans];
     case "edit-plan":
@@ -270,6 +271,16 @@ export function useStartPlan() {
   });
 }
 
+// useStartSplit asks the planner to split a story into one sub-issue per
+// repository (D198); the split then waits in the approvals inbox.
+export function useStartSplit() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => startSplit(apiFetch, key),
+    onSuccess: () => refresh(qc, staleAfter("start-split"), true),
+  });
+}
+
 // usePlanIdea writes a rough idea as an epic to the git host and plans it (D178).
 export function usePlanIdea(prefix: string) {
   const qc = useQueryClient();
@@ -283,7 +294,7 @@ export function usePlanIdea(prefix: string) {
 export function useEditPlan() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { key: string; items: PlanItem[] }) => editPlan(apiFetch, v.key, v.items),
+    mutationFn: (v: { key: string; items: PlanItem[]; edges?: PlanEdge[] }) => editPlan(apiFetch, v.key, v.items, v.edges),
     onSuccess: (_, v) => refresh(qc, staleAfter("edit-plan", v.key)),
   });
 }

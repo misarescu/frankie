@@ -293,30 +293,39 @@ func TestRecordPlanHistories(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	// The planner returns a breakdown, which waits for a decision.
-	const file = "plan_proposal_recorded.json"
-	if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != file {
-		t.Skip("not selected")
+	// The planner returns a breakdown of an epic, or the split of a story
+	// across repositories (D198), which waits for a decision.
+	split := testInput
+	split.SplitRepos = []string{"misarescu/Goodreads-Clone", "misarescu/GoodreadsCloneMobile"}
+	for _, rec := range []struct {
+		file  string
+		input activities.IssueRunInput
+	}{{"plan_proposal_recorded.json", testInput}, {"plan_split_recorded.json", split}} {
+		t.Run(rec.file, func(t *testing.T) {
+			if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != rec.file {
+				t.Skip("not selected")
+			}
+			queue := fmt.Sprintf("record-plan-%d", time.Now().UnixNano())
+			w := worker.New(c, queue, worker.Options{})
+			w.RegisterWorkflow(Plan)
+			w.RegisterActivity(&stubActivities{opened: make(chan string, 1)})
+			if err := w.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer w.Stop()
+			run, err := c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{ID: "plan-gc-1-" + queue, TaskQueue: queue},
+				Plan, PlanInput{Issue: rec.input, Snapshot: planSnapshot(t)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out PlanResult
+			if err := run.Get(t.Context(), &out); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("result: %+v", out)
+			writeHistory(t, c, run, rec.file)
+		})
 	}
-	queue := fmt.Sprintf("record-plan-%d", time.Now().UnixNano())
-	w := worker.New(c, queue, worker.Options{})
-	w.RegisterWorkflow(Plan)
-	w.RegisterActivity(&stubActivities{opened: make(chan string, 1)})
-	if err := w.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer w.Stop()
-	run, err := c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{ID: "plan-gc-1-" + queue, TaskQueue: queue},
-		Plan, PlanInput{Issue: testInput, Snapshot: planSnapshot(t)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out PlanResult
-	if err := run.Get(t.Context(), &out); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("result: %+v", out)
-	writeHistory(t, c, run, file)
 }
 
 // TestRecordRefineHistories records Refine (D66), like TestRecordInterpretHistories:

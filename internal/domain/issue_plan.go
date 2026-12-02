@@ -31,6 +31,11 @@ type PlanItem struct {
 	// issue as a `Flag: <key>` line; empty when the project has no flags, and
 	// for a bug.
 	Flag string `json:"flag,omitempty"`
+	// Repository and Contract are the parts of a split sub-issue (D189, D198):
+	// the project's repository its change is made in, and the contract between
+	// its part and the other parts. A breakdown's items have neither.
+	Repository string `json:"repository,omitempty"`
+	Contract   string `json:"contract,omitempty"`
 }
 
 // IssueBreakdown is what the planner role returns: the `issue-breakdown`
@@ -39,6 +44,8 @@ type IssueBreakdown struct {
 	// Summary tells the approver how the planner read the epic and what it assumed.
 	Summary string     `json:"summary,omitempty"`
 	Items   []PlanItem `json:"items"`
+	// Edges order the sub-issues of a split (D198); a breakdown has none.
+	Edges []PlanEdge `json:"edges,omitempty"`
 }
 
 // PlanState is where a plan proposal is in its life on the epic it plans.
@@ -64,9 +71,14 @@ type PlanWritten struct {
 // it waits for a person (D178): editable in the inbox, written to the git host
 // on approval, or sent back with feedback.
 type PlanProposal struct {
+	// Kind is what the proposal is of: a breakdown of an epic when empty, or the
+	// split of a story across repositories (D198).
+	Kind    PlanKind   `json:"kind,omitempty"`
 	State   PlanState  `json:"state"`
 	Summary string     `json:"summary,omitempty"`
 	Items   []PlanItem `json:"items"`
+	// Edges are the split's dependencies, each with its mode (D198).
+	Edges []PlanEdge `json:"edges,omitempty"`
 	// RunID is the planning run, for its transcript.
 	RunID string `json:"run_id,omitempty"`
 	// EditedBy is who changed the proposal in the page before deciding on it;
@@ -110,6 +122,9 @@ func ParseIssueBreakdown(raw []byte) (IssueBreakdown, error) {
 	}
 	if dec.More() {
 		return IssueBreakdown{}, errors.New("issue breakdown: trailing data after the JSON object")
+	}
+	if len(b.Edges) > 0 || slices.ContainsFunc(b.Items, func(it PlanItem) bool { return it.Repository != "" || it.Contract != "" }) {
+		return IssueBreakdown{}, errors.New("issue breakdown: repositories, contracts and edges belong to the split of a story, not to a breakdown")
 	}
 	if err := ValidatePlanItems(b.Items); err != nil {
 		return IssueBreakdown{}, err

@@ -13,18 +13,19 @@ import (
 )
 
 const addIssueDependency = `-- name: AddIssueDependency :exec
-INSERT INTO issue_dependencies (issue_id, depends_on_id)
-VALUES ($1, $2)
+INSERT INTO issue_dependencies (issue_id, depends_on_id, mode)
+VALUES ($1, $2, $3)
 ON CONFLICT DO NOTHING
 `
 
 type AddIssueDependencyParams struct {
 	IssueID     uuid.UUID
 	DependsOnID uuid.UUID
+	Mode        string
 }
 
 func (q *Queries) AddIssueDependency(ctx context.Context, arg AddIssueDependencyParams) error {
-	_, err := q.db.Exec(ctx, addIssueDependency, arg.IssueID, arg.DependsOnID)
+	_, err := q.db.Exec(ctx, addIssueDependency, arg.IssueID, arg.DependsOnID, arg.Mode)
 	return err
 }
 
@@ -759,6 +760,36 @@ func (q *Queries) ListIssueDependencies(ctx context.Context, issueID uuid.UUID) 
 			&i.PlanProposal,
 			&i.RepositoryID,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIssueDependencyModes = `-- name: ListIssueDependencyModes :many
+SELECT depends_on_id, mode FROM issue_dependencies WHERE issue_id = $1
+`
+
+type ListIssueDependencyModesRow struct {
+	DependsOnID uuid.UUID
+	Mode        string
+}
+
+// How each issue this one waits for is waited for (D198).
+func (q *Queries) ListIssueDependencyModes(ctx context.Context, issueID uuid.UUID) ([]ListIssueDependencyModesRow, error) {
+	rows, err := q.db.Query(ctx, listIssueDependencyModes, issueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListIssueDependencyModesRow
+	for rows.Next() {
+		var i ListIssueDependencyModesRow
+		if err := rows.Scan(&i.DependsOnID, &i.Mode); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

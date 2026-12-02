@@ -41,9 +41,12 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
   const questions = (questionsRead.data ?? []).filter((q) => q.issue_key === issue.key);
   const proposal = issue.status === "refining" ? issue.spec_proposal : undefined;
   const alert = <InboxAlert reads={[approvalsRead, questionsRead]} />;
-  // The planner's breakdown of an epic (D178): while it runs, while it waits
-  // in the inbox, and after it was sent back.
+  // The planner's breakdown of an epic (D178), or its split of a story across
+  // repositories (D198): while it runs, while it waits in the inbox, and after
+  // it was sent back.
   const plan = issue.plan;
+  const split = issue.type === "story";
+  const noun = split ? "split" : "plan";
   const planning = issue.planning === true;
   const planRun = issue.runs.find((r) => r.workflow.startsWith("plan@"));
   const planBanner = planning || planWaits(plan) || plan?.state === "rejected";
@@ -76,7 +79,7 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
         </Banner>
       ))}
       {planning && (
-        <Banner icon={<ListTreeIcon className="size-4" />} title="The planner is breaking this epic down">
+        <Banner icon={<ListTreeIcon className="size-4" />} title={split ? "The planner is splitting this story across repositories" : "The planner is breaking this epic down"}>
           <p className="text-[13px] text-muted-fg">
             Its proposal waits in Approvals for you to edit and approve. Nothing is written until you do.
             {planRun && <> <AppLink href={paths.run(planRun.id)} className="text-primary hover:underline">Watch the run</AppLink>.</>}
@@ -84,9 +87,9 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
         </Banner>
       )}
       {!planning && plan && planWaits(plan) && (
-        <Banner icon={<ListTreeIcon className="size-4" />} title={plan.state === "approving" ? "A plan is being written" : "A plan waits for approval"}>
+        <Banner icon={<ListTreeIcon className="size-4" />} title={plan.state === "approving" ? `A ${noun} is being written` : `A ${noun} waits for approval`}>
           <p className="text-[13px] text-muted-fg [overflow-wrap:anywhere]">
-            {planCounts(plan.items)}.{plan.summary && <> {plan.summary}</>}
+            {planCounts(plan.items, plan.edges, plan.kind)}.{plan.summary && <> {plan.summary}</>}
             {plan.edited_by && <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-xs text-fg">edited by {plan.edited_by}</span>}
           </p>
           {plan.write_error && <p className="text-xs text-bad [overflow-wrap:anywhere]">The last approval stopped: {plan.write_error}</p>}
@@ -94,9 +97,9 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
         </Banner>
       )}
       {!planning && plan?.state === "rejected" && (
-        <Banner icon={<ListTreeIcon className="size-4" />} title="The plan was sent back">
+        <Banner icon={<ListTreeIcon className="size-4" />} title={`The ${noun} was sent back`}>
           <p className="text-[13px] text-muted-fg [overflow-wrap:anywhere]">{plan.feedback}</p>
-          <p className="text-xs text-muted-fg">The planner did not start again; press Plan again to run it with this feedback.</p>
+          <p className="text-xs text-muted-fg">The planner did not start again; press {split ? "Split across repositories" : "Plan again"} to run it with this feedback.</p>
         </Banner>
       )}
       {proposal && (

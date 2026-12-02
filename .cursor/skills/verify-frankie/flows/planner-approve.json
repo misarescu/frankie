@@ -28,7 +28,7 @@
     {"goto": "/issues/vfy-27?tab=issues"},
     {"expectPresent": {"role": "row"}, "hasText": "Invite a teammate to a todo list"},
     {"expectPresent": {"role": "row"}, "hasText": "Invite dialog on the list page, with errors"},
-    {"expectPresent": {"role": "row"}, "hasText": "vfy-31, vfy-32", "note": "the last task waits for the other two, as the person set it"},
+    {"expectPresent": {"role": "row"}, "hasText": "vfy-33, vfy-34", "note": "the last task waits for the other two, as the person set it"},
     {"expectAbsent": {"text": "Document sharing in the README"}},
     {"expectAbsent": {"role": "region", "name": "A plan waits for approval"}},
     {"screenshot": "epic-children", "full": true}

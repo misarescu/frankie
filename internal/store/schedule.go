@@ -81,6 +81,9 @@ func (s *Store) RequestIssueStart(ctx context.Context, ids []uuid.UUID, by strin
 			if err := checkReposForStart(ctx, q, is); err != nil {
 				return err
 			}
+			if err := checkSplitForStart(ctx, q, is); err != nil {
+				return err
+			}
 			row, err := q.RequestIssueStart(ctx, db.RequestIssueStartParams{ID: id, RequestedBy: by})
 			if err != nil {
 				return mapErr("request issue start", err)

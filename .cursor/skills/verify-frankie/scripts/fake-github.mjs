@@ -64,6 +64,12 @@ for (const [number, title, body] of [
   [151, "Todo reminders by email", "Send a reminder email the morning a todo is due."],
   [152, "Offline mode for the todo app", "The app keeps working without a network and syncs when it is back."],
 ]) issues.set(number, { number, title, body, state: "open", updated_at: t0, comments: [], labels: ["factory", "epic"] });
+// The stories of scripts/seed-split.sql (vfy-30, vfy-31), which a split's
+// sub-issues are written under (M15.1, D198).
+for (const [number, title, body] of [
+  [153, "Show a todo's share link in the mobile app", "A person who shares a todo can copy its link from the mobile app.\n\nThe link comes from `verify/demo` (the todo endpoint returns it) and is shown in `verify/mobile` (the todo screen)."],
+  [154, "Mark a todo done from the mobile app", "Marking a todo done in the mobile app updates it everywhere.\n\nChanges `verify/demo` (a `PATCH /todos/{id}` that takes `done`) and `verify/mobile` (the checkbox that calls it)."],
+]) issues.set(number, { number, title, body, state: "open", updated_at: t0, comments: [], labels: ["factory", "story"] });
 const SEEDED = new Set(issues.keys());
 let nextIssue = 104;
 // GitHub's numeric id of an issue, which the sub-issue and dependency calls name.

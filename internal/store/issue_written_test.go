@@ -57,6 +57,41 @@ func TestRecordWrittenIssueThenSyncIsNoop(t *testing.T) {
 	}
 }
 
+// D198: a written issue keeps how it waits for each blocker, and a sync that
+// reports the same dependency leaves the mode as it was.
+func TestRecordWrittenIssueKeepsTheDependencyMode(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	res := mustSync(t, s, p, src("1", domain.IssueStory, ""), src("2", domain.IssueTask, "1"), src("3", domain.IssueTask, "1"))
+	story, a, b := res.Issues[ghIssues+"1"], res.Issues[ghIssues+"2"], res.Issues[ghIssues+"3"]
+
+	got, _, err := s.RecordWrittenIssue(t.Context(), WrittenIssue{
+		NewIssue:   NewIssue{ProjectID: p.ID, ParentID: &story.ID, Type: domain.IssueTask, Title: "issue 4", SourceRef: ghIssues + "4", CreatedBy: "Mihai"},
+		BlockedBy:  []uuid.UUID{a.ID, b.ID},
+		BlockModes: map[uuid.UUID]domain.DependencyMode{a.ID: domain.DependencyTogether},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	modes, err := s.ListIssueDependencyModes(t.Context(), got.ID)
+	if err != nil || len(modes) != 2 || modes[a.ID] != domain.DependencyTogether || modes[b.ID] != domain.DependencyBlocks {
+		t.Fatalf("modes = %v, %v; want together for the first and blocks for the second", modes, err)
+	}
+
+	// The host reports both as blockers; the sync keeps both edges and their modes.
+	mustSync(t, s, p, src("1", domain.IssueStory, ""), src("2", domain.IssueTask, "1"), src("3", domain.IssueTask, "1"), src("4", domain.IssueTask, "1", "2", "3"))
+	if modes, _ = s.ListIssueDependencyModes(t.Context(), got.ID); len(modes) != 2 || modes[a.ID] != domain.DependencyTogether || modes[b.ID] != domain.DependencyBlocks {
+		t.Errorf("modes after a sync = %v", modes)
+	}
+	// An edge added the plain way says blocks.
+	if err := s.AddIssueDependency(t.Context(), b.ID, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if modes, _ = s.ListIssueDependencyModes(t.Context(), b.ID); modes[a.ID] != domain.DependencyBlocks {
+		t.Errorf("AddIssueDependency mode = %v, want blocks", modes[a.ID])
+	}
+}
+
 func projectIssueCount(t *testing.T, s *Store, p domain.Project) int {
 	t.Helper()
 	issues, err := s.ListProjectIssues(t.Context(), p.ID)

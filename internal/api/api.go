@@ -234,6 +234,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/issues/{key}/spec", s.requireProject(domain.RoleMember, locateByIssueKey, s.decideSpec))
 	mux.HandleFunc("PUT /api/issues/{key}/spec", s.requireProject(domain.RoleMember, locateByIssueKey, s.editSpec))
 	mux.HandleFunc("POST /api/issues/{key}/plan", s.requireProject(domain.RoleMember, locateByIssueKey, s.startPlan))
+	mux.HandleFunc("POST /api/issues/{key}/split", s.requireProject(domain.RoleMember, locateByIssueKey, s.startSplit))
 	mux.HandleFunc("PUT /api/issues/{key}/plan", s.requireProject(domain.RoleMember, locateByIssueKey, s.editPlan))
 	mux.HandleFunc("POST /api/issues/{key}/plan/decision", s.requireProject(domain.RoleMember, locateByIssueKey, s.decidePlan))
 	mux.HandleFunc("POST /api/projects/{project}/ideas", s.requireProject(domain.RoleMember, locateByPrefix, s.planIdea))

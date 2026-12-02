@@ -75,7 +75,7 @@ func (s *Store) AddIssueDependency(ctx context.Context, issueID, dependsOnID uui
 		if err := domain.CheckIssueGraph(nodes, deps); err != nil {
 			return fmt.Errorf("store: add dependency %s -> %s: %w", is.Key, dep.Key, err)
 		}
-		return mapErr("add dependency", q.AddIssueDependency(ctx, db.AddIssueDependencyParams{IssueID: issueID, DependsOnID: dependsOnID}))
+		return mapErr("add dependency", q.AddIssueDependency(ctx, db.AddIssueDependencyParams{IssueID: issueID, DependsOnID: dependsOnID, Mode: string(domain.DependencyBlocks)}))
 	})
 }
 
@@ -95,6 +95,20 @@ func (s *Store) ListIssueDependencies(ctx context.Context, id uuid.UUID) ([]doma
 func (s *Store) ListIssueDependents(ctx context.Context, id uuid.UUID) ([]domain.Issue, error) {
 	rows, err := s.q.ListIssueDependents(ctx, id)
 	return issuesFromRows("list dependents", rows, err)
+}
+
+// ListIssueDependencyModes says how id waits for each issue it depends on
+// (D198); an issue it does not depend on is absent.
+func (s *Store) ListIssueDependencyModes(ctx context.Context, id uuid.UUID) (map[uuid.UUID]domain.DependencyMode, error) {
+	rows, err := s.q.ListIssueDependencyModes(ctx, id)
+	if err != nil {
+		return nil, mapErr("list dependency modes", err)
+	}
+	out := make(map[uuid.UUID]domain.DependencyMode, len(rows))
+	for _, r := range rows {
+		out[r.DependsOnID] = domain.DependencyMode(r.Mode)
+	}
+	return out, nil
 }
 
 // ListIssueChildren returns the issues directly under id, highest priority first.

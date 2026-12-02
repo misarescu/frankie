@@ -342,7 +342,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	log.Info("temporal worker started", "address", cfg.TemporalAddress, "taskQueue", workflow.TaskQueue)
 
 	mw := &mergequeue.Watcher{Store: st, Source: prov, Interval: max(cfg.PollInterval, 10*time.Second), Hints: hintBus,
-		Log: log.With("component", "mergequeue")}
+		OnMerged: acts.RequestReleaseAfterHandMerge, Log: log.With("component", "mergequeue")}
 	go mw.Run(ctx)
 	// Open change requests no run opened are checked in a preview (D151, D158).
 	pc := &previewcheck.Poller{Store: st, Source: prov, Files: prov, Drivers: acts.Drivers, Starter: previewCheckStarter{c: c}, Statuses: prov,

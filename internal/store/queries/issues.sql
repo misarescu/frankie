@@ -154,14 +154,23 @@ FROM issues i JOIN projects p ON p.id = i.project_id;
 -- name: ListAllDependencies :many
 SELECT issue_id, depends_on_id, mode FROM issue_dependencies;
 
--- The `together` dependencies between the sub-issues of one story (D199): the
--- members of a change set across issues are joined by them, transitively.
--- name: ListTogetherDependenciesUnder :many
+-- The dependencies between the sub-issues of one story, in every mode (D199):
+-- the members of a change set across issues are joined by the `together` ones,
+-- transitively, and the others must not make the change sets wait in a cycle.
+-- name: ListDependenciesUnder :many
 SELECT d.issue_id, d.depends_on_id, d.mode
 FROM issue_dependencies d
 JOIN issues a ON a.id = d.issue_id
 JOIN issues b ON b.id = d.depends_on_id
-WHERE a.parent_id = @story_id AND b.parent_id = @story_id AND d.mode = 'together';
+WHERE a.parent_id = @story_id AND b.parent_id = @story_id;
+
+-- Whether an issue that has not merged yet waits for this one's release (D191,
+-- D199): a merge made by hand then asks for the release the dependent waits for.
+-- name: HasReleasedDependentsWaiting :one
+SELECT EXISTS (
+  SELECT 1 FROM issue_dependencies d JOIN issues i ON i.id = d.issue_id
+  WHERE d.depends_on_id = @issue_id AND d.mode = 'released' AND i.status NOT IN ('merged', 'released', 'canceled')
+)::boolean AS waiting;
 
 -- Marks the project's merged issues whose merged change requests all are in the
 -- given repositories as needing no release (D199): those repositories declare

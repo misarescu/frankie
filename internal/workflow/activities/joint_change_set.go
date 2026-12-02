@@ -55,7 +55,8 @@ type JointPartRequest struct {
 // issue's part of its change set (signal-with-start). Nothing enters a merge
 // queue yet: the coordinator forms the set when the last part is in. A group
 // with a canceled member can never complete, so the run fails now instead of
-// waiting for it. Idempotent: the coordinator keeps one part per issue.
+// waiting for it. A change request a person already merged by hand is handed
+// over all the same (D199). Idempotent: the coordinator keeps one part per issue.
 func (a *Activities) SubmitJointPart(ctx context.Context, req JointPartRequest) error {
 	issueID, err1 := uuid.Parse(req.Issue.IssueID)
 	stepID, err2 := uuid.Parse(req.StepRunID)
@@ -95,8 +96,21 @@ func (a *Activities) SubmitJointPart(ctx context.Context, req JointPartRequest) 
 	}
 	var cr *domain.ChangeRequest
 	for i := range crs {
-		if crs[i].Repo == req.Issue.Repo && crs[i].Branch == req.Branch && crs[i].Status == string(domain.ChangeRequestOpen) {
+		if crs[i].Repo != req.Issue.Repo || crs[i].Branch != req.Branch {
+			continue
+		}
+		switch crs[i].Status {
+		case string(domain.ChangeRequestOpen):
 			cr = &crs[i]
+		case string(domain.ChangeRequestMerged):
+			// A person merged it by hand before the set was formed: the part is still
+			// handed over, so that the others do not wait for it for ever, and the
+			// coordinator takes it as merged (AdmitChangeSet, D199).
+			if cr == nil && crs[i].RevertOf == nil {
+				cr = &crs[i]
+			}
+		}
+		if cr != nil && cr.Status == string(domain.ChangeRequestOpen) {
 			break
 		}
 	}

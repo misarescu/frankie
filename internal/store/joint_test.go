@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -100,6 +101,62 @@ func TestJointGroupForRefusesTwoMembersInOneRepository(t *testing.T) {
 	f.edge(t, s, second, f.gateway, domain.DependencyTogether)
 	if _, err := s.JointGroupFor(t.Context(), f.api); !errors.Is(err, ErrInvalidJointGroup) {
 		t.Fatalf("JointGroupFor = %v, want ErrInvalidJointGroup", err)
+	}
+}
+
+// D199: a together-group merges as one, so a release edge from one member to a
+// blocker that waits for another member is a deadlock the issue graph does not
+// show (A with B, A -> C released, C -> B released). Each member fails at its
+// start with the reason.
+func TestJointGroupForRefusesADeadlockThroughTheGroup(t *testing.T) {
+	s := newTestStore(t)
+	f := newSplitStory(t, s)
+	f.edge(t, s, f.gateway, f.api, domain.DependencyTogether)
+	f.edge(t, s, f.proto, f.api, domain.DependencyReleased)
+	f.edge(t, s, f.gateway, f.proto, domain.DependencyReleased)
+	for _, is := range []domain.Issue{f.api, f.gateway} {
+		g, err := s.JointGroupFor(t.Context(), is)
+		if !errors.Is(err, ErrInvalidJointGroup) || !strings.Contains(err.Error(), "deadlock") {
+			t.Errorf("JointGroupFor(%s) = %+v, %v, want ErrInvalidJointGroup naming the deadlock", is.Key, g, err)
+		}
+	}
+}
+
+// D199: a partner that was canceled can never merge, so its group fails at
+// start rather than after a full run.
+func TestJointGroupForRefusesACanceledPartner(t *testing.T) {
+	s := newTestStore(t)
+	f := newSplitStory(t, s)
+	f.edge(t, s, f.gateway, f.api, domain.DependencyTogether)
+	if _, err := s.pool.Exec(t.Context(), `UPDATE issues SET status = 'canceled' WHERE id = $1`, f.gateway.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.JointGroupFor(t.Context(), f.api)
+	if !errors.Is(err, ErrInvalidJointGroup) || !strings.Contains(err.Error(), f.gateway.Key) || !strings.Contains(err.Error(), "canceled") {
+		t.Fatalf("JointGroupFor = %v, want ErrInvalidJointGroup naming the canceled partner", err)
+	}
+}
+
+// D199: an issue is waited on for its release only by an issue that has not
+// merged and says `released`; a `together` or plain blocker is not.
+func TestHasReleasedDependentsWaiting(t *testing.T) {
+	s := newTestStore(t)
+	f := newSplitStory(t, s)
+	f.edge(t, s, f.api, f.proto, domain.DependencyReleased)
+	f.edge(t, s, f.gateway, f.api, domain.DependencyTogether)
+	for _, c := range []struct {
+		is   domain.Issue
+		want bool
+	}{{f.proto, true}, {f.api, false}, {f.gateway, false}} {
+		if got, err := s.HasReleasedDependentsWaiting(t.Context(), c.is.ID); err != nil || got != c.want {
+			t.Errorf("%s = %v, %v; want %v", c.is.Key, got, err, c.want)
+		}
+	}
+	if _, err := s.pool.Exec(t.Context(), `UPDATE issues SET status = 'merged' WHERE id = $1`, f.api.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.HasReleasedDependentsWaiting(t.Context(), f.proto.ID); err != nil || got {
+		t.Errorf("proto after its dependent merged = %v, %v; want false", got, err)
 	}
 }
 

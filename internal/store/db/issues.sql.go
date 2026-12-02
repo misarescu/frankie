@@ -516,6 +516,22 @@ func (q *Queries) GetIssueBySourceRef(ctx context.Context, arg GetIssueBySourceR
 	return i, err
 }
 
+const hasReleasedDependentsWaiting = `-- name: HasReleasedDependentsWaiting :one
+SELECT EXISTS (
+  SELECT 1 FROM issue_dependencies d JOIN issues i ON i.id = d.issue_id
+  WHERE d.depends_on_id = $1 AND d.mode = 'released' AND i.status NOT IN ('merged', 'released', 'canceled')
+)::boolean AS waiting
+`
+
+// Whether an issue that has not merged yet waits for this one's release (D191,
+// D199): a merge made by hand then asks for the release the dependent waits for.
+func (q *Queries) HasReleasedDependentsWaiting(ctx context.Context, issueID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasReleasedDependentsWaiting, issueID)
+	var waiting bool
+	err := row.Scan(&waiting)
+	return waiting, err
+}
+
 const issueTotalCost = `-- name: IssueTotalCost :one
 WITH RECURSIVE sub (sub_id, depth) AS (
   SELECT $1::uuid, 0
@@ -575,6 +591,43 @@ func (q *Queries) ListAllDependencies(ctx context.Context) ([]ListAllDependencie
 	var items []ListAllDependenciesRow
 	for rows.Next() {
 		var i ListAllDependenciesRow
+		if err := rows.Scan(&i.IssueID, &i.DependsOnID, &i.Mode); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDependenciesUnder = `-- name: ListDependenciesUnder :many
+SELECT d.issue_id, d.depends_on_id, d.mode
+FROM issue_dependencies d
+JOIN issues a ON a.id = d.issue_id
+JOIN issues b ON b.id = d.depends_on_id
+WHERE a.parent_id = $1 AND b.parent_id = $1
+`
+
+type ListDependenciesUnderRow struct {
+	IssueID     uuid.UUID
+	DependsOnID uuid.UUID
+	Mode        string
+}
+
+// The dependencies between the sub-issues of one story, in every mode (D199):
+// the members of a change set across issues are joined by the `together` ones,
+// transitively, and the others must not make the change sets wait in a cycle.
+func (q *Queries) ListDependenciesUnder(ctx context.Context, storyID *uuid.UUID) ([]ListDependenciesUnderRow, error) {
+	rows, err := q.db.Query(ctx, listDependenciesUnder, storyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDependenciesUnderRow
+	for rows.Next() {
+		var i ListDependenciesUnderRow
 		if err := rows.Scan(&i.IssueID, &i.DependsOnID, &i.Mode); err != nil {
 			return nil, err
 		}
@@ -1437,42 +1490,6 @@ func (q *Queries) ListSchedIssues(ctx context.Context) ([]ListSchedIssuesRow, er
 			&i.HasProposal,
 			&i.ReleaseNotNeeded,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTogetherDependenciesUnder = `-- name: ListTogetherDependenciesUnder :many
-SELECT d.issue_id, d.depends_on_id, d.mode
-FROM issue_dependencies d
-JOIN issues a ON a.id = d.issue_id
-JOIN issues b ON b.id = d.depends_on_id
-WHERE a.parent_id = $1 AND b.parent_id = $1 AND d.mode = 'together'
-`
-
-type ListTogetherDependenciesUnderRow struct {
-	IssueID     uuid.UUID
-	DependsOnID uuid.UUID
-	Mode        string
-}
-
-// The `together` dependencies between the sub-issues of one story (D199): the
-// members of a change set across issues are joined by them, transitively.
-func (q *Queries) ListTogetherDependenciesUnder(ctx context.Context, storyID *uuid.UUID) ([]ListTogetherDependenciesUnderRow, error) {
-	rows, err := q.db.Query(ctx, listTogetherDependenciesUnder, storyID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTogetherDependenciesUnderRow
-	for rows.Next() {
-		var i ListTogetherDependenciesUnderRow
-		if err := rows.Scan(&i.IssueID, &i.DependsOnID, &i.Mode); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

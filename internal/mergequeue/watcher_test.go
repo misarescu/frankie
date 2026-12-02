@@ -104,6 +104,31 @@ func TestWatcherPoll(t *testing.T) {
 	}
 }
 
+// D199: a change request a person merged is reported once it is recorded, so
+// the control plane can ask for the release a dependent waits for; the hook's
+// failure is not the poll's.
+func TestWatcherPollTellsOfAHandMerge(t *testing.T) {
+	s := storetest.New(t)
+	p, _ := s.CreateProject(t.Context(), "o/r", "or")
+	merged, cr := openCR(t, s, p, domain.IssueAwaitingHuman, 1)
+	openCR(t, s, p, domain.IssueAwaitingHuman, 2)
+	var told []string
+	w := &Watcher{Store: s, Source: &fakeSource{status: map[int]domain.ChangeRequestStatus{1: domain.ChangeRequestMerged, 2: domain.ChangeRequestOpen}},
+		OnMerged: func(_ context.Context, got domain.ChangeRequest, is domain.Issue) error {
+			told = append(told, fmt.Sprintf("%s %d %s", is.Key, got.Number, is.Status))
+			return errors.New("the provider is down")
+		},
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	for range 2 {
+		if err := w.Poll(t.Context()); err != nil {
+			t.Fatalf("Poll = %v, want the hook's failure only logged", err)
+		}
+	}
+	if want := fmt.Sprintf("%s 1 merged", merged.Key); len(told) != 1 || told[0] != want || cr.Number != 1 {
+		t.Fatalf("told = %v, want once: %q", told, want)
+	}
+}
+
 // A provider error for one change request does not stop the others.
 func TestWatcherPollReportsErrors(t *testing.T) {
 	s := storetest.New(t)

@@ -125,6 +125,13 @@ func ValidateSplit(items []PlanItem, edges []PlanEdge, linked []string) error {
 	if _, err := OrderSplit(items, edges); err != nil {
 		return fmt.Errorf("issue split: %w", err)
 	}
+	wait := make([]WaitEdge, len(edges))
+	for i, e := range edges {
+		wait[i] = WaitEdge{Waiter: e.To, Blocker: e.From, Mode: e.Mode}
+	}
+	if cycle := JointDeadlock(wait, ""); cycle != nil {
+		return fmt.Errorf("issue split: %w", DeadlockError(cycle))
+	}
 	return nil
 }
 

@@ -328,6 +328,62 @@ func TestFinishJointChangeSetMergesTheIssuesAndAsksForTheRelease(t *testing.T) {
 	}
 }
 
+// D199: a person merged one member's change request by hand before the group
+// formed. Its part is handed over all the same, the set is admitted with the
+// merged member left out of its queue, and the coordinator is told it is merged,
+// so the other member does not wait for a set that can never form.
+func TestJointChangeSetAdoptsAMemberMergedBeforeItsPartWasHandedOver(t *testing.T) {
+	f := newJointFixture(t)
+	if _, err := f.a.Store.RecordChangeRequestMerged(t.Context(), f.mobCR.ID, "by-hand"); err != nil {
+		t.Fatal(err)
+	}
+	sub := f.formed(t) // the mobile client's part is submitted although its change request is merged
+	v, err := activityEnv(f.a).ExecuteActivity(f.a.AdmitChangeSet, sub)
+	if err != nil {
+		t.Fatalf("AdmitChangeSet: %v", err)
+	}
+	var out AdmitResult
+	_ = v.Get(&out)
+	want := []HandMerged{{IssueID: f.mobile.IssueID, MergeSHA: "by-hand"}}
+	if !out.Admitted || !slices.Equal(out.Merged, want) {
+		t.Fatalf("admit = %+v, want admitted with %+v merged", out, want)
+	}
+	if len(f.q.calls) != 1 || f.q.calls[0].id != "merge-queue/"+f.in.Repo {
+		t.Fatalf("calls = %+v, want only the API on its queue", f.q.calls)
+	}
+}
+
+// The same when the change request was merged after the part was handed over,
+// which left its issue merged, not queued: the set is not stale for it.
+func TestJointChangeSetAdoptsAMemberMergedAfterItsPartWasHandedOver(t *testing.T) {
+	f := newJointFixture(t)
+	sub := f.formed(t)
+	if _, err := f.a.Store.RecordChangeRequestMerged(t.Context(), f.mobCR.ID, "by-hand"); err != nil {
+		t.Fatal(err)
+	}
+	if is, _ := f.a.Store.GetIssue(t.Context(), uuid.MustParse(f.mobile.IssueID)); is.Status != domain.IssueMerged {
+		t.Fatalf("issue %s, want merged by the hand merge", is.Status)
+	}
+	v, err := activityEnv(f.a).ExecuteActivity(f.a.AdmitChangeSet, sub)
+	if err != nil {
+		t.Fatalf("AdmitChangeSet: %v", err)
+	}
+	var out AdmitResult
+	_ = v.Get(&out)
+	if !out.Admitted || len(out.Merged) != 1 || out.Merged[0].IssueID != f.mobile.IssueID {
+		t.Fatalf("admit = %+v, want admitted with the mobile client merged", out)
+	}
+	state, err := activityEnv(f.a).ExecuteActivity(f.a.RecordChangeSet, ChangeSetUpdate{SetID: sub.SetID, IssueID: sub.IssueID, Status: domain.ChangeSetMerging})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st ChangeSetState
+	_ = state.Get(&st)
+	if !st.IssueQueued {
+		t.Errorf("state = %+v, want the set waited for: the merged member is not a reason to stop", st)
+	}
+}
+
 // The ID of a set across issues is derived from its parts, so a retry makes the
 // same set and a later round, whose members enqueue again, makes another.
 func TestJointSetID(t *testing.T) {

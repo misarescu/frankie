@@ -329,6 +329,10 @@ func (a *Activities) SubmitChangeSet(ctx context.Context, req SubmitSetRequest) 
 // AdmitResult is whether the coordinator may go on with a set.
 type AdmitResult struct {
 	Admitted bool
+	// Merged are the members of a set across issues whose change request was
+	// merged, by hand, before the set was formed (D199): they take no queue,
+	// and the coordinator takes them as merged.
+	Merged []HandMerged `json:",omitempty"`
 	// Reason is why not: the run no longer waits for its set.
 	Reason string `json:",omitempty"`
 }
@@ -355,10 +359,22 @@ func (a *Activities) AdmitChangeSet(ctx context.Context, sub ChangeSetSubmission
 		}
 	}
 	stale := ""
-	for _, p := range sub.Participants() {
+	var handMerged []HandMerged
+	for i, p := range sub.Participants() {
 		issueID, err := uuid.Parse(p.IssueID)
 		if err != nil {
 			return AdmitResult{}, temporal.NewNonRetryableApplicationError("bad id", "input", err)
+		}
+		if sub.Joint != nil {
+			// A member merged by hand before the set was formed is merged all the
+			// same, as one that is merged while it waits is (D179): the rest of the
+			// set goes on, and a set that fails takes it out again (D199).
+			if cr, ok, err := a.mergedMemberChangeRequest(ctx, sub.Members[i]); err != nil {
+				return AdmitResult{}, err
+			} else if ok {
+				handMerged = append(handMerged, HandMerged{IssueID: p.IssueID, MergeSHA: cr.MergeSHA})
+				continue
+			}
 		}
 		issue, err := a.Store.GetIssue(ctx, issueID)
 		if err != nil {
@@ -388,11 +404,35 @@ func (a *Activities) AdmitChangeSet(ctx context.Context, sub ChangeSetSubmission
 		return AdmitResult{}, err
 	}
 	for _, m := range sub.Members {
+		if slices.ContainsFunc(handMerged, func(h HandMerged) bool { return h.IssueID == m.Entry.Issue.IssueID }) {
+			continue
+		}
 		if err := a.signalQueue(ctx, m.Entry); err != nil {
 			return AdmitResult{}, err
 		}
 	}
-	return AdmitResult{Admitted: true}, nil
+	return AdmitResult{Admitted: true, Merged: handMerged}, nil
+}
+
+// mergedMemberChangeRequest is the member's change request when a person
+// already merged it, not part of an earlier round of the set that was reverted.
+func (a *Activities) mergedMemberChangeRequest(ctx context.Context, m SetMember) (domain.ChangeRequest, bool, error) {
+	id, err := uuid.Parse(m.Entry.ChangeRequestID)
+	if err != nil {
+		return domain.ChangeRequest{}, false, temporal.NewNonRetryableApplicationError("bad change request id", "input", err)
+	}
+	cr, err := a.Store.GetChangeRequest(ctx, id)
+	if err != nil {
+		return domain.ChangeRequest{}, false, err
+	}
+	return cr, cr.Status == string(domain.ChangeRequestMerged), nil
+}
+
+// HandMerged is a member of a set whose change request a person merged before
+// the set was formed.
+type HandMerged struct {
+	IssueID  string
+	MergeSHA string `json:",omitempty"`
 }
 
 // ChangeSetUpdate moves a set to a status.
@@ -424,6 +464,7 @@ func (a *Activities) RecordChangeSet(ctx context.Context, up ChangeSetUpdate) (C
 		return ChangeSetState{}, err
 	}
 	issues := []uuid.UUID{issueID}
+	var handMerged []uuid.UUID
 	if set.StoryID != nil {
 		// Every member's issue must still wait for the set (D199).
 		crs, err := a.Store.ListChangeSetChangeRequests(ctx, setID)
@@ -434,6 +475,9 @@ func (a *Activities) RecordChangeSet(ctx context.Context, up ChangeSetUpdate) (C
 			if !slices.Contains(issues, cr.IssueID) {
 				issues = append(issues, cr.IssueID)
 			}
+			if cr.Status == string(domain.ChangeRequestMerged) {
+				handMerged = append(handMerged, cr.IssueID)
+			}
 		}
 	}
 	for _, id := range issues {
@@ -441,7 +485,8 @@ func (a *Activities) RecordChangeSet(ctx context.Context, up ChangeSetUpdate) (C
 		if err != nil {
 			return ChangeSetState{}, err
 		}
-		if issue.Status != domain.IssueQueued {
+		// A member merged by hand has its issue merged, not queued (D199).
+		if issue.Status != domain.IssueQueued && (issue.Status != domain.IssueMerged || !slices.Contains(handMerged, id)) {
 			return ChangeSetState{Status: set.Status}, nil
 		}
 	}

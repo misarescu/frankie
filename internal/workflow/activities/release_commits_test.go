@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/store/storetest"
@@ -96,6 +98,54 @@ func TestRequestIssueReleaseWithoutAProject(t *testing.T) {
 }
 
 // primaryProject is the project acme/app is the primary of.
+// D199: a change request a person merged by hand asks for the project's release
+// when an issue waits for its release, as a merge from the queue does; with
+// nobody waiting nothing is asked, so hand merges do not deploy on their own.
+func TestRequestReleaseAfterHandMerge(t *testing.T) {
+	a, q := twoRepoProject(t, map[string]string{"acme/app:main": "app-head", "acme/mobile:main": "mobile-head"})
+	project := primaryProject(t, a)
+	mk := func(title string, blockedBy ...domain.Issue) domain.Issue {
+		w := store.WrittenIssue{NewIssue: store.NewIssue{ProjectID: project.ID, Type: domain.IssueTask, Title: title, Status: domain.IssueDraft, CreatedBy: "t", SourceRef: title},
+			BlockModes: map[uuid.UUID]domain.DependencyMode{}}
+		for _, b := range blockedBy {
+			w.BlockedBy = append(w.BlockedBy, b.ID)
+			w.BlockModes[b.ID] = domain.DependencyReleased
+		}
+		is, _, err := a.Store.RecordWrittenIssue(t.Context(), w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is
+	}
+	blocker := mk("proto")
+	cr := domain.ChangeRequest{Repo: "acme/mobile", Number: 3}
+
+	if err := a.RequestReleaseAfterHandMerge(t.Context(), cr, blocker); err != nil || len(q.calls) != 0 {
+		t.Fatalf("with nobody waiting: %v, calls %+v; want none", err, q.calls)
+	}
+	dependent := mk("api", blocker)
+	if err := a.RequestReleaseAfterHandMerge(t.Context(), cr, blocker); err != nil {
+		t.Fatal(err)
+	}
+	want := ReleaseRequest{SHA: "app-head", BaseBranch: "main", ProjectID: project.ID.String(),
+		Commits: []domain.ReleaseCommit{{Repo: "acme/app", SHA: "app-head"}, {Repo: "acme/mobile", SHA: "mobile-head"}}}
+	if len(q.calls) != 1 || !reflect.DeepEqual(q.calls[0].arg, want) {
+		t.Fatalf("calls = %+v, want the project's release %+v", q.calls, want)
+	}
+	// Once the dependent has merged too, nobody waits any more.
+	q.calls = nil
+	for _, to := range []domain.IssueStatus{domain.IssueReady, domain.IssueRunning, domain.IssueQueued, domain.IssueMerged} {
+		from := map[domain.IssueStatus]domain.IssueStatus{domain.IssueReady: domain.IssueDraft, domain.IssueRunning: domain.IssueReady,
+			domain.IssueQueued: domain.IssueRunning, domain.IssueMerged: domain.IssueQueued}[to]
+		if _, err := a.Store.TransitionIssue(t.Context(), dependent.ID, from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.RequestReleaseAfterHandMerge(t.Context(), cr, blocker); err != nil || len(q.calls) != 0 {
+		t.Fatalf("after the dependent merged: %v, calls %+v; want none", err, q.calls)
+	}
+}
+
 func primaryProject(t *testing.T, a *Activities) domain.Project {
 	t.Helper()
 	p, err := a.Store.ProjectForPrimaryRepo(t.Context(), "acme/app")

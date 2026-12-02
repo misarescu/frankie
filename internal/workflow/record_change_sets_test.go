@@ -37,11 +37,14 @@ type setStub struct {
 	// conflictRepo's branch update conflicts; refuseRepo's change request is
 	// refused when the queue merges it.
 	conflictRepo, refuseRepo string
-	merges                   []string // "<repo> <number>" in the order the merges happened
-	admitted                 []string
-	finished                 []activities.ChangeSetFinish
-	reverts                  []activities.RevertRequest
-	restores                 []activities.RestoreRequest
+	// handMerged is the issue whose change request a person merged before the
+	// set was formed (D199): it takes no queue.
+	handMerged string
+	merges     []string // "<repo> <number>" in the order the merges happened
+	admitted   []string
+	finished   []activities.ChangeSetFinish
+	reverts    []activities.RevertRequest
+	restores   []activities.RestoreRequest
 }
 
 func (s *setStub) CheckQueueEntry(context.Context, activities.IssueRunInput, int) (activities.QueueEntryState, error) {
@@ -76,12 +79,17 @@ func (s *setStub) AdmitChangeSet(ctx context.Context, sub ChangeSetSubmission) (
 	s.mu.Lock()
 	s.admitted = append(s.admitted, sub.SetID)
 	s.mu.Unlock()
+	res := activities.AdmitResult{Admitted: true}
 	for _, m := range sub.Members {
+		if m.Entry.Issue.IssueID == s.handMerged {
+			res.Merged = append(res.Merged, activities.HandMerged{IssueID: s.handMerged, MergeSHA: fmt.Sprintf("%040d", 400)})
+			continue
+		}
 		if err := s.queue(ctx, m.Entry); err != nil {
 			return activities.AdmitResult{}, err
 		}
 	}
-	return activities.AdmitResult{Admitted: true}, nil
+	return res, nil
 }
 
 func (s *setStub) RecordChangeSet(_ context.Context, up activities.ChangeSetUpdate) (activities.ChangeSetState, error) {
@@ -281,6 +289,19 @@ func TestRecordChangeSetHistories(t *testing.T) {
 			t.Fatalf("merges = %v, want %v", r.stub.merges, want)
 		}
 		if len(r.stub.finished) != 1 || r.stub.finished[0].Status != domain.ChangeSetMerged || len(r.stub.finished[0].Members) != 2 {
+			t.Fatalf("finished = %+v", r.stub.finished)
+		}
+	})
+
+	t.Run("a set across issues takes a member merged by hand as merged", func(t *testing.T) {
+		r := newSetRig(t, c, "jointhand")
+		r.stub.handMerged = "id-gc-2"
+		run := r.run(r.jointPart("gc-1", r.api, 1), r.jointPart("gc-2", r.web, 2))
+		writeHistory(t, c, run, "change_sets_joint_hand_merged.json")
+		if want := []string{r.api + " 9"}; !slices.Equal(r.stub.merges, want) {
+			t.Fatalf("merges = %v, want only the api's: the web client's was merged by hand", r.stub.merges)
+		}
+		if len(r.stub.finished) != 1 || r.stub.finished[0].Status != domain.ChangeSetMerged || !r.stub.finished[0].Members[1].Merged {
 			t.Fatalf("finished = %+v", r.stub.finished)
 		}
 	})

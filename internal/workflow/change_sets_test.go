@@ -91,9 +91,10 @@ func newSetsFixture(t *testing.T, opts ...func(*setsFixture)) *setsFixture {
 		}, after)
 	}
 	f.env.OnActivity(a.AdmitChangeSet, mock.Anything, mock.Anything).Return(func(_ context.Context, sub ChangeSetSubmission) (activities.AdmitResult, error) {
+		admitted := activities.AdmitResult{Admitted: true}
 		if f.admit != nil {
-			if r := f.admit(sub); !r.Admitted {
-				return r, nil
+			if admitted = f.admit(sub); !admitted.Admitted {
+				return admitted, nil
 			}
 		}
 		f.admitted = append(f.admitted, sub.SetID)
@@ -117,7 +118,7 @@ func newSetsFixture(t *testing.T, opts ...func(*setsFixture)) *setsFixture {
 				}, p.readyAfter)
 			}
 		}
-		return activities.AdmitResult{Admitted: true}, nil
+		return admitted, nil
 	})
 	f.env.OnActivity(a.RecordChangeSet, mock.Anything, mock.Anything).Return(func(_ context.Context, up activities.ChangeSetUpdate) (activities.ChangeSetState, error) {
 		f.updates = append(f.updates, up)
@@ -881,6 +882,67 @@ func TestChangeSetsAcrossIssuesKeepTheNewestPartOfAnIssue(t *testing.T) {
 	}
 }
 
+// D199: a member a person merged by hand before the group formed is merged all
+// the same. The set goes on without its queue, merges the other member, and both
+// runs are told it merged; the merge commit is read from the provider when the
+// change request's own record has none.
+func TestChangeSetsAcrossIssuesAdoptAMemberMergedBeforeTheSetFormed(t *testing.T) {
+	f := newSetsFixture(t, func(f *setsFixture) {
+		f.admit = func(ChangeSetSubmission) activities.AdmitResult {
+			return activities.AdmitResult{Admitted: true, Merged: []activities.HandMerged{{IssueID: "id-gc-2"}}}
+		}
+		f.plan = func(_ ChangeSetSubmission, repo string) member {
+			if repo == webRepo {
+				return member{} // never in a queue: a person merged it
+			}
+			return member{readyAfter: time.Minute}
+		}
+		f.settle = func(activities.SettleRequest) activities.SettleResult {
+			return activities.SettleResult{Merged: true, MergeSHA: "by-hand"}
+		}
+	})
+	f.runJoint(t, []ChangeSetSubmission{jointPart("gc-1", apiRepo, 1, 1), jointPart("gc-2", webRepo, 2, 1)}, nil)
+
+	if len(f.decisions) != 1 || !strings.HasPrefix(f.decisions[0], apiRepo+":merge:") {
+		t.Fatalf("decisions = %v, want only the API told to merge", f.decisions)
+	}
+	if len(f.finished) != 1 || f.finished[0].Status != domain.ChangeSetMerged {
+		t.Fatalf("finished = %+v, want the set merged", f.finished)
+	}
+	if m := f.finished[0].Members[1]; !m.Merged || m.MergeSHA != "by-hand" {
+		t.Errorf("web member = %+v, want merged at the commit the provider names", m)
+	}
+	for _, key := range []string{"gc-1", "gc-2"} {
+		if o, ok := f.outcomeOf(key); !ok || !o.Merged() {
+			t.Errorf("outcome of %s = %+v, %v; want merged", key, o, ok)
+		}
+	}
+}
+
+// D199: the parts of a group must name the same members. A part that names
+// others than the newest part does (the story's dependencies changed while its
+// run went on) is not formed into a set with it: its run is told and the part
+// dropped, rather than the set merging with the wrong members.
+func TestChangeSetsAcrossIssuesPartsThatDisagreeOnTheMembersDoNotForm(t *testing.T) {
+	f := newSetsFixture(t)
+	older := jointPart("gc-1", apiRepo, 1, 1)
+	newer := jointPart("gc-2", webRepo, 2, 1)
+	newer.Joint.Members = []string{"id-gc-1", "id-gc-2", "id-gc-3"}
+	// gc-3's part never comes, so the newer group is not complete either.
+	f.runJoint(t, []ChangeSetSubmission{older}, map[time.Duration]ChangeSetSubmission{time.Minute: newer})
+
+	if len(f.admitted) != 0 || len(f.decisions) != 0 {
+		t.Fatalf("admitted %v, decisions %v; want no set formed of parts that disagree", f.admitted, f.decisions)
+	}
+	o, ok := f.outcomeOf("gc-1")
+	if !ok || o.Kind != QueueOutcomeDequeued || o.StepID != "enqueue" || o.Attempt != 1 || o.Reason == "" {
+		t.Fatalf("outcome of gc-1 = %+v, %v; want its run told it is dequeued, with the reason", o, ok)
+	}
+	if _, ok := f.outcomeOf("gc-2"); ok {
+		t.Errorf("gc-2, whose part names the newest members, was told too: %+v", f.outcomes)
+	}
+}
+
 // A set that is not admitted, because one run left, is released and every
 // member is told, so the others can wait for it to come back.
 func TestChangeSetsAcrossIssuesNotAdmittedTellsEveryMember(t *testing.T) {
@@ -928,7 +990,7 @@ func TestChangeSetsAcrossIssuesCarryTheirPartsOverContinuingAsNew(t *testing.T) 
 func TestChangeSetsReplaysRecordedHistories(t *testing.T) {
 	r := worker.NewWorkflowReplayer()
 	r.RegisterWorkflow(ChangeSets)
-	for _, f := range []string{"change_sets_merged.json", "change_sets_red_member.json", "change_sets_reverted.json", "change_sets_reverted_restored.json", "change_sets_two_sets.json", "change_sets_joint_merged.json", "change_sets_joint_red_member.json"} {
+	for _, f := range []string{"change_sets_merged.json", "change_sets_red_member.json", "change_sets_reverted.json", "change_sets_reverted_restored.json", "change_sets_two_sets.json", "change_sets_joint_merged.json", "change_sets_joint_red_member.json", "change_sets_joint_hand_merged.json"} {
 		if err := r.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/"+f); err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}

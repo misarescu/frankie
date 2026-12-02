@@ -28,9 +28,9 @@ func (s *Store) JointGroupFor(ctx context.Context, is domain.Issue) (*domain.Joi
 	if is.ParentID == nil {
 		return nil, nil
 	}
-	rows, err := s.q.ListTogetherDependenciesUnder(ctx, is.ParentID)
+	rows, err := s.q.ListDependenciesUnder(ctx, is.ParentID)
 	if err != nil {
-		return nil, mapErr("list together dependencies", err)
+		return nil, mapErr("list dependencies under a story", err)
 	}
 	deps := make([]domain.Dependency, len(rows))
 	for i, r := range rows {
@@ -39,6 +39,13 @@ func (s *Store) JointGroupFor(ctx context.Context, is domain.Issue) (*domain.Joi
 	ids := domain.TogetherComponent(is.ID, deps)
 	if len(ids) < 2 {
 		return nil, nil
+	}
+	wait := make([]domain.WaitEdge, len(deps))
+	for i, d := range deps {
+		wait[i] = domain.WaitEdge{Waiter: d.IssueID.String(), Blocker: d.DependsOnID.String(), Mode: d.WaitMode()}
+	}
+	if cycle := domain.JointDeadlock(wait, is.ID.String()); cycle != nil {
+		return nil, s.deadlockError(ctx, cycle)
 	}
 	repos, err := s.ListProjectRepos(ctx, is.ProjectID)
 	if err != nil {
@@ -52,6 +59,9 @@ func (s *Store) JointGroupFor(ctx context.Context, is domain.Issue) (*domain.Joi
 			if m, err = s.GetIssue(ctx, id); err != nil {
 				return nil, err
 			}
+		}
+		if m.Status == domain.IssueCanceled {
+			return nil, fmt.Errorf("store: %w: %s is in a change set with %s, which is canceled, so the set could never merge", ErrInvalidJointGroup, is.Key, m.Key)
 		}
 		pr, ok := projectRepoOf(repos, m)
 		if !ok {
@@ -67,6 +77,23 @@ func (s *Store) JointGroupFor(ctx context.Context, is domain.Issue) (*domain.Joi
 		return cmp.Or(cmp.Compare(a.Position, b.Position), strings.Compare(a.Key, b.Key))
 	})
 	return group, nil
+}
+
+// deadlockError words a cycle of change sets in issue keys.
+func (s *Store) deadlockError(ctx context.Context, cycle [][]string) error {
+	named := make([][]string, len(cycle))
+	for i, g := range cycle {
+		for _, id := range g {
+			key := id
+			if u, err := uuid.Parse(id); err == nil {
+				if is, err := s.GetIssue(ctx, u); err == nil {
+					key = is.Key
+				}
+			}
+			named[i] = append(named[i], key)
+		}
+	}
+	return fmt.Errorf("store: %w: %w", ErrInvalidJointGroup, domain.DeadlockError(named))
 }
 
 // projectRepoOf is the project repository an issue's change is made in: the one
@@ -124,6 +151,16 @@ func (s *Store) ReleasedDependencies(ctx context.Context, issueID uuid.UUID) ([]
 		out = append(out, merged...)
 	}
 	return out, nil
+}
+
+// HasReleasedDependentsWaiting says whether an issue that is not merged waits
+// for this one's release (a `released` dependency, D191, D199).
+func (s *Store) HasReleasedDependentsWaiting(ctx context.Context, issueID uuid.UUID) (bool, error) {
+	waiting, err := s.q.HasReleasedDependentsWaiting(ctx, issueID)
+	if err != nil {
+		return false, mapErr("check released dependents", err)
+	}
+	return waiting, nil
 }
 
 // MarkReleaseNotNeeded records that the project's merged issues whose merged

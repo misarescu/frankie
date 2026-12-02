@@ -14,6 +14,9 @@ func splitItem(id, repo string) PlanItem {
 // D198: a split is sub-issues in linked repositories, one each, with ordered edges.
 func TestValidateSplit(t *testing.T) {
 	two := func() []PlanItem { return []PlanItem{splitItem("p", "acme/proto"), splitItem("a", "acme/api")} }
+	three := func() []PlanItem {
+		return []PlanItem{splitItem("a", "acme/api"), splitItem("b", "acme/proto"), splitItem("c", "acme/golib")}
+	}
 	together := []PlanEdge{{From: "p", To: "a", Mode: DependencyTogether}}
 	tests := []struct {
 		name    string
@@ -40,6 +43,20 @@ func TestValidateSplit(t *testing.T) {
 		{"no mode", two, []PlanEdge{{From: "p", To: "a"}}, "together or released"},
 		{"an edge twice", two, []PlanEdge{{From: "p", To: "a", Mode: DependencyTogether}, {From: "p", To: "a", Mode: DependencyReleased}}, "listed twice"},
 		{"a cycle", two, []PlanEdge{{From: "p", To: "a", Mode: DependencyTogether}, {From: "a", To: "p", Mode: DependencyReleased}}, "cycle"},
+		{"a deadlock through a together-group", three, []PlanEdge{
+			{From: "a", To: "b", Mode: DependencyTogether},
+			{From: "a", To: "c", Mode: DependencyReleased},
+			{From: "c", To: "b", Mode: DependencyReleased},
+		}, "deadlock"},
+		{"released between two members of one group", three, []PlanEdge{
+			{From: "a", To: "b", Mode: DependencyTogether},
+			{From: "b", To: "c", Mode: DependencyTogether},
+			{From: "a", To: "c", Mode: DependencyReleased},
+		}, "deadlock"},
+		{"a released edge out of a group is fine", three, []PlanEdge{
+			{From: "a", To: "b", Mode: DependencyTogether},
+			{From: "a", To: "c", Mode: DependencyReleased},
+		}, ""},
 		{"too many edges", two, func() []PlanEdge {
 			var e []PlanEdge
 			for range MaxSplitEdges + 1 {

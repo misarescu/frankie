@@ -77,6 +77,38 @@ func (a *Activities) requestProjectRelease(ctx context.Context, project domain.P
 	return a.requestRelease(ctx, primary.FullName, ReleaseRequest{SHA: sha, BaseBranch: base, Commits: commits, ProjectID: project.ID.String()})
 }
 
+// RequestReleaseAfterHandMerge asks for the project's release when a person
+// merged a change request on the provider (D61) and an issue waits for its
+// release (D191): a merge from the queue asks for one itself (D114), but a
+// hand merge does not, so a dependent would wait until the next queue merge,
+// for ever where nothing deploys the change and the release is what marks it
+// done (D199). The release is of the head of the repository's base branch,
+// which contains the merge. Nothing is asked when no issue waits.
+func (a *Activities) RequestReleaseAfterHandMerge(ctx context.Context, cr domain.ChangeRequest, is domain.Issue) error {
+	if waiting, err := a.Store.HasReleasedDependentsWaiting(ctx, is.ID); err != nil || !waiting {
+		return err
+	}
+	project, err := a.Store.GetProject(ctx, is.ProjectID)
+	if err != nil {
+		return err
+	}
+	repos, err := a.Store.ListProjectRepos(ctx, project.ID)
+	if err != nil {
+		return err
+	}
+	for _, r := range repos {
+		if r.FullName != cr.Repo {
+			continue
+		}
+		head, found, err := a.GitHub.BranchHead(ctx, r.FullName, r.BaseBranch)
+		if err != nil || !found {
+			return err
+		}
+		return a.requestProjectRelease(ctx, project, mergedCommit{Repo: r.FullName, BaseBranch: r.BaseBranch, SHA: head})
+	}
+	return nil
+}
+
 // releaseCommits is the commit of each repository of a project in its order:
 // the known ones, else the head of the repository's base branch. A repository
 // whose base branch has no commit yet has none to record. The primary must have

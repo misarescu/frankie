@@ -60,11 +60,12 @@ const restoreStepSuffix = "-restore"
 // starts it again.
 func ChangeSets(ctx workflow.Context, in ChangeSetsInput) error {
 	c := &coordinator{
-		submits:  workflow.GetSignalChannel(ctx, activities.ChangeSetSubmitSignal),
-		readies:  workflow.GetSignalChannel(ctx, activities.ChangeSetReadySignal),
-		outcomes: workflow.GetSignalChannel(ctx, MergeQueueOutcomeSignal),
-		pending:  in.Pending,
-		partials: in.Partials,
+		strictGroups: workflow.GetVersion(ctx, "joint-group-members", workflow.DefaultVersion, 1) >= 1,
+		submits:      workflow.GetSignalChannel(ctx, activities.ChangeSetSubmitSignal),
+		readies:      workflow.GetSignalChannel(ctx, activities.ChangeSetReadySignal),
+		outcomes:     workflow.GetSignalChannel(ctx, MergeQueueOutcomeSignal),
+		pending:      in.Pending,
+		partials:     in.Partials,
 	}
 	for i := range c.partials {
 		if c.partials[i].Since.IsZero() { // carried over without a time: counted from now
@@ -108,6 +109,9 @@ type coordinator struct {
 	// partials are the parts of change sets across issues (D199) whose group is
 	// not complete yet, one per issue, oldest first.
 	partials []ChangeSetSubmission
+	// strictGroups says that a group is complete only when every part names
+	// the same members (D199).
+	strictGroups bool
 	// ready are the members' reports of being green, and left how each entry
 	// left its queue (a member's merge, a release, a failure, or a revert's
 	// merge), for the set under way.
@@ -383,6 +387,19 @@ func (c *coordinator) run(ctx workflow.Context, sub ChangeSetSubmission) ChangeS
 		return ChangeSetOutcome{SetID: sub.SetID, StepID: sub.StepID, Attempt: sub.Attempt, Kind: QueueOutcomeDequeued, Reason: admitted.Reason, Members: members}
 	}
 
+	// A member a person merged before the set was formed has left its queue merged,
+	// as one merged while the set waited does (D199).
+	if len(admitted.Merged) > 0 && workflow.GetVersion(ctx, "joint-hand-merged", workflow.DefaultVersion, 1) >= 1 {
+		for _, h := range admitted.Merged {
+			for _, m := range sub.Members {
+				if m.Entry.Issue.IssueID == h.IssueID {
+					c.left = append(c.left, QueueOutcome{StepID: m.Entry.StepID, Attempt: m.Entry.Attempt, SetID: sub.SetID, RunID: m.Entry.RunID,
+						Kind: QueueOutcomeMerged, MergeSHA: h.MergeSHA})
+				}
+			}
+		}
+	}
+
 	// Every member must be green, and none may have left, before any merges.
 	c.pump(ctx, setCollectTimeout, func() bool {
 		_, _, failed := c.firstFailure(sub)
@@ -627,9 +644,13 @@ func (c *coordinator) addPart(ctx workflow.Context, s ChangeSetSubmission) {
 // completeGroup returns the indexes in partials of a group whose every member
 // has handed its part over, in the order the members merge in (the project's
 // repository order, then the issue key), or nil when no group is complete.
-func (c *coordinator) completeGroup() []int {
+// With strictGroups, every part must name the same members: a group whose
+// parts disagree (the story's dependencies changed while its runs went on) is
+// not complete, and the parts that disagree with the newest are returned as
+// stale, for the coordinator to tell their runs and drop them.
+func (c *coordinator) completeGroup() (idx, stale []int) {
 	for _, p := range c.partials {
-		var idx []int
+		idx = nil
 		for _, id := range p.Joint.Members {
 			i := slices.IndexFunc(c.partials, func(q ChangeSetSubmission) bool { return q.IssueID == id && q.Joint.StoryID == p.Joint.StoryID })
 			if i < 0 {
@@ -638,18 +659,61 @@ func (c *coordinator) completeGroup() []int {
 			}
 			idx = append(idx, i)
 		}
-		if len(idx) > 0 {
-			slices.SortStableFunc(idx, func(a, b int) int {
-				pa, pb := c.partials[a], c.partials[b]
-				if pa.Joint.Position != pb.Joint.Position {
-					return pa.Joint.Position - pb.Joint.Position
+		if len(idx) == 0 {
+			continue
+		}
+		if c.strictGroups {
+			newest := idx[0]
+			for _, i := range idx {
+				if !c.partials[i].Since.Before(c.partials[newest].Since) {
+					newest = i
 				}
-				return strings.Compare(pa.IssueKey, pb.IssueKey)
-			})
-			return idx
+			}
+			for _, i := range idx {
+				if !sameMembers(c.partials[i].Joint.Members, c.partials[newest].Joint.Members) {
+					stale = append(stale, i)
+				}
+			}
+			if len(stale) > 0 {
+				return nil, stale
+			}
+		}
+		slices.SortStableFunc(idx, func(a, b int) int {
+			pa, pb := c.partials[a], c.partials[b]
+			if pa.Joint.Position != pb.Joint.Position {
+				return pa.Joint.Position - pb.Joint.Position
+			}
+			return strings.Compare(pa.IssueKey, pb.IssueKey)
+		})
+		return idx, nil
+	}
+	return nil, nil
+}
+
+// sameMembers reports whether two member lists name the same issues.
+func sameMembers(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
+}
+
+// dropStale tells the runs of the parts at stale that their group is not the
+// one the others wait with, and drops them: the run goes back into the set a
+// bounded number of times and then fails with this reason.
+func (c *coordinator) dropStale(ctx workflow.Context, stale []int) {
+	for _, i := range stale {
+		p := c.partials[i]
+		c.tellMembers(ctx, p, ChangeSetOutcome{Kind: QueueOutcomeDequeued,
+			Reason: "the sub-issues it merges with changed while it ran: the other parts of its change set name other members than this one does"})
+	}
+	kept := make([]ChangeSetSubmission, 0, len(c.partials))
+	for i, p := range c.partials {
+		if !slices.Contains(stale, i) {
+			kept = append(kept, p)
 		}
 	}
-	return nil
+	c.partials = kept
 }
 
 // formJointSets turns every complete group of parts into a set, which the
@@ -659,7 +723,11 @@ func (c *coordinator) completeGroup() []int {
 // one issue.
 func (c *coordinator) formJointSets(ctx workflow.Context) {
 	for {
-		idx := c.completeGroup()
+		idx, stale := c.completeGroup()
+		if len(stale) > 0 {
+			c.dropStale(ctx, stale)
+			continue
+		}
 		if idx == nil || workflow.GetVersion(ctx, "joint-change-sets", workflow.DefaultVersion, 1) < 1 {
 			return
 		}
@@ -695,7 +763,10 @@ func (c *coordinator) waitForParts(ctx workflow.Context) {
 	for _, p := range c.partials {
 		bound = min(bound, p.Since.Add(partialTTL).Sub(workflow.Now(ctx)))
 	}
-	c.pump(ctx, max(bound, time.Second), func() bool { return len(c.pending) > 0 || c.completeGroup() != nil })
+	c.pump(ctx, max(bound, time.Second), func() bool {
+		idx, stale := c.completeGroup()
+		return len(c.pending) > 0 || idx != nil || len(stale) > 0
+	})
 	now := workflow.Now(ctx)
 	c.partials = slices.DeleteFunc(slices.Clone(c.partials), func(p ChangeSetSubmission) bool { return !p.Since.Add(partialTTL).After(now) })
 }

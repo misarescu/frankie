@@ -93,6 +93,15 @@ func (s *Store) RecordWrittenIssue(ctx context.Context, in WrittenIssue) (is dom
 		ref := in.SourceRef
 		if row, err := q.GetIssueBySourceRef(ctx, db.GetIssueBySourceRefParams{ProjectID: in.ProjectID, SourceRef: &ref}); err == nil {
 			is = issueFromRow(row)
+			// The sync read the host's blockers as plain ones; the split
+			// says how this issue waits for each (D198, D201).
+			for _, b := range in.BlockedBy {
+				if m := modeOf(in.BlockModes, b); m != domain.DependencyBlocks {
+					if err := q.SetIssueDependencyMode(ctx, db.SetIssueDependencyModeParams{IssueID: is.ID, DependsOnID: b, Mode: string(m)}); err != nil {
+						return mapErr("set dependency mode", err)
+					}
+				}
+			}
 			if in.Plan != nil {
 				return tagPlanItem(ctx, q, in.Plan, is)
 			}

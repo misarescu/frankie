@@ -1766,6 +1766,26 @@ func (q *Queries) SetIssueChangedPaths(ctx context.Context, arg SetIssueChangedP
 	return err
 }
 
+const setIssueDependencyMode = `-- name: SetIssueDependencyMode :exec
+INSERT INTO issue_dependencies (issue_id, depends_on_id, mode)
+VALUES ($1, $2, $3)
+ON CONFLICT (issue_id, depends_on_id) DO UPDATE SET mode = EXCLUDED.mode
+`
+
+type SetIssueDependencyModeParams struct {
+	IssueID     uuid.UUID
+	DependsOnID uuid.UUID
+	Mode        string
+}
+
+// SetIssueDependencyMode records how an issue waits for a blocker, adding the
+// edge when a sync has not (D198): a split's mode wins over the plain blocker a
+// sync read from the host first.
+func (q *Queries) SetIssueDependencyMode(ctx context.Context, arg SetIssueDependencyModeParams) error {
+	_, err := q.db.Exec(ctx, setIssueDependencyMode, arg.IssueID, arg.DependsOnID, arg.Mode)
+	return err
+}
+
 const setIssueParent = `-- name: SetIssueParent :one
 UPDATE issues
 SET parent_id = $1, updated_at = now()

@@ -78,3 +78,46 @@ func TestPublishStageErrors(t *testing.T) {
 		t.Errorf("deployment of another stage = %v, want non-retryable", err)
 	}
 }
+
+// M15.1, D185, D196: a stage whose driver publishes versions gets the
+// repository's version and notes in its subject, the version the release's own
+// publishing later uses, so the release is tagged once.
+func TestPublishStageCarriesTheVersionAndNotes(t *testing.T) {
+	f := newReleaseFixture(t, agentOn)
+	req := f.stageRequest(t, 1)
+	f.recordNotes(t, ReleaseNotesRequest{ReleaseID: req.ReleaseID, Repo: relRepo, Result: `{"bump":"minor","reason":"r","notes":"- gc-1 shipped"}`})
+	req.Versioned = true
+	if _, err := activityEnv(f.a).ExecuteActivity(f.a.PublishStage, req); err != nil {
+		t.Fatal(err)
+	}
+	calls := deployCalls(f.plain)
+	if len(calls) != 1 {
+		t.Fatalf("calls = %+v", calls)
+	}
+	got := calls[0].Request.Subject
+	if got.Version != "v0.1.0" || got.Notes != "- gc-1 shipped" {
+		t.Errorf("subject version, notes = %q, %q; want v0.1.0 and the agent's notes", got.Version, got.Notes)
+	}
+	if rel := f.release(t, req.ReleaseID); rel.Version != "v0.1.0" {
+		t.Errorf("the release records %q, want the version the stage published", rel.Version)
+	}
+	// Asking again, as the wait for the stage does, gives the same version.
+	if _, err := activityEnv(f.a).ExecuteActivity(f.a.PublishStage, req); err != nil {
+		t.Fatal(err)
+	}
+	if again := deployCalls(f.plain); again[len(again)-1].Request.Subject.Version != "v0.1.0" {
+		t.Errorf("a repeated call got %+v", again[len(again)-1].Request.Subject)
+	}
+}
+
+// Without Versioned the subject has neither, whatever the notes are.
+func TestPublishStageWithoutVersionedHasNoVersion(t *testing.T) {
+	f := newReleaseFixture(t, agentOn)
+	req := f.stageRequest(t, 1)
+	if _, err := activityEnv(f.a).ExecuteActivity(f.a.PublishStage, req); err != nil {
+		t.Fatal(err)
+	}
+	if got := deployCalls(f.plain)[0].Request.Subject; got.Version != "" || got.Notes != "" {
+		t.Errorf("subject = %+v, want no version", got)
+	}
+}

@@ -60,6 +60,9 @@ func ProjectStages(ctx context.Context, p Project, repos []RepoStages, ds StageD
 			if caps.Preview && !r.Primary {
 				errs = append(errs, fmt.Errorf("%s: %s: %s: a preview stage belongs to the project's primary repository", r.Repo, ProjectConfigPath, at))
 			}
+			if caps.Versions && !p.Release.Agent {
+				errs = append(errs, fmt.Errorf("%s: %s: driver %s publishes the release agent's version and notes, so the project needs release.agent", r.Repo, at, s.Driver))
+			}
 			if caps.Progressive {
 				if progressive != "" {
 					errs = append(errs, fmt.Errorf("%s: %s: a project has at most one progressive stage, and %s declares one", ProjectConfigPath, at, progressive))

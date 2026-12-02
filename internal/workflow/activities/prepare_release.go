@@ -67,6 +67,10 @@ type ReleaseStage struct {
 	// the flag file the stage's app reads, for e2e verification in both flag
 	// states (D162); nil when the stage has none.
 	Flags *ReleaseStageFlags `json:",omitempty"`
+	// Versions: the stage's driver publishes the version and notes of the
+	// repository that declares the stage (D196); the workflow then waits for
+	// that repository's notes before the stage.
+	Versions bool `json:",omitempty"`
 }
 
 // ReleaseStageFlags is a stage's `flags` as the release snapshotted it. Keys
@@ -302,7 +306,7 @@ func (a *Activities) checkReleaseStages(reg *drivers.Registry, owned []config.Ow
 			rollback = *s.Rollback
 		}
 		rs := ReleaseStage{Name: s.Name, Driver: s.Driver, Repo: o.Repo, Config: s.Config, URL: s.URL, Verify: s.Verify, Rollback: rollback,
-			ReadyTimeout: s.ReadyWithin(), Gate: s.Gate, Progressive: d.Capabilities().Progressive, Steps: s.Steps}
+			ReadyTimeout: s.ReadyWithin(), Gate: s.Gate, Progressive: d.Capabilities().Progressive, Steps: s.Steps, Versions: d.Capabilities().Versions}
 		if s.Flags != nil {
 			rs.Flags = &ReleaseStageFlags{Driver: s.Flags.Driver, Config: s.Flags.Config}
 		}

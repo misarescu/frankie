@@ -43,6 +43,10 @@ type Capabilities struct {
 	// Preview deploys change requests before they merge (D14) rather than
 	// releases.
 	Preview bool
+	// Versions: the driver publishes the version and notes the release agent
+	// prepared for the subject's repository (D185, D196), so the release
+	// carries them in Subject.Version and Subject.Notes.
+	Versions bool
 }
 
 // Missing names the capabilities of need that c lacks, in a fixed order.
@@ -56,6 +60,7 @@ func (c Capabilities) Missing(need Capabilities) []string {
 		{"progressive", c.Progressive, need.Progressive},
 		{"health", c.Health, need.Health},
 		{"preview", c.Preview, need.Preview},
+		{"versions", c.Versions, need.Versions},
 	} {
 		if f.set && !f.have {
 			out = append(out, f.name)
@@ -95,6 +100,12 @@ type Subject struct {
 	// for a preview and for a project with one repository. A driver deploys
 	// the commits it knows how to and reports the others in Status.NotDeployed.
 	Commits []Commit
+	// Version and Notes are the subject repository's version (vX.Y.Z) and its
+	// release notes (Markdown) for a driver with Capabilities.Versions
+	// (D196). Version is empty when the repository has no new version in the
+	// release (nothing changed since its last), and always for a preview.
+	Version string
+	Notes   string
 }
 
 // Commit is the commit of one repository.
@@ -134,6 +145,10 @@ func (s Subject) Validate() error {
 		return errors.New("subject: a preview introduces no flags")
 	case s.Preview() && len(s.Commits) > 0:
 		return errors.New("subject: a preview records no commits of other repositories")
+	case s.Preview() && s.Version != "":
+		return errors.New("subject: a preview has no version")
+	case s.Version == "" && s.Notes != "":
+		return errors.New("subject: notes without a version")
 	}
 	if err := s.validateCommits(); err != nil {
 		return err

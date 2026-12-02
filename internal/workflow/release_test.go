@@ -472,7 +472,7 @@ func TestReleaseReplaysRecordedHistories(t *testing.T) {
 	for _, f := range []string{"release_succeeded.json", "release_verify_failed_rolled_back.json", "release_batched.json", "release_bug_issue.json",
 		"release_agent_versioned.json", "release_agent_analysis.json", "release_gate_approved.json", "release_flag_rollout.json",
 		"release_flag_states.json", "release_flag_states_failed.json", "release_several_repositories.json", "release_member_only.json",
-		"release_repository_versions.json", "release_unchanged_repository.json"} {
+		"release_repository_versions.json", "release_unchanged_repository.json", "release_github_releases.json"} {
 		if err := r.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/"+f); err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}
@@ -744,5 +744,62 @@ func TestReleaseWithoutPerRepositoryVersion(t *testing.T) {
 	}
 	if len(f.sessions) != 1 || f.sessions[0].Repo != gcRepo {
 		t.Errorf("sessions = %+v, want the primary's alone", f.sessions)
+	}
+}
+
+var releasesStage = activities.ReleaseStage{Name: "store", Driver: "github-releases", Repo: gcMobileRepo, Versions: true}
+
+// M15.1, D185, D196: a stage whose driver publishes a repository's version
+// waits for that repository's notes, which the agent writes next to the
+// earlier stages, and then asks for the version in its subject.
+func TestReleaseVersionStageWaitsForItsRepositorysNotes(t *testing.T) {
+	var notesBeforePublish []string
+	f := newReleaseFixture(t, repositoriesPlan(true), func(f *releaseFixture) {
+		plan := f.plan
+		f.plan = func(sha string) activities.ReleasePlan {
+			p := plan(sha)
+			p.Stages[2] = releasesStage
+			return p
+		}
+		f.sessionDelay = 10 * time.Minute
+		f.publish = func(req activities.StageRequest) error {
+			if req.Stage.Name == "store" {
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				for _, n := range f.notes {
+					notesBeforePublish = append(notesBeforePublish, n.Repo)
+				}
+			}
+			return nil
+		}
+	})
+	f.run(t, shaA)
+	if !slices.Contains(notesBeforePublish, gcMobileRepo) {
+		t.Errorf("notes recorded before the store stage published = %v, want the mobile client's", notesBeforePublish)
+	}
+	if got := f.published[2]; got.Stage.Name != "store" || !got.Versioned {
+		t.Errorf("the store stage's request = %+v, want Versioned", got)
+	}
+	if f.published[0].Versioned || f.published[1].Versioned {
+		t.Errorf("the API's stages asked for a version: %+v", f.published[:2])
+	}
+	if len(f.finished) != 1 || f.finished[0].Status != domain.ReleaseSucceeded {
+		t.Errorf("finished = %+v", f.finished)
+	}
+}
+
+// A repository with nothing new has no version, so its stage asks for none.
+func TestReleaseVersionStageOfAnUnchangedRepository(t *testing.T) {
+	f := newReleaseFixture(t, repositoriesPlan(false), func(f *releaseFixture) {
+		plan := f.plan
+		f.plan = func(sha string) activities.ReleasePlan {
+			p := plan(sha)
+			p.Stages[2] = releasesStage
+			return p
+		}
+	})
+	f.run(t, shaA)
+	if got := f.published[2]; got.Stage.Name != "store" || got.Versioned {
+		t.Errorf("the store stage's request = %+v, want no version", got)
 	}
 }

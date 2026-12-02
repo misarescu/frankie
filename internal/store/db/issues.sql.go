@@ -1425,6 +1425,39 @@ func (q *Queries) ListProjectIssues(ctx context.Context, projectID uuid.UUID) ([
 	return items, nil
 }
 
+const listProjectSplitDependencies = `-- name: ListProjectSplitDependencies :many
+SELECT d.issue_id, d.depends_on_id
+FROM issue_dependencies d JOIN issues i ON i.id = d.issue_id
+WHERE i.project_id = $1 AND d.mode <> 'blocks'
+`
+
+type ListProjectSplitDependenciesRow struct {
+	IssueID     uuid.UUID
+	DependsOnID uuid.UUID
+}
+
+// The project's dependencies a split made (D198): `together` and `released`,
+// which only Frankie records, so a sync never removes them (D202).
+func (q *Queries) ListProjectSplitDependencies(ctx context.Context, projectID uuid.UUID) ([]ListProjectSplitDependenciesRow, error) {
+	rows, err := q.db.Query(ctx, listProjectSplitDependencies, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProjectSplitDependenciesRow
+	for rows.Next() {
+		var i ListProjectSplitDependenciesRow
+		if err := rows.Scan(&i.IssueID, &i.DependsOnID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSchedIssues = `-- name: ListSchedIssues :many
 SELECT i.id, i.key, i.type, i.parent_id, i.status, i.priority, i.number,
        (i.start_requested_at IS NOT NULL)::boolean AS requested,

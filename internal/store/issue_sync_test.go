@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/misarescu/frankie/internal/domain"
 )
 
@@ -256,5 +258,33 @@ func TestSyncIssuesFlag(t *testing.T) {
 	res = mustSync(t, s, p, flagged, bug, plain)
 	if got := flag("3"); got != "fresh" {
 		t.Errorf("flag of a ready issue = %q, want it kept", got)
+	}
+}
+
+// D202: a split's together edge survives a sync that reads the written
+// sub-issue before the host carries its blocker, and keeps its mode once the
+// host reports the blocker.
+func TestSyncKeepsASplitsEdgeTheHostDoesNotReportYet(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	res := mustSync(t, s, p, src("1", domain.IssueStory, ""), src("2", domain.IssueTask, "1"))
+	story, a := res.Issues[ghIssues+"1"], res.Issues[ghIssues+"2"]
+	b, _, err := s.RecordWrittenIssue(t.Context(), WrittenIssue{
+		NewIssue:   NewIssue{ProjectID: p.ID, ParentID: &story.ID, Type: domain.IssueTask, Title: "issue 3", SourceRef: ghIssues + "3", CreatedBy: "Mihai"},
+		BlockedBy:  []uuid.UUID{a.ID},
+		BlockModes: map[uuid.UUID]domain.DependencyMode{a.ID: domain.DependencyTogether},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The host has the issue but not yet its blocker.
+	mustSync(t, s, p, src("1", domain.IssueStory, ""), src("2", domain.IssueTask, "1"), src("3", domain.IssueTask, "1"))
+	if modes, err := s.ListIssueDependencyModes(t.Context(), b.ID); err != nil || modes[a.ID] != domain.DependencyTogether {
+		t.Fatalf("after a sync without the blocker: modes = %v, %v; want together", modes, err)
+	}
+	// Then it reports it.
+	mustSync(t, s, p, src("1", domain.IssueStory, ""), src("2", domain.IssueTask, "1"), src("3", domain.IssueTask, "1", "2"))
+	if modes, err := s.ListIssueDependencyModes(t.Context(), b.ID); err != nil || modes[a.ID] != domain.DependencyTogether {
+		t.Errorf("after a sync with the blocker: modes = %v, %v; want together", modes, err)
 	}
 }

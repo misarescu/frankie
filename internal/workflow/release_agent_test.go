@@ -118,6 +118,8 @@ func TestReleaseAgentPerRepository(t *testing.T) {
 	f := newReleaseFixture(t, repositoriesPlan(true))
 	f.run(t, shaA)
 	rel := "rel-" + shaA
+	// The sessions run at once, so they start in any order.
+	slices.SortFunc(f.sessions, func(a, b activities.ReleaseAgentRequest) int { return strings.Compare(a.Repo, b.Repo) })
 	if len(f.sessions) != 2 || f.sessions[0].Repo != gcRepo || f.sessions[0].SHA != shaA || f.sessions[0].BaseBranch != "main" ||
 		f.sessions[1].Repo != gcMobileRepo || f.sessions[1].SHA != shaB || f.sessions[1].BaseBranch != "develop" {
 		t.Fatalf("sessions = %+v, want one in each repository at its commit", f.sessions)

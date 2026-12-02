@@ -16,7 +16,10 @@ type fakePreview struct {
 	statuses    []string
 	closeReason string
 	runs        map[string][]step
-	polls       atomic.Int32
+	// leftover adds pr7dum-0, an issue an earlier preview opened that the
+	// setup closed before anything started it.
+	leftover bool
+	polls    atomic.Int32
 }
 
 func (p *fakePreview) serve(t *testing.T) *httptest.Server {
@@ -36,6 +39,9 @@ func (p *fakePreview) serve(t *testing.T) *httptest.Server {
 		if len(p.statuses) > 0 {
 			out = append(out, issue{Key: "pr7dum-1", Status: status()})
 		}
+		if p.leftover {
+			out = append(out, issue{Key: "pr7dum-0", Status: "canceled"})
+		}
 		_ = json.NewEncoder(w).Encode(out)
 	})
 	mux.HandleFunc("GET /api/issues/pr7dum-1", func(w http.ResponseWriter, _ *http.Request) {
@@ -48,6 +54,9 @@ func (p *fakePreview) serve(t *testing.T) *httptest.Server {
 		}
 		d["runs"] = runs
 		_ = json.NewEncoder(w).Encode(d)
+	})
+	mux.HandleFunc("GET /api/issues/pr7dum-0", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"key": "pr7dum-0", "status": "canceled", "close_reason": "closed on github"})
 	})
 	mux.HandleFunc("GET /api/runs/{id}/steps", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(p.runs[r.PathValue("id")])
@@ -173,6 +182,22 @@ func TestRunNothingToJudge(t *testing.T) {
 	}
 	if !strings.Contains(log, "the preview's API:") {
 		t.Errorf("log = %q", log)
+	}
+}
+
+// An issue an earlier preview left open, which the preview took in before the
+// setup closed it, never ran: it is not the factory's work and is not judged.
+// Leftovers alone are no issue taken in.
+func TestRunSkipsLeftovers(t *testing.T) {
+	p := &fakePreview{statuses: []string{"running", "merged"}, runs: map[string][]step{"run-1": mergedRun}, leftover: true}
+	r, _ := check(t, p.serve(t).URL)
+	if !r.Passed() || strings.Contains(names(r), "canceled") || r.Cases[len(r.Cases)-1].Suite != "factory e2e > pr7dum-1" {
+		t.Errorf("with a leftover:\n%s", names(r))
+	}
+
+	r, _ = check(t, (&fakePreview{leftover: true}).serve(t).URL)
+	if r.Passed() || len(r.Cases) != 1 || !strings.Contains(r.Cases[0].Failure, "intake took nothing in") {
+		t.Errorf("only a leftover:\n%s", names(r))
 	}
 }
 

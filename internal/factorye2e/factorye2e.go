@@ -137,6 +137,10 @@ func Run(ctx context.Context, cfg Config) Report {
 	for _, is := range issues {
 		r.Cases = append(r.Cases, c.issueCases(ctx, suite+" > "+is.Key, is)...)
 	}
+	if len(r.Cases) == 0 {
+		return Report{Cases: []Case{{Suite: suite, Name: "an issue is taken in",
+			Failure: fmt.Sprintf("only issues closed before they ran: intake took nothing in from %s", cfg.Project)}}}
+	}
 	return r
 }
 
@@ -146,6 +150,11 @@ func (c client) issueCases(ctx context.Context, suite string, is issue) []Case {
 	d, err := c.issue(ctx, is.Key)
 	if err != nil {
 		return []Case{{Suite: suite, Name: "the issue can be read", Error: err.Error()}}
+	}
+	if d.Status == "canceled" && len(d.Runs) == 0 {
+		// Closed before anything started it: an issue an earlier preview of
+		// this change request opened, which the setup closes (D194).
+		return nil
 	}
 	var out []Case
 	for i, run := range d.Runs {

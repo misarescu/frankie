@@ -3,10 +3,27 @@
 
 import { shortSHA } from "./format";
 
-export type StageStatus = { stage: string; status: string };
+// A stage belongs to the repository that declares it and deploys that
+// repository's commit (D185); empty before it, which means the primary's.
+export type StageStatus = { stage: string; status: string; repo?: string };
 
 // ReleaseCommit is the commit of one repository a release records (D180).
 export type ReleaseCommit = { repo: string; sha: string; primary: boolean };
+
+// ReleaseVersion is what one repository of a release got (D186): the bump
+// and version, and in a release's detail the notes and the provider release.
+// A repository with no change since its last version has none.
+export type ReleaseVersion = {
+  repo: string;
+  sha: string;
+  primary: boolean;
+  version?: string;
+  bump?: string;
+  notes?: string;
+  notes_source?: string;
+  provider_release_url?: string;
+  publish_error?: string;
+};
 
 export type ReleaseSummary = {
   id: string;
@@ -18,6 +35,8 @@ export type ReleaseSummary = {
   reason?: string;
   version?: string;
   bump?: string;
+  // The primary's version and bump above; every repository's here.
+  versions?: ReleaseVersion[];
   issues: string[];
   stages: StageStatus[];
   created_at: string;
@@ -38,6 +57,8 @@ export type Verification = {
 export type Deployment = {
   stage: string;
   driver: string;
+  // The repository that declares the stage and whose commit it deploys (D185).
+  repo?: string;
   status: string;
   reason?: string;
   // The repositories of the release's commits the stage's driver did not
@@ -69,6 +90,32 @@ export type ReleaseDetail = ReleaseSummary & {
 
 // releaseName is the release's version once it has one, else its commit.
 export const releaseName = (r: { version?: string; sha: string }): string => r.version || shortSHA(r.sha);
+
+// repoShortName is a repository without its owner.
+export const repoShortName = (repo: string): string => repo.split("/").pop() || repo;
+
+const versionLabel = (v: ReleaseVersion): string => `${repoShortName(v.repo)} ${v.version}`;
+
+// releaseTitle names a release by the primary's version, else by the versions
+// the other repositories got, else by its commit (D186).
+export function releaseTitle(r: Pick<ReleaseSummary, "version" | "sha" | "versions">): string {
+  if (r.version) return r.version;
+  const given = (r.versions ?? []).filter((v) => v.version);
+  return given.length > 0 ? given.map(versionLabel).join(", ") : shortSHA(r.sha);
+}
+
+// otherVersions are the versions the repositories other than the primary got,
+// which a release named by the primary's own version lists beside it.
+export const otherVersions = (r: Pick<ReleaseSummary, "versions">): string[] =>
+  (r.versions ?? []).filter((v) => !v.primary && v.version).map(versionLabel);
+
+// unchangedRepos are the repositories of a release that got no version while
+// another did: nothing changed in them since their last version (D186).
+export function unchangedRepos(r: Pick<ReleaseSummary, "repo" | "sha" | "commits" | "versions">): string[] {
+  const versions = r.versions ?? [];
+  if (versions.length === 0) return [];
+  return repoCommits(r).filter((c) => !versions.some((v) => v.repo === c.repo)).map((c) => c.repo);
+}
 
 // repoCommits is the commit of each repository a release records, the primary's
 // first. A release from before D180 records the primary's alone.

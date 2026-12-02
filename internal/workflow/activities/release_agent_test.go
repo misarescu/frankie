@@ -137,7 +137,7 @@ func TestReleaseSessionCarriesTheProjectEgress(t *testing.T) {
 func TestReleaseNotesTaskAfterAVersion(t *testing.T) {
 	f := newReleaseFixture(t, agentOn)
 	prev := succeededRelease(t, f, strings.Repeat("b", 40))
-	if _, err := f.a.Store.SetReleaseVersion(t.Context(), prev.ID, domain.Version{Minor: 3}, "", ""); err != nil {
+	if _, err := f.a.Store.SetReleaseVersion(t.Context(), prev.ID, "", domain.Version{Minor: 3}, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	plan := f.prepare(t)
@@ -147,9 +147,10 @@ func TestReleaseNotesTaskAfterAVersion(t *testing.T) {
 	}
 }
 
-// M15, D180: the notes cover the issues of every repository the release records,
-// the semver bump included, and say which commits it records.
-func TestReleaseNotesCoverTheIssuesOfEveryRepository(t *testing.T) {
+// M15.1, D186: a release has a session, notes and a version for each repository
+// it changed; each covers that repository's issues and says which commits the
+// release records.
+func TestReleaseNotesAreOfOneRepository(t *testing.T) {
 	const mobileHead = "dddddddddddddddddddddddddddddddddddddddd"
 	f := newTwoRepoReleaseFixture(t, agentOn, mobileHead)
 	p, err := f.a.Store.GetProjectByName(t.Context(), relRepo)
@@ -167,22 +168,167 @@ func TestReleaseNotesCoverTheIssuesOfEveryRepository(t *testing.T) {
 	if want := []string{f.issue.Key, bug.Key}; !slices.Equal(plan.Issues, want) {
 		t.Fatalf("issues = %v, want %v", plan.Issues, want)
 	}
-	s := f.session(t, ReleaseAgentRequest{ReleaseID: plan.ReleaseID, Repo: relRepo, SHA: relSHA, BaseBranch: "main", Step: ReleaseStepNotes})
-	for _, want := range []string{"- " + mobileRepo + " at " + mobileHead, "- " + relRepo + " at " + relSHA, "### " + bug.Key + " (bug): Fix the crash on launch",
-		"https://github.com/" + mobileRepo + "/pull/8", "https://github.com/" + relRepo + "/pull/7"} {
-		if !strings.Contains(s.Issue.Spec, want) {
-			t.Errorf("task lacks %q:\n%s", want, s.Issue.Spec)
+	web := f.session(t, ReleaseAgentRequest{ReleaseID: plan.ReleaseID, Repo: relRepo, SHA: relSHA, BaseBranch: "main", Step: ReleaseStepNotes})
+	for _, want := range []string{"- " + mobileRepo + " at " + mobileHead, "- " + relRepo + " at " + relSHA, "You work in " + relRepo,
+		"### " + f.issue.Key + " (task): Add search", "https://github.com/" + relRepo + "/pull/7"} {
+		if !strings.Contains(web.Issue.Spec, want) {
+			t.Errorf("the primary's task lacks %q:\n%s", want, web.Issue.Spec)
 		}
 	}
-	// The fallback notes list the issues of both repositories.
-	if src := f.recordNotes(t, ReleaseNotesRequest{ReleaseID: plan.ReleaseID, Failed: "agent session failed"}); src != domain.NotesByFallback {
-		t.Fatalf("source = %s", src)
+	for _, not := range []string{bug.Key, "GoodreadsCloneMobile/pull/8"} {
+		if strings.Contains(web.Issue.Spec, not) {
+			t.Errorf("the primary's task has %q, an issue of the member:\n%s", not, web.Issue.Spec)
+		}
+	}
+
+	app := f.session(t, ReleaseAgentRequest{ReleaseID: plan.ReleaseID, Repo: mobileRepo, SHA: mobileHead, BaseBranch: "main", Step: ReleaseStepNotes})
+	for _, want := range []string{"Write the release notes for commit " + mobileHead + " of " + mobileRepo, "You work in " + mobileRepo,
+		"### " + bug.Key + " (bug): Fix the crash on launch", "https://github.com/" + mobileRepo + "/pull/8"} {
+		if !strings.Contains(app.Issue.Spec, want) {
+			t.Errorf("the member's task lacks %q:\n%s", want, app.Issue.Spec)
+		}
+	}
+	if strings.Contains(app.Issue.Spec, f.issue.Key) {
+		t.Errorf("the member's task has the primary's issue:\n%s", app.Issue.Spec)
+	}
+	// Both sessions are steps of the release's one run, under the primary's workflow.
+	if app.Run.RunID != web.Run.RunID || app.Run.StepRunID == web.Run.StepRunID || app.Run.Step.StepID != "notes-"+strings.ReplaceAll(mobileRepo, "/", "-") ||
+		web.Run.Step.StepID != "notes" || app.Issue.Repo != mobileRepo || app.Issue.IssueKey != "release-ddddddd" {
+		t.Errorf("sessions = %+v and %+v", web.Run, app.Run)
+	}
+	run, err := f.a.Store.GetRun(t.Context(), uuid.MustParse(app.Run.RunID))
+	if err != nil || run.TemporalWorkflowID != ReleaseWorkflowID(relRepo) {
+		t.Errorf("run = %+v, %v; want the primary's release workflow", run, err)
+	}
+
+	// The fallback notes list the issues of the repository.
+	for repo, want := range map[string]string{
+		relRepo:    f.issue.Key + ": Add search (https://github.com/" + relRepo + "/pull/7)\n",
+		mobileRepo: bug.Key + ": Fix the crash on launch (https://github.com/" + mobileRepo + "/pull/8)\n",
+	} {
+		if src := f.recordNotes(t, ReleaseNotesRequest{ReleaseID: plan.ReleaseID, Repo: repo, Failed: "agent session failed"}); src != domain.NotesByFallback {
+			t.Fatalf("source = %s", src)
+		}
+		rel := f.release(t, plan.ReleaseID)
+		v, ok := rel.VersionOf(repo)
+		if !ok || v.Notes != "- "+want {
+			t.Errorf("notes of %s = %q, want %q", repo, v.Notes, "- "+want)
+		}
 	}
 	rel := f.release(t, plan.ReleaseID)
-	for _, want := range []string{f.issue.Key + ": Add search", bug.Key + ": Fix the crash on launch (https://github.com/" + mobileRepo + "/pull/8)"} {
-		if !strings.Contains(rel.Notes, want) {
-			t.Errorf("notes lack %q:\n%s", want, rel.Notes)
+	if v, _ := rel.VersionOf(mobileRepo); v.Bump != domain.BumpPatch || v.SHA != mobileHead {
+		t.Errorf("the member's version = %+v, want a patch (only a bug) at its commit", v)
+	}
+	if rel.Bump != domain.BumpMinor || !strings.Contains(rel.Notes, f.issue.Key) {
+		t.Errorf("the release's own bump and notes are the primary's: %s %q", rel.Bump, rel.Notes)
+	}
+}
+
+// multiHost serves GitHub's tag and release endpoints of several repositories,
+// each with its own tags.
+type multiHost struct {
+	tags    map[string]map[string]string // repo -> tag -> commit
+	created map[string][]map[string]any
+}
+
+func (h *multiHost) client(t *testing.T, repos ...string) *github.Client {
+	t.Helper()
+	h.tags, h.created = map[string]map[string]string{}, map[string][]map[string]any{}
+	for _, r := range repos {
+		h.tags[r] = map[string]string{}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/repos/"), "/", 3)
+		if len(parts) != 3 || h.tags[parts[0]+"/"+parts[1]] == nil {
+			http.NotFound(w, r)
+			return
 		}
+		repo, path := parts[0]+"/"+parts[1], "/"+parts[2]
+		switch {
+		case strings.HasPrefix(path, "/git/ref/tags/"), strings.HasPrefix(path, "/releases/tags/"):
+			http.NotFound(w, r)
+		case r.Method == http.MethodPost && path == "/releases":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			h.created[repo] = append(h.created[repo], body)
+			_, _ = fmt.Fprintf(w, `{"html_url":"https://github.com/%s/releases/tag/%s"}`, repo, body["tag_name"])
+		default:
+			http.Error(w, "unexpected "+r.Method+" "+r.URL.Path, http.StatusTeapot)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return github.NewClient("pat", srv.URL)
+}
+
+// M15.1, D186: each repository of a release is tagged with its own version at
+// its own commit, from its own notes and its own last version.
+func TestPublishRepoVersionPerRepository(t *testing.T) {
+	const mobileHead = "dddddddddddddddddddddddddddddddddddddddd"
+	f := newTwoRepoReleaseFixture(t, agentOn, mobileHead)
+	host := &multiHost{}
+	f.a.GitHub = host.client(t, relRepo, mobileRepo)
+	ctx := t.Context()
+	p, err := f.a.Store.GetProjectByName(ctx, relRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commits := []domain.ReleaseCommit{{Repo: relRepo, SHA: relSHA}, {Repo: mobileRepo, SHA: mobileHead}}
+	rel, _, err := f.a.Store.CreateRelease(ctx, store.NewRelease{ProjectID: p.ID, Repo: relRepo, SHA: relSHA, Commits: commits})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The primary was at v0.3.0 already; the mobile client has no version.
+	earlier, _, err := f.a.Store.CreateRelease(ctx, store.NewRelease{ProjectID: p.ID, Repo: relRepo, SHA: strings.Repeat("1", 40),
+		Commits: []domain.ReleaseCommit{{Repo: relRepo, SHA: strings.Repeat("1", 40)}, {Repo: mobileRepo, SHA: strings.Repeat("2", 40)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uuid.UUID{earlier.ID, rel.ID} {
+		for _, step := range [][2]domain.ReleaseStatus{{domain.ReleasePending, domain.ReleaseInProgress}, {domain.ReleaseInProgress, domain.ReleaseSucceeded}} {
+			if _, err := f.a.Store.TransitionRelease(ctx, id, step[0], step[1], ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := f.a.Store.SetReleaseVersion(ctx, earlier.ID, relRepo, domain.Version{Minor: 3}, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	for repo, notes := range map[string]string{relRepo: "- api", mobileRepo: "- app"} {
+		if _, err := f.a.Store.SetReleaseNotes(ctx, rel.ID, repo, domain.BumpPatch, notes, domain.NotesByAgent); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	publish := func(repo string) PublishedVersion {
+		t.Helper()
+		v, err := activityEnv(f.a).ExecuteActivity(f.a.PublishRepoVersion, PublishRepoVersionRequest{ReleaseID: rel.ID.String(), Repo: repo})
+		if err != nil {
+			t.Fatalf("PublishRepoVersion(%s): %v", repo, err)
+		}
+		var out PublishedVersion
+		_ = v.Get(&out)
+		return out
+	}
+	if got := publish(relRepo); got.Version != "v0.3.1" || got.URL != "https://github.com/"+relRepo+"/releases/tag/v0.3.1" {
+		t.Errorf("primary = %+v, want v0.3.1: its own last version bumped", got)
+	}
+	if got := publish(mobileRepo); got.Version != "v0.1.0" || got.URL != "https://github.com/"+mobileRepo+"/releases/tag/v0.1.0" {
+		t.Errorf("member = %+v, want v0.1.0: its first, whatever the other's", got)
+	}
+	for repo, sha := range map[string]string{relRepo: relSHA, mobileRepo: mobileHead} {
+		if len(host.created[repo]) != 1 || host.created[repo][0]["target_commitish"] != sha {
+			t.Errorf("%s created %+v, want one release at %s", repo, host.created[repo], sha)
+		}
+	}
+	if got := publish(mobileRepo); got.Version != "v0.1.0" || len(host.created[mobileRepo]) != 1 {
+		t.Errorf("a retry = %+v, created %d; want the same version, published once", got, len(host.created[mobileRepo]))
+	}
+	if _, err := activityEnv(f.a).ExecuteActivity(f.a.PublishRepoVersion, PublishRepoVersionRequest{ReleaseID: rel.ID.String(), Repo: "misarescu/elsewhere"}); err == nil {
+		t.Error("a repository the release does not record was published")
+	}
+	got := f.release(t, rel.ID.String())
+	if got.Version != "v0.3.1" || len(got.Versions) != 2 {
+		t.Errorf("release = %q with %+v, want the primary's version and one for each repository", got.Version, got.Versions)
 	}
 }
 
@@ -306,7 +452,7 @@ func TestPublishVersion(t *testing.T) {
 	f.a.GitHub = host.client(t)
 
 	first := succeededRelease(t, f, strings.Repeat("1", 40))
-	if _, err := f.a.Store.SetReleaseNotes(t.Context(), first.ID, domain.BumpMajor, "- gc-1: search", domain.NotesByAgent); err != nil {
+	if _, err := f.a.Store.SetReleaseNotes(t.Context(), first.ID, "", domain.BumpMajor, "- gc-1: search", domain.NotesByAgent); err != nil {
 		t.Fatal(err)
 	}
 	got, err := f.publish(t, first.ID.String())
@@ -333,7 +479,7 @@ func TestPublishVersion(t *testing.T) {
 	t.Run("the tag names another commit", func(t *testing.T) {
 		third := succeededRelease(t, f, strings.Repeat("3", 40))
 		host.tags["v0.1.2"] = strings.Repeat("9", 40)
-		if _, err := f.a.Store.SetReleaseNotes(t.Context(), third.ID, domain.BumpPatch, "- fix", domain.NotesByAgent); err != nil {
+		if _, err := f.a.Store.SetReleaseNotes(t.Context(), third.ID, "", domain.BumpPatch, "- fix", domain.NotesByAgent); err != nil {
 			t.Fatal(err)
 		}
 		got, err := f.publish(t, third.ID.String())

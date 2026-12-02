@@ -54,7 +54,7 @@ func prepareNotes(ctx workflow.Context, req activities.ReleaseAgentRequest) {
 	var a *activities.Activities
 	result, failed := releaseAgentSession(ctx, req)
 	err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), a.RecordReleaseNotes,
-		activities.ReleaseNotesRequest{ReleaseID: req.ReleaseID, Result: result, Failed: failed}).Get(ctx, nil)
+		activities.ReleaseNotesRequest{ReleaseID: req.ReleaseID, Repo: req.Repo, Result: result, Failed: failed}).Get(ctx, nil)
 	if err != nil {
 		// PublishVersion falls back to notes of its own.
 		workflow.GetLogger(ctx).Error("recording the release notes failed", "release", req.ReleaseID, "error", err)
@@ -72,6 +72,20 @@ func publishVersion(ctx workflow.Context, releaseID string) {
 		return
 	}
 	log.Info("published the release's version", "release", releaseID, "version", out.Version, "url", out.URL, "error", out.Error)
+}
+
+// publishRepoVersion gives a repository of a succeeded release its version and
+// publishes it (D186); a failure is logged, the release has passed its stages.
+func publishRepoVersion(ctx workflow.Context, releaseID, repo string) {
+	var a *activities.Activities
+	var out activities.PublishedVersion
+	log := workflow.GetLogger(ctx)
+	req := activities.PublishRepoVersionRequest{ReleaseID: releaseID, Repo: repo}
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), a.PublishRepoVersion, req).Get(ctx, &out); err != nil {
+		log.Error("publishing the repository's version failed", "release", releaseID, "repo", repo, "error", err)
+		return
+	}
+	log.Info("published the repository's version", "release", releaseID, "repo", repo, "version", out.Version, "url", out.URL, "error", out.Error)
 }
 
 // finishReleaseRun ends the release's run, even while canceling.

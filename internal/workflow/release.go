@@ -47,7 +47,9 @@ var verifyOptions = workflow.ActivityOptions{
 // at a time. Requests that arrive while a release runs are batched: the next
 // release is of the newest commit asked for, which contains the others (D110).
 // Each release moves through the project's release stages in order, as
-// configured at its commit: for a stage with a human gate, a person's approval
+// each repository configures them at its commit (D185), each stage deploying
+// its repository's commit, and gives each repository that changed a version
+// of its own (D186): for a stage with a human gate, a person's approval
 // first (D139), then publish, wait until the stage runs it, verify. A
 // stage that fails stops the release, rolled back when the stage allows it
 // (FR-RL-2); a release that passes every stage releases its issues. The
@@ -85,7 +87,7 @@ func runRelease(ctx workflow.Context, repo string, req ReleaseRequest) {
 	log := workflow.GetLogger(ctx)
 	short := workflow.WithActivityOptions(ctx, shortOptions)
 	var plan activities.ReleasePlan
-	if err := workflow.ExecuteActivity(short, a.PrepareRelease, activities.PrepareReleaseRequest{Repo: repo, SHA: sha, Commits: req.Commits}).Get(ctx, &plan); err != nil {
+	if err := workflow.ExecuteActivity(short, a.PrepareRelease, activities.PrepareReleaseRequest{Repo: repo, SHA: sha, Commits: req.Commits, BaseBranch: req.BaseBranch}).Get(ctx, &plan); err != nil {
 		// Nothing was released; the next merge asks again.
 		log.Error("preparing the release failed", "sha", sha, "error", err)
 		return
@@ -98,18 +100,38 @@ func runRelease(ctx workflow.Context, repo string, req ReleaseRequest) {
 		log.Info("release failed before its stages", "release", plan.ReleaseID, "reason", plan.Failed)
 		return
 	}
+	// Each repository declares its stages and has its own version (D185,
+	// D186); a plan from before has no repositories and is the primary's alone.
+	perRepo := workflow.GetVersion(ctx, "release-per-repo", workflow.DefaultVersion, 1) >= 1 && len(plan.Repos) > 0
 	// The release agent prepares the notes while the stages deploy (D129).
 	agent := plan.Agent && workflow.GetVersion(ctx, "release-agent", workflow.DefaultVersion, 1) >= 1
 	agentReq := activities.ReleaseAgentRequest{ReleaseID: plan.ReleaseID, Repo: repo, SHA: sha, BaseBranch: req.BaseBranch}
 	notes := workflow.NewWaitGroup(ctx)
 	if agent {
-		notes.Add(1)
-		workflow.Go(ctx, func(c workflow.Context) {
-			defer notes.Done()
-			r := agentReq
-			r.Step = activities.ReleaseStepNotes
-			prepareNotes(c, r)
-		})
+		if perRepo {
+			// A session for each repository that changed, at once.
+			for _, vr := range plan.Repos {
+				if !vr.Versioned {
+					continue
+				}
+				notes.Add(1)
+				workflow.Go(ctx, func(c workflow.Context) {
+					defer notes.Done()
+					r := agentReq
+					r.Repo, r.SHA, r.BaseBranch = vr.Repo, vr.SHA, vr.BaseBranch
+					r.Step = activities.ReleaseStepNotes
+					prepareNotes(c, r)
+				})
+			}
+		} else {
+			notes.Add(1)
+			workflow.Go(ctx, func(c workflow.Context) {
+				defer notes.Done()
+				r := agentReq
+				r.Step = activities.ReleaseStepNotes
+				prepareNotes(c, r)
+			})
+		}
 		defer finishReleaseRun(ctx, plan.ReleaseID)
 		defer notes.Wait(ctx)
 	}
@@ -120,12 +142,17 @@ func runRelease(ctx workflow.Context, repo string, req ReleaseRequest) {
 				defer finishReleaseRun(ctx, plan.ReleaseID)
 			}
 			gated = true
-			if why := approveStage(ctx, activities.ReleaseGateRequest{ReleaseID: plan.ReleaseID, Repo: repo, SHA: sha, Stage: st.Name}); why != "" {
+			gate := stageSubject(plan, st, perRepo, repo, sha, req.BaseBranch)
+			if why := approveStage(ctx, activities.ReleaseGateRequest{ReleaseID: plan.ReleaseID, Repo: gate.Repo, SHA: gate.SHA, Stage: st.Name}); why != "" {
 				finishRelease(ctx, plan.ReleaseID, domain.ReleaseFailed, st.Name+": "+why)
 				return
 			}
 		}
 		stageReq := activities.StageRequest{ReleaseID: plan.ReleaseID, Repo: repo, SHA: sha, BaseBranch: req.BaseBranch, Stage: st}
+		subject := stageSubject(plan, st, perRepo, repo, sha, req.BaseBranch)
+		if subject.Repo != repo {
+			stageReq.Subject = &subject
+		}
 		// A progressive stage publishes the release's flags, off, and starts
 		// their rollouts once it serves them (D161).
 		rollout := st.Progressive && workflow.GetVersion(ctx, "flag-rollout", workflow.DefaultVersion, 1) >= 1
@@ -141,9 +168,11 @@ func runRelease(ctx workflow.Context, repo string, req ReleaseRequest) {
 				report := activities.ReleaseFailureReport{ReleaseID: plan.ReleaseID, Repo: repo, SHA: sha,
 					Stage: st.Name, URL: st.URL, Verification: *failed, RolledBack: status == domain.ReleaseRolledBack}
 				if agent {
-					// The agent reads the failure first; its analysis is a
-					// section of the issue (D129).
+					// The agent reads the failure first, in the repository of
+					// the stage that failed; its analysis is a section of the
+					// issue (D129).
 					r := agentReq
+					r.Repo, r.SHA, r.BaseBranch = subject.Repo, subject.SHA, subject.BaseBranch
 					r.Step, r.Failure = activities.ReleaseStepAnalysis, &report
 					report.Analysis, _ = releaseAgentSession(ctx, r)
 				}
@@ -156,9 +185,32 @@ func runRelease(ctx workflow.Context, repo string, req ReleaseRequest) {
 		notes.Wait(ctx)
 	}
 	finishRelease(ctx, plan.ReleaseID, domain.ReleaseSucceeded, "")
-	if agent {
-		publishVersion(ctx, plan.ReleaseID)
+	if !agent {
+		return
 	}
+	if !perRepo {
+		publishVersion(ctx, plan.ReleaseID)
+		return
+	}
+	for _, vr := range plan.Repos {
+		if vr.Versioned {
+			publishRepoVersion(ctx, plan.ReleaseID, vr.Repo)
+		}
+	}
+}
+
+// stageSubject is the repository and commit a stage deploys (D185): those of
+// the repository that declares it when the release is of several repositories,
+// else the primary's.
+func stageSubject(plan activities.ReleasePlan, st activities.ReleaseStage, perRepo bool, repo, sha, base string) activities.StageSubject {
+	if perRepo && st.Repo != "" {
+		for _, r := range plan.Repos {
+			if r.Repo == st.Repo {
+				return activities.StageSubject{Repo: r.Repo, SHA: r.SHA, BaseBranch: r.BaseBranch}
+			}
+		}
+	}
+	return activities.StageSubject{Repo: repo, SHA: sha, BaseBranch: base}
 }
 
 // deployStage deploys the release to one stage: succeeded, or failed or

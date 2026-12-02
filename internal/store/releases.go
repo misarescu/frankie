@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -225,8 +226,16 @@ func (s *Store) releaseWithIssues(ctx context.Context, q *db.Queries, r db.Relea
 	if len(rcs) == 0 { // made before releases recorded their commits (D180)
 		rcs = append(rcs, domain.ReleaseCommit{Repo: r.Repo, SHA: r.Sha})
 	}
+	versions, err := q.ListReleaseVersions(ctx, r.ID)
+	if err != nil {
+		return domain.Release{}, mapErr("list release versions", err)
+	}
+	rvs := make([]domain.ReleaseVersion, 0, len(versions))
+	for _, v := range versions {
+		rvs = append(rvs, releaseVersionFromRow(v))
+	}
 	return domain.Release{
-		ID: r.ID, ProjectID: r.ProjectID, Repo: r.Repo, SHA: r.Sha, Commits: rcs, Status: domain.ReleaseStatus(r.Status),
+		ID: r.ID, ProjectID: r.ProjectID, Repo: r.Repo, SHA: r.Sha, Commits: rcs, Versions: rvs, Status: domain.ReleaseStatus(r.Status),
 		IssueIDs: nonNil(ids), Reason: r.Reason, BugIssueRef: deref(r.BugIssueRef),
 		Bump: domain.Bump(r.Bump), Notes: r.Notes, NotesSource: domain.NotesSource(r.NotesSource),
 		Version: r.Version, ProviderReleaseURL: r.ProviderReleaseUrl, PublishError: r.PublishError,
@@ -234,55 +243,95 @@ func (s *Store) releaseWithIssues(ctx context.Context, q *db.Queries, r db.Relea
 	}, nil
 }
 
+func releaseVersionFromRow(v db.ReleaseVersion) domain.ReleaseVersion {
+	return domain.ReleaseVersion{Repo: v.Repo, SHA: v.Sha, Bump: domain.Bump(v.Bump), Notes: v.Notes, NotesSource: domain.NotesSource(v.NotesSource),
+		Version: v.Version, ProviderReleaseURL: v.ProviderReleaseUrl, PublishError: v.PublishError}
+}
+
 // SetReleaseNotes records the bump and notes the release agent, or its
-// fallback, prepared (D129).
-func (s *Store) SetReleaseNotes(ctx context.Context, id uuid.UUID, bump domain.Bump, notes string, source domain.NotesSource) (domain.Release, error) {
+// fallback, prepared for a repository of the release (D129, D186); an empty
+// repo is the primary, whose are also kept on the release itself.
+func (s *Store) SetReleaseNotes(ctx context.Context, id uuid.UUID, repo string, bump domain.Bump, notes string, source domain.NotesSource) (domain.Release, error) {
 	switch {
 	case !bump.Valid():
 		return domain.Release{}, fmt.Errorf("store: release notes: bump %q is not major, minor or patch", bump)
 	case !source.Valid():
 		return domain.Release{}, fmt.Errorf("store: release notes: source %q is not agent or fallback", source)
 	}
-	row, err := s.q.SetReleaseNotes(ctx, db.SetReleaseNotesParams{ID: id, Bump: string(bump), Notes: notes, NotesSource: string(source)})
-	if err != nil {
-		return domain.Release{}, mapErr("set release notes", err)
-	}
-	return s.releaseWithIssues(ctx, s.q, row)
-}
-
-// SetReleaseVersion records the version a succeeded release got, its provider
-// release, and why publishing it failed, if it did (D129). A release that did
-// not succeed gets no version: ErrNotFound.
-func (s *Store) SetReleaseVersion(ctx context.Context, id uuid.UUID, version domain.Version, providerURL, publishError string) (domain.Release, error) {
-	row, err := s.q.SetReleaseVersion(ctx, db.SetReleaseVersionParams{ID: id, Version: version.String(), ProviderReleaseUrl: providerURL, PublishError: publishError})
-	if err != nil {
-		return domain.Release{}, mapErr("set release version", err)
-	}
-	return s.releaseWithIssues(ctx, s.q, row)
-}
-
-// LatestReleaseVersion is the newest version a release of the project's repo
-// got; ok is false when none has one yet.
-func (s *Store) LatestReleaseVersion(ctx context.Context, projectID uuid.UUID, repo string) (v domain.Version, ok bool, err error) {
-	raw, err := s.q.LatestReleaseVersion(ctx, db.LatestReleaseVersionParams{ProjectID: projectID, Repo: repo})
-	if err != nil {
-		if err = mapErr("latest release version", err); errors.Is(err, ErrNotFound) {
-			return domain.Version{}, false, nil
+	var row db.Release
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		var err error
+		if row, err = q.GetRelease(ctx, id); err != nil {
+			return mapErr("get release", err)
 		}
-		return domain.Version{}, false, err
-	}
-	v, err = domain.ParseVersion(raw)
+		repo = cmp.Or(repo, row.Repo)
+		if _, err := q.UpsertReleaseVersionNotes(ctx, db.UpsertReleaseVersionNotesParams{ReleaseID: id, Repo: repo, Bump: string(bump), Notes: notes, NotesSource: string(source)}); err != nil {
+			return mapErr("set release notes", err)
+		}
+		if repo != row.Repo {
+			return nil
+		}
+		row, err = q.SetReleaseNotes(ctx, db.SetReleaseNotesParams{ID: id, Bump: string(bump), Notes: notes, NotesSource: string(source)})
+		return mapErr("set release notes", err)
+	})
 	if err != nil {
-		return domain.Version{}, false, fmt.Errorf("store: latest release version: %w", err)
+		return domain.Release{}, err
 	}
-	return v, true, nil
+	return s.releaseWithIssues(ctx, s.q, row)
 }
 
-// NewDeployment is the input for CreateDeployment.
+// SetReleaseVersion records the version a repository of a succeeded release
+// got, its provider release, and why publishing it failed, if it did (D129,
+// D186); an empty repo is the primary, whose are also kept on the release
+// itself. A release that did not succeed gets no version: ErrNotFound.
+func (s *Store) SetReleaseVersion(ctx context.Context, id uuid.UUID, repo string, version domain.Version, providerURL, publishError string) (domain.Release, error) {
+	var row db.Release
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		var err error
+		if row, err = q.GetRelease(ctx, id); err != nil {
+			return mapErr("get release", err)
+		}
+		repo = cmp.Or(repo, row.Repo)
+		if _, err := q.UpsertReleaseVersion(ctx, db.UpsertReleaseVersionParams{ReleaseID: id, Repo: repo, Version: version.String(), ProviderReleaseUrl: providerURL, PublishError: publishError}); err != nil {
+			return mapErr("set release version", err)
+		}
+		if repo != row.Repo {
+			return nil
+		}
+		row, err = q.SetReleaseVersion(ctx, db.SetReleaseVersionParams{ID: id, Version: version.String(), ProviderReleaseUrl: providerURL, PublishError: publishError})
+		return mapErr("set release version", err)
+	})
+	if err != nil {
+		return domain.Release{}, err
+	}
+	return s.releaseWithIssues(ctx, s.q, row)
+}
+
+// LatestRepoVersion is the newest version a release of the project, other than
+// the excluded one, gave the repository, with the commit it names (D129, D186);
+// ok is false when none has one yet.
+func (s *Store) LatestRepoVersion(ctx context.Context, projectID uuid.UUID, repo string, exclude uuid.UUID) (v domain.Version, sha string, ok bool, err error) {
+	row, err := s.q.LatestRepoVersion(ctx, db.LatestRepoVersionParams{ProjectID: projectID, Repo: repo, ExcludeReleaseID: exclude})
+	if err != nil {
+		if err = mapErr("latest repo version", err); errors.Is(err, ErrNotFound) {
+			return domain.Version{}, "", false, nil
+		}
+		return domain.Version{}, "", false, err
+	}
+	v, err = domain.ParseVersion(row.Version)
+	if err != nil {
+		return domain.Version{}, "", false, fmt.Errorf("store: latest repo version: %w", err)
+	}
+	return v, row.Sha, true, nil
+}
+
+// NewDeployment is the input for CreateDeployment. Repo is the repository whose
+// commit the stage deploys (D185); empty means the release's primary.
 type NewDeployment struct {
 	ReleaseID uuid.UUID
 	Stage     string
 	Driver    string
+	Repo      string
 }
 
 // CreateDeployment records a release's deployment to a stage, pending. Creating
@@ -294,7 +343,7 @@ func (s *Store) CreateDeployment(ctx context.Context, in NewDeployment) (domain.
 	}
 	var out domain.Deployment
 	err := s.inTx(ctx, func(q *db.Queries) error {
-		row, err := q.InsertDeployment(ctx, db.InsertDeploymentParams{ID: domain.NewID(), ReleaseID: in.ReleaseID, Stage: in.Stage, Driver: in.Driver})
+		row, err := q.InsertDeployment(ctx, db.InsertDeploymentParams{ID: domain.NewID(), ReleaseID: in.ReleaseID, Stage: in.Stage, Driver: in.Driver, Repo: in.Repo})
 		if errors.Is(mapErr("", err), ErrNotFound) {
 			cur, err := q.GetDeploymentByStage(ctx, db.GetDeploymentByStageParams{ReleaseID: in.ReleaseID, Stage: in.Stage})
 			if err != nil {
@@ -425,7 +474,7 @@ func (s *Store) AddDeploymentFlagVerification(ctx context.Context, id uuid.UUID,
 
 func deploymentFromRow(r db.Deployment) domain.Deployment {
 	d := domain.Deployment{
-		ID: r.ID, ReleaseID: r.ReleaseID, Stage: r.Stage, Driver: r.Driver, DriverState: json.RawMessage(r.DriverState),
+		ID: r.ID, ReleaseID: r.ReleaseID, Stage: r.Stage, Driver: r.Driver, Repo: r.Repo, DriverState: json.RawMessage(r.DriverState),
 		Status: domain.ReleaseStatus(r.Status), Reason: r.Reason, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 		NotDeployed: r.NotDeployed, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}

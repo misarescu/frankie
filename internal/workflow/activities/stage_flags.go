@@ -85,7 +85,7 @@ func (a *Activities) AwaitStageFlags(ctx context.Context, req StageRequest) (Sta
 	if err != nil {
 		return StageStatus{}, err
 	}
-	return a.awaitDriver(ctx, d, r, req.Stage.Name+" flags", req.SHA, cmp.Or(req.Stage.ReadyTimeout, a.Release.stageTimeout()))
+	return a.awaitDriver(ctx, d, r, req.Stage.Name+" flags", req.subject().SHA, cmp.Or(req.Stage.ReadyTimeout, a.Release.stageTimeout()))
 }
 
 // RollbackStageFlags puts the stage's flag file back to what it was before the

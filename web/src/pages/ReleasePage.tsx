@@ -22,8 +22,8 @@ import type { Project } from "@/issues";
 import { paths } from "@/paths";
 import { formatWhen, shortSHA } from "@/format";
 import {
-  flagStateText, isLive, notDeployedText, notesSourceText, pipelineStages, releaseName, repoCommits, verificationState, verificationsOf, verificationText, versionText,
-  type Deployment, type ReleaseDetail,
+  flagStateText, isLive, notDeployedText, notesSourceText, pipelineStages, releaseTitle, repoCommits, repoShortName, unchangedRepos, verificationState, verificationsOf,
+  verificationText, versionText, type Deployment, type ReleaseDetail, type ReleaseVersion,
 } from "@/releases";
 import { usd } from "@/steps";
 
@@ -42,7 +42,7 @@ export function ReleasePage() {
   const projects = useQuery(projectsQuery()).data ?? [];
   const current = useCurrentProject().project;
   const project = rel.data ? projects.find((p) => p.name === rel.data.project) : current;
-  useCrumbs(releasesCrumbs(project, rel.data ? releaseName(rel.data) : "Release"));
+  useCrumbs(releasesCrumbs(project, rel.data ? releaseTitle(rel.data) : "Release"));
 
   if (rel.isPending) return <LoadingState rows={5} />;
   if (rel.isError && !rel.data) {
@@ -66,12 +66,15 @@ function Release({ rel, project, stale }: { rel: ReleaseDetail; project: Project
   const issues = useQuery({ ...issuesQuery(project?.name ?? ""), enabled: !!project && !!rel.bug_issue_ref }).data ?? [];
   const bugIssue = rel.bug_issue_ref ? issues.find((i) => i.source_ref === rel.bug_issue_ref) : undefined;
   const stages = pipelineStages(rel.stages, gates.map((g) => g.step));
+  const several = repoCommits(rel).length > 1;
+  const versions = rel.versions ?? [];
+  const unchanged = unchangedRepos(rel);
 
   return (
     <div className="space-y-5">
       <PageHeader
         icon={<RocketIcon className="size-5 shrink-0 text-muted-fg" />}
-        title={rel.version ? rel.version : <span className="mono">{releaseName(rel)}</span>}
+        title={releaseTitle(rel) === shortSHA(rel.sha) ? <span className="mono">{shortSHA(rel.sha)}</span> : releaseTitle(rel)}
         sub={
           <span className="[overflow-wrap:anywhere]">
             {rel.repo} at <span className="mono" title={rel.sha}>{shortSHA(rel.sha)}</span>
@@ -110,35 +113,45 @@ function Release({ rel, project, stale }: { rel: ReleaseDetail; project: Project
                 {gates.length > 0 ? "No stage deployed yet; the first one waits for you." : isLive(rel.status) ? "No stage deployed yet." : "No stage was deployed."}
               </Card>
             )}
-            {rel.deployments.map((d) => <DeploymentCard key={d.stage} d={d} />)}
+            {rel.deployments.map((d) => <DeploymentCard key={d.stage} d={d} repo={several ? d.repo : undefined} />)}
           </section>
-          <Card>
-            <CardHeader>
-              <div className="min-w-0">
-                <CardTitle>Release notes</CardTitle>
-                {rel.notes && notesSourceText(rel.notes_source) && <CardDescription>{notesSourceText(rel.notes_source)}</CardDescription>}
-              </div>
-            </CardHeader>
-            <CardContent>
-              {rel.notes
-                ? <div className="text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{rel.notes}</div>
-                : <p className="text-[13px] text-muted-fg">{isLive(rel.status) ? "Not written yet." : "None."}</p>}
-            </CardContent>
-          </Card>
+          {versions.length > 0
+            ? versions.map((v) => <NotesCard key={v.repo} v={v} repo={several ? v.repo : undefined} />)
+            : (
+              <Card>
+                <CardHeader>
+                  <div className="min-w-0">
+                    <CardTitle>Release notes</CardTitle>
+                    {rel.notes && notesSourceText(rel.notes_source) && <CardDescription>{notesSourceText(rel.notes_source)}</CardDescription>}
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  {rel.notes
+                    ? <div className="text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{rel.notes}</div>
+                    : <p className="text-[13px] text-muted-fg">{isLive(rel.status) ? "Not written yet." : "None."}</p>}
+                </CardContent>
+              </Card>
+            )}
         </div>
 
         <aside className="min-w-0 space-y-5">
           <Card>
             <CardHeader><CardTitle>Details</CardTitle></CardHeader>
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 px-4 py-3 text-[13px]">
-              <Row label="Version">{versionText(rel)}</Row>
-              {rel.provider_release_url && (
-                <Row label="Published">
-                  <a href={rel.provider_release_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
-                    provider release<ExternalLinkIcon className="size-3" />
-                  </a>
-                </Row>
-              )}
+              {versions.length > 0
+                ? <>
+                  {versions.map((v) => (
+                    <Row key={v.repo} label={several ? repoShortName(v.repo) : "Version"}>
+                      {versionText({ status: rel.status, version: v.version, provider_release_url: v.provider_release_url, publish_error: v.publish_error })}
+                      {v.provider_release_url && <ProviderLink url={v.provider_release_url} />}
+                    </Row>
+                  ))}
+                  {unchanged.map((repo) => <Row key={repo} label={repoShortName(repo)}><span className="text-muted-fg">no change since its last version</span></Row>)}
+                </>
+                : <>
+                  <Row label="Version">{versionText(rel)}</Row>
+                  {rel.provider_release_url && <Row label="Published"><ProviderLink url={rel.provider_release_url} /></Row>}
+                </>}
               {repoCommits(rel).length > 1
                 ? repoCommits(rel).map((c) => (
                   <Row key={c.repo} label="Commit">
@@ -192,6 +205,34 @@ function Release({ rel, project, stale }: { rel: ReleaseDetail; project: Project
   );
 }
 
+function ProviderLink({ url }: { url: string }) {
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="ml-1.5 inline-flex items-center gap-1 text-primary hover:underline">
+      provider release<ExternalLinkIcon className="size-3" />
+    </a>
+  );
+}
+
+// NotesCard is one repository's release notes (D186): what its version covers
+// and who wrote it.
+function NotesCard({ v, repo }: { v: ReleaseVersion; repo?: string }) {
+  return (
+    <Card>
+      <CardHeader>
+        <div className="min-w-0">
+          <CardTitle>Release notes{repo && <span className="ml-2 text-xs font-normal text-muted-fg [overflow-wrap:anywhere]">{repo}{v.version ? ` ${v.version}` : ""}</span>}</CardTitle>
+          {v.notes && notesSourceText(v.notes_source) && <CardDescription>{notesSourceText(v.notes_source)}</CardDescription>}
+        </div>
+      </CardHeader>
+      <CardContent>
+        {v.notes
+          ? <div className="text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{v.notes}</div>
+          : <p className="text-[13px] text-muted-fg">Not written yet.</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
@@ -224,7 +265,7 @@ function GateBanner({ gate }: { gate: Approval }) {
 // DeploymentCard is one stage: its driver and outcome, why it ended as it
 // did, and how its verification ended with the failed tests and the issues
 // they are tagged with.
-function DeploymentCard({ d }: { d: Deployment }) {
+function DeploymentCard({ d, repo }: { d: Deployment; repo?: string }) {
   const vs = verificationsOf(d);
   return (
     <Card>
@@ -233,6 +274,7 @@ function DeploymentCard({ d }: { d: Deployment }) {
           <CardTitle className="flex flex-wrap items-baseline gap-x-2">
             <span className="mono [overflow-wrap:anywhere]">{d.stage}</span>
             <span className="text-xs font-normal text-muted-fg">{d.driver}</span>
+            {repo && <span className="text-xs font-normal text-muted-fg [overflow-wrap:anywhere]" title="the repository whose commit this stage deploys">{repo}</span>}
           </CardTitle>
           <CardDescription className="tnum">
             {d.started_at ? `started ${formatWhen(d.started_at)}` : "not started"}

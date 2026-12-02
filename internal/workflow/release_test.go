@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
+	"go.temporal.io/sdk/workflow"
 
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
@@ -145,6 +147,9 @@ func newReleaseFixture(t *testing.T, opts ...func(*releaseFixture)) *releaseFixt
 		f.mu.Unlock()
 		f.logAgent("session " + req.Step)
 		id := "sr-" + req.Step
+		if req.Repo != "" && req.Repo != "misarescu/Goodreads-Clone" {
+			id += "-" + path.Base(req.Repo)
+		}
 		return activities.ReleaseSession{Issue: activities.IssueRunInput{IssueKey: "release-x", Repo: "misarescu/Goodreads-Clone"},
 			Run: activities.StartRunResult{RunID: "run-" + req.ReleaseID, StepRunID: id, ReleaseID: req.ReleaseID,
 				Step: &activities.AgentStep{StepID: req.Step, Timeout: 20 * time.Minute}}}, nil
@@ -179,6 +184,10 @@ func newReleaseFixture(t *testing.T, opts ...func(*releaseFixture)) *releaseFixt
 		f.mu.Unlock()
 		f.logAgent("notes")
 		return domain.NotesByAgent, nil
+	})
+	f.env.OnActivity(a.PublishRepoVersion, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.PublishRepoVersionRequest) (activities.PublishedVersion, error) {
+		f.logAgent("publish " + req.ReleaseID + " " + req.Repo)
+		return activities.PublishedVersion{Version: "v0.1.0"}, nil
 	})
 	f.env.OnActivity(a.PublishVersion, mock.Anything, mock.Anything).Return(func(_ context.Context, id string) (activities.PublishedVersion, error) {
 		f.logAgent("publish " + id)
@@ -462,7 +471,8 @@ func TestReleaseReplaysRecordedHistories(t *testing.T) {
 	r.RegisterWorkflow(Release)
 	for _, f := range []string{"release_succeeded.json", "release_verify_failed_rolled_back.json", "release_batched.json", "release_bug_issue.json",
 		"release_agent_versioned.json", "release_agent_analysis.json", "release_gate_approved.json", "release_flag_rollout.json",
-		"release_flag_states.json", "release_flag_states_failed.json", "release_several_repositories.json", "release_member_only.json"} {
+		"release_flag_states.json", "release_flag_states_failed.json", "release_several_repositories.json", "release_member_only.json",
+		"release_repository_versions.json", "release_unchanged_repository.json"} {
 		if err := r.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/"+f); err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}
@@ -651,5 +661,88 @@ func TestReleaseGateNotOpenedAfterAFailedStage(t *testing.T) {
 	}
 	if len(f.finished) != 1 || f.finished[0].Status != domain.ReleaseRolledBack {
 		t.Errorf("finished = %+v", f.finished)
+	}
+}
+
+const (
+	gcRepo       = "misarescu/Goodreads-Clone"
+	gcMobileRepo = "misarescu/GoodreadsCloneMobile"
+)
+
+var storeStage = activities.ReleaseStage{Name: "store", Driver: "plain", Repo: gcMobileRepo}
+
+// repositoriesPlan releases the API through staging and production and the
+// mobile client through its own stage (D185), with the versions the agent
+// writes for the repositories that changed (D186).
+func repositoriesPlan(mobileVersioned bool) func(*releaseFixture) {
+	return func(f *releaseFixture) {
+		f.plan = func(sha string) activities.ReleasePlan {
+			stg, prod := stagingStage, prodStage
+			stg.Repo, prod.Repo = gcRepo, gcRepo
+			return activities.ReleasePlan{ReleaseID: "rel-" + sha, Stages: []activities.ReleaseStage{stg, prod, storeStage}, Status: domain.ReleaseInProgress,
+				Agent: true, Repos: []activities.ReleaseRepo{
+					{Repo: gcRepo, SHA: sha, BaseBranch: "main", Versioned: true},
+					{Repo: gcMobileRepo, SHA: shaB, BaseBranch: "develop", Versioned: mobileVersioned}}}
+		}
+	}
+}
+
+// M15.1, D185: each stage deploys the commit of the repository that declares
+// it; the primary's stages are as before.
+func TestReleaseStagesDeployTheirRepositorysCommit(t *testing.T) {
+	f := newReleaseFixture(t, repositoriesPlan(true))
+	f.run(t, shaA)
+	want := []string{"prepare " + shaA, "start staging", "publish staging", "await staging", "verify staging",
+		"start production", "publish production", "await production", "verify production",
+		"start store", "publish store", "await store", "verify store"}
+	if !slices.Equal(f.calls, want) {
+		t.Errorf("calls = %v, want %v", f.calls, want)
+	}
+	if len(f.published) != 3 || f.published[0].Subject != nil || f.published[1].Subject != nil {
+		t.Fatalf("published = %+v, want the API's stages without another subject", f.published)
+	}
+	if got := f.published[2]; got.Repo != gcRepo || got.SHA != shaA || got.Subject == nil || *got.Subject != (activities.StageSubject{Repo: gcMobileRepo, SHA: shaB, BaseBranch: "develop"}) {
+		t.Errorf("the member's stage request = %+v, want the member's commit as its subject", got)
+	}
+	if len(f.finished) != 1 || f.finished[0].Status != domain.ReleaseSucceeded {
+		t.Errorf("finished = %+v", f.finished)
+	}
+}
+
+// A human gate before a member's stage asks about the member's commit.
+func TestReleaseGateOfAMembersStage(t *testing.T) {
+	f := newReleaseFixture(t, repositoriesPlan(true), func(f *releaseFixture) {
+		plan := f.plan
+		f.plan = func(sha string) activities.ReleasePlan {
+			p := plan(sha)
+			p.Stages[2].Gate = config.GateHuman
+			return p
+		}
+	})
+	f.env.RegisterDelayedCallback(func() {
+		f.env.SignalWorkflow(HumanDecisionSignal, HumanDecision{StepRunID: "gate-store", Approved: true, By: "mihai"})
+	}, time.Minute)
+	f.run(t, shaA)
+	if len(f.gates) != 1 || f.gates[0] != (activities.ReleaseGateRequest{ReleaseID: "rel-" + shaA, Repo: gcMobileRepo, SHA: shaB, Stage: "store", ExpiresAt: f.gates[0].ExpiresAt}) {
+		t.Errorf("gates = %+v, want one about the member's commit", f.gates)
+	}
+	if len(f.finished) != 1 || f.finished[0].Status != domain.ReleaseSucceeded {
+		t.Errorf("finished = %+v", f.finished)
+	}
+}
+
+// A plan from before D185, and a workflow history that has no marker for it,
+// run the primary's stages alone.
+func TestReleaseWithoutPerRepositoryVersion(t *testing.T) {
+	f := newReleaseFixture(t, repositoriesPlan(true))
+	f.env.OnGetVersion("release-per-repo", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
+	f.run(t, shaA)
+	for _, p := range f.published {
+		if p.Subject != nil {
+			t.Errorf("an old history deployed another repository's commit: %+v", p)
+		}
+	}
+	if len(f.sessions) != 1 || f.sessions[0].Repo != gcRepo {
+		t.Errorf("sessions = %+v, want the primary's alone", f.sessions)
 	}
 }

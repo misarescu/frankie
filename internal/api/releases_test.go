@@ -64,10 +64,10 @@ func releasedIssue(t *testing.T, st *store.Store) (domain.Issue, domain.Release)
 	if _, err := st.SetDeploymentVerification(ctx, dep.ID, domain.Verification{Passed: true, Summary: "280 tests passed"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetReleaseNotes(ctx, rel.ID, domain.BumpPatch, "- Fix search ("+is.Key+")", domain.NotesByAgent); err != nil {
+	if _, err := st.SetReleaseNotes(ctx, rel.ID, "", domain.BumpPatch, "- Fix search ("+is.Key+")", domain.NotesByAgent); err != nil {
 		t.Fatal(err)
 	}
-	if rel, err = st.SetReleaseVersion(ctx, rel.ID, domain.FirstVersion, "https://github.com/misarescu/Goodreads-Clone/releases/tag/v0.1.0", ""); err != nil {
+	if rel, err = st.SetReleaseVersion(ctx, rel.ID, "", domain.FirstVersion, "https://github.com/misarescu/Goodreads-Clone/releases/tag/v0.1.0", ""); err != nil {
 		t.Fatal(err)
 	}
 	agent, err := st.CreateRun(ctx, store.NewRun{ReleaseID: rel.ID, WorkflowSnapshot: []byte(`{}`), WorkflowVersion: "1", TemporalWorkflowID: "release/misarescu/Goodreads-Clone"})
@@ -101,10 +101,13 @@ func TestListReleases(t *testing.T) {
 	if r.ID != rel.ID || r.SHA != releaseSHA || r.Status != "succeeded" || r.Version != "v0.1.0" || r.Bump != "patch" {
 		t.Errorf("release = %+v", r)
 	}
+	if len(r.Versions) != 1 || r.Versions[0] != (releaseVersionJSON{Repo: "misarescu/Goodreads-Clone", SHA: releaseSHA, Primary: true, Version: "v0.1.0", Bump: "patch"}) {
+		t.Errorf("versions = %+v, want the primary's, without its notes in the list", r.Versions)
+	}
 	if len(r.Issues) != 1 || r.Issues[0] != is.Key {
 		t.Errorf("issues = %v, want [%s]", r.Issues, is.Key)
 	}
-	if len(r.Stages) != 1 || r.Stages[0] != (stageStatusJSON{Stage: "staging", Status: "succeeded"}) {
+	if len(r.Stages) != 1 || r.Stages[0] != (stageStatusJSON{Stage: "staging", Repo: "misarescu/Goodreads-Clone", Status: "succeeded"}) {
 		t.Errorf("stages = %+v", r.Stages)
 	}
 
@@ -203,5 +206,56 @@ func TestReleaseListsEveryRepositorysCommit(t *testing.T) {
 		if r.ID == single.ID && !slices.Equal(r.Commits, []releaseCommitJSON{{Repo: "misarescu/Goodreads-Clone", SHA: releaseSHA, Primary: true}}) {
 			t.Errorf("single-repo commits = %+v", r.Commits)
 		}
+	}
+}
+
+// M15.1, D185, D186: the releases page shows the stage's repository and the
+// version, notes and provider release of each repository of the release.
+func TestReleaseListsEveryRepositorysVersion(t *testing.T) {
+	st, srv, _, _ := testServer(t)
+	ctx := t.Context()
+	p, err := st.GetProjectByName(ctx, "misarescu/Goodreads-Clone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mobile = "misarescu/GoodreadsCloneMobile"
+	rel, _, err := st.CreateRelease(ctx, store.NewRelease{ProjectID: p.ID, Repo: "misarescu/Goodreads-Clone", SHA: releaseSHA,
+		Commits: []domain.ReleaseCommit{{Repo: "misarescu/Goodreads-Clone", SHA: releaseSHA}, {Repo: mobile, SHA: "feedface"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []store.NewDeployment{{ReleaseID: rel.ID, Stage: "staging", Driver: "flux"}, {ReleaseID: rel.ID, Stage: "store", Driver: "github-releases", Repo: mobile}} {
+		if _, err := st.CreateDeployment(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, step := range [][2]domain.ReleaseStatus{{domain.ReleasePending, domain.ReleaseInProgress}, {domain.ReleaseInProgress, domain.ReleaseSucceeded}} {
+		if _, err := st.TransitionRelease(ctx, rel.ID, step[0], step[1], ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only the mobile client changed: the primary has no version.
+	if _, err := st.SetReleaseNotes(ctx, rel.ID, mobile, domain.BumpMinor, "- Launch faster", domain.NotesByAgent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetReleaseVersion(ctx, rel.ID, mobile, domain.Version{Minor: 2}, "https://github.com/"+mobile+"/releases/tag/v0.2.0", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	var got releaseDetailJSON
+	if code := getJSON(t, srv.URL+"/api/releases/"+rel.ID.String(), &got); code != http.StatusOK {
+		t.Fatalf("GET /api/releases/{id} = %d", code)
+	}
+	want := []releaseVersionJSON{{Repo: mobile, SHA: "feedface", Version: "v0.2.0", Bump: "minor", Notes: "- Launch faster", NotesSource: "agent",
+		ProviderReleaseURL: "https://github.com/" + mobile + "/releases/tag/v0.2.0"}}
+	if !slices.Equal(got.Versions, want) || got.Version != "" {
+		t.Errorf("versions = %+v and version %q, want %+v and none for the primary", got.Versions, got.Version, want)
+	}
+	wantStages := []stageStatusJSON{{Stage: "staging", Repo: "misarescu/Goodreads-Clone", Status: "pending"}, {Stage: "store", Repo: mobile, Status: "pending"}}
+	if !slices.Equal(got.Stages, wantStages) {
+		t.Errorf("stages = %+v, want %+v", got.Stages, wantStages)
+	}
+	if len(got.Deployments) != 2 || got.Deployments[0].Repo != "misarescu/Goodreads-Clone" || got.Deployments[1].Repo != mobile {
+		t.Errorf("deployments = %+v, want each in the repository that declares its stage", got.Deployments)
 	}
 }

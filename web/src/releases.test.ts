@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { flagStateText, isLive, notDeployedText, notesSourceText, pipelineStages, releaseName, repoCommits, repositoriesText, verificationState, verificationsOf, verificationText, versionText } from "./releases";
+import { flagStateText, isLive, notDeployedText, notesSourceText, otherVersions, pipelineStages, releaseName, releaseTitle, repoCommits, repositoriesText, unchangedRepos, verificationState, verificationsOf, verificationText, versionText } from "./releases";
 
 const sha = "d48a6d6c0ffee0000000000000000000000000ab";
 
@@ -85,4 +85,28 @@ test("a stage says which repositories it did not deploy", () => {
   expect(notDeployedText({})).toBe("");
   expect(notDeployedText({ not_deployed: [] })).toBe("");
   expect(notDeployedText({ not_deployed: ["misarescu/GoodreadsCloneMobile"] })).toBe("misarescu/GoodreadsCloneMobile not deployed by this stage");
+});
+
+// M15.1, D186: each repository of a release has its own version.
+const api = { repo: "misarescu/Goodreads-Clone", sha, primary: true };
+const app = { repo: "misarescu/GoodreadsCloneMobile", sha: "feedface00000000000000000000000000000000", primary: false };
+
+test("a release is titled by the primary's version, else by the versions of the others", () => {
+  const both = [{ ...api, version: "v0.3.1" }, { ...app, version: "v0.1.0" }];
+  expect(releaseTitle({ sha, version: "v0.3.1", versions: both })).toBe("v0.3.1");
+  expect(otherVersions({ versions: both })).toEqual(["GoodreadsCloneMobile v0.1.0"]);
+  // Only the mobile client changed: no version for the primary.
+  expect(releaseTitle({ sha, versions: [{ ...app, version: "v0.2.0" }] })).toBe("GoodreadsCloneMobile v0.2.0");
+  expect(releaseTitle({ sha, versions: [{ ...app, bump: "minor" }] })).toBe("d48a6d6");
+  expect(releaseTitle({ sha })).toBe("d48a6d6");
+  expect(otherVersions({})).toEqual([]);
+});
+
+test("a repository with no version beside another's is unchanged", () => {
+  const commits = [api, app];
+  expect(unchangedRepos({ repo: api.repo, sha, commits, versions: [{ ...app, version: "v0.2.0" }] })).toEqual([api.repo]);
+  expect(unchangedRepos({ repo: api.repo, sha, commits, versions: [{ ...api, version: "v0.3.1" }, { ...app, version: "v0.1.0" }] })).toEqual([]);
+  // A release without any version, e.g. one without the release agent, says nothing of the repositories.
+  expect(unchangedRepos({ repo: api.repo, sha, commits, versions: [] })).toEqual([]);
+  expect(unchangedRepos({ repo: api.repo, sha, commits })).toEqual([]);
 });

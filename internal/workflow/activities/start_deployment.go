@@ -18,7 +18,7 @@ func (a *Activities) StartDeployment(ctx context.Context, req StageRequest) (str
 	if err != nil {
 		return "", temporal.NewNonRetryableApplicationError("bad release id", "input", err)
 	}
-	dep, err := a.Store.CreateDeployment(ctx, store.NewDeployment{ReleaseID: releaseID, Stage: req.Stage.Name, Driver: req.Stage.Driver})
+	dep, err := a.Store.CreateDeployment(ctx, store.NewDeployment{ReleaseID: releaseID, Stage: req.Stage.Name, Driver: req.Stage.Driver, Repo: req.Stage.Repo})
 	if err != nil {
 		return "", err
 	}

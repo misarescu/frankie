@@ -103,9 +103,51 @@ type Release struct {
 	Version            string
 	ProviderReleaseURL string
 	PublishError       string
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	FinishedAt         *time.Time
+	// Versions are the version each repository of the release got, in the
+	// project's order, the primary's included (D186). A repository with no
+	// change since its last version has none. Bump through PublishError above
+	// are the primary's.
+	Versions   []ReleaseVersion
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	FinishedAt *time.Time
+}
+
+// ReleaseVersion is what one repository of a release got (D186): the bump and
+// notes the release agent, or its fallback, prepared, then the version, once the
+// release succeeded, and its provider release.
+type ReleaseVersion struct {
+	Repo string
+	// SHA is the repository's commit the version names.
+	SHA         string
+	Bump        Bump
+	Notes       string
+	NotesSource NotesSource
+	// Version is e.g. v0.3.0; ProviderReleaseURL its provider release;
+	// PublishError why publishing it failed.
+	Version            string
+	ProviderReleaseURL string
+	PublishError       string
+}
+
+// VersionOf is repo's version in the release, if it has a row for it.
+func (r Release) VersionOf(repo string) (ReleaseVersion, bool) {
+	for _, v := range r.Versions {
+		if v.Repo == repo {
+			return v, true
+		}
+	}
+	return ReleaseVersion{}, false
+}
+
+// CommitOf is repo's commit in the release.
+func (r Release) CommitOf(repo string) (string, bool) {
+	for _, c := range r.Commits {
+		if c.Repo == repo {
+			return c.SHA, true
+		}
+	}
+	return "", false
 }
 
 // Verification is how a stage's verification of a release ended (D116), as
@@ -135,6 +177,10 @@ type Deployment struct {
 	ReleaseID uuid.UUID
 	Stage     string
 	Driver    string
+	// Repo is the repository whose commit the stage deploys, the one that
+	// declares the stage (D185); empty for a deployment recorded before it,
+	// which means the release's primary.
+	Repo string
 	// DriverState is the driver's own record of what it did (e.g. the GitOps
 	// commit it made), opaque to the control plane and handed back to the
 	// driver for Status and Rollback (D109).

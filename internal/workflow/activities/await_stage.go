@@ -31,7 +31,7 @@ func (a *Activities) AwaitStage(ctx context.Context, req StageRequest) (StageSta
 	if err != nil {
 		return StageStatus{}, err
 	}
-	st, err := a.awaitDriver(ctx, c.driver, c.request, req.Stage.Name, req.SHA, cmp.Or(req.Stage.ReadyTimeout, a.Release.stageTimeout()))
+	st, err := a.awaitDriver(ctx, c.driver, c.request, req.Stage.Name, req.subject().SHA, cmp.Or(req.Stage.ReadyTimeout, a.Release.stageTimeout()))
 	if err == nil && len(st.NotDeployed) > 0 {
 		if _, err := a.Store.SetDeploymentNotDeployed(ctx, c.deployment.ID, st.NotDeployed); err != nil {
 			return StageStatus{}, err

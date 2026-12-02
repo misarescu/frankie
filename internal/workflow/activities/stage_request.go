@@ -23,6 +23,11 @@ type StageRequest struct {
 	BaseBranch   string `json:",omitempty"`
 	Stage        ReleaseStage
 	DeploymentID string `json:",omitempty"`
+	// Subject is the commit of the repository that declares the stage, which
+	// its driver deploys and its verification checks (D185). Nil in a request
+	// from before it, and for a stage of the release's primary: Repo, SHA and
+	// BaseBranch are then the subject.
+	Subject *StageSubject `json:",omitempty"`
 	// Flags are the feature flags the release introduces (D161). The release
 	// workflow sets them for a progressive stage only, whose driver publishes
 	// them off; the other drivers deploy the release and have no use for them.
@@ -33,6 +38,21 @@ type StageRequest struct {
 	// FlagDriverState is the state the stage's flag driver returned for the
 	// deployment, which later calls to it get back (D162).
 	FlagDriverState json.RawMessage `json:",omitempty"`
+}
+
+// StageSubject is one repository's commit of a release.
+type StageSubject struct {
+	Repo       string
+	SHA        string
+	BaseBranch string `json:",omitempty"`
+}
+
+// subject is the repository and commit the stage deploys.
+func (r StageRequest) subject() StageSubject {
+	if r.Subject != nil {
+		return *r.Subject
+	}
+	return StageSubject{Repo: r.Repo, SHA: r.SHA, BaseBranch: r.BaseBranch}
 }
 
 // stageCall is a StageRequest resolved: its driver, its deployment and the
@@ -66,9 +86,10 @@ func (a *Activities) resolve(ctx context.Context, req StageRequest) (stageCall, 
 	if err != nil {
 		return stageCall{}, err
 	}
+	subject := req.subject()
 	return stageCall{driver: d, deployment: dep, request: drivers.Request{
 		Stage:      drivers.Stage{Name: req.Stage.Name, Config: req.Stage.Config},
-		Subject:    drivers.Subject{Repo: req.Repo, SHA: req.SHA, ReleaseID: releaseID, Flags: req.Flags, Commits: commits},
+		Subject:    drivers.Subject{Repo: subject.Repo, SHA: subject.SHA, ReleaseID: releaseID, Flags: req.Flags, Commits: commits},
 		Deployment: drivers.Deployment{ID: dep.ID, State: dep.DriverState},
 	}}, nil
 }

@@ -378,6 +378,28 @@ CREATE TABLE release_issues (
 
 CREATE INDEX release_issues_issue_id_idx ON release_issues (issue_id);
 
+-- The version each repository of a release got (D186): its bump and notes, the
+-- tag and the provider release. A repository with no change since its last
+-- version has none. releases.bump .. publish_error are the primary's row, kept
+-- for the control plane before this one; releases made before it have only
+-- those, copied here when this table was added.
+CREATE TABLE release_versions (
+  release_id uuid    NOT NULL REFERENCES releases (id),
+  repo       text    NOT NULL,
+  -- The repository's commit the version names.
+  sha        text    NOT NULL,
+  position   integer NOT NULL CHECK (position >= 1),
+  bump         text NOT NULL DEFAULT '' CHECK (bump IN ('', 'major', 'minor', 'patch')),
+  notes        text NOT NULL DEFAULT '',
+  notes_source text NOT NULL DEFAULT '' CHECK (notes_source IN ('', 'agent', 'fallback')),
+  version              text NOT NULL DEFAULT '',
+  provider_release_url text NOT NULL DEFAULT '',
+  publish_error        text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (release_id, repo)
+);
+
 -- A release at one stage: what its driver did (driver_state, opaque to the
 -- control plane, D109) and how it ended.
 CREATE TABLE deployments (
@@ -385,6 +407,9 @@ CREATE TABLE deployments (
   release_id   uuid        NOT NULL REFERENCES releases (id),
   stage        text        NOT NULL,
   driver       text        NOT NULL,
+  -- The repository whose commit the stage deploys, the one that declares the
+  -- stage (D185); empty before it, which means the release's primary.
+  repo         text        NOT NULL DEFAULT '',
   driver_state jsonb       NOT NULL DEFAULT '{}',
   status       text        NOT NULL DEFAULT 'pending' CHECK (status IN (
                  'pending', 'in_progress', 'succeeded', 'failed', 'rolled_back')),

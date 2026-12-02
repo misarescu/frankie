@@ -75,8 +75,8 @@ RETURNING *;
 
 -- Inserts nothing when the release already has a deployment to the stage.
 -- name: InsertDeployment :one
-INSERT INTO deployments (id, release_id, stage, driver)
-VALUES (@id, @release_id, @stage, @driver)
+INSERT INTO deployments (id, release_id, stage, driver, repo)
+VALUES (@id, @release_id, @stage, @driver, @repo)
 ON CONFLICT (release_id, stage) DO NOTHING
 RETURNING *;
 
@@ -149,13 +149,43 @@ SET version = @version::text, provider_release_url = @provider_release_url::text
 WHERE id = @id AND status = 'succeeded'
 RETURNING *;
 
--- The newest version a release of the project's repo got (D129).
--- name: LatestReleaseVersion :one
-SELECT version FROM releases
-WHERE project_id = @project_id AND repo = @repo AND version <> ''
-ORDER BY finished_at DESC NULLS LAST, created_at DESC, id DESC
-LIMIT 1;
+-- The version each repository of a release got (D186), in the project's order.
+-- name: ListReleaseVersions :many
+SELECT * FROM release_versions WHERE release_id = @release_id ORDER BY position;
 
+-- Records what the release agent, or its fallback, prepared for a repository of
+-- the release (D129, D186), creating the repository's row with its commit. A
+-- repository the release does not record has none.
+-- name: UpsertReleaseVersionNotes :one
+INSERT INTO release_versions (release_id, repo, sha, position, bump, notes, notes_source)
+SELECT r.id, @repo::text, coalesce(rc.sha, r.sha), coalesce(rc.position, 1), @bump::text, @notes::text, @notes_source::text
+FROM releases r
+LEFT JOIN release_commits rc ON rc.release_id = r.id AND rc.repo = @repo::text
+WHERE r.id = @release_id AND (rc.repo IS NOT NULL OR r.repo = @repo::text)
+ON CONFLICT (release_id, repo) DO UPDATE
+SET bump = EXCLUDED.bump, notes = EXCLUDED.notes, notes_source = EXCLUDED.notes_source, updated_at = now()
+RETURNING *;
+
+-- Records the version a repository of a succeeded release got, its provider
+-- release and why publishing it failed (D129, D186).
+-- name: UpsertReleaseVersion :one
+INSERT INTO release_versions (release_id, repo, sha, position, version, provider_release_url, publish_error)
+SELECT r.id, @repo::text, coalesce(rc.sha, r.sha), coalesce(rc.position, 1), @version::text, @provider_release_url::text, @publish_error::text
+FROM releases r
+LEFT JOIN release_commits rc ON rc.release_id = r.id AND rc.repo = @repo::text
+WHERE r.id = @release_id AND r.status = 'succeeded' AND (rc.repo IS NOT NULL OR r.repo = @repo::text)
+ON CONFLICT (release_id, repo) DO UPDATE
+SET version = EXCLUDED.version, provider_release_url = EXCLUDED.provider_release_url, publish_error = EXCLUDED.publish_error, updated_at = now()
+RETURNING *;
+
+-- The newest version a release of the project, other than the one excluded,
+-- gave a repository, with the commit it names (D129, D186).
+-- name: LatestRepoVersion :one
+SELECT rv.version, rv.sha FROM release_versions rv
+JOIN releases r ON r.id = rv.release_id
+WHERE r.project_id = @project_id AND rv.repo = @repo AND rv.version <> '' AND rv.release_id <> @exclude_release_id
+ORDER BY r.finished_at DESC NULLS LAST, r.created_at DESC, r.id DESC
+LIMIT 1;
 
 -- Records the repositories of the release's commits the stage's driver did not
 -- deploy (D180), replacing an earlier record.

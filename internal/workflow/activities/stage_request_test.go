@@ -90,3 +90,37 @@ func TestStageDriverOfASingleRepositoryReleaseGetsNoCommits(t *testing.T) {
 		t.Errorf("deployment records %v not deployed", dep.NotDeployed)
 	}
 }
+
+// M15.1, D185: a stage a member declares deploys the member's commit: its
+// driver gets the member as the subject, with the release's commits, and the
+// deployment records the repository.
+func TestStageOfAMemberDeploysTheMembersCommit(t *testing.T) {
+	const mobileHead = "dddddddddddddddddddddddddddddddddddddddd"
+	f := newTwoRepoReleaseFixture(t, stagesOK, mobileHead)
+	f.withMemberConfig(t, stagesOK, "stages: [{name: store, driver: flux}]\n", mobileHead)
+	plan := f.prepare(t)
+	if len(plan.Stages) != 3 || plan.Stages[2].Repo != mobileRepo {
+		t.Fatalf("plan = %+v", plan)
+	}
+	req := StageRequest{ReleaseID: plan.ReleaseID, Repo: relRepo, SHA: relSHA, Stage: plan.Stages[2],
+		Subject: &StageSubject{Repo: mobileRepo, SHA: mobileHead, BaseBranch: "main"}}
+	v, err := activityEnv(f.a).ExecuteActivity(f.a.StartDeployment, req)
+	if err != nil || v.Get(&req.DeploymentID) != nil {
+		t.Fatalf("StartDeployment: %v", err)
+	}
+	if _, err := activityEnv(f.a).ExecuteActivity(f.a.PublishStage, req); err != nil {
+		t.Fatal(err)
+	}
+	st := f.await(t, req)
+	if !st.Ready || !slices.Equal(st.NotDeployed, []string{relRepo}) {
+		t.Errorf("AwaitStage = %+v, want ready with %s not deployed", st, relRepo)
+	}
+	for _, c := range deployCalls(f.flux) {
+		if c.Request.Subject.Repo != mobileRepo || c.Request.Subject.SHA != mobileHead || len(c.Request.Subject.Commits) != 2 {
+			t.Errorf("%s subject = %+v, want the member's commit and both commits", c.Op, c.Request.Subject)
+		}
+	}
+	if dep := f.deployment(t, req); dep.Repo != mobileRepo || !slices.Equal(dep.NotDeployed, []string{relRepo}) {
+		t.Errorf("deployment = %+v, want it recorded as the member's", dep)
+	}
+}

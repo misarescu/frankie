@@ -97,38 +97,51 @@ func (a *Activities) PrepareReleaseSession(ctx context.Context, req ReleaseAgent
 	}
 	var task string
 	if req.Step == ReleaseStepNotes {
-		prev, err := a.previousVersion(ctx, rel)
+		prev, err := a.previousVersion(ctx, rel, req.Repo)
 		if err != nil {
 			return ReleaseSession{}, err
 		}
-		task = notesTask(rel, prev, issues)
+		task = notesTask(rel, req.Repo, req.SHA, prev, issuesIn(rel, issues, req.Repo))
 	} else {
-		task = analysisTask(rel, *req.Failure, issues)
+		task = analysisTask(rel, req.Repo, req.SHA, *req.Failure, issues)
 	}
 
-	run, err := a.releaseRun(ctx, rel, req.Repo)
+	run, err := a.releaseRun(ctx, rel)
 	if err != nil {
 		return ReleaseSession{}, err
 	}
-	step, err := a.stepRun(ctx, store.NewStepRun{RunID: run.ID, StepID: req.Step, Attempt: 1, Kind: domain.StepAgent})
+	stepID := releaseStepID(rel, req.Step, req.Repo)
+	step, err := a.stepRun(ctx, store.NewStepRun{RunID: run.ID, StepID: stepID, Attempt: 1, Kind: domain.StepAgent})
 	if err != nil {
 		return ReleaseSession{}, err
 	}
-	key := "release-" + short(rel.SHA)
+	key := "release-" + short(req.SHA)
 	return ReleaseSession{
 		Issue: IssueRunInput{IssueKey: key, Title: "Release " + short(rel.SHA), Spec: task, Repo: req.Repo, BaseBranch: req.BaseBranch,
 			EgressAllow: project.Egress.Allow},
-		Run: StartRunResult{RunID: run.ID.String(), StepRunID: step.ID.String(), Branch: "agent/" + key + "/" + req.Step, ReleaseID: rel.ID.String(),
-			Step: &AgentStep{StepID: req.Step, Role: role.Name, RoleVersion: role.Version, SystemPrompt: system,
+		Run: StartRunResult{RunID: run.ID.String(), StepRunID: step.ID.String(), Branch: "agent/" + key + "/" + stepID, ReleaseID: rel.ID.String(),
+			Step: &AgentStep{StepID: stepID, Role: role.Name, RoleVersion: role.Version, SystemPrompt: system,
 				Model: config.GatewayModel(role.DefaultModel), BudgetUSD: a.Release.agentBudget(), Timeout: releaseSessionTimeout,
 				Inputs: []string{"spec"}, AllowedTools: role.AllowedTools, Contract: contract}},
 	}, nil
 }
 
-// releaseRun is the release's run, created with its first session (D129).
-func (a *Activities) releaseRun(ctx context.Context, rel domain.Release, repo string) (domain.Run, error) {
+// releaseStepID names a release agent session's step in the release's run: the
+// step itself for the release's primary repository, and the step with the
+// repository for another, since a release has a session for each repository it
+// versions (D186).
+func releaseStepID(rel domain.Release, step, repo string) string {
+	if repo == "" || repo == rel.Repo {
+		return step
+	}
+	return step + "-" + strings.ReplaceAll(repo, "/", "-")
+}
+
+// releaseRun is the release's run, created with its first session (D129). It
+// belongs to the release's workflow, the primary's.
+func (a *Activities) releaseRun(ctx context.Context, rel domain.Release) (domain.Run, error) {
 	run, err := a.Store.ReleaseRun(ctx, store.NewRun{ReleaseID: rel.ID, WorkflowSnapshot: json.RawMessage(`{}`),
-		WorkflowVersion: releaseAgentRole, TemporalWorkflowID: ReleaseWorkflowID(repo)})
+		WorkflowVersion: releaseAgentRole, TemporalWorkflowID: ReleaseWorkflowID(rel.Repo)})
 	if err != nil {
 		return domain.Run{}, err
 	}
@@ -202,29 +215,40 @@ func (a *Activities) releaseIssues(ctx context.Context, rel domain.Release) ([]r
 	return out, nil
 }
 
-// previousVersion is the newest release of the repo with a version: its
-// version and commit. Its zero value means none.
+// previousVersion is the newest version a release of the repo got: its version
+// and the commit it names. Nil means none.
 type previousVersion struct {
 	version domain.Version
 	sha     string
 }
 
-func (a *Activities) previousVersion(ctx context.Context, rel domain.Release) (*previousVersion, error) {
-	all, err := a.Store.ListReleases(ctx, rel.ProjectID, 200)
-	if err != nil {
+func (a *Activities) previousVersion(ctx context.Context, rel domain.Release, repo string) (*previousVersion, error) {
+	v, sha, ok, err := a.Store.LatestRepoVersion(ctx, rel.ProjectID, cmp.Or(repo, rel.Repo), rel.ID)
+	if err != nil || !ok {
 		return nil, err
 	}
-	for _, r := range all { // newest first
-		if r.Repo != rel.Repo || r.Version == "" || r.ID == rel.ID {
-			continue
-		}
-		v, err := domain.ParseVersion(r.Version)
-		if err != nil {
-			return nil, err
-		}
-		return &previousVersion{version: v, sha: r.SHA}, nil
+	return &previousVersion{version: v, sha: sha}, nil
+}
+
+// issuesIn are the issues of a release that changed repo, each with its change
+// request there (D186). A release of one repository has them all.
+func issuesIn(rel domain.Release, issues []releaseIssue, repo string) []releaseIssue {
+	if len(rel.Commits) < 2 {
+		return issues
 	}
-	return nil, nil
+	var out []releaseIssue
+	for _, ri := range issues {
+		var in []domain.ChangeRequest
+		for _, ch := range ri.changes {
+			if ch.Repo == repo {
+				in = append(in, ch)
+			}
+		}
+		if len(in) > 0 {
+			out = append(out, releaseIssue{issue: ri.issue, changes: in})
+		}
+	}
+	return out
 }
 
 // maxTaskSpec bounds each issue's spec in a release agent's task.
@@ -259,9 +283,9 @@ func writeReleaseIssues(b *strings.Builder, issues []releaseIssue) {
 }
 
 // writeReleaseCommits names the commit of each repository a release of several
-// records (D180); the session works in the primary repository, so a member's
-// changes are told by its issues.
-func writeReleaseCommits(b *strings.Builder, rel domain.Release) {
+// records (D180). The session works in repo, whose commit it is about; the
+// others are the context of issues that changed more than one.
+func writeReleaseCommits(b *strings.Builder, rel domain.Release, repo string) {
 	if len(rel.Commits) < 2 {
 		return
 	}
@@ -269,15 +293,15 @@ func writeReleaseCommits(b *strings.Builder, rel domain.Release) {
 	for _, c := range rel.Commits {
 		fmt.Fprintf(b, "- %s at %s\n", c.Repo, c.SHA)
 	}
-	b.WriteString("The issues below may have changed any of them; the notes cover every issue, whichever repository it changed.\n")
+	fmt.Fprintf(b, "You work in %s, which has its own version: the notes cover what changed there.\n", repo)
 }
 
-func notesTask(rel domain.Release, prev *previousVersion, issues []releaseIssue) string {
+func notesTask(rel domain.Release, repo, sha string, prev *previousVersion, issues []releaseIssue) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Write the release notes for commit %s of %s.\n", rel.SHA, rel.Repo)
-	writeReleaseCommits(&b, rel)
+	fmt.Fprintf(&b, "Write the release notes for commit %s of %s.\n", sha, repo)
+	writeReleaseCommits(&b, rel, repo)
 	if prev != nil {
-		fmt.Fprintf(&b, "The previous version is %s, at commit %s: this release is everything in `%s..%s`.\n", prev.version, prev.sha, prev.sha, rel.SHA)
+		fmt.Fprintf(&b, "The previous version is %s, at commit %s: this release is everything in `%s..%s`.\n", prev.version, prev.sha, prev.sha, sha)
 	} else {
 		fmt.Fprintf(&b, "This is the repository's first versioned release; it will be %s whatever the bump. Describe the issues below, not the whole history.\n", domain.FirstVersion)
 	}
@@ -285,14 +309,20 @@ func notesTask(rel domain.Release, prev *previousVersion, issues []releaseIssue)
 	return b.String()
 }
 
-func analysisTask(rel domain.Release, f ReleaseFailureReport, issues []releaseIssue) string {
+func analysisTask(rel domain.Release, repo, sha string, f ReleaseFailureReport, issues []releaseIssue) string {
 	var b strings.Builder
 	outcome := "was not rolled back"
 	if f.RolledBack {
 		outcome = "was rolled back"
 	}
-	fmt.Fprintf(&b, "Commit %s of %s failed verification on the %s stage and %s. Find which of its issues most likely broke it.\n", rel.SHA, rel.Repo, f.Stage, outcome)
-	writeReleaseCommits(&b, rel)
+	fmt.Fprintf(&b, "Commit %s of %s failed verification on the %s stage and %s. Find which of its issues most likely broke it.\n", sha, repo, f.Stage, outcome)
+	if len(rel.Commits) > 1 {
+		b.WriteString("The release records one commit per repository of the project:\n")
+		for _, c := range rel.Commits {
+			fmt.Fprintf(&b, "- %s at %s\n", c.Repo, c.SHA)
+		}
+		b.WriteString("The issues below may have changed any of them.\n")
+	}
 	if s := strings.TrimSpace(f.Verification.Summary); s != "" {
 		fmt.Fprintf(&b, "\nVerification: %s\n", s)
 	}
@@ -337,16 +367,20 @@ func releasePrompt(in IssueRunInput) string {
 // ReleaseNotesRequest records what the notes session returned.
 type ReleaseNotesRequest struct {
 	ReleaseID string
+	// Repo is the repository the notes are of; empty means the release's
+	// primary (D186).
+	Repo string `json:",omitempty"`
 	// Result is the session's final message; Failed says why the session
 	// failed, if it did.
 	Result string `json:",omitempty"`
 	Failed string `json:",omitempty"`
 }
 
-// RecordReleaseNotes records the release's bump and notes (D129): the
-// agent's, when its answer meets the release-notes contract, otherwise the
-// fallback (a patch when every issue is a bug, else a minor bump, and notes
-// listing the issues). It returns who wrote them.
+// RecordReleaseNotes records the bump and notes of a repository of the release
+// (D129, D186): the agent's, when its answer meets the release-notes contract,
+// otherwise the fallback (a patch when every issue is a bug, else a minor bump,
+// and notes listing the issues that changed the repository). It returns who
+// wrote them.
 func (a *Activities) RecordReleaseNotes(ctx context.Context, req ReleaseNotesRequest) (domain.NotesSource, error) {
 	relID, err := uuid.Parse(req.ReleaseID)
 	if err != nil {
@@ -359,20 +393,22 @@ func (a *Activities) RecordReleaseNotes(ctx context.Context, req ReleaseNotesReq
 			if len(n.Breaking) > 0 {
 				notes = strings.TrimRight(notes, "\n") + "\n\n### Breaking changes\n\n- " + strings.Join(n.Breaking, "\n- ") + "\n"
 			}
-			_, err = a.Store.SetReleaseNotes(ctx, relID, n.Bump, notes, domain.NotesByAgent)
+			_, err = a.Store.SetReleaseNotes(ctx, relID, req.Repo, n.Bump, notes, domain.NotesByAgent)
 			return domain.NotesByAgent, err
 		}
 		req.Failed = err.Error()
 	}
-	a.Log.Warn("release notes: the agent's answer is not usable, falling back", "release", req.ReleaseID, "reason", req.Failed)
+	a.Log.Warn("release notes: the agent's answer is not usable, falling back", "release", req.ReleaseID, "repo", req.Repo, "reason", req.Failed)
 	rel, err := a.Store.GetRelease(ctx, relID)
 	if err != nil {
 		return "", err
 	}
-	issues, err := a.releaseIssues(ctx, rel)
+	repo := cmp.Or(req.Repo, rel.Repo)
+	all, err := a.releaseIssues(ctx, rel)
 	if err != nil {
 		return "", err
 	}
+	issues := issuesIn(rel, all, repo)
 	types := make([]domain.IssueType, 0, len(issues))
 	var b strings.Builder
 	for _, ri := range issues {
@@ -386,9 +422,10 @@ func (a *Activities) RecordReleaseNotes(ctx context.Context, req ReleaseNotesReq
 		b.WriteString("\n")
 	}
 	if len(issues) == 0 {
-		fmt.Fprintf(&b, "Commit %s.\n", rel.SHA)
+		sha, _ := rel.CommitOf(repo)
+		fmt.Fprintf(&b, "Commit %s.\n", cmp.Or(sha, rel.SHA))
 	}
-	_, err = a.Store.SetReleaseNotes(ctx, relID, domain.FallbackBump(types), b.String(), domain.NotesByFallback)
+	_, err = a.Store.SetReleaseNotes(ctx, relID, req.Repo, domain.FallbackBump(types), b.String(), domain.NotesByFallback)
 	return domain.NotesByFallback, err
 }
 
@@ -400,14 +437,28 @@ type PublishedVersion struct {
 	Error   string `json:",omitempty"`
 }
 
-// PublishVersion gives a succeeded release its version and publishes it as a
-// provider release with its notes (D129): the newest version of the repo
-// bumped as the release's notes propose, or v0.1.0 first. A release whose
-// notes were never prepared gets the fallback first. A tag that names another
-// commit, or another provider error that is not worth retrying, is recorded
-// on the release instead. Idempotent: a release that has a version keeps it.
+// PublishVersion gives a succeeded release's primary repository its version
+// and publishes it: PublishRepoVersion of the release's own repository.
 func (a *Activities) PublishVersion(ctx context.Context, releaseID string) (PublishedVersion, error) {
-	relID, err := uuid.Parse(releaseID)
+	return a.PublishRepoVersion(ctx, PublishRepoVersionRequest{ReleaseID: releaseID})
+}
+
+// PublishRepoVersionRequest asks to publish a repository's version of a
+// release; an empty Repo is the release's primary.
+type PublishRepoVersionRequest struct {
+	ReleaseID string
+	Repo      string `json:",omitempty"`
+}
+
+// PublishRepoVersion gives a repository of a succeeded release its version and
+// publishes it as a provider release with its notes (D129, D186): the newest
+// version of the repository bumped as its notes propose, or v0.1.0 first. A
+// repository whose notes were never prepared gets the fallback first. A tag
+// that names another commit, or another provider error that is not worth
+// retrying, is recorded on the repository's version instead. Idempotent: a
+// repository that has a version keeps it.
+func (a *Activities) PublishRepoVersion(ctx context.Context, req PublishRepoVersionRequest) (PublishedVersion, error) {
+	relID, err := uuid.Parse(req.ReleaseID)
 	if err != nil {
 		return PublishedVersion{}, temporal.NewNonRetryableApplicationError("bad release id", "input", err)
 	}
@@ -415,37 +466,44 @@ func (a *Activities) PublishVersion(ctx context.Context, releaseID string) (Publ
 	if err != nil {
 		return PublishedVersion{}, err
 	}
+	repo := cmp.Or(req.Repo, rel.Repo)
+	sha, ok := rel.CommitOf(repo)
+	if !ok {
+		return PublishedVersion{}, temporal.NewNonRetryableApplicationError(fmt.Sprintf("release %s does not record %s", rel.ID, repo), "input", nil)
+	}
 	if rel.Status != domain.ReleaseSucceeded {
 		return PublishedVersion{}, temporal.NewNonRetryableApplicationError(fmt.Sprintf("release %s is %s, not succeeded", rel.ID, rel.Status), "input", nil)
 	}
-	if rel.Version != "" && (rel.ProviderReleaseURL != "" || rel.PublishError != "") {
-		return PublishedVersion{Version: rel.Version, URL: rel.ProviderReleaseURL, Error: rel.PublishError}, nil
+	rv, _ := rel.VersionOf(repo)
+	if rv.Version != "" && (rv.ProviderReleaseURL != "" || rv.PublishError != "") {
+		return PublishedVersion{Version: rv.Version, URL: rv.ProviderReleaseURL, Error: rv.PublishError}, nil
 	}
-	if rel.Bump == "" {
-		if _, err := a.RecordReleaseNotes(ctx, ReleaseNotesRequest{ReleaseID: releaseID, Failed: "no notes were prepared"}); err != nil {
+	if rv.Bump == "" {
+		if _, err := a.RecordReleaseNotes(ctx, ReleaseNotesRequest{ReleaseID: req.ReleaseID, Repo: repo, Failed: "no notes were prepared"}); err != nil {
 			return PublishedVersion{}, err
 		}
 		if rel, err = a.Store.GetRelease(ctx, relID); err != nil {
 			return PublishedVersion{}, err
 		}
+		rv, _ = rel.VersionOf(repo)
 	}
-	version := rel.Version
+	version := rv.Version
 	if version == "" {
-		prev, err := a.previousVersion(ctx, rel)
+		prev, err := a.previousVersion(ctx, rel, repo)
 		if err != nil {
 			return PublishedVersion{}, err
 		}
 		next := domain.FirstVersion
 		if prev != nil {
-			next = prev.version.Next(rel.Bump)
+			next = prev.version.Next(rv.Bump)
 		}
 		version = next.String()
 		// Recorded before publishing, so a retry publishes the same version.
-		if _, err := a.Store.SetReleaseVersion(ctx, relID, next, "", ""); err != nil {
+		if _, err := a.Store.SetReleaseVersion(ctx, relID, repo, next, "", ""); err != nil {
 			return PublishedVersion{}, err
 		}
 	}
-	url, err := a.GitHub.CreateRelease(ctx, rel.Repo, domain.NewProviderRelease{Tag: version, SHA: rel.SHA, Name: version, Body: rel.Notes})
+	url, err := a.GitHub.CreateRelease(ctx, repo, domain.NewProviderRelease{Tag: version, SHA: sha, Name: version, Body: rv.Notes})
 	var se connectors.HTTPStatusError
 	publishErr := ""
 	switch {
@@ -457,7 +515,7 @@ func (a *Activities) PublishVersion(ctx context.Context, releaseID string) (Publ
 		return PublishedVersion{}, err
 	}
 	v, _ := domain.ParseVersion(version)
-	if _, err := a.Store.SetReleaseVersion(ctx, relID, v, url, publishErr); err != nil {
+	if _, err := a.Store.SetReleaseVersion(ctx, relID, repo, v, url, publishErr); err != nil {
 		return PublishedVersion{}, err
 	}
 	return PublishedVersion{Version: version, URL: url, Error: publishErr}, nil

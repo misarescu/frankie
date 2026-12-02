@@ -53,7 +53,7 @@ Two change requests can each pass against old `main` and still break when combin
 
 ## Releases and stages
 
-A **Release** is a git SHA plus the set of issues it contains. In a project of several repositories it records the commit of each repository (D180); the SHA is the primary repository's. It moves through an ordered list of **stages** defined per project. Staging, prod and rollout are not built-in concepts; they are one project's configuration.
+A **Release** is a git SHA plus the set of issues it contains. In a project of several repositories it records the commit of each repository (D180); the SHA is the primary repository's. It moves through an ordered list of **stages**, which each repository of the project declares in its own `.factory/config.yaml` (D185, D192). Staging, prod and rollout are not built-in concepts; they are one project's configuration.
 
 ```yaml
 # web service (.factory/config.yaml)
@@ -89,7 +89,7 @@ A stage (D113) has a `name`, a `driver`, the driver's own `config` (a JSON objec
 
 Each merge the merge queue makes asks the repo's `Release` workflow (one per repo, `release/<repo>`, signal-with-start from the merge Activity) for a release of its merge commit. One release runs at a time; requests that arrive meanwhile are batched, and the next release is of the newest commit asked for, which contains the others. A release:
 
-1. **Prepare.** Read `stages:` from `.factory/config.yaml` at the commit and snapshot them. No release stages: nothing is released. Stages that do not parse, that their drivers reject, or that need what the deployment cannot do yet (a `human` gate before M8, `verify` without a verifier) record the release as `failed` with the reason. Otherwise record the release with its issues (D110; the merge queue moves an issue to `merged` as it merges, before it asks for the release, D121) and start it.
+1. **Prepare.** Read `stages:` from `.factory/config.yaml` at the commit of each repository the release records (D192, below) and snapshot them in the order they run. No release stages: nothing is released. Stages that do not parse, that their drivers reject, or that need what the deployment cannot do yet (a `human` gate before M8, `verify` without a verifier) record the release as `failed` with the reason. Otherwise record the release with its issues (D110; the merge queue moves an issue to `merged` as it merges, before it asks for the release, D121) and start it.
 2. **For each release stage, in order:** record the deployment, `Publish`, ask `Status` until the stage runs the commit (every 10 seconds, at most 15 minutes), then `verify`. The deployment records how the verification ended, with the failed tests (D130).
    **With flags (D162):** for a stage that has `verify: e2e-suite` and `flags`, and a release whose issues ship behind flags, `verify` is two verifications. The stage's flag driver first publishes the release's flags to the stage's flag file, off, and the workflow waits until flagd serves them; the suite runs with `E2E_FLAG_STATE=off`; the flags are promoted to `full` and waited for; the suite runs with `E2E_FLAG_STATE=on`. The deployment records both, each with its flag state, and the flags stay on at the stage.
 3. **A stage that fails** (publishing, not running the commit in time, or verification) ends its deployment `failed` with the reason and stops the release. It is rolled back when the stage allows (`rollback`, or the driver can when unset); the release ends `rolled_back`, or `failed` when it was not rolled back or rolling back failed.
@@ -107,6 +107,22 @@ A project with member repositories (D172) ships them together. The `Release` wor
 - **Which issues.** An issue is in a release when each of its merged change requests merged no later than the commit its repository's entry records (D110, per repository). The release agent's task lists every commit and the issues of every repository; the bump is proposed from all of them.
 - **What a driver does with them.** The Subject of a release carries every commit (`Subject.Commits`, `Subject.commits` in the proto). A driver deploys the commits it knows how to and reports the others in `Status.NotDeployed`; the control plane records them on the deployment and the releases page shows them. That is not an error. `flux` deploys the subject's own commit (D117) and reports every other repository as not deployed by the stage; `flagd` publishes flags and reports none. The GitHub Releases driver (M17) is what deploys a mobile repository's commit.
 - A project with one repository sends no commits and runs as before.
+
+### Stages and versions per repository (D185, D186, D192)
+
+Each repository of a project declares the stages that deploy it, in its own `.factory/config.yaml`; a member's `stages` are read as the primary's are (a member's `workflow`, `services` and the rest of the file still have no effect, D175). The release reads each repository's configuration at the commit the release records for it and runs the stages together:
+
+```yaml
+# Goodreads-Clone/.factory/config.yaml            # GoodreadsCloneMobile/.factory/config.yaml
+stages:                                           stages:
+  - { name: staging, driver: flux, ... }            - { name: store, driver: github-releases, gate: human }
+  - { name: prod, driver: flux, gate: human }
+release: { agent: true }
+```
+
+- **Order.** The repositories in the project's order (the primary first), each one's stages in its own order; the progressive stage (D161), whose rollouts publish the release's flags, always runs last of all. A stage name is declared once in a project; a preview stage and the progressive stage (at most one in the project) are the primary's or, for the progressive one, any repository's; a member declares no preview. Each repository's stages are checked as a project's are (D113), and a mistake in any of them fails the release before its first stage, naming the repository.
+- **What a stage deploys.** The commit of the repository that declares it: its driver's `Subject` is that repository and commit, with every commit of the release in `Subject.Commits` (D180). A repository with no stages has its commit recorded and nothing deployed. The deployment records its stage's repository (`deployments.repo`). Verification, the human gate and the analysis of a failed verification run in the stage's repository; the bug issue, the flags' rollouts and the release's workflow stay the primary's.
+- **Versions.** With the release agent on (the primary's `release: {agent: true}`), each repository of the release gets its own version, notes and tag (`release_versions`), except a repository whose commit is the one its last version names: that one is not bumped and not tagged. A repository that never had a version gets `v0.1.0`. The agent runs one session per versioned repository, next to the stages, in that repository at its commit; the task lists that repository's issues (an issue belongs to the repository its merged change requests are in) and the release's commits. The version is the repository's own last version bumped as its notes propose (D129). When every stage passed, each versioned repository's commit is tagged `vX.Y.Z` and its provider release published with its notes, in the project's order; a failed or rolled-back release gets no version in any. `releases.version` and the other columns D129 added remain the primary's.
 
 ### The release agent (D129)
 

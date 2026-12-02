@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { releaseOf } from "@/inbox";
 import { paths } from "@/paths";
 import { formatWhen, shortSHA } from "@/format";
-import { isLive, pipelineStages, releaseName, repositoriesText, type ReleaseSummary } from "@/releases";
+import { isLive, otherVersions, pipelineStages, releaseTitle, repositoriesText, type ReleaseSummary } from "@/releases";
 
 // ReleasesPage lists a project's releases newest first (D130): each one's
 // version or commit, status, its stages as a pipeline (a stage waiting at its
@@ -68,11 +68,13 @@ export function ReleasesPage() {
 }
 
 function Name({ r }: { r: ReleaseSummary }) {
+  const title = releaseTitle(r);
   return (
     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-      <AppLink href={paths.release(r.id)} className={cn("min-w-0 font-semibold text-fg [overflow-wrap:anywhere] hover:underline", !r.version && "mono")}>{releaseName(r)}</AppLink>
-      {r.version && <span className="mono text-xs text-muted-fg" title={r.sha}>{shortSHA(r.sha)}</span>}
+      <AppLink href={paths.release(r.id)} className={cn("min-w-0 font-semibold text-fg [overflow-wrap:anywhere] hover:underline", title === shortSHA(r.sha) && "mono")}>{title}</AppLink>
+      {title !== shortSHA(r.sha) && <span className="mono text-xs text-muted-fg" title={r.sha}>{shortSHA(r.sha)}</span>}
       {r.bump && <span className="text-xs text-muted-fg">{r.bump}</span>}
+      {r.version && otherVersions(r).map((v) => <span key={v} className="text-xs text-muted-fg">{v}</span>)}
       {repositoriesText(r) && <span className="text-xs text-muted-fg">{repositoriesText(r)}</span>}
     </span>
   );

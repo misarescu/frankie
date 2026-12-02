@@ -110,3 +110,89 @@ func TestReleaseWithoutAgent(t *testing.T) {
 		t.Errorf("an old history ran the agent: %v", g.sessions)
 	}
 }
+
+// M15.1, D186: the agent writes notes for each repository that changed, at
+// once, and the release gives each its own version; a repository with no change
+// since its last version has neither.
+func TestReleaseAgentPerRepository(t *testing.T) {
+	f := newReleaseFixture(t, repositoriesPlan(true))
+	f.run(t, shaA)
+	rel := "rel-" + shaA
+	if len(f.sessions) != 2 || f.sessions[0].Repo != gcRepo || f.sessions[0].SHA != shaA || f.sessions[0].BaseBranch != "main" ||
+		f.sessions[1].Repo != gcMobileRepo || f.sessions[1].SHA != shaB || f.sessions[1].BaseBranch != "develop" {
+		t.Fatalf("sessions = %+v, want one in each repository at its commit", f.sessions)
+	}
+	repos := []string{}
+	for _, n := range f.notes {
+		repos = append(repos, n.Repo)
+	}
+	slices.Sort(repos)
+	if want := []string{gcRepo, gcMobileRepo}; !slices.Equal(repos, want) {
+		t.Errorf("notes recorded for %v", repos)
+	}
+	published := []string{}
+	for _, l := range f.agentLog {
+		if strings.HasPrefix(l, "publish ") {
+			published = append(published, l)
+		}
+	}
+	if want := []string{"publish " + rel + " " + gcRepo, "publish " + rel + " " + gcMobileRepo}; !slices.Equal(published, want) {
+		t.Errorf("published = %v, want a version for each repository, the primary's first", published)
+	}
+	if f.agentLog[len(f.agentLog)-1] != "finish-run "+rel {
+		t.Errorf("agent log = %v", f.agentLog)
+	}
+}
+
+func TestReleaseAgentSkipsAnUnchangedRepository(t *testing.T) {
+	f := newReleaseFixture(t, repositoriesPlan(false))
+	f.run(t, shaA)
+	if len(f.sessions) != 1 || f.sessions[0].Repo != gcRepo || len(f.notes) != 1 {
+		t.Errorf("sessions = %+v, notes %+v; want the changed repository's alone", f.sessions, f.notes)
+	}
+	for _, l := range f.agentLog {
+		if strings.Contains(l, gcMobileRepo) {
+			t.Errorf("agent log = %v, want no version for the unchanged repository", f.agentLog)
+		}
+	}
+	// Its stage still deployed its commit.
+	if len(f.published) != 3 || f.published[2].Subject == nil || f.published[2].Subject.SHA != shaB {
+		t.Errorf("published = %+v", f.published)
+	}
+}
+
+// A failed verification of a member's stage is analysed in the member's
+// repository, and the release gets no version in any.
+func TestReleaseAgentAnalysesInTheRepositoryOfTheFailedStage(t *testing.T) {
+	f := newReleaseFixture(t, repositoriesPlan(true), func(f *releaseFixture) {
+		f.verify = func(req activities.StageRequest) activities.Verification {
+			if req.Stage.Name == "store" {
+				return activities.Verification{Summary: "1 of 4 tests failed", Failures: []activities.TestFailure{{Test: "gc-2 launch", IssueKeys: []string{"gc-2"}}}}
+			}
+			return activities.Verification{Passed: true}
+		}
+		f.agent = func(req activities.ReleaseAgentRequest) activities.SessionResult {
+			if req.Step == activities.ReleaseStepAnalysis {
+				return activities.SessionResult{Status: "succeeded", Result: `{"suspects":[],"summary":"s"}`}
+			}
+			return activities.SessionResult{Status: "succeeded", Result: `{"bump":"patch","reason":"r","notes":"n"}`}
+		}
+	})
+	f.run(t, shaA)
+	var asked *activities.ReleaseAgentRequest
+	for i, s := range f.sessions {
+		if s.Step == activities.ReleaseStepAnalysis {
+			asked = &f.sessions[i]
+		}
+	}
+	if asked == nil || asked.Repo != gcMobileRepo || asked.SHA != shaB || asked.BaseBranch != "develop" || asked.Failure == nil || asked.Failure.Stage != "store" {
+		t.Fatalf("analysis request = %+v, want one in the member's repository", asked)
+	}
+	// The bug issue is the project's: the primary's.
+	if len(f.reported) != 1 || f.reported[0].Repo != gcRepo || f.reported[0].SHA != shaA || f.reported[0].Stage != "store" {
+		t.Errorf("reported = %+v", f.reported)
+	}
+	if slices.ContainsFunc(f.agentLog, func(s string) bool { return strings.HasPrefix(s, "publish") }) {
+		t.Errorf("a failed release was published: %v", f.agentLog)
+	}
+}

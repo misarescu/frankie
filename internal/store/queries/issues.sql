@@ -48,6 +48,14 @@ INSERT INTO issue_dependencies (issue_id, depends_on_id, mode)
 VALUES (@issue_id, @depends_on_id, @mode)
 ON CONFLICT DO NOTHING;
 
+-- SetIssueDependencyMode records how an issue waits for a blocker, adding the
+-- edge when a sync has not (D198): a split's mode wins over the plain blocker a
+-- sync read from the host first.
+-- name: SetIssueDependencyMode :exec
+INSERT INTO issue_dependencies (issue_id, depends_on_id, mode)
+VALUES (@issue_id, @depends_on_id, @mode)
+ON CONFLICT (issue_id, depends_on_id) DO UPDATE SET mode = EXCLUDED.mode;
+
 -- How each issue this one waits for is waited for (D198).
 -- name: ListIssueDependencyModes :many
 SELECT depends_on_id, mode FROM issue_dependencies WHERE issue_id = @issue_id;

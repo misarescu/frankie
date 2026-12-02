@@ -92,6 +92,26 @@ func TestRecordWrittenIssueKeepsTheDependencyMode(t *testing.T) {
 	}
 }
 
+// D201: when a sync read the written issue and its blocker first, as a plain
+// blocker, recording the write still gives the edge the split's mode.
+func TestRecordWrittenIssueAfterSyncKeepsTheSplitsMode(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	res := mustSync(t, s, p, src("1", domain.IssueStory, ""), src("2", domain.IssueTask, "1"), src("3", domain.IssueTask, "1", "2"))
+	story, a, b := res.Issues[ghIssues+"1"], res.Issues[ghIssues+"2"], res.Issues[ghIssues+"3"]
+	got, created, err := s.RecordWrittenIssue(t.Context(), WrittenIssue{
+		NewIssue:   NewIssue{ProjectID: p.ID, ParentID: &story.ID, Type: domain.IssueTask, Title: "issue 3", SourceRef: ghIssues + "3", CreatedBy: "Mihai"},
+		BlockedBy:  []uuid.UUID{a.ID},
+		BlockModes: map[uuid.UUID]domain.DependencyMode{a.ID: domain.DependencyTogether},
+	})
+	if err != nil || created || got.ID != b.ID {
+		t.Fatalf("RecordWrittenIssue = %+v, %v, %v; want the synced issue", got, created, err)
+	}
+	if modes, err := s.ListIssueDependencyModes(t.Context(), b.ID); err != nil || modes[a.ID] != domain.DependencyTogether {
+		t.Errorf("modes = %v, %v; want together", modes, err)
+	}
+}
+
 func projectIssueCount(t *testing.T, s *Store, p domain.Project) int {
 	t.Helper()
 	issues, err := s.ListProjectIssues(t.Context(), p.ID)

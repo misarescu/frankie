@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,6 +46,9 @@ func ChangeSetsWorkflowID(projectPrefix string) string { return "change-sets/" +
 type ChangeSetsInput struct {
 	Project string
 	Pending []ChangeSetSubmission `json:",omitempty"`
+	// Partials are the parts of change sets across issues that wait for the
+	// rest of their group (D199).
+	Partials []ChangeSetSubmission `json:",omitempty"`
 }
 
 // SetMember is one change request of a set, with the queue entry it is
@@ -73,6 +77,47 @@ type ChangeSetSubmission struct {
 	StepID  string
 	Attempt int
 	Members []SetMember
+	// Joint is set on a submission that belongs to a change set across issues
+	// (D199): one issue's part of it, which carries that issue's member alone
+	// and has no SetID yet, or the set the coordinator formed of the parts,
+	// whose members are each an issue's. IssueID, RunID, WorkflowID, StepID and
+	// Attempt are then the first member's.
+	Joint *JointSubmission `json:",omitempty"`
+	// Since is when the coordinator took a part in, so that it drops one whose
+	// group never completes.
+	Since time.Time `json:",omitzero"`
+}
+
+// JointSubmission says which group of issues a part or a formed set belongs to (D199).
+type JointSubmission struct {
+	StoryID string
+	// Members are the issue IDs of the whole group; the set is formed once
+	// every one of them has submitted its part.
+	Members []string
+	// Position is the part's repository's place in the project's merge order.
+	Position int
+}
+
+// Participant is an issue's run that waits for a submission's outcome.
+type Participant struct {
+	IssueID    string
+	RunID      string
+	WorkflowID string
+	StepID     string
+	Attempt    int
+}
+
+// Participants are the runs that wait for the set's outcome: the one run of a
+// set made by a run, each member's own run for a set across issues.
+func (s ChangeSetSubmission) Participants() []Participant {
+	if s.Joint == nil {
+		return []Participant{{IssueID: s.IssueID, RunID: s.RunID, WorkflowID: s.WorkflowID, StepID: s.StepID, Attempt: s.Attempt}}
+	}
+	out := make([]Participant, len(s.Members))
+	for i, m := range s.Members {
+		out[i] = Participant{IssueID: m.Entry.Issue.IssueID, RunID: m.Entry.RunID, WorkflowID: m.Entry.WorkflowID, StepID: m.Entry.StepID, Attempt: m.Entry.Attempt}
+	}
+	return out
 }
 
 // SetReady is a member's report that it is green and holds its queue's head.
@@ -81,6 +126,9 @@ type SetReady struct {
 	Repo    string
 	StepID  string
 	Attempt int
+	// RunID tells the entries of two issues' runs apart in a set across issues
+	// (D199), whose members have the same step IDs.
+	RunID string `json:",omitempty"`
 	// HeadSHA is the commit that passed, BaseSHA the base commit it contains.
 	HeadSHA string
 	BaseSHA string
@@ -109,6 +157,8 @@ const (
 
 // MemberResult is what became of one member.
 type MemberResult struct {
+	// IssueID is the member's issue, to find its own result in a set across issues (D199).
+	IssueID         string `json:",omitempty"`
 	Repo            string
 	Dir             string
 	BaseBranch      string
@@ -134,6 +184,12 @@ type ChangeSetOutcome struct {
 	SetID   string
 	StepID  string
 	Attempt int
+	// RunID names the run the outcome is for, in a set across issues, where
+	// each member's run gets its own copy with its own step and attempt (D199).
+	RunID string `json:",omitempty"`
+	// FailedIssue is the issue of the member that failed, in a set across
+	// issues: its run goes back to the coder, the others' wait or follow.
+	FailedIssue string `json:",omitempty"`
 	// Kind is SetOutcomeMerged, SetOutcomeReverted, SetOutcomeBroken or the
 	// failing member's queue outcome (conflict, red, refused, ...).
 	Kind string
@@ -273,6 +329,10 @@ func (a *Activities) SubmitChangeSet(ctx context.Context, req SubmitSetRequest) 
 // AdmitResult is whether the coordinator may go on with a set.
 type AdmitResult struct {
 	Admitted bool
+	// Merged are the members of a set across issues whose change request was
+	// merged, by hand, before the set was formed (D199): they take no queue,
+	// and the coordinator takes them as merged.
+	Merged []HandMerged `json:",omitempty"`
 	// Reason is why not: the run no longer waits for its set.
 	Reason string `json:",omitempty"`
 }
@@ -284,25 +344,55 @@ type AdmitResult struct {
 // again by its new run, and an old set must not take heads for it.
 // Idempotent: a queue replaces an entry from the same issue.
 func (a *Activities) AdmitChangeSet(ctx context.Context, sub ChangeSetSubmission) (AdmitResult, error) {
-	setID, err1 := uuid.Parse(sub.SetID)
-	issueID, err2 := uuid.Parse(sub.IssueID)
-	if err := errors.Join(err1, err2); err != nil {
+	setID, err := uuid.Parse(sub.SetID)
+	if err != nil {
 		return AdmitResult{}, temporal.NewNonRetryableApplicationError("bad id", "input", err)
 	}
 	if a.Queue == nil {
 		return AdmitResult{}, temporal.NewNonRetryableApplicationError("the merge queue is not configured", "config", nil)
 	}
-	issue, err := a.Store.GetIssue(ctx, issueID)
-	if err != nil {
-		return AdmitResult{}, err
+	if sub.Joint != nil {
+		// A set across issues exists only from here: the coordinator formed it of
+		// the parts its members' runs handed over (D199).
+		if err := a.recordJointSet(ctx, setID, sub); err != nil {
+			return AdmitResult{}, err
+		}
 	}
 	stale := ""
-	if issue.Status != domain.IssueQueued {
-		stale = "the issue left the queue"
-	} else if run, err := a.Store.GetActiveRunForIssue(ctx, issueID); errors.Is(err, store.ErrNotFound) || (err == nil && run.ID.String() != sub.RunID) {
-		stale = "the run that handed the change set over is no longer the issue's"
-	} else if err != nil {
-		return AdmitResult{}, err
+	var handMerged []HandMerged
+	for i, p := range sub.Participants() {
+		issueID, err := uuid.Parse(p.IssueID)
+		if err != nil {
+			return AdmitResult{}, temporal.NewNonRetryableApplicationError("bad id", "input", err)
+		}
+		if sub.Joint != nil {
+			// A member merged by hand before the set was formed is merged all the
+			// same, as one that is merged while it waits is (D179): the rest of the
+			// set goes on, and a set that fails takes it out again (D199).
+			if cr, ok, err := a.mergedMemberChangeRequest(ctx, sub.Members[i]); err != nil {
+				return AdmitResult{}, err
+			} else if ok {
+				handMerged = append(handMerged, HandMerged{IssueID: p.IssueID, MergeSHA: cr.MergeSHA})
+				continue
+			}
+		}
+		issue, err := a.Store.GetIssue(ctx, issueID)
+		if err != nil {
+			return AdmitResult{}, err
+		}
+		if issue.Status != domain.IssueQueued {
+			stale = "the issue left the queue"
+		} else if run, err := a.Store.GetActiveRunForIssue(ctx, issueID); errors.Is(err, store.ErrNotFound) || (err == nil && run.ID.String() != p.RunID) {
+			stale = "the run that handed the change set over is no longer the issue's"
+		} else if err != nil {
+			return AdmitResult{}, err
+		}
+		if stale != "" {
+			if sub.Joint != nil {
+				stale = issue.Key + ": " + stale
+			}
+			break
+		}
 	}
 	if stale != "" {
 		if _, err := a.Store.TransitionChangeSet(ctx, setID, domain.ChangeSetReleased, stale); err != nil {
@@ -314,11 +404,35 @@ func (a *Activities) AdmitChangeSet(ctx context.Context, sub ChangeSetSubmission
 		return AdmitResult{}, err
 	}
 	for _, m := range sub.Members {
+		if slices.ContainsFunc(handMerged, func(h HandMerged) bool { return h.IssueID == m.Entry.Issue.IssueID }) {
+			continue
+		}
 		if err := a.signalQueue(ctx, m.Entry); err != nil {
 			return AdmitResult{}, err
 		}
 	}
-	return AdmitResult{Admitted: true}, nil
+	return AdmitResult{Admitted: true, Merged: handMerged}, nil
+}
+
+// mergedMemberChangeRequest is the member's change request when a person
+// already merged it, not part of an earlier round of the set that was reverted.
+func (a *Activities) mergedMemberChangeRequest(ctx context.Context, m SetMember) (domain.ChangeRequest, bool, error) {
+	id, err := uuid.Parse(m.Entry.ChangeRequestID)
+	if err != nil {
+		return domain.ChangeRequest{}, false, temporal.NewNonRetryableApplicationError("bad change request id", "input", err)
+	}
+	cr, err := a.Store.GetChangeRequest(ctx, id)
+	if err != nil {
+		return domain.ChangeRequest{}, false, err
+	}
+	return cr, cr.Status == string(domain.ChangeRequestMerged), nil
+}
+
+// HandMerged is a member of a set whose change request a person merged before
+// the set was formed.
+type HandMerged struct {
+	IssueID  string
+	MergeSHA string `json:",omitempty"`
 }
 
 // ChangeSetUpdate moves a set to a status.
@@ -349,11 +463,34 @@ func (a *Activities) RecordChangeSet(ctx context.Context, up ChangeSetUpdate) (C
 	if err != nil {
 		return ChangeSetState{}, err
 	}
-	issue, err := a.Store.GetIssue(ctx, issueID)
-	if err != nil {
-		return ChangeSetState{}, err
+	issues := []uuid.UUID{issueID}
+	var handMerged []uuid.UUID
+	if set.StoryID != nil {
+		// Every member's issue must still wait for the set (D199).
+		crs, err := a.Store.ListChangeSetChangeRequests(ctx, setID)
+		if err != nil {
+			return ChangeSetState{}, err
+		}
+		for _, cr := range crs {
+			if !slices.Contains(issues, cr.IssueID) {
+				issues = append(issues, cr.IssueID)
+			}
+			if cr.Status == string(domain.ChangeRequestMerged) {
+				handMerged = append(handMerged, cr.IssueID)
+			}
+		}
 	}
-	return ChangeSetState{Status: set.Status, IssueQueued: issue.Status == domain.IssueQueued}, nil
+	for _, id := range issues {
+		issue, err := a.Store.GetIssue(ctx, id)
+		if err != nil {
+			return ChangeSetState{}, err
+		}
+		// A member merged by hand has its issue merged, not queued (D199).
+		if issue.Status != domain.IssueQueued && (issue.Status != domain.IssueMerged || !slices.Contains(handMerged, id)) {
+			return ChangeSetState{Status: set.Status}, nil
+		}
+	}
+	return ChangeSetState{Status: set.Status, IssueQueued: true}, nil
 }
 
 // ChangeSetFinish ends a set.
@@ -393,6 +530,13 @@ func (a *Activities) FinishChangeSet(ctx context.Context, fin ChangeSetFinish) e
 		set, err := a.Store.GetChangeSet(ctx, setID)
 		if err != nil {
 			return err
+		}
+		if set.StoryID != nil {
+			// The members' issues are merged now, so the release this asks for
+			// contains them (D199).
+			if _, err := a.Store.MergeChangeSetIssues(ctx, setID); err != nil {
+				return err
+			}
 		}
 		project, err := a.Store.GetProject(ctx, set.ProjectID)
 		if err != nil {

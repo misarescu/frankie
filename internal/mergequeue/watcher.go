@@ -28,7 +28,12 @@ type Watcher struct {
 	// Hints, when set, runs Poll at once when a change request changed on its
 	// provider (D155); the interval poll stays the reconciler.
 	Hints *hints.Bus
-	Log   *slog.Logger
+	// OnMerged, when set, is told of each change request a person merged, once
+	// it is recorded and its issue moved: the control plane asks for the release
+	// an issue's dependents wait for (D199). Its failure is logged: the next
+	// release carries the merge all the same.
+	OnMerged func(ctx context.Context, cr domain.ChangeRequest, is domain.Issue) error
+	Log      *slog.Logger
 }
 
 // Run polls until ctx ends, and polls early when a change request changed.
@@ -69,6 +74,11 @@ func (w *Watcher) Poll(ctx context.Context) error {
 				continue
 			}
 			w.Log.Info("change request merged", "issue", is.Key, "change_request", cr.ProviderRef, "status", is.Status)
+			if w.OnMerged != nil {
+				if err := w.OnMerged(ctx, cr, is); err != nil {
+					w.Log.Warn("change request merged: asking for its release", "issue", is.Key, "error", err)
+				}
+			}
 		case domain.ChangeRequestClosed:
 			if err := w.Store.RecordChangeRequestClosed(ctx, cr.ID); err != nil {
 				errs = append(errs, err)

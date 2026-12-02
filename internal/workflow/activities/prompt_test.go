@@ -236,3 +236,32 @@ func TestStepPromptAcrossRepositories(t *testing.T) {
 		t.Errorf("single-repository prompt changed:\n%s", single)
 	}
 }
+
+// D191, D199: the coder is told who its change merges with, and the version of
+// each dependency it waited for the release of, to move to.
+func TestPromptsTellWhatTheDependencyModesAsk(t *testing.T) {
+	in := IssueRunInput{IssueKey: "gc-3", Title: "Use the new field", Repo: "acme/api", BaseBranch: "main",
+		Joint: &JointInput{StoryID: "s", Members: []string{"a", "b"}, Partners: []JointPartner{{Key: "gc-4", Repo: "acme/gateway"}}},
+		Released: []ReleasedInput{
+			{Key: "gc-2", Title: "Add the field", Repo: "acme/proto", Version: "v1.4.0", SHA: "abc"},
+			{Key: "gc-5", Title: "Library", Repo: "acme/lib", SHA: "def"},
+		}}
+	for name, prompt := range map[string]string{
+		"prompt":      Prompt(in, "b", false),
+		"step prompt": StepPrompt(in, "b", false, AgentStep{Inputs: []string{"spec"}}, nil),
+	} {
+		for _, want := range []string{
+			"merges together with gc-4 (acme/gateway)", "none of them merges until every part has passed",
+			"gc-2 (Add the field): acme/proto is released as v1.4.0 (commit abc)", "Move this change to what each came out as",
+			"gc-5 (Library): acme/lib has no version of this change; its merged commit is def",
+		} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("%s missing %q:\n%s", name, want, prompt)
+			}
+		}
+	}
+	plain := Prompt(IssueRunInput{IssueKey: "gc-1", Title: "t", BaseBranch: "main"}, "b", false)
+	if strings.Contains(plain, "change set") || strings.Contains(plain, "released") {
+		t.Errorf("an issue with no dependency modes is told about them:\n%s", plain)
+	}
+}

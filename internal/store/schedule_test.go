@@ -140,7 +140,7 @@ func TestSchedulingState(t *testing.T) {
 	if !by[running.ID].Busy || !by[scheduled.ID].Busy || by[a.ID].Busy || by[idle.ID].Busy {
 		t.Errorf("busy: running %v, scheduled %v, a %v, idle %v", by[running.ID].Busy, by[scheduled.ID].Busy, by[a.ID].Busy, by[idle.ID].Busy)
 	}
-	if len(deps) != 1 || deps[0] != (domain.Dependency{IssueID: b.ID, DependsOnID: a.ID}) {
+	if len(deps) != 1 || deps[0] != (domain.Dependency{IssueID: b.ID, DependsOnID: a.ID, Mode: domain.DependencyBlocks}) {
 		t.Errorf("deps = %v", deps)
 	}
 }

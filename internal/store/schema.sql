@@ -80,6 +80,11 @@ CREATE TABLE issues (
   -- The provider issue's own updated_at as of the last sync or edit of a draft
   -- (D153, D157): the precondition of writing a draft's body back to the provider.
   source_updated_at   timestamptz,
+  -- Set when the release that would carry the issue's merged change declares no
+  -- stage for its repository (D199): nothing deploys it, so a dependent that
+  -- waits for its release (issue_dependencies.mode released) takes its merge as
+  -- its release.
+  release_not_needed_at timestamptz,
   created_at          timestamptz NOT NULL DEFAULT now(),
   updated_at          timestamptz NOT NULL DEFAULT now(),
   -- An external issue (e.g. a GitHub issue URL) syncs into at most one Issue per project.
@@ -205,6 +210,9 @@ CREATE TABLE change_sets (
   project_id uuid        NOT NULL REFERENCES projects (id),
   issue_id   uuid        NOT NULL REFERENCES issues (id),
   run_id     uuid        NOT NULL REFERENCES runs (id),
+  -- The story whose sub-issues' change requests the set holds, when it is one
+  -- across issues (D199): issue_id and run_id are then the first member's.
+  story_id   uuid        REFERENCES issues (id),
   status     text        NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'admitted', 'ready', 'merging', 'merged', 'released', 'reverted', 'broken')),
   reason     text,
   created_at timestamptz NOT NULL DEFAULT now(),

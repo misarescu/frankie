@@ -123,6 +123,9 @@ type QueueOutcome struct {
 	Conflicts []string `json:",omitempty"`
 	// HeadSHA is the commit the queue last checked.
 	HeadSHA string `json:",omitempty"`
+	// RunID is the run of the entry's issue, for the coordinator to tell the
+	// members of a set across issues apart (D199).
+	RunID string `json:",omitempty"`
 	// BaseSHA is the base commit a merged entry was merged onto, which a revert
 	// of the merge needs (D179).
 	BaseSHA string `json:",omitempty"`

@@ -35,7 +35,7 @@ SET spec = $1, acceptance_criteria = $2, file_hints = $3,
     flag_name = CASE WHEN type = 'bug' THEN '' ELSE coalesce(nullif($4::text, ''), flag_name) END,
     spec_proposal = NULL, updated_at = now()
 WHERE id = $5
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at
 `
 
 type ApplySpecProposalParams struct {
@@ -92,6 +92,7 @@ func (q *Queries) ApplySpecProposal(ctx context.Context, arg ApplySpecProposalPa
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
@@ -100,7 +101,7 @@ const closeIssue = `-- name: CloseIssue :one
 UPDATE issues
 SET status = $1, closed_at = now(), closed_by = $2, close_reason = $3, updated_at = now()
 WHERE id = $4 AND status = $5
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at
 `
 
 type CloseIssueParams struct {
@@ -157,6 +158,7 @@ func (q *Queries) CloseIssue(ctx context.Context, arg CloseIssueParams) (Issue, 
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
@@ -197,7 +199,7 @@ func (q *Queries) CountIssuesOfRepository(ctx context.Context, arg CountIssuesOf
 const createIssue = `-- name: CreateIssue :one
 INSERT INTO issues (id, project_id, number, key, parent_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, file_hints, flag_name)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at
 `
 
 type CreateIssueParams struct {
@@ -274,6 +276,7 @@ func (q *Queries) CreateIssue(ctx context.Context, arg CreateIssueParams) (Issue
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
@@ -316,7 +319,7 @@ const editSpecProposal = `-- name: EditSpecProposal :one
 UPDATE issues
 SET spec_proposal = $1, updated_at = now()
 WHERE id = $2 AND status = 'refining' AND spec_proposal IS NOT NULL
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at
 `
 
 type EditSpecProposalParams struct {
@@ -362,12 +365,13 @@ func (q *Queries) EditSpecProposal(ctx context.Context, arg EditSpecProposalPara
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
 
 const getIssue = `-- name: GetIssue :one
-SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id FROM issues WHERE id = $1
+SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at FROM issues WHERE id = $1
 `
 
 func (q *Queries) GetIssue(ctx context.Context, id uuid.UUID) (Issue, error) {
@@ -408,12 +412,13 @@ func (q *Queries) GetIssue(ctx context.Context, id uuid.UUID) (Issue, error) {
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
 
 const getIssueByKey = `-- name: GetIssueByKey :one
-SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id FROM issues WHERE key = $1
+SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at FROM issues WHERE key = $1
 `
 
 func (q *Queries) GetIssueByKey(ctx context.Context, key string) (Issue, error) {
@@ -454,12 +459,13 @@ func (q *Queries) GetIssueByKey(ctx context.Context, key string) (Issue, error) 
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
 
 const getIssueBySourceRef = `-- name: GetIssueBySourceRef :one
-SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id FROM issues WHERE project_id = $1 AND source_ref = $2
+SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at FROM issues WHERE project_id = $1 AND source_ref = $2
 `
 
 type GetIssueBySourceRefParams struct {
@@ -505,8 +511,25 @@ func (q *Queries) GetIssueBySourceRef(ctx context.Context, arg GetIssueBySourceR
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
+}
+
+const hasReleasedDependentsWaiting = `-- name: HasReleasedDependentsWaiting :one
+SELECT EXISTS (
+  SELECT 1 FROM issue_dependencies d JOIN issues i ON i.id = d.issue_id
+  WHERE d.depends_on_id = $1 AND d.mode = 'released' AND i.status NOT IN ('merged', 'released', 'canceled')
+)::boolean AS waiting
+`
+
+// Whether an issue that has not merged yet waits for this one's release (D191,
+// D199): a merge made by hand then asks for the release the dependent waits for.
+func (q *Queries) HasReleasedDependentsWaiting(ctx context.Context, issueID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasReleasedDependentsWaiting, issueID)
+	var waiting bool
+	err := row.Scan(&waiting)
+	return waiting, err
 }
 
 const issueTotalCost = `-- name: IssueTotalCost :one
@@ -550,12 +573,13 @@ func (q *Queries) IssueWaitsForPerson(ctx context.Context, issueID uuid.UUID) (I
 }
 
 const listAllDependencies = `-- name: ListAllDependencies :many
-SELECT issue_id, depends_on_id FROM issue_dependencies
+SELECT issue_id, depends_on_id, mode FROM issue_dependencies
 `
 
 type ListAllDependenciesRow struct {
 	IssueID     uuid.UUID
 	DependsOnID uuid.UUID
+	Mode        string
 }
 
 func (q *Queries) ListAllDependencies(ctx context.Context) ([]ListAllDependenciesRow, error) {
@@ -567,7 +591,44 @@ func (q *Queries) ListAllDependencies(ctx context.Context) ([]ListAllDependencie
 	var items []ListAllDependenciesRow
 	for rows.Next() {
 		var i ListAllDependenciesRow
-		if err := rows.Scan(&i.IssueID, &i.DependsOnID); err != nil {
+		if err := rows.Scan(&i.IssueID, &i.DependsOnID, &i.Mode); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDependenciesUnder = `-- name: ListDependenciesUnder :many
+SELECT d.issue_id, d.depends_on_id, d.mode
+FROM issue_dependencies d
+JOIN issues a ON a.id = d.issue_id
+JOIN issues b ON b.id = d.depends_on_id
+WHERE a.parent_id = $1 AND b.parent_id = $1
+`
+
+type ListDependenciesUnderRow struct {
+	IssueID     uuid.UUID
+	DependsOnID uuid.UUID
+	Mode        string
+}
+
+// The dependencies between the sub-issues of one story, in every mode (D199):
+// the members of a change set across issues are joined by the `together` ones,
+// transitively, and the others must not make the change sets wait in a cycle.
+func (q *Queries) ListDependenciesUnder(ctx context.Context, storyID *uuid.UUID) ([]ListDependenciesUnderRow, error) {
+	rows, err := q.db.Query(ctx, listDependenciesUnder, storyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDependenciesUnderRow
+	for rows.Next() {
+		var i ListDependenciesUnderRow
+		if err := rows.Scan(&i.IssueID, &i.DependsOnID, &i.Mode); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -579,7 +640,7 @@ func (q *Queries) ListAllDependencies(ctx context.Context) ([]ListAllDependencie
 }
 
 const listDraftsOutsideSource = `-- name: ListDraftsOutsideSource :many
-SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id FROM issues
+SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at FROM issues
 WHERE project_id = $1 AND status = 'draft' AND source_ref IS NOT NULL AND source_ref <> ''
   AND NOT (source_ref = ANY($2::text[]))
 ORDER BY number
@@ -637,6 +698,7 @@ func (q *Queries) ListDraftsOutsideSource(ctx context.Context, arg ListDraftsOut
 			&i.FlagName,
 			&i.PlanProposal,
 			&i.RepositoryID,
+			&i.ReleaseNotNeededAt,
 		); err != nil {
 			return nil, err
 		}
@@ -649,7 +711,7 @@ func (q *Queries) ListDraftsOutsideSource(ctx context.Context, arg ListDraftsOut
 }
 
 const listIssueChildren = `-- name: ListIssueChildren :many
-SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id FROM issues WHERE parent_id = $1
+SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at FROM issues WHERE parent_id = $1
 ORDER BY priority DESC, number
 `
 
@@ -697,6 +759,7 @@ func (q *Queries) ListIssueChildren(ctx context.Context, parentID *uuid.UUID) ([
 			&i.FlagName,
 			&i.PlanProposal,
 			&i.RepositoryID,
+			&i.ReleaseNotNeededAt,
 		); err != nil {
 			return nil, err
 		}
@@ -709,7 +772,7 @@ func (q *Queries) ListIssueChildren(ctx context.Context, parentID *uuid.UUID) ([
 }
 
 const listIssueDependencies = `-- name: ListIssueDependencies :many
-SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id FROM issues
+SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at FROM issues
 WHERE id IN (SELECT depends_on_id FROM issue_dependencies WHERE issue_id = $1)
 ORDER BY number
 `
@@ -759,6 +822,7 @@ func (q *Queries) ListIssueDependencies(ctx context.Context, issueID uuid.UUID) 
 			&i.FlagName,
 			&i.PlanProposal,
 			&i.RepositoryID,
+			&i.ReleaseNotNeededAt,
 		); err != nil {
 			return nil, err
 		}
@@ -801,7 +865,7 @@ func (q *Queries) ListIssueDependencyModes(ctx context.Context, issueID uuid.UUI
 }
 
 const listIssueDependents = `-- name: ListIssueDependents :many
-SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id FROM issues
+SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at FROM issues
 WHERE id IN (SELECT issue_id FROM issue_dependencies WHERE depends_on_id = $1)
 ORDER BY number
 `
@@ -851,6 +915,7 @@ func (q *Queries) ListIssueDependents(ctx context.Context, dependsOnID uuid.UUID
 			&i.FlagName,
 			&i.PlanProposal,
 			&i.RepositoryID,
+			&i.ReleaseNotNeededAt,
 		); err != nil {
 			return nil, err
 		}
@@ -899,6 +964,43 @@ func (q *Queries) ListIssueNodes(ctx context.Context, projectID uuid.UUID) ([]Li
 	return items, nil
 }
 
+const listIssueReleasedVersions = `-- name: ListIssueReleasedVersions :many
+SELECT DISTINCT ON (rv.repo) rv.repo, rv.version, rv.sha
+FROM release_issues ri
+JOIN releases r ON r.id = ri.release_id AND r.status = 'succeeded'
+JOIN release_versions rv ON rv.release_id = r.id AND rv.version <> ''
+WHERE ri.issue_id = $1
+ORDER BY rv.repo, r.finished_at, r.id
+`
+
+type ListIssueReleasedVersionsRow struct {
+	Repo    string
+	Version string
+	Sha     string
+}
+
+// The versions the first succeeded release that carried an issue gave each
+// repository (D199), for a dependent that waits for it to be released.
+func (q *Queries) ListIssueReleasedVersions(ctx context.Context, issueID uuid.UUID) ([]ListIssueReleasedVersionsRow, error) {
+	rows, err := q.db.Query(ctx, listIssueReleasedVersions, issueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListIssueReleasedVersionsRow
+	for rows.Next() {
+		var i ListIssueReleasedVersionsRow
+		if err := rows.Scan(&i.Repo, &i.Version, &i.Sha); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIssueSpecEdits = `-- name: ListIssueSpecEdits :many
 SELECT id, issue_id, kind, edited_by, note, created_at FROM issue_spec_edits WHERE issue_id = $1 ORDER BY created_at, id
 `
@@ -936,7 +1038,7 @@ WITH RECURSIVE sub (sub_id, depth) AS (
   UNION
   SELECT c.id, sub.depth + 1 FROM issues c JOIN sub ON c.parent_id = sub.sub_id WHERE sub.depth < 10
 )
-SELECT issues.id, issues.project_id, issues.type, issues.title, issues.spec, issues.acceptance_criteria, issues.status, issues.priority, issues.source_ref, issues.labels, issues.created_by, issues.created_at, issues.updated_at, issues.number, issues.key, issues.parent_id, issues.start_requested_at, issues.start_requested_by, issues.scheduled_at, issues.file_hints, issues.changed_paths, issues.spec_approved_at, issues.spec_approved_by, issues.spec_rejected_at, issues.spec_feedback, issues.spec_proposal, issues.closed_at, issues.closed_by, issues.close_reason, issues.source_closed_at, issues.source_updated_at, issues.flag_name, issues.plan_proposal, issues.repository_id FROM issues JOIN sub ON sub.sub_id = issues.id
+SELECT issues.id, issues.project_id, issues.type, issues.title, issues.spec, issues.acceptance_criteria, issues.status, issues.priority, issues.source_ref, issues.labels, issues.created_by, issues.created_at, issues.updated_at, issues.number, issues.key, issues.parent_id, issues.start_requested_at, issues.start_requested_by, issues.scheduled_at, issues.file_hints, issues.changed_paths, issues.spec_approved_at, issues.spec_approved_by, issues.spec_rejected_at, issues.spec_feedback, issues.spec_proposal, issues.closed_at, issues.closed_by, issues.close_reason, issues.source_closed_at, issues.source_updated_at, issues.flag_name, issues.plan_proposal, issues.repository_id, issues.release_not_needed_at FROM issues JOIN sub ON sub.sub_id = issues.id
 ORDER BY sub.depth, issues.number
 `
 
@@ -986,6 +1088,7 @@ func (q *Queries) ListIssueSubtree(ctx context.Context, issueID uuid.UUID) ([]Is
 			&i.FlagName,
 			&i.PlanProposal,
 			&i.RepositoryID,
+			&i.ReleaseNotNeededAt,
 		); err != nil {
 			return nil, err
 		}
@@ -998,7 +1101,7 @@ func (q *Queries) ListIssueSubtree(ctx context.Context, issueID uuid.UUID) ([]Is
 }
 
 const listIssuesByStatus = `-- name: ListIssuesByStatus :many
-SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id FROM issues
+SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at FROM issues
 WHERE project_id = $1 AND status = $2
 ORDER BY priority DESC, created_at, id
 `
@@ -1052,6 +1155,7 @@ func (q *Queries) ListIssuesByStatus(ctx context.Context, arg ListIssuesByStatus
 			&i.FlagName,
 			&i.PlanProposal,
 			&i.RepositoryID,
+			&i.ReleaseNotNeededAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1064,7 +1168,7 @@ func (q *Queries) ListIssuesByStatus(ctx context.Context, arg ListIssuesByStatus
 }
 
 const listIssuesToCloseAtSource = `-- name: ListIssuesToCloseAtSource :many
-SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id FROM issues
+SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at FROM issues
 WHERE source_ref IS NOT NULL AND source_ref <> '' AND source_closed_at IS NULL
   AND ((closed_at IS NOT NULL AND status IN ('merged', 'canceled'))
     OR (status IN ('merged', 'released') AND repository_id IS NOT NULL
@@ -1123,6 +1227,7 @@ func (q *Queries) ListIssuesToCloseAtSource(ctx context.Context, maxIssues int32
 			&i.FlagName,
 			&i.PlanProposal,
 			&i.RepositoryID,
+			&i.ReleaseNotNeededAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1213,7 +1318,7 @@ WITH RECURSIVE tree (top_id, sub_id, depth) AS (
   UNION
   SELECT tree.top_id, c.id, tree.depth + 1 FROM issues c JOIN tree ON c.parent_id = tree.sub_id WHERE tree.depth < 10
 )
-SELECT i.id, i.project_id, i.type, i.title, i.spec, i.acceptance_criteria, i.status, i.priority, i.source_ref, i.labels, i.created_by, i.created_at, i.updated_at, i.number, i.key, i.parent_id, i.start_requested_at, i.start_requested_by, i.scheduled_at, i.file_hints, i.changed_paths, i.spec_approved_at, i.spec_approved_by, i.spec_rejected_at, i.spec_feedback, i.spec_proposal, i.closed_at, i.closed_by, i.close_reason, i.source_closed_at, i.source_updated_at, i.flag_name, i.plan_proposal, i.repository_id,
+SELECT i.id, i.project_id, i.type, i.title, i.spec, i.acceptance_criteria, i.status, i.priority, i.source_ref, i.labels, i.created_by, i.created_at, i.updated_at, i.number, i.key, i.parent_id, i.start_requested_at, i.start_requested_by, i.scheduled_at, i.file_hints, i.changed_paths, i.spec_approved_at, i.spec_approved_by, i.spec_rejected_at, i.spec_feedback, i.spec_proposal, i.closed_at, i.closed_by, i.close_reason, i.source_closed_at, i.source_updated_at, i.flag_name, i.plan_proposal, i.repository_id, i.release_not_needed_at,
        (SELECT coalesce(sum(s.cost_usd), 0)::float8
           FROM step_runs s JOIN runs r ON r.id = s.run_id WHERE r.issue_id = i.id) AS cost_usd,
        (SELECT coalesce(sum(s.cost_usd), 0)::float8
@@ -1300,6 +1405,7 @@ func (q *Queries) ListProjectIssues(ctx context.Context, projectID uuid.UUID) ([
 			&i.Issue.FlagName,
 			&i.Issue.PlanProposal,
 			&i.Issue.RepositoryID,
+			&i.Issue.ReleaseNotNeededAt,
 			&i.CostUsd,
 			&i.TotalCostUsd,
 			&i.LatestRunID,
@@ -1322,36 +1428,43 @@ func (q *Queries) ListProjectIssues(ctx context.Context, projectID uuid.UUID) ([
 const listSchedIssues = `-- name: ListSchedIssues :many
 SELECT i.id, i.key, i.type, i.parent_id, i.status, i.priority, i.number,
        (i.start_requested_at IS NOT NULL)::boolean AS requested,
-       (EXISTS (SELECT 1 FROM runs r WHERE r.issue_id = i.id AND r.status IN ('pending', 'running'))
+       ((EXISTS (SELECT 1 FROM runs r WHERE r.issue_id = i.id AND r.status IN ('pending', 'running'))
+         AND NOT (i.status = 'queued' AND EXISTS (SELECT 1 FROM issue_dependencies d
+                  WHERE d.mode = 'together' AND (d.issue_id = i.id OR d.depends_on_id = i.id))))
         OR (i.status IN ('ready', 'draft') AND coalesce(i.scheduled_at > now() - interval '5 minutes', false)
             AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.issue_id = i.id AND r.created_at > i.scheduled_at - interval '1 minute')))::boolean AS busy,
        (CASE WHEN 'no-spec-approval' = ANY (i.labels) THEN false
              WHEN 'needs-spec-approval' = ANY (i.labels) THEN true
              ELSE p.spec_approval END)::boolean AS needs_approval,
        (i.spec_rejected_at IS NOT NULL)::boolean AS spec_rejected,
-       (i.spec_proposal IS NOT NULL)::boolean AS has_proposal
+       (i.spec_proposal IS NOT NULL)::boolean AS has_proposal,
+       (i.release_not_needed_at IS NOT NULL)::boolean AS release_not_needed
 FROM issues i JOIN projects p ON p.id = i.project_id
 `
 
 type ListSchedIssuesRow struct {
-	ID            uuid.UUID
-	Key           string
-	Type          string
-	ParentID      *uuid.UUID
-	Status        string
-	Priority      int32
-	Number        int32
-	Requested     bool
-	Busy          bool
-	NeedsApproval bool
-	SpecRejected  bool
-	HasProposal   bool
+	ID               uuid.UUID
+	Key              string
+	Type             string
+	ParentID         *uuid.UUID
+	Status           string
+	Priority         int32
+	Number           int32
+	Requested        bool
+	Busy             bool
+	NeedsApproval    bool
+	SpecRejected     bool
+	HasProposal      bool
+	ReleaseNotNeeded bool
 }
 
 // Every issue as the scheduler sees it (D62). busy: an active run, or started by
 // the scheduler in the last five minutes and still waiting for its run: no run
 // was created around or after that start (the mark is written once the start
-// returns, so its run may be a moment older).
+// returns, so its run may be a moment older). A queued member of a change set
+// across issues holds no slot (D199): it waits for its partners, which need the
+// slots to reach the merge queue themselves, so with fewer slots than members
+// the set would never form.
 // needs_approval (D64): a label decides, else the project's specApproval.
 func (q *Queries) ListSchedIssues(ctx context.Context) ([]ListSchedIssuesRow, error) {
 	rows, err := q.db.Query(ctx, listSchedIssues)
@@ -1375,6 +1488,7 @@ func (q *Queries) ListSchedIssues(ctx context.Context) ([]ListSchedIssuesRow, er
 			&i.NeedsApproval,
 			&i.SpecRejected,
 			&i.HasProposal,
+			&i.ReleaseNotNeeded,
 		); err != nil {
 			return nil, err
 		}
@@ -1395,6 +1509,43 @@ func (q *Queries) MarkIssueScheduled(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const markReleaseNotNeeded = `-- name: MarkReleaseNotNeeded :many
+UPDATE issues i SET release_not_needed_at = now(), updated_at = now()
+WHERE i.project_id = $1 AND i.status = 'merged' AND i.release_not_needed_at IS NULL
+  AND EXISTS (SELECT 1 FROM change_requests c WHERE c.issue_id = i.id AND c.status = 'merged')
+  AND NOT EXISTS (SELECT 1 FROM change_requests c WHERE c.issue_id = i.id AND c.status = 'merged' AND NOT (c.repo = ANY($2::text[])))
+RETURNING i.id
+`
+
+type MarkReleaseNotNeededParams struct {
+	ProjectID uuid.UUID
+	Repos     []string
+}
+
+// Marks the project's merged issues whose merged change requests all are in the
+// given repositories as needing no release (D199): those repositories declare
+// no stage, so nothing deploys what the issue changed. Issues released, not yet
+// merged, or marked already are left alone.
+func (q *Queries) MarkReleaseNotNeeded(ctx context.Context, arg MarkReleaseNotNeededParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, markReleaseNotNeeded, arg.ProjectID, arg.Repos)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markSourceClosed = `-- name: MarkSourceClosed :exec
 UPDATE issues SET source_closed_at = now() WHERE id = $1 AND source_closed_at IS NULL
 `
@@ -1408,7 +1559,7 @@ const rejectSpec = `-- name: RejectSpec :one
 UPDATE issues
 SET spec_rejected_at = now(), spec_feedback = $1, spec_proposal = NULL, updated_at = now()
 WHERE id = $2 AND status = 'draft'
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at
 `
 
 type RejectSpecParams struct {
@@ -1454,6 +1605,7 @@ func (q *Queries) RejectSpec(ctx context.Context, arg RejectSpecParams) (Issue, 
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
@@ -1479,7 +1631,7 @@ SET start_requested_at = coalesce(start_requested_at, now()),
     spec_rejected_at = NULL, -- asking again lifts a rejection (D64)
     updated_at = now()
 WHERE id = $2
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at
 `
 
 type RequestIssueStartParams struct {
@@ -1526,6 +1678,7 @@ func (q *Queries) RequestIssueStart(ctx context.Context, arg RequestIssueStartPa
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
@@ -1535,7 +1688,7 @@ UPDATE issues
 SET spec = $1, file_hints = $2, flag_name = CASE WHEN type = 'bug' THEN '' ELSE $3::text END, source_updated_at = $4,
     spec_rejected_at = NULL, updated_at = now()
 WHERE id = $5 AND status = 'draft'
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at
 `
 
 type SetDraftSpecFromSourceParams struct {
@@ -1593,6 +1746,7 @@ func (q *Queries) SetDraftSpecFromSource(ctx context.Context, arg SetDraftSpecFr
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
@@ -1616,7 +1770,7 @@ const setIssueParent = `-- name: SetIssueParent :one
 UPDATE issues
 SET parent_id = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at
 `
 
 type SetIssueParentParams struct {
@@ -1662,6 +1816,7 @@ func (q *Queries) SetIssueParent(ctx context.Context, arg SetIssueParentParams) 
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
@@ -1669,7 +1824,7 @@ func (q *Queries) SetIssueParent(ctx context.Context, arg SetIssueParentParams) 
 const setIssueRepository = `-- name: SetIssueRepository :one
 UPDATE issues SET repository_id = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at
 `
 
 type SetIssueRepositoryParams struct {
@@ -1717,6 +1872,7 @@ func (q *Queries) SetIssueRepository(ctx context.Context, arg SetIssueRepository
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
@@ -1740,7 +1896,7 @@ UPDATE issues
 SET spec = $1, file_hints = $2,
     flag_name = CASE WHEN type = 'bug' THEN '' ELSE coalesce(nullif($3::text, ''), flag_name) END, updated_at = now()
 WHERE id = $4 AND status = $5
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at
 `
 
 type SetIssueSpecCopyParams struct {
@@ -1796,6 +1952,7 @@ func (q *Queries) SetIssueSpecCopy(ctx context.Context, arg SetIssueSpecCopyPara
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
@@ -1834,7 +1991,7 @@ const setSpecApproved = `-- name: SetSpecApproved :one
 UPDATE issues
 SET spec_approved_at = now(), spec_approved_by = $1, spec_rejected_at = NULL, spec_feedback = '', updated_at = now()
 WHERE id = $2
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at
 `
 
 type SetSpecApprovedParams struct {
@@ -1880,6 +2037,7 @@ func (q *Queries) SetSpecApproved(ctx context.Context, arg SetSpecApprovedParams
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
@@ -1887,7 +2045,7 @@ func (q *Queries) SetSpecApproved(ctx context.Context, arg SetSpecApprovedParams
 const setSpecProposal = `-- name: SetSpecProposal :one
 UPDATE issues SET spec_proposal = $1, updated_at = now()
 WHERE id = $2 AND status = 'refining'
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at
 `
 
 type SetSpecProposalParams struct {
@@ -1934,6 +2092,7 @@ func (q *Queries) SetSpecProposal(ctx context.Context, arg SetSpecProposalParams
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
@@ -1942,7 +2101,7 @@ const transitionIssue = `-- name: TransitionIssue :one
 UPDATE issues
 SET status = $1, updated_at = now()
 WHERE id = $2 AND status = $3
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at
 `
 
 type TransitionIssueParams struct {
@@ -1990,6 +2149,7 @@ func (q *Queries) TransitionIssue(ctx context.Context, arg TransitionIssueParams
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }
@@ -2000,7 +2160,7 @@ SET title = $1, spec = $2, labels = $3, type = $4, file_hints = $5, flag_name = 
     source_updated_at = coalesce($7, source_updated_at),
     spec_rejected_at = NULL, updated_at = now()
 WHERE id = $8 AND status = 'draft'
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at
 `
 
 type UpdateDraftIssueFromSourceParams struct {
@@ -2064,6 +2224,7 @@ func (q *Queries) UpdateDraftIssueFromSource(ctx context.Context, arg UpdateDraf
 		&i.FlagName,
 		&i.PlanProposal,
 		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
 	)
 	return i, err
 }

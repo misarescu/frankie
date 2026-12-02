@@ -79,6 +79,7 @@ type ChangeSet struct {
 	Reason    *string
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	StoryID   *uuid.UUID
 }
 
 type Deployment struct {
@@ -191,6 +192,7 @@ type Issue struct {
 	FlagName           string
 	PlanProposal       []byte
 	RepositoryID       *uuid.UUID
+	ReleaseNotNeededAt *time.Time
 }
 
 type IssueDependency struct {

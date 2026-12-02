@@ -12,7 +12,7 @@ import (
 )
 
 const getChangeSet = `-- name: GetChangeSet :one
-SELECT id, project_id, issue_id, run_id, status, reason, created_at, updated_at FROM change_sets WHERE id = $1
+SELECT id, project_id, issue_id, run_id, status, reason, created_at, updated_at, story_id FROM change_sets WHERE id = $1
 `
 
 func (q *Queries) GetChangeSet(ctx context.Context, id uuid.UUID) (ChangeSet, error) {
@@ -27,15 +27,16 @@ func (q *Queries) GetChangeSet(ctx context.Context, id uuid.UUID) (ChangeSet, er
 		&i.Reason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StoryID,
 	)
 	return i, err
 }
 
 const insertChangeSet = `-- name: InsertChangeSet :one
-INSERT INTO change_sets (id, project_id, issue_id, run_id)
-VALUES ($1, $2, $3, $4)
+INSERT INTO change_sets (id, project_id, issue_id, run_id, story_id)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (id) DO UPDATE SET updated_at = change_sets.updated_at
-RETURNING id, project_id, issue_id, run_id, status, reason, created_at, updated_at
+RETURNING id, project_id, issue_id, run_id, status, reason, created_at, updated_at, story_id
 `
 
 type InsertChangeSetParams struct {
@@ -43,6 +44,7 @@ type InsertChangeSetParams struct {
 	ProjectID uuid.UUID
 	IssueID   uuid.UUID
 	RunID     uuid.UUID
+	StoryID   *uuid.UUID
 }
 
 // Idempotent: submitting the same change set again keeps its status.
@@ -52,6 +54,7 @@ func (q *Queries) InsertChangeSet(ctx context.Context, arg InsertChangeSetParams
 		arg.ProjectID,
 		arg.IssueID,
 		arg.RunID,
+		arg.StoryID,
 	)
 	var i ChangeSet
 	err := row.Scan(
@@ -63,15 +66,96 @@ func (q *Queries) InsertChangeSet(ctx context.Context, arg InsertChangeSetParams
 		&i.Reason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StoryID,
 	)
 	return i, err
+}
+
+const isJointChangeSetOpen = `-- name: IsJointChangeSetOpen :one
+SELECT EXISTS (SELECT 1 FROM change_sets WHERE id = $1 AND story_id IS NOT NULL AND status <> 'merged')::boolean AS open
+`
+
+// Whether a change request belongs to a change set across issues that has not
+// merged as a whole yet (D199): its issue then waits for the set, not for its
+// own merge.
+func (q *Queries) IsJointChangeSetOpen(ctx context.Context, changeSetID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, isJointChangeSetOpen, changeSetID)
+	var open bool
+	err := row.Scan(&open)
+	return open, err
+}
+
+const listChangeSetChangeRequests = `-- name: ListChangeSetChangeRequests :many
+SELECT id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at, change_set_id, revert_of FROM change_requests WHERE change_set_id = $1 ORDER BY created_at, id
+`
+
+// The change requests of a set, in the order they were made.
+func (q *Queries) ListChangeSetChangeRequests(ctx context.Context, changeSetID *uuid.UUID) ([]ChangeRequest, error) {
+	rows, err := q.db.Query(ctx, listChangeSetChangeRequests, changeSetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChangeRequest
+	for rows.Next() {
+		var i ChangeRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.IssueID,
+			&i.RunID,
+			&i.Repo,
+			&i.Number,
+			&i.ProviderRef,
+			&i.Branch,
+			&i.HeadSha,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.MergeSha,
+			&i.MergedAt,
+			&i.ChangeSetID,
+			&i.RevertOf,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChangeSetMergedIssues = `-- name: ListChangeSetMergedIssues :many
+SELECT DISTINCT issue_id FROM change_requests WHERE change_set_id = $1 AND status = 'merged' AND revert_of IS NULL
+`
+
+// The issues of the merged change requests of a set, each once.
+func (q *Queries) ListChangeSetMergedIssues(ctx context.Context, changeSetID *uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listChangeSetMergedIssues, changeSetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var issue_id uuid.UUID
+		if err := rows.Scan(&issue_id); err != nil {
+			return nil, err
+		}
+		items = append(items, issue_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const transitionChangeSet = `-- name: TransitionChangeSet :one
 UPDATE change_sets
 SET status = $1::text, reason = $2::text, updated_at = now()
 WHERE id = $3 AND status NOT IN ('merged', 'released', 'reverted', 'broken')
-RETURNING id, project_id, issue_id, run_id, status, reason, created_at, updated_at
+RETURNING id, project_id, issue_id, run_id, status, reason, created_at, updated_at, story_id
 `
 
 type TransitionChangeSetParams struct {
@@ -93,6 +177,7 @@ func (q *Queries) TransitionChangeSet(ctx context.Context, arg TransitionChangeS
 		&i.Reason,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StoryID,
 	)
 	return i, err
 }

@@ -18,16 +18,18 @@ type NewChangeSet struct {
 	ProjectID uuid.UUID
 	IssueID   uuid.UUID
 	RunID     uuid.UUID
+	// StoryID is set for a set across the sub-issues of a story (D199).
+	StoryID *uuid.UUID
 }
 
 func changeSetFromRow(r db.ChangeSet) domain.ChangeSet {
-	return domain.ChangeSet{ID: r.ID, ProjectID: r.ProjectID, IssueID: r.IssueID, RunID: r.RunID,
+	return domain.ChangeSet{ID: r.ID, ProjectID: r.ProjectID, IssueID: r.IssueID, RunID: r.RunID, StoryID: r.StoryID,
 		Status: domain.ChangeSetStatus(r.Status), Reason: deref(r.Reason), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
 // UpsertChangeSet records a change set as pending; recording it again keeps its status.
 func (s *Store) UpsertChangeSet(ctx context.Context, in NewChangeSet) (domain.ChangeSet, error) {
-	row, err := s.q.InsertChangeSet(ctx, db.InsertChangeSetParams{ID: in.ID, ProjectID: in.ProjectID, IssueID: in.IssueID, RunID: in.RunID})
+	row, err := s.q.InsertChangeSet(ctx, db.InsertChangeSetParams{ID: in.ID, ProjectID: in.ProjectID, IssueID: in.IssueID, RunID: in.RunID, StoryID: in.StoryID})
 	if err != nil {
 		return domain.ChangeSet{}, mapErr("insert change set", err)
 	}
@@ -57,10 +59,54 @@ func (s *Store) TransitionChangeSet(ctx context.Context, id uuid.UUID, status do
 	return changeSetFromRow(row), nil
 }
 
+// ListChangeSetChangeRequests returns the change requests of a set, oldest first.
+func (s *Store) ListChangeSetChangeRequests(ctx context.Context, setID uuid.UUID) ([]domain.ChangeRequest, error) {
+	rows, err := s.q.ListChangeSetChangeRequests(ctx, &setID)
+	if err != nil {
+		return nil, mapErr("list change set change requests", err)
+	}
+	out := make([]domain.ChangeRequest, len(rows))
+	for i, r := range rows {
+		out[i] = changeRequestFromRow(r)
+	}
+	return out, nil
+}
+
 // SetChangeRequestChangeSet makes a change request a member of a change set.
 func (s *Store) SetChangeRequestChangeSet(ctx context.Context, id, setID uuid.UUID) error {
 	_, err := s.q.SetChangeRequestChangeSet(ctx, db.SetChangeRequestChangeSetParams{ID: id, ChangeSetID: &setID})
 	return mapErr("set change request change set", err)
+}
+
+// MergeChangeSetIssues moves the issues of a merged change set across issues
+// from queued to merged (D199): a member's own merge left its issue queued,
+// since the set could still fail and be reverted. An issue already merged, or
+// that moved on, is left as it is, so a retry is a no-op. It returns the issues
+// it moved.
+func (s *Store) MergeChangeSetIssues(ctx context.Context, setID uuid.UUID) ([]uuid.UUID, error) {
+	var moved []uuid.UUID
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		ids, err := q.ListChangeSetMergedIssues(ctx, &setID)
+		if err != nil {
+			return mapErr("list change set issues", err)
+		}
+		for _, id := range ids {
+			_, err := q.TransitionIssue(ctx, db.TransitionIssueParams{ID: id, FromStatus: string(domain.IssueQueued), ToStatus: string(domain.IssueMerged)})
+			if errors.Is(mapErr("", err), ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return mapErr("transition issue", err)
+			}
+			if err := appendStateChange(ctx, q, nil, nil, domain.StateChange{Entity: "issue", ID: id,
+				From: string(domain.IssueQueued), To: string(domain.IssueMerged)}); err != nil {
+				return err
+			}
+			moved = append(moved, id)
+		}
+		return nil
+	})
+	return moved, err
 }
 
 // NewRevertChangeRequest is the input for UpsertRevertChangeRequest.

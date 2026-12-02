@@ -29,6 +29,10 @@ type SchedIssue struct {
 	SpecRejected  bool
 	// HasProposal is set while a refining issue's refined spec waits for approval (D66).
 	HasProposal bool
+	// ReleaseNotNeeded is set when the release that would carry the issue's merged
+	// change declares no stage for its repository (D199): a dependent that waits
+	// for its release (D191) takes its merge as its release.
+	ReleaseNotNeeded bool
 }
 
 // Waiting says why a requested issue does not start now.
@@ -57,10 +61,20 @@ func Runnable(is SchedIssue, hasChildren bool) bool {
 	return !hasChildren && is.Type != IssueEpic
 }
 
+// mergedDone is what a `blocks` dependency waits for of a leaf (D62): merged.
+func mergedDone(is SchedIssue) bool { return is.Status == IssueMerged || is.Status == IssueReleased }
+
+// releasedDone is what a `released` dependency waits for of a leaf (D191, D199):
+// a release that carried it succeeded, which moves it to released, or none will,
+// because its repository declares no stage, and it is merged.
+func releasedDone(is SchedIssue) bool {
+	return is.Status == IssueReleased || (is.Status == IssueMerged && is.ReleaseNotNeeded)
+}
+
 // issueDone reports whether an issue is finished for its dependents (D62): a leaf
-// once merged or released, a parent once all its children that were not canceled
-// are done.
-func issueDone(id uuid.UUID, byID map[uuid.UUID]SchedIssue, children map[uuid.UUID][]uuid.UUID, seen map[uuid.UUID]bool) bool {
+// once leafDone says so (merged or released), a parent once all its children that
+// were not canceled are done.
+func issueDone(id uuid.UUID, byID map[uuid.UUID]SchedIssue, children map[uuid.UUID][]uuid.UUID, seen map[uuid.UUID]bool, leafDone func(SchedIssue) bool) bool {
 	if seen[id] {
 		return false // a hierarchy loop; CheckIssueGraph keeps the store free of them
 	}
@@ -68,11 +82,10 @@ func issueDone(id uuid.UUID, byID map[uuid.UUID]SchedIssue, children map[uuid.UU
 	defer delete(seen, id)
 	kids := children[id]
 	if len(kids) == 0 {
-		s := byID[id].Status
-		return s == IssueMerged || s == IssueReleased
+		return leafDone(byID[id])
 	}
 	for _, k := range kids {
-		if byID[k].Status != IssueCanceled && !issueDone(k, byID, children, seen) {
+		if byID[k].Status != IssueCanceled && !issueDone(k, byID, children, seen, leafDone) {
 			return false
 		}
 	}
@@ -97,9 +110,9 @@ func PlanSchedule(issues []SchedIssue, deps []Dependency, limit int) SchedulePla
 			busy++
 		}
 	}
-	depsOf := make(map[uuid.UUID][]uuid.UUID)
+	depsOf := make(map[uuid.UUID][]Dependency)
 	for _, d := range deps {
-		depsOf[d.IssueID] = append(depsOf[d.IssueID], d.DependsOnID)
+		depsOf[d.IssueID] = append(depsOf[d.IssueID], d)
 	}
 	ancestors := func(is SchedIssue) []SchedIssue {
 		var out []SchedIssue
@@ -158,9 +171,20 @@ func PlanSchedule(issues []SchedIssue, deps []Dependency, limit int) SchedulePla
 		deps:
 			for _, x := range line {
 				for _, d := range depsOf[x.ID] {
-					if !issueDone(d, byID, children, map[uuid.UUID]bool{}) {
-						reason = "waits for " + byID[d].Key
-						break deps
+					// A `together` dependency never holds the start: the two issues run
+					// side by side and merge as one change set (D199).
+					switch d.WaitMode() {
+					case DependencyTogether:
+					case DependencyReleased:
+						if !issueDone(d.DependsOnID, byID, children, map[uuid.UUID]bool{}, releasedDone) {
+							reason = "waits for " + byID[d.DependsOnID].Key + " to be released"
+							break deps
+						}
+					default:
+						if !issueDone(d.DependsOnID, byID, children, map[uuid.UUID]bool{}, mergedDone) {
+							reason = "waits for " + byID[d.DependsOnID].Key
+							break deps
+						}
 					}
 				}
 			}

@@ -38,10 +38,20 @@ type IssueNode struct {
 	ParentID *uuid.UUID
 }
 
-// Dependency says that IssueID waits for DependsOnID.
+// Dependency says that IssueID waits for DependsOnID, the way Mode says (D199).
 type Dependency struct {
 	IssueID     uuid.UUID
 	DependsOnID uuid.UUID
+	// Mode is how it waits; empty is blocks (D62).
+	Mode DependencyMode
+}
+
+// WaitMode is the dependency's mode, blocks when it names none.
+func (d Dependency) WaitMode() DependencyMode {
+	if d.Mode == "" {
+		return DependencyBlocks
+	}
+	return d.Mode
 }
 
 // CheckIssueGraph reports a cycle in a project's issues, counting the hierarchy as well

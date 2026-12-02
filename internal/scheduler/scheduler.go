@@ -175,6 +175,17 @@ func (s *Scheduler) start(ctx context.Context, id uuid.UUID, refine bool) error 
 	case len(p.Repos) > 1:
 		in.Repos = p.Repos
 	}
+	if !refine {
+		if reason, err := s.dependencyModes(ctx, is, &in); err != nil {
+			return err
+		} else if reason != "" {
+			if err := s.Store.FailIssueAtStart(ctx, is.ID, reason); err != nil {
+				return fmt.Errorf("fail %s: %w", is.Key, err)
+			}
+			s.Log.Warn("issue failed at start", "issue", is.Key, "reason", reason)
+			return nil
+		}
+	}
 	startFn := s.Starter.StartIssueRun
 	if refine {
 		in.SpecFeedback, startFn = is.SpecFeedback, s.Starter.StartRefinement

@@ -37,11 +37,14 @@ type setStub struct {
 	// conflictRepo's branch update conflicts; refuseRepo's change request is
 	// refused when the queue merges it.
 	conflictRepo, refuseRepo string
-	merges                   []string // "<repo> <number>" in the order the merges happened
-	admitted                 []string
-	finished                 []activities.ChangeSetFinish
-	reverts                  []activities.RevertRequest
-	restores                 []activities.RestoreRequest
+	// handMerged is the issue whose change request a person merged before the
+	// set was formed (D199): it takes no queue.
+	handMerged string
+	merges     []string // "<repo> <number>" in the order the merges happened
+	admitted   []string
+	finished   []activities.ChangeSetFinish
+	reverts    []activities.RevertRequest
+	restores   []activities.RestoreRequest
 }
 
 func (s *setStub) CheckQueueEntry(context.Context, activities.IssueRunInput, int) (activities.QueueEntryState, error) {
@@ -76,12 +79,17 @@ func (s *setStub) AdmitChangeSet(ctx context.Context, sub ChangeSetSubmission) (
 	s.mu.Lock()
 	s.admitted = append(s.admitted, sub.SetID)
 	s.mu.Unlock()
+	res := activities.AdmitResult{Admitted: true}
 	for _, m := range sub.Members {
+		if m.Entry.Issue.IssueID == s.handMerged {
+			res.Merged = append(res.Merged, activities.HandMerged{IssueID: s.handMerged, MergeSHA: fmt.Sprintf("%040d", 400)})
+			continue
+		}
 		if err := s.queue(ctx, m.Entry); err != nil {
 			return activities.AdmitResult{}, err
 		}
 	}
-	return activities.AdmitResult{Admitted: true}, nil
+	return res, nil
 }
 
 func (s *setStub) RecordChangeSet(_ context.Context, up activities.ChangeSetUpdate) (activities.ChangeSetState, error) {
@@ -160,6 +168,24 @@ func (r *setRig) submission(issue string) ChangeSetSubmission {
 		}})
 	}
 	return sub
+}
+
+// jointPart is the part of a set across the sub-issues gc-1 (the api) and gc-2
+// (the web client) that the run of issue hands over (M15.1, D199).
+func (r *setRig) jointPart(issue, repo string, position int) ChangeSetSubmission {
+	coordinator := ChangeSetsWorkflowID(r.project)
+	in := testInput
+	in.IssueID, in.IssueKey, in.Repo, in.BaseBranch = "id-"+issue, issue, repo, "main"
+	n := position
+	return ChangeSetSubmission{Coordinator: coordinator, IssueID: in.IssueID, IssueKey: issue, RunID: "run-" + issue, WorkflowID: "issue-" + issue + "-gone",
+		StepID: "enqueue", Attempt: 1,
+		Joint: &activities.JointSubmission{StoryID: "story", Members: []string{"id-gc-1", "id-gc-2"}, Position: position},
+		Members: []activities.SetMember{{Repo: repo, Entry: QueueEntry{
+			Issue: in, RunID: "run-" + issue, WorkflowID: "issue-" + issue + "-gone", StepID: "enqueue", Attempt: 1,
+			ChangeRequestID: fmt.Sprintf("0198f2a4-4444-7000-8000-%012d", n), Number: 9, Branch: "agent/" + issue + "/x", HeadSHA: fmt.Sprintf("%040d", n),
+			Gates: []QueueGate{{StepID: "checks", Commands: []string{"mise run lint", "mise run test"}}}, Method: domain.MergeSquash,
+			Title: issue + ": Add search (#9)",
+		}}}}
 }
 
 // run submits the sets to the project's coordinator, one right after the other,
@@ -251,6 +277,42 @@ func TestRecordChangeSetHistories(t *testing.T) {
 		}
 		if m := r.stub.finished[0].Members[0]; m.RestoredHead != fmt.Sprintf("%040d", 700) {
 			t.Fatalf("member = %+v", m)
+		}
+	})
+
+	t.Run("a set across issues merges once both parts are in", func(t *testing.T) {
+		r := newSetRig(t, c, "joint")
+		// The web client's run is first at its merge step; the api's follows.
+		run := r.run(r.jointPart("gc-2", r.web, 2), r.jointPart("gc-1", r.api, 1))
+		writeHistory(t, c, run, "change_sets_joint_merged.json")
+		if want := []string{r.api + " 9", r.web + " 9"}; !slices.Equal(r.stub.merges, want) {
+			t.Fatalf("merges = %v, want %v", r.stub.merges, want)
+		}
+		if len(r.stub.finished) != 1 || r.stub.finished[0].Status != domain.ChangeSetMerged || len(r.stub.finished[0].Members) != 2 {
+			t.Fatalf("finished = %+v", r.stub.finished)
+		}
+	})
+
+	t.Run("a set across issues takes a member merged by hand as merged", func(t *testing.T) {
+		r := newSetRig(t, c, "jointhand")
+		r.stub.handMerged = "id-gc-2"
+		run := r.run(r.jointPart("gc-1", r.api, 1), r.jointPart("gc-2", r.web, 2))
+		writeHistory(t, c, run, "change_sets_joint_hand_merged.json")
+		if want := []string{r.api + " 9"}; !slices.Equal(r.stub.merges, want) {
+			t.Fatalf("merges = %v, want only the api's: the web client's was merged by hand", r.stub.merges)
+		}
+		if len(r.stub.finished) != 1 || r.stub.finished[0].Status != domain.ChangeSetMerged || !r.stub.finished[0].Members[1].Merged {
+			t.Fatalf("finished = %+v", r.stub.finished)
+		}
+	})
+
+	t.Run("a red member of a set across issues releases the other", func(t *testing.T) {
+		r := newSetRig(t, c, "jointred")
+		r.stub.conflictRepo = r.web
+		run := r.run(r.jointPart("gc-1", r.api, 1), r.jointPart("gc-2", r.web, 2))
+		writeHistory(t, c, run, "change_sets_joint_red_member.json")
+		if len(r.stub.merges) != 0 || len(r.stub.finished) != 1 || r.stub.finished[0].Status != domain.ChangeSetReleased {
+			t.Fatalf("merges %v, finished %+v", r.stub.merges, r.stub.finished)
 		}
 	})
 

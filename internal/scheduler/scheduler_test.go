@@ -148,57 +148,6 @@ func TestSchedulerRunsAnEpic(t *testing.T) {
 	}
 }
 
-// D198: until the merge queue acts on them (D191), the sub-issues of a split
-// that wait for each other together or after a release wait exactly as blockers
-// do, until the issue they wait for is merged.
-func TestSchedulerWaitsForTogetherAndReleasedDependencies(t *testing.T) {
-	for _, mode := range []domain.DependencyMode{domain.DependencyTogether, domain.DependencyReleased} {
-		t.Run(string(mode), func(t *testing.T) {
-			s := storetest.New(t)
-			ctx := t.Context()
-			p, _ := s.CreateProject(ctx, "o/r", "or")
-			mk := func(parent *domain.Issue, typ domain.IssueType) domain.Issue {
-				in := store.NewIssue{ProjectID: p.ID, Type: typ, Title: string(typ), Status: domain.IssueReady, CreatedBy: "t"}
-				if parent != nil {
-					in.ParentID = &parent.ID
-				}
-				is, err := s.CreateIssue(ctx, in)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return is
-			}
-			story := mk(nil, domain.IssueStory)
-			a, b := mk(&story, domain.IssueTask), mk(&story, domain.IssueTask)
-			if err := s.AddIssueDependency(ctx, b.ID, a.ID); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := s.Pool().Exec(ctx, `UPDATE issue_dependencies SET mode = $1 WHERE issue_id = $2`, string(mode), b.ID); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := s.RequestIssueStart(ctx, []uuid.UUID{story.ID}, "ana"); err != nil {
-				t.Fatal(err)
-			}
-			starter := &fakeStarter{s: s}
-			sch := &Scheduler{Store: s, Starter: starter, Projects: map[uuid.UUID]Project{p.ID: {Repo: "o/r", BaseBranch: "main"}},
-				Limit: 5, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-			if err := sch.Pass(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if got := strings.Join(starter.started, ","); got != a.Key {
-				t.Fatalf("started %q, want only %s while %s waits for it %s", got, a.Key, b.Key, mode)
-			}
-			finish(t, s, a)
-			if err := sch.Pass(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if got := strings.Join(starter.started, ","); got != a.Key+","+b.Key {
-				t.Fatalf("started %q after %s merged, want %s too", got, a.Key, b.Key)
-			}
-		})
-	}
-}
-
 // With two slots, independent tasks start together.
 func TestSchedulerRunsIndependentIssuesInParallel(t *testing.T) {
 	s := storetest.New(t)

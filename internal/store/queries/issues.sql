@@ -130,23 +130,68 @@ UPDATE issues SET scheduled_at = now(), updated_at = now() WHERE id = @id;
 -- Every issue as the scheduler sees it (D62). busy: an active run, or started by
 -- the scheduler in the last five minutes and still waiting for its run: no run
 -- was created around or after that start (the mark is written once the start
--- returns, so its run may be a moment older).
+-- returns, so its run may be a moment older). A queued member of a change set
+-- across issues holds no slot (D199): it waits for its partners, which need the
+-- slots to reach the merge queue themselves, so with fewer slots than members
+-- the set would never form.
 -- needs_approval (D64): a label decides, else the project's specApproval.
 -- name: ListSchedIssues :many
 SELECT i.id, i.key, i.type, i.parent_id, i.status, i.priority, i.number,
        (i.start_requested_at IS NOT NULL)::boolean AS requested,
-       (EXISTS (SELECT 1 FROM runs r WHERE r.issue_id = i.id AND r.status IN ('pending', 'running'))
+       ((EXISTS (SELECT 1 FROM runs r WHERE r.issue_id = i.id AND r.status IN ('pending', 'running'))
+         AND NOT (i.status = 'queued' AND EXISTS (SELECT 1 FROM issue_dependencies d
+                  WHERE d.mode = 'together' AND (d.issue_id = i.id OR d.depends_on_id = i.id))))
         OR (i.status IN ('ready', 'draft') AND coalesce(i.scheduled_at > now() - interval '5 minutes', false)
             AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.issue_id = i.id AND r.created_at > i.scheduled_at - interval '1 minute')))::boolean AS busy,
        (CASE WHEN 'no-spec-approval' = ANY (i.labels) THEN false
              WHEN 'needs-spec-approval' = ANY (i.labels) THEN true
              ELSE p.spec_approval END)::boolean AS needs_approval,
        (i.spec_rejected_at IS NOT NULL)::boolean AS spec_rejected,
-       (i.spec_proposal IS NOT NULL)::boolean AS has_proposal
+       (i.spec_proposal IS NOT NULL)::boolean AS has_proposal,
+       (i.release_not_needed_at IS NOT NULL)::boolean AS release_not_needed
 FROM issues i JOIN projects p ON p.id = i.project_id;
 
 -- name: ListAllDependencies :many
-SELECT issue_id, depends_on_id FROM issue_dependencies;
+SELECT issue_id, depends_on_id, mode FROM issue_dependencies;
+
+-- The dependencies between the sub-issues of one story, in every mode (D199):
+-- the members of a change set across issues are joined by the `together` ones,
+-- transitively, and the others must not make the change sets wait in a cycle.
+-- name: ListDependenciesUnder :many
+SELECT d.issue_id, d.depends_on_id, d.mode
+FROM issue_dependencies d
+JOIN issues a ON a.id = d.issue_id
+JOIN issues b ON b.id = d.depends_on_id
+WHERE a.parent_id = @story_id AND b.parent_id = @story_id;
+
+-- Whether an issue that has not merged yet waits for this one's release (D191,
+-- D199): a merge made by hand then asks for the release the dependent waits for.
+-- name: HasReleasedDependentsWaiting :one
+SELECT EXISTS (
+  SELECT 1 FROM issue_dependencies d JOIN issues i ON i.id = d.issue_id
+  WHERE d.depends_on_id = @issue_id AND d.mode = 'released' AND i.status NOT IN ('merged', 'released', 'canceled')
+)::boolean AS waiting;
+
+-- Marks the project's merged issues whose merged change requests all are in the
+-- given repositories as needing no release (D199): those repositories declare
+-- no stage, so nothing deploys what the issue changed. Issues released, not yet
+-- merged, or marked already are left alone.
+-- name: MarkReleaseNotNeeded :many
+UPDATE issues i SET release_not_needed_at = now(), updated_at = now()
+WHERE i.project_id = @project_id AND i.status = 'merged' AND i.release_not_needed_at IS NULL
+  AND EXISTS (SELECT 1 FROM change_requests c WHERE c.issue_id = i.id AND c.status = 'merged')
+  AND NOT EXISTS (SELECT 1 FROM change_requests c WHERE c.issue_id = i.id AND c.status = 'merged' AND NOT (c.repo = ANY(@repos::text[])))
+RETURNING i.id;
+
+-- The versions the first succeeded release that carried an issue gave each
+-- repository (D199), for a dependent that waits for it to be released.
+-- name: ListIssueReleasedVersions :many
+SELECT DISTINCT ON (rv.repo) rv.repo, rv.version, rv.sha
+FROM release_issues ri
+JOIN releases r ON r.id = ri.release_id AND r.status = 'succeeded'
+JOIN release_versions rv ON rv.release_id = r.id AND rv.version <> ''
+WHERE ri.issue_id = @issue_id
+ORDER BY rv.repo, r.finished_at, r.id;
 
 -- The files an issue's latest change touched (D63).
 -- name: SetIssueChangedPaths :exec

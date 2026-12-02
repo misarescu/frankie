@@ -178,3 +178,42 @@ func TestFinishRunAfterTheQueuesMerge(t *testing.T) {
 		})
 	}
 }
+
+// D199: a person merged the issue's change request by hand while its run was
+// still going; the run then ends, failed or not merged, without trying to move
+// a merged issue to failed, which the state machine refuses.
+func TestFinishRunOfAnIssueMergedByHand(t *testing.T) {
+	for _, succeeded := range []bool{true, false} {
+		t.Run(map[bool]string{true: "succeeded unmerged", false: "failed"}[succeeded], func(t *testing.T) {
+			st, in := readyIssue(t)
+			a := &Activities{Store: st, Log: quietLog()}
+			env := activityEnv(a)
+			var run StartRunResult
+			v, err := env.ExecuteActivity(a.StartRun, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = v.Get(&run)
+			for _, to := range []domain.IssueStatus{domain.IssueQueued, domain.IssueMerged} {
+				from := domain.IssueRunning
+				if to == domain.IssueMerged {
+					from = domain.IssueQueued
+				}
+				if _, err := st.TransitionIssue(t.Context(), uuid.MustParse(in.IssueID), from, to); err != nil {
+					t.Fatal(err)
+				}
+			}
+			finish := FinishInput{IssueID: in.IssueID, RunID: run.RunID, Succeeded: succeeded, Reason: "step merge: the change set gave no outcome"}
+			if _, err := env.ExecuteActivity(a.FinishRun, finish); err != nil {
+				t.Fatalf("FinishRun: %v", err)
+			}
+			if issue, _ := st.GetIssueByKey(t.Context(), in.IssueKey); issue.Status != domain.IssueMerged {
+				t.Errorf("issue %s, want merged", issue.Status)
+			}
+			want := map[bool]domain.ExecStatus{true: domain.ExecSucceeded, false: domain.ExecFailed}[succeeded]
+			if r, _ := st.GetRun(t.Context(), uuid.MustParse(run.RunID)); r.Status != want {
+				t.Errorf("run %s, want %s", r.Status, want)
+			}
+		})
+	}
+}

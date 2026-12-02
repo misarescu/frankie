@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { toast } from "@/components/ui/toast";
 import type { Project } from "@/issues";
 import { paths } from "@/paths";
+import { alsoIn } from "@/project-repos";
 import { deleteSummary, issuesText, MAX_PROJECT_NAME, nameProblem } from "@/projects-admin";
 
 // ProjectsPage lists every project with its repositories in merge order and its
@@ -110,6 +111,7 @@ export function ProjectsPage() {
                               <li key={r.id} className="flex flex-wrap items-center gap-1.5">
                                 <span className="mono break-all text-xs">{r.full_name}</span>
                                 {r.primary && <Badge tone="primary">Primary</Badge>}
+                                {alsoIn(r.also_in) && <span className="text-xs text-muted-fg" data-testid="repo-also-in">{alsoIn(r.also_in)}</span>}
                               </li>
                             ))}
                           </ol>

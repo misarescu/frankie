@@ -26,6 +26,9 @@ type PrepareReleaseRequest struct {
 	Repo    string
 	SHA     string
 	Commits []domain.ReleaseCommit `json:",omitempty"`
+	// ProjectID is the project the release is of (D190); empty for a request
+	// from before, which is of the project Repo is the primary of.
+	ProjectID string `json:",omitempty"`
 }
 
 // ReleaseStage is a stage as the release snapshotted it from the project's
@@ -84,6 +87,15 @@ type ReleasePlan struct {
 	Agent bool `json:",omitempty"`
 }
 
+// releaseProject is the project a release request is of: the one it names, else
+// the one its repository is the primary of.
+func (a *Activities) releaseProject(ctx context.Context, req PrepareReleaseRequest) (domain.Project, error) {
+	if id, err := uuid.Parse(req.ProjectID); err == nil {
+		return a.Store.GetProject(ctx, id)
+	}
+	return a.Store.ProjectForPrimaryRepo(ctx, req.Repo)
+}
+
 // PrepareRelease reads the project's stages from `.factory/config.yaml` at the
 // commit and, when it has release stages, records the release of the commit
 // with the issues it contains (D110) and starts it (D114):
@@ -98,7 +110,7 @@ func (a *Activities) PrepareRelease(ctx context.Context, req PrepareReleaseReque
 	if req.Repo == "" || req.SHA == "" {
 		return ReleasePlan{}, temporal.NewNonRetryableApplicationError("prepare release: repo and commit are required", "input", nil)
 	}
-	project, err := a.Store.ProjectForRepo(ctx, req.Repo)
+	project, err := a.releaseProject(ctx, req)
 	if errors.Is(err, store.ErrNotFound) {
 		return ReleasePlan{Skip: req.Repo + " is not a project"}, nil
 	}

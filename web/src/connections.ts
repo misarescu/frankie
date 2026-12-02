@@ -53,15 +53,8 @@ export type Repository = {
   full_name: string;
   clone_url: string;
   base_branch: string;
-  project_id?: string;
-  project_name?: string;
-  project_key_prefix?: string;
-  /** Whether it is its project's primary repository (D172). */
-  project_primary?: boolean;
-  /** What deleting it touches: its project issues, releases and repositories. */
-  project_issue_count?: number;
-  project_release_count?: number;
-  project_repository_count?: number;
+  /** The projects that link it, by name: a repository can belong to several (D190). */
+  projects: RepositoryProject[];
   capabilities: ProviderCapabilities;
   warnings?: string[];
   /** The last result of registering this repository's webhook; absent if none was tried. */
@@ -70,6 +63,18 @@ export type Repository = {
   webhook_last_delivery_at?: string;
   created_at: string;
   updated_at: string;
+};
+
+/** A project a repository is linked to, with what deleting the repository touches there. */
+export type RepositoryProject = {
+  id: string;
+  name: string;
+  key_prefix: string;
+  /** Whether the repository is this project's primary one (D172): it is the primary of at most one project (D190). */
+  primary: boolean;
+  issue_count: number;
+  release_count: number;
+  repository_count: number;
 };
 
 export type RemoteRepository = {
@@ -226,34 +231,46 @@ export type Confirmation = {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** The dialog for deleting a repository: names the repository, its project, its issues and the rule that removes the project. */
+/** The registered repository with this path, whatever its case, or undefined. Adding one that exists links it to a project instead (D190). */
+export function findRegistered<T extends Pick<Repository, "full_name">>(all: T[], fullName: string): T | undefined {
+  const want = fullName.trim().toLowerCase();
+  return want === "" ? undefined : all.find((r) => r.full_name.toLowerCase() === want);
+}
+
+const projectLabel = (p: RepositoryProject) => `${p.name} (${p.key_prefix.toUpperCase()})`;
+
+/** The dialog for deleting a repository: names the repository, each project that links it, their issues, and the rule that removes a project. */
 export function deleteRepositoryConfirmation(r: Repository): Confirmation {
-  const issues = r.project_issue_count ?? 0;
-  const releases = r.project_release_count ?? 0;
-  const repos = r.project_repository_count ?? 0;
   const lines = [`Removes the registration of ${r.full_name} (connection ${r.connection_name}). The repository itself is not touched on ${providerLabel(r.provider)}.`];
   let blocked = false;
-  if (!r.project_id) {
+  let issuesAnywhere = false;
+  if (r.projects.length === 0) {
     lines.push("It is not linked to a project.");
-  } else {
-    const project = `${r.project_name ?? "?"} (${(r.project_key_prefix ?? "").toUpperCase()})`;
-    lines.push(`Project ${project} has ${plural(issues, "issue")} and ${plural(releases, "release")}.`);
-    if (r.project_primary && repos > 1) {
+  } else if (r.projects.length > 1) {
+    lines.push(`It is linked to ${r.projects.length} projects, and is unlinked from each: ${r.projects.map(projectLabel).join(", ")}.`);
+  }
+  for (const p of r.projects) {
+    const project = projectLabel(p);
+    const others = p.repository_count - 1;
+    const repos = `${others} ${others === 1 ? "repository" : "repositories"}`;
+    if (p.issue_count > 0) issuesAnywhere = true;
+    lines.push(`Project ${project} has ${plural(p.issue_count, "issue")} and ${plural(p.release_count, "release")}.`);
+    if (p.primary && p.repository_count > 1) {
       blocked = true;
-      lines.push(`It is the primary repository of ${project}, which has ${repos - 1} other ${repos - 1 === 1 ? "repository" : "repositories"}: unlink them in the project's settings first. The server refuses this deletion.`);
-    } else if (repos <= 1) {
-      lines.push(issues === 0 && releases === 0
+      lines.push(`It is the primary repository of ${project}, which has ${others} other ${others === 1 ? "repository" : "repositories"}: unlink them in the project's settings first. The server refuses this deletion.`);
+    } else if (p.repository_count <= 1) {
+      lines.push(p.issue_count === 0 && p.release_count === 0
         ? `It is the project's last repository and the project has no issues or releases, so the project ${project} is deleted too.`
         : `It is the project's last repository. The project is kept, because it has issues or releases, but it will have no repository: nothing can run until you add one back.`);
     } else {
-      lines.push(`The project keeps its other ${repos - 1} ${repos - 1 === 1 ? "repository" : "repositories"}.`);
+      lines.push(`The project keeps its other ${repos}.`);
     }
   }
   return {
     title: `Delete ${r.full_name}?`,
     lines,
     blocked,
-    typeToConfirm: !blocked && r.project_id && issues > 0 ? r.full_name : null,
+    typeToConfirm: !blocked && issuesAnywhere ? r.full_name : null,
     confirmLabel: "Delete repository",
   };
 }

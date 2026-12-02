@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/workflow"
 )
 
@@ -213,14 +214,29 @@ func (s *Server) projectByPrefix(ctx context.Context, prefix string) (domain.Pro
 	return domain.Project{}, false, nil
 }
 
-// queueFromDatabase reads the queue without Temporal: the project's queued
-// issues with an open change request, oldest first, the first being the one
-// whose queue steps ran last. The workflow's order is the order they arrived
+// queueFromDatabase reads the queue without Temporal: the queued issues of the
+// projects that link the repository, with an open change request, oldest first,
+// the first being the one whose queue steps ran last. The workflow's order is the order they arrived
 // in, which is the same (D87).
 func (s *Server) queueFromDatabase(ctx context.Context, projectID uuid.UUID, repo string) (workflow.QueueView, error) {
-	issues, err := s.Store.ListProjectIssues(ctx, projectID)
+	// The repository's queue is one, whichever project its issues are in (D190).
+	ids := []uuid.UUID{projectID}
+	linking, err := s.Store.ProjectsForRepo(ctx, repo)
 	if err != nil {
 		return workflow.QueueView{}, err
+	}
+	for _, p := range linking {
+		if p.ID != projectID {
+			ids = append(ids, p.ID)
+		}
+	}
+	var issues []store.IssueSummary
+	for _, id := range ids {
+		in, err := s.Store.ListProjectIssues(ctx, id)
+		if err != nil {
+			return workflow.QueueView{}, err
+		}
+		issues = append(issues, in...)
 	}
 	type queued struct {
 		entry workflow.QueueViewEntry

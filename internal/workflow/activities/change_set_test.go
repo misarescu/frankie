@@ -56,6 +56,22 @@ func (f *setFixture) submit(t *testing.T) string {
 	return id
 }
 
+// D190: the set is of the project of its issue, not of the project a repository
+// of the run belongs to: the repository the input names may be linked by
+// several.
+func TestSubmitChangeSetIsOfTheIssuesProject(t *testing.T) {
+	f := newSetFixture(t)
+	f.req.Issue.Repo = mobileRepo
+	setID := f.submit(t)
+	set, err := f.a.Store.GetChangeSet(t.Context(), uuid.MustParse(setID))
+	if err != nil || set.ProjectID != issueProjectID(t, f.a, f.in) {
+		t.Errorf("set = %+v, %v; want the issue's project", set, err)
+	}
+	if len(f.q.calls) != 1 || f.q.calls[0].id != "change-sets/gc" {
+		t.Errorf("calls = %+v, want the issue's project's coordinator", f.q.calls)
+	}
+}
+
 // M15 (D179): the run's change requests are recorded as one set and handed to
 // the project's coordinator, members in the declared order, each entry holding
 // and reporting to the coordinator; the issue is queued and a retry makes no
@@ -65,7 +81,7 @@ func TestSubmitChangeSet(t *testing.T) {
 	setID := f.submit(t)
 
 	set, err := f.a.Store.GetChangeSet(t.Context(), uuid.MustParse(setID))
-	if err != nil || set.Status != domain.ChangeSetPending || set.IssueID != f.cr.IssueID || set.RunID != f.cr.RunID {
+	if err != nil || set.Status != domain.ChangeSetPending || set.IssueID != f.cr.IssueID || set.RunID != f.cr.RunID || set.ProjectID != issueProjectID(t, f.a, f.in) {
 		t.Fatalf("set = %+v, %v", set, err)
 	}
 	crs, _ := f.a.Store.ListChangeRequestsForIssue(t.Context(), f.cr.IssueID)
@@ -315,24 +331,24 @@ func TestFinishChangeSet(t *testing.T) {
 			t.Errorf("set %s", set.Status)
 		}
 		// Neither repository is linked as a member in this fixture, so the first asks; a retry asks again.
-		if len(f.q.calls) != 2 || f.q.calls[0].id != "release/"+f.in.Repo || !reflect.DeepEqual(f.q.calls[0].arg, ReleaseRequest{SHA: "m1", BaseBranch: "main"}) {
+		if len(f.q.calls) != 2 || f.q.calls[0].id != "release/"+f.in.Repo || !reflect.DeepEqual(f.q.calls[0].arg, ReleaseRequest{SHA: "m1", BaseBranch: "main", ProjectID: issueProjectID(t, f.a, f.in).String()}) {
 			t.Errorf("calls = %+v", f.q.calls)
 		}
 	})
 	t.Run("a project of several repositories releases every member's commit", func(t *testing.T) {
 		a, q := twoRepoProject(t, map[string]string{"acme/app:main": "app-head", "acme/mobile:main": "mobile-head"})
 		// The mobile client merges first, as when a project declares it so; the release is the primary's.
-		err := a.releaseChangeSet(t.Context(), []MemberResult{
+		err := a.releaseChangeSet(t.Context(), primaryProject(t, a), []MemberResult{
 			{Repo: "acme/mobile", BaseBranch: "main", Merged: true, MergeSHA: "m1"}, {Repo: "acme/app", BaseBranch: "main", Merged: true, MergeSHA: "m2"}})
-		want := ReleaseRequest{SHA: "m2", BaseBranch: "main", Commits: []domain.ReleaseCommit{{Repo: "acme/app", SHA: "m2"}, {Repo: "acme/mobile", SHA: "m1"}}}
+		want := ReleaseRequest{SHA: "m2", BaseBranch: "main", Commits: []domain.ReleaseCommit{{Repo: "acme/app", SHA: "m2"}, {Repo: "acme/mobile", SHA: "m1"}}, ProjectID: primaryProject(t, a).ID.String()}
 		if err != nil || len(q.calls) != 1 || q.calls[0].id != "release/acme/app" || !reflect.DeepEqual(q.calls[0].arg, want) {
 			t.Fatalf("calls = %+v, %v; want one request %+v", q.calls, err, want)
 		}
 	})
 	t.Run("a set that changed only a member releases the primary's head", func(t *testing.T) {
 		a, q := twoRepoProject(t, map[string]string{"acme/app:main": "app-head", "acme/mobile:main": "mobile-head"})
-		err := a.releaseChangeSet(t.Context(), []MemberResult{{Repo: "acme/mobile", BaseBranch: "main", Merged: true, MergeSHA: "m1"}})
-		want := ReleaseRequest{SHA: "app-head", BaseBranch: "main", Commits: []domain.ReleaseCommit{{Repo: "acme/app", SHA: "app-head"}, {Repo: "acme/mobile", SHA: "m1"}}}
+		err := a.releaseChangeSet(t.Context(), primaryProject(t, a), []MemberResult{{Repo: "acme/mobile", BaseBranch: "main", Merged: true, MergeSHA: "m1"}})
+		want := ReleaseRequest{SHA: "app-head", BaseBranch: "main", Commits: []domain.ReleaseCommit{{Repo: "acme/app", SHA: "app-head"}, {Repo: "acme/mobile", SHA: "m1"}}, ProjectID: primaryProject(t, a).ID.String()}
 		if err != nil || len(q.calls) != 1 || q.calls[0].id != "release/acme/app" || !reflect.DeepEqual(q.calls[0].arg, want) {
 			t.Fatalf("calls = %+v, %v; want one request %+v", q.calls, err, want)
 		}

@@ -121,7 +121,7 @@ func TestProjectAdminAPI(t *testing.T) {
 		t.Errorf("check of a deleted project = %d, want 404", code)
 	}
 	var repos []repositoryJSON
-	if code := getJSON(t, srv.URL+"/api/repositories", &repos); code != http.StatusOK || !slices.ContainsFunc(repos, func(r repositoryJSON) bool { return r.ID == repo && r.ProjectID == nil }) {
+	if code := getJSON(t, srv.URL+"/api/repositories", &repos); code != http.StatusOK || !slices.ContainsFunc(repos, func(r repositoryJSON) bool { return r.ID == repo && len(r.Projects) == 0 }) {
 		t.Errorf("repositories after the delete = %d %+v; want %s registered with no project", code, repos, repo)
 	}
 }

@@ -625,6 +625,8 @@ CREATE INDEX repositories_connection_id_idx ON repositories (connection_id);
 -- Projects linked to their repositories (M11, M15): one primary repository
 -- per project (its issues, its .factory/), and any number of others. position
 -- is the declared merge order (D172, D165): the primary is not necessarily first.
+-- A repository can belong to several projects (D190), the primary of at most
+-- one and a member of the others.
 CREATE TABLE project_repositories (
   project_id    uuid        NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
   repository_id uuid        NOT NULL REFERENCES repositories (id) ON DELETE RESTRICT,
@@ -635,6 +637,7 @@ CREATE TABLE project_repositories (
 );
 
 CREATE UNIQUE INDEX project_repositories_one_primary_idx ON project_repositories (project_id) WHERE is_primary;
+CREATE UNIQUE INDEX project_repositories_primary_of_one_idx ON project_repositories (repository_id) WHERE is_primary;
 CREATE INDEX project_repositories_repository_id_idx ON project_repositories (repository_id);
 
 -- Provider webhook deliveries (M12, D152, D155). The receiver records each

@@ -227,8 +227,8 @@ func TestConnectionsAndRepositoriesAPI(t *testing.T) {
 		if c.Actor != "admin" {
 			t.Errorf("change %s actor = %q, want admin", c.Kind, c.Actor)
 		}
-		if c.Kind == "repository.deleted" && (c.Subject != "acme/squash-app" || c.Detail["project_key"] == "") {
-			t.Errorf("repository.deleted = %+v, want the full name and project key", c)
+		if c.Kind == "repository.deleted" && (c.Subject != "acme/squash-app" || len(c.Detail["projects"].([]any)) != 1) {
+			t.Errorf("repository.deleted = %+v, want the full name and its project", c)
 		}
 	}
 	for _, kind := range []string{"connection.created", "repository.created", "repository.deleted", "connection.deleted"} {

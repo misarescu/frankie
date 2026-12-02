@@ -1,15 +1,23 @@
 import { expect, test } from "bun:test";
 import type { Repository } from "./connections";
 import { changeText } from "./flags";
-import { linkable, linkRepository, moved, orderRepositories, unlinkRepository, type ProjectRepo } from "./project-repos";
+import { alsoIn, linkable, linkRepository, moved, orderRepositories, unlinkRepository, type ProjectRepo } from "./project-repos";
 
 const repo = (id: string, primary = false, position = 0): ProjectRepo => ({ id, full_name: `acme/${id}`, base_branch: "main", provider: "github", primary, position });
-const registered = (name: string, project?: string) => ({ id: name, full_name: name, project_id: project }) as Repository;
+const registered = (name: string, ...projects: string[]) =>
+  ({ id: name, full_name: name, projects: projects.map((key_prefix) => ({ id: key_prefix, name: key_prefix, key_prefix, primary: false })) }) as unknown as Repository;
 
-test("M15 D172: a project can link the registered repositories no project has, by name", () => {
-  const all = [registered("acme/web", "p1"), registered("acme/mobile"), registered("acme/api"), registered("acme/app", "p2")];
-  expect(linkable(all).map((r) => r.full_name)).toEqual(["acme/api", "acme/mobile"]);
-  expect(linkable([])).toEqual([]);
+test("D190: a project can link every registered repository it does not have, by name, one other projects have too", () => {
+  const all = [registered("acme/web", "p1"), registered("acme/mobile"), registered("acme/api"), registered("acme/app", "p2"), registered("acme/lib", "p1", "p2")];
+  expect(linkable(all, "p1").map((r) => r.full_name)).toEqual(["acme/api", "acme/app", "acme/mobile"]);
+  expect(linkable(all, "p3").map((r) => r.full_name)).toEqual(["acme/api", "acme/app", "acme/lib", "acme/mobile", "acme/web"]);
+  expect(linkable([], "p1")).toEqual([]);
+});
+
+test("D190: a repository says which other projects it is in", () => {
+  expect(alsoIn(undefined)).toBe("");
+  expect(alsoIn([])).toBe("");
+  expect(alsoIn([{ name: "Mobile", key_prefix: "mob" }, { name: "Api", key_prefix: "api" }])).toBe("Also in Mobile (MOB), Api (API)");
 });
 
 test("M15 D172: moving a repository swaps it with its neighbour and goes no further than the ends", () => {

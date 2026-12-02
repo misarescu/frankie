@@ -94,7 +94,7 @@ func (a *Activities) MergeQueued(ctx context.Context, req QueueMergeRequest) (Qu
 	// records that commit and the other repositories' heads. A merge that
 	// belongs to a change set leaves the request to the set's completion.
 	if !req.NoRelease {
-		if err := a.requestProjectRelease(ctx, mergedCommit{Repo: repo, BaseBranch: req.Issue.BaseBranch, SHA: sha}); err != nil {
+		if err := a.requestIssueRelease(ctx, req.Issue, mergedCommit{Repo: repo, BaseBranch: req.Issue.BaseBranch, SHA: sha}); err != nil {
 			return QueueMergeResult{}, err
 		}
 	}

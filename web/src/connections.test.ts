@@ -69,14 +69,17 @@ test("a registered hook shows only while the repository is on a token connection
   expect(registeredHook({ connection_id: "gone", webhook: hook }, conns)).toBeUndefined();
 });
 
-import { confirmationMatches, deleteConnectionConfirmation, deleteRepositoryConfirmation, rotateSecretConfirmation, settingsChangeLabel } from "./connections";
-import type { GitConnection, Repository } from "./connections";
+import { confirmationMatches, deleteConnectionConfirmation, findRegistered, deleteRepositoryConfirmation, rotateSecretConfirmation, settingsChangeLabel } from "./connections";
+import type { GitConnection, Repository, RepositoryProject } from "./connections";
 
 const repo = (over: Partial<Repository> = {}) => ({
   id: "r1", connection_id: "c1", connection_name: "main", provider: "gitlab", full_name: "mischu-group/mischu-project",
-  clone_url: "", base_branch: "main", project_id: "p1", project_name: "Mischu", project_key_prefix: "mp", project_primary: true,
-  project_issue_count: 3, project_release_count: 1, project_repository_count: 1, capabilities: {}, created_at: "", updated_at: "", ...over,
+  clone_url: "", base_branch: "main", projects: [project()], capabilities: {}, created_at: "", updated_at: "", ...over,
 }) as unknown as Repository;
+
+const project = (over: Partial<RepositoryProject> = {}): RepositoryProject => ({
+  id: "p1", name: "Mischu", key_prefix: "mp", primary: true, issue_count: 3, release_count: 1, repository_count: 1, ...over,
+});
 
 test("deleting a repository names it, its project and the issue count, and asks to type its name when issues exist (D181)", () => {
   const c = deleteRepositoryConfirmation(repo());
@@ -89,21 +92,50 @@ test("deleting a repository names it, its project and the issue count, and asks 
 });
 
 test("the last repository of an empty project says the project goes with it and needs no typing", () => {
-  const c = deleteRepositoryConfirmation(repo({ project_issue_count: 0, project_release_count: 0 }));
+  const c = deleteRepositoryConfirmation(repo({ projects: [project({ issue_count: 0, release_count: 0 })] }));
   expect(c.lines.join(" ")).toContain("the project Mischu (MP) is deleted too");
   expect(c.typeToConfirm).toBeNull();
 });
 
 test("a primary repository with siblings is refused before the click (D172)", () => {
-  const c = deleteRepositoryConfirmation(repo({ project_repository_count: 3 }));
+  const c = deleteRepositoryConfirmation(repo({ projects: [project({ repository_count: 3 })] }));
   expect(c.blocked).toBe(true);
   expect(c.lines.join(" ")).toContain("which has 2 other repositories");
 });
 
 test("a non-primary repository says the project keeps the others", () => {
-  const c = deleteRepositoryConfirmation(repo({ project_primary: false, project_repository_count: 2 }));
+  const c = deleteRepositoryConfirmation(repo({ projects: [project({ primary: false, repository_count: 2 })] }));
   expect(c.blocked).toBe(false);
   expect(c.lines.join(" ")).toContain("keeps its other 1 repository");
+});
+
+test("D190: a repository in several projects names each, is refused when it is the primary of one with others, and asks to type its name when any has issues", () => {
+  const shared = repo({ projects: [
+    project({ id: "p1", name: "Api", key_prefix: "api", primary: false, issue_count: 0, release_count: 0, repository_count: 2 }),
+    project({ id: "p2", name: "Mobile", key_prefix: "mob", primary: false, issue_count: 4, release_count: 0, repository_count: 3 }),
+  ] });
+  const c = deleteRepositoryConfirmation(shared);
+  const text = c.lines.join(" ");
+  expect(text).toContain("linked to 2 projects, and is unlinked from each: Api (API), Mobile (MOB)");
+  expect(text).toContain("Project Api (API) has 0 issues and 0 releases");
+  expect(text).toContain("Project Mobile (MOB) has 4 issues and 0 releases");
+  expect(c.blocked).toBe(false);
+  expect(c.typeToConfirm).toBe("mischu-group/mischu-project");
+
+  const primary = deleteRepositoryConfirmation(repo({ projects: [project({ id: "p1", primary: false }), project({ id: "p2", name: "Mobile", key_prefix: "mob", primary: true, repository_count: 2 })] }));
+  expect(primary.blocked).toBe(true);
+  expect(primary.lines.join(" ")).toContain("primary repository of Mobile (MOB), which has 1 other repository");
+  expect(primary.typeToConfirm).toBeNull();
+
+  const free = deleteRepositoryConfirmation(repo({ projects: [] }));
+  expect(free.lines.join(" ")).toContain("not linked to a project");
+});
+
+test("D190: adding a path that is registered already finds it, whatever its case", () => {
+  const all = [{ full_name: "acme/Proto", id: "r1" }, { full_name: "acme/api", id: "r2" }];
+  expect(findRegistered(all, " ACME/proto ")?.id).toBe("r1");
+  expect(findRegistered(all, "acme/none")).toBeUndefined();
+  expect(findRegistered(all, "  ")).toBeUndefined();
 });
 
 test("a connection with repositories cannot be deleted; rotating warns the old secret stops", () => {

@@ -13,12 +13,22 @@ export type ProjectRepo = {
   provider?: GitProviderKind;
   primary: boolean;
   position: number;
+  // The other projects that link it (D190); absent from the older answers.
+  also_in?: { name: string; key_prefix: string }[];
 };
 
-// linkable is the registered repositories a project can still link: the ones
-// no project has (a repository belongs to one project), by name.
-export function linkable(all: Repository[]): Repository[] {
-  return all.filter((r) => !r.project_id).sort((a, b) => a.full_name.localeCompare(b.full_name));
+// linkable is the registered repositories a project can still link: all the
+// ones it does not have, by name. A repository can belong to several projects
+// (D190), so one that another project has is linkable too, as a member.
+export function linkable(all: Repository[], project: string): Repository[] {
+  return all.filter((r) => !r.projects.some((p) => p.key_prefix === project)).sort((a, b) => a.full_name.localeCompare(b.full_name));
+}
+
+// alsoIn says which other projects a repository is in: "Also in Mobile (MOB)",
+// or "" when it is in this one only.
+export function alsoIn(others: { name: string; key_prefix: string }[] | undefined): string {
+  if (!others || others.length === 0) return "";
+  return `Also in ${others.map((p) => `${p.name} (${p.key_prefix.toUpperCase()})`).join(", ")}`;
 }
 
 // moved is the order of a project's repositories after the one at index

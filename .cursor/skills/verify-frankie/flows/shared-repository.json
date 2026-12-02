@@ -1,0 +1,40 @@
+{
+  "name": "shared-repository",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "steps": [
+    {"goto": "/settings/connections", "note": "verify/other is the primary of oth; add it again to link it to vfy as a member (D190)"},
+    {"click": {"role": "button", "name": "Add repository"}},
+    {"fill": {"label": "Repository path"}, "value": "verify/other"},
+    {"expectPresent": {"text": "verify/other is registered already"}, "note": "it is registered already: nothing new is created"},
+    {"expectAbsent": {"label": "Key prefix"}},
+    {"expectPresent": {"role": "button", "name": "Link to project", "within": {"role": "dialog", "name": "Add repository"}}, "enabled": false, "note": "a project must be chosen first"},
+    {"select": {"css": "#repo-project"}, "value": "Add to verify/demo (vfy)"},
+    {"screenshot": "add-registered"},
+    {"click": {"role": "button", "name": "Link to project", "within": {"role": "dialog", "name": "Add repository"}}},
+    {"waitFor": {"text": "Linked verify/other to project vfy."}},
+    {"expectPresent": {"role": "group", "name": "Projects of verify/other"}, "note": "both projects show on the repository's row"},
+    {"screenshot": "connections-both-projects"},
+
+    {"click": {"role": "button", "name": "Remove verify/other"}, "note": "the confirmation names every project the repository is in"},
+    {"waitFor": {"role": "alertdialog", "name": "Delete verify/other?"}},
+    {"expectPresent": {"role": "alertdialog", "name": "Delete verify/other?"}, "hasText": "linked to 2 projects"},
+    {"screenshot": "delete-confirmation"},
+    {"click": {"role": "button", "name": "Cancel"}},
+
+    {"goto": "/projects/vfy/settings"},
+    {"waitFor": {"role": "heading", "name": "Repositories"}},
+    {"expectPresent": {"role": "listitem", "within": {"role": "list", "name": "Repositories in merge order"}}, "hasText": "Also in verify/other (OTH)"},
+    {"screenshot": "project-settings-shared"},
+
+    {"goto": "/settings/projects"},
+    {"waitFor": {"text": "Also in verify/demo (VFY)"}, "note": "the other project lists it too, with where else it is"},
+    {"screenshot": "projects-shared"},
+
+    {"goto": "/projects/vfy/settings", "note": "unlink it again: it stays the primary of oth, and is offered for linking with where it already is"},
+    {"click": {"role": "button", "name": "Unlink verify/other"}},
+    {"expectAbsent": {"role": "button", "name": "Unlink verify/other"}},
+    {"select": {"label": "Link a registered repository"}, "value": "verify/other (main), also in OTH"},
+    {"screenshot": "linkable-shared"}
+  ]
+}

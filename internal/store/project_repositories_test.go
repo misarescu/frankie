@@ -45,7 +45,7 @@ func newTwoRepoProject(t *testing.T, s *Store) twoRepoProject {
 		}
 		return d.ID
 	}
-	p, err := s.GetProject(ctx, *primary.ProjectID)
+	p, err := s.GetProject(ctx, primary.Projects[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func repoNamesOf(in []ProjectRepo) []string {
 }
 
 // D172: linking appends a non-primary repository last; the primary stays the
-// primary whatever the order; a repository belongs to one project.
+// primary whatever the order; a project links a repository once.
 func TestLinkRepositoryToProject(t *testing.T) {
 	s := newTestStore(t)
 	f := newTwoRepoProject(t, s)
@@ -90,7 +90,6 @@ func TestLinkRepositoryToProject(t *testing.T) {
 		want error
 	}{
 		{"already linked here", f.project.ID, f.mobile, "ana", ErrRepositoryLinked},
-		{"linked to another project", mustProject(t, s).ID, f.mobile, "ana", ErrRepositoryLinked},
 		{"unknown repository", f.project.ID, uuid.New(), "ana", ErrNotFound},
 		{"unknown project", uuid.New(), f.mobile, "ana", ErrNotFound},
 		{"nobody", f.project.ID, f.mobile, " ", nil},
@@ -227,11 +226,9 @@ func TestReorderProjectRepositories(t *testing.T) {
 	}
 }
 
-// D172: ProjectForRepo finds the project of a repository however it is
-// linked, so a second repository resolves to the project that does not carry
-// its name; a project named after a repository with no repository row still
-// resolves by name.
-func TestProjectForRepo(t *testing.T) {
+// D190: a project that has no repository cannot take as its primary one that is
+// another project's primary, but takes the same repository as a member.
+func TestProjectForPrimaryRepo(t *testing.T) {
 	s := newTestStore(t)
 	f := newTwoRepoProject(t, s)
 	ctx := t.Context()
@@ -242,6 +239,11 @@ func TestProjectForRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// acme/mobile is a member of two projects now; acme/app is still the primary of one.
+	other := newProjectWithRepo(t, s, f, "acme/lib", "lib")
+	if _, err := s.LinkRepositoryToProject(ctx, other.ID, f.mobile, "ana"); err != nil {
+		t.Fatal(err)
+	}
 
 	tests := []struct {
 		name    string
@@ -250,19 +252,163 @@ func TestProjectForRepo(t *testing.T) {
 		wantErr error
 	}{
 		{"the primary", "acme/app", f.project.ID, nil},
-		{"a second repository", "acme/mobile", f.project.ID, nil},
-		{"any case", "ACME/Mobile", f.project.ID, nil},
-		{"spaces", " acme/mobile ", f.project.ID, nil},
+		{"any case", "ACME/App", f.project.ID, nil},
+		{"spaces", " acme/app ", f.project.ID, nil},
+		{"a member of two projects is the primary of neither", "acme/mobile", uuid.Nil, ErrNotFound},
 		{"a project named after it", "acme/legacy", legacy.ID, nil},
 		{"registered but not linked", "acme/web", uuid.Nil, ErrNotFound},
 		{"unknown", "acme/nope", uuid.Nil, ErrNotFound},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			p, err := s.ProjectForRepo(ctx, tc.repo)
+			p, err := s.ProjectForPrimaryRepo(ctx, tc.repo)
 			if !errors.Is(err, tc.wantErr) || p.ID != tc.want {
-				t.Errorf("ProjectForRepo(%q) = %v, %v; want %v, %v", tc.repo, p.ID, err, tc.want, tc.wantErr)
+				t.Errorf("ProjectForPrimaryRepo(%q) = %v, %v; want %v, %v", tc.repo, p.ID, err, tc.want, tc.wantErr)
 			}
 		})
 	}
+}
+
+// newProjectWithRepo registers a repository under a project of its own, which
+// makes it that project's primary, and returns the project.
+func newProjectWithRepo(t *testing.T, s *Store, f twoRepoProject, fullName, prefix string) domain.Project {
+	t.Helper()
+	conns, err := s.ListGitConnections(t.Context())
+	if err != nil || len(conns) == 0 {
+		t.Fatalf("no connection: %v", err)
+	}
+	d, err := s.CreateRepositoryWithProject(t.Context(), NewRepository{ConnectionID: conns[0].ID, FullName: fullName, ProjectKeyPrefix: prefix})
+	if err != nil {
+		t.Fatalf("CreateRepositoryWithProject(%s): %v", fullName, err)
+	}
+	p, err := s.GetProject(t.Context(), d.Projects[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// D190: a repository belongs to several projects: the primary of at most one,
+// a member of the others, each with its own order; unlinking it from one leaves
+// the others; ProjectsForRepo lists them all.
+func TestRepositoryInSeveralProjects(t *testing.T) {
+	s := newTestStore(t)
+	f := newTwoRepoProject(t, s)
+	ctx := t.Context()
+	other := newProjectWithRepo(t, s, f, "acme/gateway", "gw")
+
+	// acme/mobile is a member of both projects; each project orders it for itself.
+	for _, id := range []uuid.UUID{f.project.ID, other.ID} {
+		if _, err := s.LinkRepositoryToProject(ctx, id, f.mobile, "ana"); err != nil {
+			t.Fatalf("link mobile to %s: %v", id, err)
+		}
+	}
+	got, err := s.ListProjectRepos(ctx, other.ID)
+	if err != nil || repoNamesOf(got)[0] != "acme/gateway" || repoNamesOf(got)[1] != "acme/mobile" || !got[0].Primary || got[1].Primary {
+		t.Fatalf("the other project = %+v, %v; want its own primary then mobile as a member", got, err)
+	}
+	if _, err := s.LinkRepositoryToProject(ctx, other.ID, f.mobile, "ana"); !errors.Is(err, ErrRepositoryLinked) {
+		t.Errorf("linking mobile twice to one project = %v, want ErrRepositoryLinked", err)
+	}
+
+	// acme/app is the primary of its project: another project takes it as a
+	// member, never as its primary.
+	if _, err := s.LinkRepositoryToProject(ctx, other.ID, f.primary, "ana"); err != nil {
+		t.Fatalf("link a primary of another project as a member: %v", err)
+	}
+	empty := mustProject(t, s)
+	if _, err := s.LinkRepositoryToProject(ctx, empty.ID, f.primary, "ana"); !errors.Is(err, ErrPrimaryElsewhere) {
+		t.Errorf("a project with no repository taking another's primary = %v, want ErrPrimaryElsewhere", err)
+	}
+	if got, err := s.LinkRepositoryToProject(ctx, empty.ID, f.web, "ana"); err != nil || len(got) != 1 || !got[0].Primary {
+		t.Errorf("a project with no repository takes a free one as its primary: %+v, %v", got, err)
+	}
+
+	projects, err := s.ProjectsForRepo(ctx, "ACME/app")
+	if err != nil || len(projects) != 2 || projects[0].ID != f.project.ID && projects[1].ID != f.project.ID {
+		t.Fatalf("ProjectsForRepo(acme/app) = %+v, %v; want its two projects", projects, err)
+	}
+	if projects, err = s.ProjectsForRepo(ctx, "acme/nope"); err != nil || len(projects) != 0 {
+		t.Errorf("ProjectsForRepo(unknown) = %+v, %v; want none", projects, err)
+	}
+
+	// Unlinking it from one project leaves the other.
+	if _, err := s.UnlinkRepositoryFromProject(ctx, f.project.ID, f.mobile, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	if projects, err = s.ProjectsForRepo(ctx, "acme/mobile"); err != nil || len(projects) != 1 || projects[0].ID != other.ID {
+		t.Errorf("after unlinking from the first project, mobile is in %+v, %v; want only the other", projects, err)
+	}
+
+	// The repositories list shows every project of a repository once.
+	listed, err := s.ListRepositories(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]int{}
+	for _, d := range listed {
+		seen[d.FullName]++
+		if d.FullName == "acme/app" && len(d.Projects) != 2 {
+			t.Errorf("acme/app lists %d projects, want 2: %+v", len(d.Projects), d.Projects)
+		}
+	}
+	for name, n := range seen {
+		if n != 1 {
+			t.Errorf("%s listed %d times, want once", name, n)
+		}
+	}
+}
+
+// D190: the database refuses a repository that is the primary of two projects,
+// whichever way it got there.
+func TestRepositoryPrimaryOfOneProject(t *testing.T) {
+	s := newTestStore(t)
+	f := newTwoRepoProject(t, s)
+	other := mustProject(t, s)
+	_, err := s.pool.Exec(t.Context(), `INSERT INTO project_repositories (project_id, repository_id, is_primary, position) VALUES ($1, $2, true, 0)`, other.ID, f.primary)
+	if err == nil {
+		t.Error("a second primary link of one repository was stored")
+	}
+}
+
+// D190: deleting a repository that is a member of several projects unlinks it
+// from all of them; the one it is the primary of keeps its other repositories
+// only when the primary is not deleted.
+func TestDeleteRepositoryInSeveralProjects(t *testing.T) {
+	s := newTestStore(t)
+	f := newTwoRepoProject(t, s)
+	ctx := t.Context()
+	other := newProjectWithRepo(t, s, f, "acme/gateway", "gw")
+	for _, id := range []uuid.UUID{f.project.ID, other.ID} {
+		if _, err := s.LinkRepositoryToProject(ctx, id, f.mobile, "ana"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.DeleteRepository(ctx, f.mobile); err != nil {
+		t.Fatalf("deleting a member of two projects: %v", err)
+	}
+	for _, id := range []uuid.UUID{f.project.ID, other.ID} {
+		if got, err := s.ListProjectRepos(ctx, id); err != nil || len(got) != 1 {
+			t.Errorf("project %s = %+v, %v; want only its primary", id, got, err)
+		}
+	}
+	// The gateway is the primary of its project, and a member of acme/app's.
+	if _, err := s.LinkRepositoryToProject(ctx, f.project.ID, mustRepoID(t, s, "acme/gateway"), "ana"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteRepository(ctx, mustRepoID(t, s, "acme/gateway")); err != nil {
+		t.Errorf("deleting the only repository of a project that has no history: %v", err)
+	}
+	if got, err := s.ListProjectRepos(ctx, f.project.ID); err != nil || len(got) != 1 || got[0].FullName != "acme/app" {
+		t.Errorf("acme/app's project after the member was deleted = %+v, %v", got, err)
+	}
+}
+
+func mustRepoID(t *testing.T, s *Store, fullName string) uuid.UUID {
+	t.Helper()
+	r, err := s.GetRepositoryByFullName(t.Context(), fullName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.ID
 }

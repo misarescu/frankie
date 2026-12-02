@@ -198,6 +198,11 @@ func (c Combined) Recipe(string) (Recipe, error) {
 	dirs := c.memberDirs()
 	var run strings.Builder
 	run.WriteString("set -e\n")
+	// The build runs in the runner image, whose PATH does not hold mise's shims
+	// yet (PrependPath sets them in the image it produces): a warm-up such as
+	// `bun install` must find the tools the line before it installed, as it does
+	// in a dependency image built on its toolchain image.
+	fmt.Fprintf(&run, "export PATH=%s/shims:$PATH\n", agentHomeMise)
 	for _, m := range c.sorted() {
 		fmt.Fprintf(&run, "(cd %s && mise trust && mise install", dirs[m.Repo])
 		if m.Dependencies != nil {

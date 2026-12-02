@@ -168,6 +168,7 @@ export function cleanupSentence(days: number): string {
 export function changeText(c: SettingChange): string {
   const days = (v: string) => `${v} ${v === "1" ? "day" : "days"}`;
   if (c.setting === "flag_cleanup_days") return `Flag cleanup changed from ${days(c.from)} to ${days(c.to)}`;
+  if (c.setting === "name") return `Renamed from ${c.from} to ${c.to}`;
   if (c.setting === "repository_linked") return `${c.to} linked`;
   if (c.setting === "repository_unlinked") return `${c.from} unlinked`;
   if (c.setting === "repository_order") return `Repository order changed from ${c.from} to ${c.to}`;

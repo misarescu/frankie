@@ -8,6 +8,7 @@ import { apiFetch, type APIToken, type Invite, type Role, type User } from "@/au
 import type { ConnectionAuthType, ConnectionTestResult, GitConnection, GitProviderKind, Repository, WebhookResponse } from "@/connections";
 import { putProjectSettings, resumeFlagRollout } from "@/flags";
 import { putProjectMember } from "@/members";
+import { deleteProject, renameProject } from "@/projects-admin";
 import { linkRepository, orderRepositories, unlinkRepository } from "@/project-repos";
 import { createIssue, type NewIssue } from "@/issue-write";
 import { decidePlan, editPlan, planIdea, startPlan, type PlanDecision, type PlanItem } from "@/plan";
@@ -20,7 +21,7 @@ import { abort, steer } from "@/steps";
 import { saveChange, type ChangeFile } from "@/workflows";
 import { keys } from "./queries";
 
-export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "project-repositories" | "start-plan" | "edit-plan" | "decide-plan" | "plan-idea";
+export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "project-repositories" | "project-admin" | "start-plan" | "edit-plan" | "decide-plan" | "plan-idea";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -53,6 +54,9 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
       return [["project-settings"], ["flags"]];
     case "project-repositories":
       return [keys.projects, keys.repositories, keys.connections, ["project-settings"]];
+    case "project-admin":
+      // A deleted project takes its issues, runs and releases with it; a rename shows in every picker.
+      return [keys.projects, keys.repositories, keys.connections, ["project-settings"], ["issues"], ["issue"], keys.runs, ["releases"], ["flags"], keys.approvals];
     case "resume-flag":
       return [["flags"], keys.approvals, keys.runs];
     case "save-workflows":
@@ -412,6 +416,24 @@ export function useOrderProjectRepositories() {
   return useMutation({
     mutationFn: (v: { project: string; ids: string[] }) => orderRepositories(apiFetch, v.project, v.ids),
     onSuccess: () => refresh(qc, staleAfter("project-repositories")),
+  });
+}
+
+// useRenameProject and useDeleteProject change a project from Settings >
+// Projects (D183); the project is its key prefix. Admin only.
+export function useRenameProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; name: string }) => renameProject(apiFetch, v.project, v.name),
+    onSuccess: () => refresh(qc, staleAfter("project-admin")),
+  });
+}
+
+export function useDeleteProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (project: string) => deleteProject(apiFetch, project),
+    onSuccess: () => refresh(qc, staleAfter("project-admin")),
   });
 }
 

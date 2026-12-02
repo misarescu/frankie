@@ -1,0 +1,49 @@
+{
+  "name": "settings-projects",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "steps": [
+    {"goto": "/settings/projects", "note": "every project with its repositories and issues (D183); set SUFFIX to 4 letters or digits"},
+    {"waitFor": {"role": "heading", "name": "All projects"}},
+    {"expectPresent": {"role": "list", "name": "Repositories of verify/demo"}},
+    {"expectPresent": {"role": "row"}, "hasText": "open of"},
+    {"screenshot": "listed"},
+
+    {"click": {"role": "button", "name": "Delete verify/demo"}, "note": "a project with open issues cannot be deleted, and the dialog says what blocks it"},
+    {"waitFor": {"role": "dialog", "name": "Delete verify/demo?"}},
+    {"waitFor": {"text": "cannot be deleted while it has"}},
+    {"expectPresent": {"role": "button", "name": "Delete project"}, "enabled": false},
+    {"screenshot": "blocked"},
+    {"click": {"role": "button", "name": "Cancel"}},
+
+    {"goto": "/settings/connections", "note": "a project of its own, created by registering a repository"},
+    {"click": {"role": "button", "name": "Add repository"}},
+    {"fill": {"label": "Repository path"}, "value": "acme/scratch-${SUFFIX}"},
+    {"fill": {"label": "Key prefix"}, "value": "s${SUFFIX}"},
+    {"click": {"role": "button", "name": "Add repository", "within": {"role": "dialog", "name": "Add repository"}}},
+    {"waitFor": {"text": "acme/scratch-${SUFFIX}"}},
+
+    {"goto": "/settings/projects"},
+    {"waitFor": {"role": "list", "name": "Repositories of acme/scratch-${SUFFIX}"}},
+    {"click": {"role": "button", "name": "Rename acme/scratch-${SUFFIX}"}},
+    {"waitFor": {"role": "dialog", "name": "Rename s${SUFFIX}"}},
+    {"fill": {"role": "textbox", "name": "Name"}, "value": "Scratch ${SUFFIX}"},
+    {"screenshot": "rename"},
+    {"click": {"role": "button", "name": "Save"}},
+    {"waitFor": {"role": "button", "name": "Rename Scratch ${SUFFIX}"}, "note": "the key prefix stays, the name changed"},
+    {"expectPresent": {"role": "row"}, "hasText": "s${SUFFIX}", "note": "the key prefix is the same"},
+
+    {"click": {"role": "button", "name": "Delete Scratch ${SUFFIX}"}},
+    {"waitFor": {"text": "It has no issues."}},
+    {"expectPresent": {"text": "repository stays registered"}},
+    {"screenshot": "delete"},
+    {"click": {"role": "button", "name": "Delete project"}},
+    {"waitFor": {"text": "Deleted project Scratch ${SUFFIX}."}},
+    {"expectAbsent": {"role": "button", "name": "Rename Scratch ${SUFFIX}"}},
+
+    {"goto": "/settings/connections", "note": "the repository stays registered, with no project; remove it so the flow runs again"},
+    {"waitFor": {"role": "button", "name": "Remove acme/scratch-${SUFFIX}"}},
+    {"click": {"role": "button", "name": "Remove acme/scratch-${SUFFIX}"}},
+    {"expectAbsent": {"role": "button", "name": "Remove acme/scratch-${SUFFIX}"}}
+  ]
+}

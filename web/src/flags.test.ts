@@ -30,6 +30,7 @@ test("M13 D154: a change in the history names the values", () => {
   const at = "2026-11-29T10:00:00Z";
   expect(changeText({ setting: "flag_cleanup_days", from: "14", to: "1", by: "ana", at })).toBe("Flag cleanup changed from 14 days to 1 day");
   expect(changeText({ setting: "other", from: "a", to: "b", by: "ana", at })).toBe("other changed from a to b");
+  expect(changeText({ setting: "name", from: "Old", to: "New", by: "ana", at })).toBe("Renamed from Old to New"); // D183
 });
 
 test("M13 D154: saving puts the days to the project's settings and returns them", async () => {

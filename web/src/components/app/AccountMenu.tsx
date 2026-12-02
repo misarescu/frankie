@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronsUpDownIcon, CpuIcon, GitBranchIcon, KeyRoundIcon, LogOutIcon, UserIcon, UsersIcon } from "lucide-react";
+import { ChevronsUpDownIcon, CpuIcon, FolderKanbanIcon, GitBranchIcon, KeyRoundIcon, LogOutIcon, UserIcon, UsersIcon } from "lucide-react";
 import { useLogout } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
 import { displayUserName, isAdmin, roleLabel } from "@/auth";
@@ -57,6 +57,9 @@ export function AccountMenu({ onNavigate }: { onNavigate?: () => void }) {
         </DropdownMenuItem>
         {isAdmin(user.role) && (
           <>
+            <DropdownMenuItem onSelect={() => go(paths.projects())}>
+              <FolderKanbanIcon className="size-4" />Projects
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => go(paths.connections())}>
               <GitBranchIcon className="size-4" />Git connections
             </DropdownMenuItem>

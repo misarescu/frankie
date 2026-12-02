@@ -1,9 +1,9 @@
-import { ActivityIcon, CpuIcon, FlagIcon, GitBranchIcon, GitMergeIcon, InboxIcon, KeyRoundIcon, RocketIcon, SettingsIcon, SquareKanbanIcon, UsersIcon, WorkflowIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, CpuIcon, FlagIcon, FolderKanbanIcon, GitBranchIcon, GitMergeIcon, InboxIcon, KeyRoundIcon, RocketIcon, SettingsIcon, SquareKanbanIcon, UsersIcon, WorkflowIcon, type LucideIcon } from "lucide-react";
 import type { RunSummary } from "@/events";
 import { keyPrefix, type Project } from "@/issues";
 import { paths } from "@/paths";
 
-export type NavID = "board" | "runs" | "approvals" | "queue" | "releases" | "flags" | "workflows" | "project-settings" | "account" | "users" | "connections" | "providers";
+export type NavID = "board" | "runs" | "approvals" | "queue" | "releases" | "flags" | "workflows" | "project-settings" | "account" | "users" | "projects" | "connections" | "providers";
 
 // The sidebar's main pages, with the icons the palette shows them with too.
 export const navItems: { id: NavID; label: string; icon: LucideIcon; href: (project: string | undefined) => string }[] = [
@@ -17,8 +17,9 @@ export const navItems: { id: NavID; label: string; icon: LucideIcon; href: (proj
   { id: "project-settings", label: "Project settings", icon: SettingsIcon, href: (p) => (p ? paths.projectSettings(p) : "/") },
 ];
 
-export const settingsNavItems: { id: "account" | "users" | "connections" | "providers"; label: string; icon: LucideIcon; href: string; adminOnly?: boolean }[] = [
+export const settingsNavItems: { id: "account" | "users" | "projects" | "connections" | "providers"; label: string; icon: LucideIcon; href: string; adminOnly?: boolean }[] = [
   { id: "account", label: "Account", icon: KeyRoundIcon, href: paths.account() },
+  { id: "projects", label: "Projects", icon: FolderKanbanIcon, href: paths.projects(), adminOnly: true },
   { id: "connections", label: "Git connections", icon: GitBranchIcon, href: paths.connections(), adminOnly: true },
   { id: "providers", label: "Model providers", icon: CpuIcon, href: paths.providers() },
   { id: "users", label: "Users", icon: UsersIcon, href: paths.users(), adminOnly: true },
@@ -45,6 +46,7 @@ export function activeNav(path: string): NavID | undefined {
   if (/^\/projects\/[^/]+\/settings/.test(path)) return "project-settings";
   if (path.startsWith("/approvals")) return "approvals";
   if (path.startsWith("/settings/account")) return "account";
+  if (path.startsWith("/settings/projects")) return "projects";
   if (path.startsWith("/settings/connections")) return "connections";
   if (path.startsWith("/settings/providers")) return "providers";
   if (path.startsWith("/settings/users")) return "users";

@@ -12,6 +12,7 @@ import type { Flags, ProjectSettings } from "@/flags";
 import type { ProjectMember } from "@/members";
 import { detailWithTotal, summaryWithTotal, type IssueDetail, type IssueSummary, type Project } from "@/issues";
 import type { PlanInbox } from "@/plan";
+import { getProjectDeletion } from "@/projects-admin";
 import type { Question } from "@/questions";
 import type { MergeQueue } from "@/mergequeue";
 import { isLive, type ReleaseDetail, type ReleaseSummary } from "@/releases";
@@ -33,6 +34,7 @@ export const keys = {
   connectionRepos: (id: string) => ["connections", id, "repositories"] as const,
   repositories: ["repositories"] as const,
   projects: ["projects"] as const,
+  projectDeletion: (project: string) => ["project-deletion", project] as const,
   issues: (project: string) => ["issues", project] as const,
   issue: (key: string) => ["issue", key] as const,
   runs: ["runs"] as const,
@@ -156,6 +158,15 @@ export const projectsQuery = () => queryOptions({
   queryKey: keys.projects,
   queryFn: () => getJSON<Project[]>("/api/projects"),
   staleTime: 5 * 60_000,
+});
+
+// What deleting a project would do and what stops it (D183); never cached, so
+// the dialog shows the work in progress as it is when it opens.
+export const projectDeletionQuery = (project: string) => queryOptions({
+  queryKey: keys.projectDeletion(project),
+  queryFn: () => getProjectDeletion(apiFetch, project),
+  staleTime: 0,
+  gcTime: 0,
 });
 
 export const issuesQuery = (project: string) => queryOptions({

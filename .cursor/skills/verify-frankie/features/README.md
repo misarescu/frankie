@@ -86,6 +86,7 @@ Each feature file starts with an H1 and one paragraph of user-visible behavior, 
 
 - [Sign-in, roles, tokens and users](./auth.md): `/login`, `/invite/<token>`, `/settings/account`, `/settings/users`; session sign-in, personal API tokens, user/invite management and viewer read-only enforcement (M10, D144-D147).
 - [Git connections and repositories](./connections.md): `/settings/connections`; admin management of GitHub (PAT or GitHub App), GitLab and Bitbucket connections and tracked repositories (M11).
+- [Settings > Projects](./settings-projects.md): `/settings/projects`; an administrator sees every project with its repositories and issues, renames one and deletes one whose work is done, and is told what blocks a delete (M15, D183).
 - [Model providers](./providers.md): `/settings/providers`; an administrator adds, edits (keeping or rotating the write-only key) and deletes model providers, everyone else reads; shows the gateway sync state of each save (M14, D166).
 - [Issues board](./issues-board.md): `/projects/<prefix>/board`, the project's issues as a tree or a dependency graph, with rolled-up costs; select and start.
 - [Issue page](./issue-page.md): `/issues/<key>`, one issue's header and actions, what waits for a person on it, its live run, and the Overview, Runs, Issues and Activity tabs; start, cancel, retry and spec decisions.

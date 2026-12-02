@@ -723,6 +723,8 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "repository not found", http.StatusNotFound)
 	case errors.Is(err, store.ErrPrimaryRepository):
 		http.Error(w, "the repository is the primary of a project that has others: unlink them first", http.StatusConflict)
+	case errors.Is(err, store.ErrRepositoryHasIssues):
+		http.Error(w, "issues name the repository with a `Repo:` line: change them first", http.StatusConflict)
 	case err != nil:
 		http.Error(w, "store error", http.StatusInternalServerError)
 	default:

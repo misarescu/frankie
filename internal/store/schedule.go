@@ -59,7 +59,8 @@ func (s *Store) StartRequester(ctx context.Context, is domain.Issue) (by, via st
 
 // RequestIssueStart asks to start each issue, and so everything under it (D62).
 // Asking again keeps the first request. A terminal issue (released or canceled)
-// cannot be started, and neither can one that needs a flag and has none (D159).
+// cannot be started, and neither can one that needs a flag and has none (D159) or
+// names a repository its project does not link (D189).
 func (s *Store) RequestIssueStart(ctx context.Context, ids []uuid.UUID, by string) ([]domain.Issue, error) {
 	if by == "" {
 		return nil, errors.New("store: request start: empty requester")
@@ -75,6 +76,9 @@ func (s *Store) RequestIssueStart(ctx context.Context, ids []uuid.UUID, by strin
 				return fmt.Errorf("store: start %s: %w: it is %s", is.Key, ErrConflict, st)
 			}
 			if err := checkFlagsForStart(ctx, q, is); err != nil {
+				return err
+			}
+			if err := checkReposForStart(ctx, q, is); err != nil {
 				return err
 			}
 			row, err := q.RequestIssueStart(ctx, db.RequestIssueStartParams{ID: id, RequestedBy: by})
@@ -124,6 +128,21 @@ func checkFlagsForStart(ctx context.Context, q *db.Queries, is db.Issue) error {
 			is.Key, ErrConflict, strings.Join(missing, ", "), domain.LabelNoFlag)
 	}
 	return nil
+}
+
+// FailIssueAtStart fails a ready issue the scheduler cannot start, with the
+// reason shown on it, and a state_change event (D195). A person retries it
+// once the cause is fixed. A concurrent move of the issue is a conflict.
+func (s *Store) FailIssueAtStart(ctx context.Context, id uuid.UUID, reason string) error {
+	if strings.TrimSpace(reason) == "" {
+		return errors.New("store: fail issue at start: empty reason")
+	}
+	return s.inTx(ctx, func(q *db.Queries) error {
+		if err := transitionIssueTx(ctx, q, id, domain.IssueReady, domain.IssueFailed); err != nil {
+			return err
+		}
+		return mapErr("set start failure", q.SetIssueStartFailure(ctx, db.SetIssueStartFailureParams{ID: id, Reason: reason}))
+	})
 }
 
 // RetryIssue re-arms a failed issue (failed -> ready, with its state_change event)

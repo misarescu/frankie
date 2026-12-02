@@ -1,0 +1,30 @@
+{
+  "name": "issue-repository",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "steps": [
+    {"goto": "/settings/connections", "note": "the demo project gets a second repository"},
+    {"click": {"role": "button", "name": "Add repository"}},
+    {"fill": {"label": "Repository path"}, "value": "acme/client-${SUFFIX}"},
+    {"select": {"css": "#repo-project"}, "value": "Add to verify/demo (vfy)"},
+    {"click": {"role": "button", "name": "Add repository", "within": {"role": "dialog", "name": "Add repository"}}},
+    {"waitFor": {"text": "acme/client-${SUFFIX}"}},
+
+    {"goto": "/projects/vfy/board", "note": "write an issue for it"},
+    {"click": {"role": "button", "name": "New issue"}},
+    {"expectPresent": {"role": "dialog", "name": "New issue"}},
+    {"fill": {"role": "textbox", "name": "Title"}, "value": "Show the share link in the client ${SUFFIX}"},
+    {"fill": {"role": "textbox", "name": "Description (markdown)"}, "value": "The client shows the link."},
+    {"select": {"label": "Repository"}, "value": "acme/client-${SUFFIX}"},
+    {"screenshot": "dialog"},
+    {"click": {"role": "button", "name": "Write issue"}},
+    {"expectUrl": "/^.*\\/issues\\/vfy-\\d+$/"},
+    {"expectPresent": {"role": "heading", "name": "Show the share link in the client ${SUFFIX}"}},
+    {"expectPresent": {"text": "acme/client-${SUFFIX}"}, "note": "the header names the repository the change is made in"},
+    {"screenshot": "page"},
+
+    {"request": {"method": "GET", "url": "${FAKE_GH}/_control/state", "status": 200,
+                 "bodyIncludes": ["Repo: acme/client-${SUFFIX}"]},
+     "note": "the issue written to the primary's tracker names its repository"}
+  ]
+}

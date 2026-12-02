@@ -241,3 +241,54 @@ func TestCancelDraftClosedAtSource(t *testing.T) {
 		t.Errorf("drafts left = %v", got)
 	}
 }
+
+// D195: an issue that merged or was released in a repository other than the
+// project's primary has a change request without "Closes #n", so it is listed
+// to close at the source; one that ran in the primary is not, and a listed one
+// leaves the list once marked.
+func TestIssuesToCloseAtSourceMergedInMemberRepository(t *testing.T) {
+	s := newTestStore(t)
+	f := newTwoRepoProject(t, s)
+	ctx := t.Context()
+	if _, err := s.LinkRepositoryToProject(ctx, f.project.ID, f.mobile, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	mk := func(spec string, to ...domain.IssueStatus) domain.Issue {
+		t.Helper()
+		n++
+		is, err := s.CreateIssue(ctx, NewIssue{ProjectID: f.project.ID, Type: domain.IssueTask, Title: "t", Spec: spec, CreatedBy: "t",
+			SourceRef: "https://github.com/acme/app/issues/" + string(rune('0'+n))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return walk(t, s, is, to...)
+	}
+	member := mk("Repo: acme/mobile", toMerged...)
+	released := mk("Repo: acme/mobile", append(slices.Clone(toMerged), domain.IssueReleased)...)
+	running := mk("Repo: acme/mobile", domain.IssueReady, domain.IssueRunning)
+	primaryNamed := mk("Repo: acme/app", toMerged...)
+	unnamed := mk("no repository", toMerged...)
+
+	keys := func() []string {
+		t.Helper()
+		got, err := s.ListIssuesToCloseAtSource(ctx, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, is := range got {
+			out = append(out, is.Key)
+		}
+		return out
+	}
+	if got := keys(); !slices.Equal(got, []string{member.Key, released.Key}) {
+		t.Fatalf("to close = %v, want %s and %s (not %s, %s, %s)", got, member.Key, released.Key, running.Key, primaryNamed.Key, unnamed.Key)
+	}
+	if err := s.MarkSourceClosed(ctx, member.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(); !slices.Equal(got, []string{released.Key}) {
+		t.Errorf("after marking %s: %v", member.Key, got)
+	}
+}

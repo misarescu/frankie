@@ -35,6 +35,9 @@ export type IssueSummary = {
   depends_on: string[];
   labels: string[];
   source_ref?: string;
+  // The repository the issue's change is made in, when its text names one
+  // with a `Repo: <owner/name>` line (D189); none is the project's primary.
+  repository?: string;
   // The issue's own model cost, and with every issue under it (D142).
   cost_usd: number;
   total_cost_usd: number;
@@ -74,6 +77,8 @@ export type IssueDetail = {
   source_ref?: string;
   // The feature flag the issue's change ships behind (D159).
   flag?: string;
+  // The repository the issue's change is made in (D189); none is the project's primary.
+  repository?: string;
   // Set on an issue an agent opened with the open-issue tool (D177).
   proposed_by?: ProposedBy;
   created_by: string;

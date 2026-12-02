@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, ExternalLinkIcon, FlagIcon, GitPullRequestIcon, ListTreeIcon, PlayIcon, PlusIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { CheckIcon, ExternalLinkIcon, FlagIcon, FolderGitIcon, GitPullRequestIcon, ListTreeIcon, PlayIcon, PlusIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { useCancelIssue, useCompleteIssue, useRetryIssue, useStartIssues, useStartPlan } from "@/api/mutations";
 import { issuesQuery, meQuery, projectsQuery } from "@/api/queries";
@@ -127,6 +127,14 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
                 <span aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1" title="the feature flag this change ships behind">
                   <FlagIcon className="size-3 shrink-0" aria-hidden="true" />flag <span className="mono">{issue.flag}</span>
+                </span>
+              </>
+            )}
+            {issue.repository && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1" title="the repository this change is made in: its own workflow runs">
+                  <FolderGitIcon className="size-3 shrink-0" aria-hidden="true" /><span className="mono">{issue.repository}</span>
                 </span>
               </>
             )}

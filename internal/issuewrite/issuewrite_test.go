@@ -89,6 +89,33 @@ func TestWrite(t *testing.T) {
 	}
 }
 
+// M15.1, D189: an issue written for a repository carries the `Repo:` line the
+// project reads back, once, and one written for none carries none.
+func TestWriteNamesTheRepository(t *testing.T) {
+	st, p := testStore(t)
+	src := &fakeSource{}
+	w := &Writer{Source: src, Store: st}
+	if _, err := w.Write(t.Context(), Request{ProjectID: p.ID, Repo: "o/r", Repository: "o/mobile", Type: domain.IssueTask, Title: "a", Body: "Build it.", CreatedBy: "Mihai"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(t.Context(), Request{ProjectID: p.ID, Repo: "o/r", Repository: "o/mobile", Type: domain.IssueTask, Title: "b", Body: "Build it.\nRepo: o/mobile", CreatedBy: "Mihai"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := w.Write(t.Context(), Request{ProjectID: p.ID, Repo: "o/r", Type: domain.IssueTask, Title: "c", Body: "Build it.", CreatedBy: "Mihai"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := src.got[0].Body; got != "Build it.\n\nRepo: o/mobile\n" {
+		t.Errorf("body written for a repository = %q", got)
+	}
+	if got := src.got[1].Body; got != "Build it.\nRepo: o/mobile" {
+		t.Errorf("body that names it already = %q", got)
+	}
+	if got := src.got[2].Body; got != "Build it." || res.Issue.Spec != "Build it." {
+		t.Errorf("body written for none = %q, recorded %q", got, res.Issue.Spec)
+	}
+}
+
 // D174: a relation the host refuses after the issue exists keeps the issue
 // without it, as the host has it, and says so.
 func TestWritePartial(t *testing.T) {

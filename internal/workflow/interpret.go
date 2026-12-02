@@ -492,6 +492,18 @@ func (it *interpreter) gate(ctx workflow.Context, pc int, s config.Step) (int, s
 	if it.session.CommitSHA == "" || (it.multi() && !it.anyPending()) {
 		return 0, "no agent step has pushed a commit to check"
 	}
+	var repos []activities.GateRepo
+	if it.multi() {
+		// Each changed repository is checked in its own image (invariant 2).
+		repos = it.gateRepos(g.Expect == config.ExpectFail)
+		if g.Repos == config.GateReposPrimary && workflow.GetVersion(ctx, "primary-gates", workflow.DefaultVersion, 1) >= 1 {
+			// A gate of the project as a whole checks its primary repository
+			// alone, and has nothing to check when the change is elsewhere (D184).
+			if repos = it.primaryOnly(repos); len(repos) == 0 {
+				return pc + 1, ""
+			}
+		}
+	}
 	stepRunID, err := it.startStep(ctx, s.ID, domain.StepGate)
 	if err != nil {
 		return 0, err.Error()
@@ -505,10 +517,7 @@ func (it *interpreter) gate(ctx workflow.Context, pc int, s config.Step) (int, s
 		RunID: it.run.RunID, StepRunID: stepRunID, StepID: s.ID, Commands: g.Run, Timeout: time.Duration(g.Timeout),
 		Branch: it.session.Branch, CommitSHA: it.session.CommitSHA, ExpectFail: g.Expect == config.ExpectFail,
 	}
-	if it.multi() {
-		// Each changed repository is checked in its own image (invariant 2).
-		req.Repos = it.gateRepos(g.Expect == config.ExpectFail)
-	}
+	req.Repos = repos
 	var outcome activities.GateOutcome
 	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, opts), it.a.RunGate, it.in.Issue, req).Get(ctx, &outcome)
 	if err != nil {
@@ -772,7 +781,11 @@ func (it *interpreter) queueGates() []QueueGate {
 		if g == nil || g.Type != domain.GateCommand || g.Policy == domain.GateAdvisory || g.Expect == config.ExpectFail {
 			continue
 		}
-		gates = append(gates, QueueGate{StepID: s.ID, Commands: g.Run, Timeout: time.Duration(g.Timeout)})
+		qg := QueueGate{StepID: s.ID, Commands: g.Run, Timeout: time.Duration(g.Timeout)}
+		if g.Repos == config.GateReposPrimary && it.multi() {
+			qg.Repo = it.in.Issue.Repo
+		}
+		gates = append(gates, qg)
 	}
 	return gates
 }

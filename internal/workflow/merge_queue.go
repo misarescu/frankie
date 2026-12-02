@@ -423,6 +423,9 @@ func processQueueEntry(ctx workflow.Context, e QueueEntry, h *holdState) QueueOu
 func runQueueGates(ctx workflow.Context, e QueueEntry, head string, attempt int) (QueueOutcome, bool) {
 	var a *activities.Activities
 	for _, g := range e.Gates {
+		if g.Repo != "" && g.Repo != e.Issue.Repo {
+			continue // a project-level gate runs in the primary's queue alone (D184)
+		}
 		stepID := e.StepID + "-" + g.StepID
 		var id string
 		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), a.StartStep,

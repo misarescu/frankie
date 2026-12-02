@@ -288,3 +288,86 @@ func TestSingleRepoRunHasNoRepos(t *testing.T) {
 		t.Errorf("result = %+v, images %v, gate %+v, guard %+v", out, f.images, f.gates, f.guarded)
 	}
 }
+
+const projectGateDefinition = `
+name: e2e
+version: 1
+steps:
+  - id: implement
+    agent: {role: coder}
+  - id: checks
+    gate: {type: command, run: ["mise run lint"]}
+  - id: e2e
+    gate: {type: command, run: ["mise run e2e:local"], repos: primary}
+  - id: open
+    action: change-request.open
+  - id: merge
+    action: merge-queue.enqueue
+`
+
+func projectGateSnapshot(t *testing.T) snapshot.Snapshot {
+	t.Helper()
+	snap := multiSnapshot(t)
+	w, err := config.ParseWorkflow([]byte(projectGateDefinition))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap.Workflow = w
+	return snap
+}
+
+// D184: a gate marked `repos: primary` is the project's own (its end-to-end
+// suite): it runs in the primary alone while `checks` runs in every changed
+// repository, and the merge queue runs it only in the primary's queue.
+func TestMultiRepoProjectGateRunsInThePrimaryOnly(t *testing.T) {
+	f := newMultiFixture(t)
+	if out := f.run(t, projectGateSnapshot(t)); !out.Succeeded || !out.Merged {
+		t.Fatalf("result = %+v", out)
+	}
+	if len(f.gates) != 2 || f.gates[0].StepID != "checks" || f.gates[1].StepID != "e2e" {
+		t.Fatalf("gates = %+v", f.gates)
+	}
+	if got := f.gates[0].Repos; len(got) != 2 {
+		t.Errorf("checks gate repos = %+v, want every changed repository", got)
+	}
+	if got := f.gates[1].Repos; len(got) != 1 || got[0].Repo != primaryRepoName || got[0].CommitSHA != "r0-sha1" {
+		t.Errorf("e2e gate repos = %+v, want the primary alone", got)
+	}
+	if len(f.enqueued) != 2 {
+		t.Fatalf("enqueued = %+v", f.enqueued)
+	}
+	for _, e := range f.enqueued {
+		if len(e.Gates) != 2 || e.Gates[0].Repo != "" || e.Gates[1].Repo != primaryRepoName {
+			t.Errorf("queue gates = %+v, want e2e limited to the primary", e.Gates)
+		}
+	}
+}
+
+// A change only in a member leaves the primary's suite nothing to check: the
+// gate is skipped, with no StepRun, and the member's checks still run.
+func TestMultiRepoProjectGateSkippedWhenOnlyAMemberChanged(t *testing.T) {
+	f := newMultiFixture(t, func(f *interpretFixture) { f.pushRepo = func(_, repo int) bool { return repo == 1 } })
+	if out := f.run(t, projectGateSnapshot(t)); !out.Succeeded {
+		t.Fatalf("result = %+v", out)
+	}
+	if len(f.gates) != 1 || f.gates[0].StepID != "checks" || len(f.gates[0].Repos) != 1 || f.gates[0].Repos[0].Repo != mobileRepoName {
+		t.Errorf("gates = %+v", f.gates)
+	}
+	if got := f.stepIDs(); strings.Contains(got, "e2e/") {
+		t.Errorf("steps = %s, want the e2e gate skipped", got)
+	}
+}
+
+// A project with one repository runs a `repos: primary` gate as any other.
+func TestSingleRepoProjectGateRunsAsAlways(t *testing.T) {
+	f := newInterpretFixture(t)
+	if out := f.run(t, projectGateSnapshot(t)); !out.Succeeded {
+		t.Fatalf("result = %+v", out)
+	}
+	if len(f.gates) != 2 || f.gates[1].StepID != "e2e" || len(f.gates[1].Repos) != 0 {
+		t.Errorf("gates = %+v", f.gates)
+	}
+	if len(f.enqueued) != 1 || f.enqueued[0].Gates[1].Repo != "" {
+		t.Errorf("enqueued = %+v", f.enqueued)
+	}
+}

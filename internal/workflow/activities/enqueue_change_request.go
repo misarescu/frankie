@@ -83,6 +83,9 @@ type QueueGate struct {
 	StepID   string
 	Commands []string
 	Timeout  time.Duration
+	// Repo, when set, is the only repository whose queue runs the gate: the
+	// primary's, for a gate that belongs to the project (D184).
+	Repo string `json:",omitempty"`
 }
 
 // How a change request left the queue.

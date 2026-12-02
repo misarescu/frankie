@@ -446,6 +446,9 @@ func TestRecordInterpretHistories(t *testing.T) {
 		// project, each checked in its own image, the change approved as protected, a
 		// change request in each merged through its repository's queue in order.
 		{"interpret_multi_repo.json", multiSnapshot(t), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
+		// primary-gates version (D184): the project's e2e gate runs in the primary alone
+		// while the checks run in both repositories; the queue gates it in the primary's.
+		{"interpret_multi_repo_primary_gate.json", projectGateSnapshot(t), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, false, false, false},
 		// open-issue version (D177): the coder's role offers the open-issue tool,
 		// so the session is started with it; the control plane writes what the
 		// agent opens, so the workflow only records the version.
@@ -461,6 +464,9 @@ func TestRecordInterpretHistories(t *testing.T) {
 	setup := map[string]func(*stubActivities){
 		"interpret_disputed_tests.json": func(s *stubActivities) { s.unchanged = nthSession("implement", 2) },
 		"interpret_multi_repo.json":     func(s *stubActivities) { s.multi = true },
+		"interpret_multi_repo_primary_gate.json": func(s *stubActivities) {
+			s.multi, s.submits = true, make(chan activities.SubmitSetRequest, 2)
+		},
 		"interpret_multi_repo_change_set.json": func(s *stubActivities) {
 			s.multi, s.submits = true, make(chan activities.SubmitSetRequest, 2)
 		},

@@ -60,6 +60,7 @@ func (a *Activities) AwaitProviderChecks(ctx context.Context, req ProviderChecks
 	if _, err := a.Store.TransitionStepRun(ctx, id, domain.ExecPending, domain.ExecRunning); err != nil && step.Status != domain.ExecRunning {
 		return GateOutcome{}, err
 	}
+	ctx = withProviderWaits(ctx)
 	timeout, grace, poll := cmp.Or(req.Timeout, 60*time.Minute), cmp.Or(req.Grace, 2*time.Minute), cmp.Or(req.Poll, 15*time.Second)
 	start := time.Now()
 	// A hint that CI changed on this commit (D155) cuts a sleep short; the

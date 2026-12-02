@@ -70,6 +70,7 @@ func (a *Activities) UpdateBranch(ctx context.Context, req BranchUpdateRequest) 
 	if err != nil {
 		return BranchUpdateResult{}, temporal.NewNonRetryableApplicationError("bad step run id", "input", err)
 	}
+	ctx = withProviderWaits(ctx)
 	step, err := a.Store.GetStepRun(ctx, id)
 	if err != nil {
 		return BranchUpdateResult{}, err

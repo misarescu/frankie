@@ -56,6 +56,7 @@ func (a *Activities) MergeQueued(ctx context.Context, req QueueMergeRequest) (Qu
 	if err := (domain.MergeRequest{HeadSHA: req.HeadSHA, Method: req.Method}).Validate(); err != nil {
 		return QueueMergeResult{}, temporal.NewNonRetryableApplicationError(err.Error(), "input", err)
 	}
+	ctx = withProviderWaits(ctx)
 	repo := req.Issue.Repo
 	status, err := a.GitHub.ChangeRequestStatus(ctx, repo, req.Number)
 	if err != nil {

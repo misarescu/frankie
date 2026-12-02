@@ -32,31 +32,58 @@ func (m mergeRequest) mergedSHA() string {
 }
 
 // OpenPullRequest opens a GitLab merge request head -> base, or returns the
-// existing open MR for that branch pair.
+// existing open MR for that branch pair. Creating is not repeatable blindly:
+// after a 5xx or a dropped connection, which may have created the MR, it
+// waits, looks for the open MR of the pair and sends the creation again only
+// if there is none.
 func (c *Client) OpenPullRequest(ctx context.Context, repo, head, base, title, body string) (domain.OpenedChangeRequest, error) {
-	var mr mergeRequest
-	err := c.do(ctx, http.MethodPost, projectPath(repo)+"/merge_requests", map[string]any{
-		"source_branch": head,
-		"target_branch": base,
-		"title":         title,
-		"description":   body,
-	}, &mr)
-	var se *StatusError
-	if errors.As(err, &se) && se.Code == http.StatusConflict {
-		q := url.Values{"state": {"opened"}, "source_branch": {head}, "target_branch": {base}}
-		var existing []mergeRequest
-		if err := c.do(ctx, http.MethodGet, projectPath(repo)+"/merge_requests?"+q.Encode(), nil, &existing); err != nil {
+	backoff := c.retry.Begin(ctx, true)
+	for {
+		var mr mergeRequest
+		err := c.do(ctx, http.MethodPost, projectPath(repo)+"/merge_requests", map[string]any{
+			"source_branch": head,
+			"target_branch": base,
+			"title":         title,
+			"description":   body,
+		}, &mr)
+		if err == nil {
+			return domain.OpenedChangeRequest{Number: mr.IID, URL: mr.WebURL, Head: mr.SHA}, nil
+		}
+		var se *StatusError
+		if errors.As(err, &se) && se.Code == http.StatusConflict {
+			existing, found, lerr := c.openMergeRequestOf(ctx, repo, head, base)
+			if lerr != nil {
+				return domain.OpenedChangeRequest{}, lerr
+			}
+			if !found {
+				return domain.OpenedChangeRequest{}, fmt.Errorf("gitlab: MR for %s reported as existing but not found", head)
+			}
+			return existing, nil
+		}
+		// A failure send did not wait out for a POST, but would for a PUT, may
+		// have created the MR.
+		_, waitedOut := c.classify(http.MethodPost, err)
+		d, maybeRan := c.classify(http.MethodPut, err)
+		if waitedOut || !maybeRan || !backoff.Wait(ctx, d) {
 			return domain.OpenedChangeRequest{}, err
 		}
-		if len(existing) == 0 {
-			return domain.OpenedChangeRequest{}, fmt.Errorf("gitlab: MR for %s reported as existing but not found", head)
+		if existing, found, lerr := c.openMergeRequestOf(ctx, repo, head, base); lerr == nil && found {
+			return existing, nil
 		}
-		return domain.OpenedChangeRequest{Number: existing[0].IID, URL: existing[0].WebURL, Head: existing[0].SHA}, nil
 	}
-	if err != nil {
-		return domain.OpenedChangeRequest{}, err
+}
+
+// openMergeRequestOf finds the open MR from head to base.
+func (c *Client) openMergeRequestOf(ctx context.Context, repo, head, base string) (domain.OpenedChangeRequest, bool, error) {
+	q := url.Values{"state": {"opened"}, "source_branch": {head}, "target_branch": {base}}
+	var existing []mergeRequest
+	if err := c.do(ctx, http.MethodGet, projectPath(repo)+"/merge_requests?"+q.Encode(), nil, &existing); err != nil {
+		return domain.OpenedChangeRequest{}, false, err
 	}
-	return domain.OpenedChangeRequest{Number: mr.IID, URL: mr.WebURL, Head: mr.SHA}, nil
+	if len(existing) == 0 {
+		return domain.OpenedChangeRequest{}, false, nil
+	}
+	return domain.OpenedChangeRequest{Number: existing[0].IID, URL: existing[0].WebURL, Head: existing[0].SHA}, true, nil
 }
 
 // ChangeRequestStatus reports whether merge request number is open, merged, or closed.

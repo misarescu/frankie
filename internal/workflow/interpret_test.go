@@ -636,6 +636,7 @@ var interpretHistories = []struct{ file, what string }{
 	{"testdata/interpret_preview_gate.json", "M7: preview-gate version, a head fails its suite in a preview, the next passes and merges"},
 	{"testdata/interpret_disputed_tests.json", "M7: disputed-changes version, the coder sent back changes nothing, the test writer fixes its tests"},
 	{"testdata/interpret_multi_repo.json", "M15: multi-repo version, a change in both repositories of a project, each gated in its own image, approved as protected and merged through each repository's queue"},
+	{"testdata/interpret_multi_repo_primary_gate.json", "M15: primary-gates version, the project's e2e gate runs in the primary alone while the checks run in both repositories"},
 	{"testdata/interpret_multi_repo_change_set.json", "M15: change-sets version, the two change requests handed to the project's coordinator as one set and merged together"},
 	{"testdata/interpret_multi_repo_change_set_reverted.json", "M15: change-sets version, a set whose merge failed after the first member merged was reverted, sent back to the coder, and merged the second time"},
 	{"testdata/interpret_config_change.json", "M14: config-change version, a branch the control plane wrote is checked, approved as a protected change and merged"},

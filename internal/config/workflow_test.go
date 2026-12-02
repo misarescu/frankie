@@ -185,6 +185,8 @@ func TestParseWorkflowRejects(t *testing.T) {
 		{"when without a field", head + impl + "  - id: g\n    gate: {type: command}\n    when: {step: implement, equals: true}\n", "needs a step and a field"},
 		{"when with a list", head + impl + "  - id: g\n    gate: {type: command}\n    when: {step: implement, field: testable, equals: [1]}\n", "must be true, false or a string"},
 		{"expect on a human gate", head + "  - id: g\n    gate: {type: human, expect: fail}\n", "expect: applies to command gates only"},
+		{"repos on a human gate", head + "  - id: g\n    gate: {type: human, repos: primary}\n", "repos: applies to command gates only"},
+		{"unknown repos", head + "  - id: g\n    gate: {type: command, repos: all}\n", `"all" must be changed or primary`},
 		{"unknown expectation", head + "  - id: g\n    gate: {type: command, expect: maybe}\n", `"maybe" must be pass or fail`},
 		{"preserve without a step", head + "  - id: g\n    gate: {type: preserve}\n", `"" is not an earlier agent step`},
 		{"preserve a later step", head + "  - id: g\n    gate: {type: preserve, step: implement}\n" + impl, `"implement" is not an earlier agent step`},

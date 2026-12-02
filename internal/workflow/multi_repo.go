@@ -3,6 +3,7 @@ package workflow
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.temporal.io/sdk/workflow"
@@ -244,6 +245,11 @@ func (it *interpreter) gateRepos(expectFail bool) []activities.GateRepo {
 		return it.gateRepos(false)
 	}
 	return out
+}
+
+// primaryOnly keeps the primary repository among the repositories a gate checks.
+func (it *interpreter) primaryOnly(repos []activities.GateRepo) []activities.GateRepo {
+	return slices.DeleteFunc(slices.Clone(repos), func(r activities.GateRepo) bool { return r.Repo != it.in.Issue.Repo })
 }
 
 // guardRepos are the changed, unmerged repositories as the protected-change check

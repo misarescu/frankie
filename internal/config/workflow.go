@@ -139,6 +139,11 @@ type Gate struct {
 	// default) or fail, for a test that must show a bug before it is fixed
 	// (D95).
 	Expect Expect `json:"expect,omitempty"`
+	// Repos is where a command gate runs when the issue spans several
+	// repositories (D175): in every changed one (the default, also when empty), or in the
+	// project's primary repository alone (D184), for a gate that belongs to
+	// the project as a whole, such as its end-to-end suite (D116).
+	Repos GateRepos `json:"repos,omitempty"`
 	// Step is the earlier agent step whose changes a preserve gate keeps:
 	// none of the files it changed may change again (D95).
 	Step string `json:"step,omitempty"`
@@ -154,6 +159,16 @@ type Expect string
 const (
 	ExpectPass Expect = "pass"
 	ExpectFail Expect = "fail"
+)
+
+// GateRepos says in which repositories of a multi-repository run a command gate
+// runs.
+type GateRepos string
+
+// Where a command gate runs.
+const (
+	GateReposChanged GateRepos = "changed"
+	GateReposPrimary GateRepos = "primary"
 )
 
 // Require combines several reviewers' verdicts.
@@ -587,6 +602,11 @@ func (v *validator) gate(path string, g Gate, trailing bool) {
 		v.errf(path+".expect", "applies to command gates only")
 	} else if g.Expect != "" && g.Expect != ExpectPass && g.Expect != ExpectFail {
 		v.errf(path+".expect", "%q must be pass or fail", g.Expect)
+	}
+	if g.Type != domain.GateCommand && g.Repos != "" {
+		v.errf(path+".repos", "applies to command gates only")
+	} else if g.Repos != "" && g.Repos != GateReposChanged && g.Repos != GateReposPrimary {
+		v.errf(path+".repos", "%q must be changed or primary", g.Repos)
 	}
 	if g.Type != domain.GatePreserve && g.Step != "" {
 		v.errf(path+".step", "applies to preserve gates only")

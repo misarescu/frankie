@@ -152,3 +152,36 @@ func TestProjectMembersListAndMe_M15_2(t *testing.T) {
 		t.Errorf("administrator me = %+v", adminMe)
 	}
 }
+
+// M15.2, D188: managing members grants no more than the manager holds: a role
+// with members.manage alone cannot make its holder, or anyone, a project admin,
+// nor change or remove a member who holds more than the manager does.
+func TestMemberManagerCannotGrantMoreThanTheyHold_M15_2(t *testing.T) {
+	f := newAccessFixture(t)
+	mm := customRole(t, f.st, "membership", domain.PermManageMembers)
+	u, tok := createUserWithToken(t, f.st, "mm", "a long password 1", "")
+	joinAs(t, f.st, f.gcProject, u, mm)
+	boss, _ := createUserWithToken(t, f.st, "boss", "a long password 1", "")
+	joinAs(t, f.st, f.gcProject, boss, domain.PresetAdmin)
+	other, _ := createUserWithToken(t, f.st, "other", "a long password 1", "")
+	member := func(id fmt.Stringer) string { return fmt.Sprintf("%s/api/projects/gc/members/%s", f.url, id) }
+
+	if code, _ := flagsDo(t, http.MethodPut, member(u.ID), tok, `{"role":"admin"}`); code != http.StatusForbidden {
+		t.Errorf("make self project admin = %d, want 403", code)
+	}
+	if code, _ := flagsDo(t, http.MethodPut, member(other.ID), tok, `{"role":"member"}`); code != http.StatusForbidden {
+		t.Errorf("grant member (more than held) = %d, want 403", code)
+	}
+	if code, _ := flagsDo(t, http.MethodPut, member(boss.ID), tok, `{"role":"viewer"}`); code != http.StatusForbidden {
+		t.Errorf("demote the project admin = %d, want 403", code)
+	}
+	if code, _ := flagsDo(t, http.MethodDelete, member(boss.ID), tok, ``); code != http.StatusForbidden {
+		t.Errorf("remove the project admin = %d, want 403", code)
+	}
+	if code, _ := flagsDo(t, http.MethodPut, member(other.ID), tok, `{"role":"viewer"}`); code != http.StatusNoContent {
+		t.Errorf("add a viewer = %d, want 204", code)
+	}
+	if acc, _, _ := f.st.UserProjectAccess(t.Context(), u.ID, f.gcProject.ID); acc.Role != mm {
+		t.Errorf("manager's role = %q, want %q", acc.Role, mm)
+	}
+}

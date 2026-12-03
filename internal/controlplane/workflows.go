@@ -24,6 +24,7 @@ import (
 	"github.com/misarescu/frankie/internal/drivers/flagd"
 	"github.com/misarescu/frankie/internal/drivers/flux"
 	"github.com/misarescu/frankie/internal/drivers/githubreleases"
+	"github.com/misarescu/frankie/internal/drivers/registry"
 	"github.com/misarescu/frankie/internal/egress"
 	"github.com/misarescu/frankie/internal/flagcleanup"
 	"github.com/misarescu/frankie/internal/gateway"
@@ -330,8 +331,11 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	// repository with the provider credential (D117), flux-preview to a
 	// preview stage's ResourceSet inputs (D124, D125), and flagd to a flag
 	// file there (D160), and github-releases tags a repository's commit and
-	// publishes its GitHub Release (D185, D196).
-	if acts.Drivers, err = drivers.NewRegistry(flux.New(prov, nil), flux.NewPreview(prov, nil), flagd.New(prov, nil), githubreleases.New(prov)); err != nil {
+	// publishes its GitHub Release (D185, D196), and registry copies an image
+	// by digest to a published repository (D209).
+	if acts.Drivers, err = drivers.NewRegistry(flux.New(prov, nil), flux.NewPreview(prov, nil), flagd.New(prov, nil), githubreleases.New(prov),
+		// The registry driver reads its credentials from the store once D207 wires them.
+		registry.New(drivers.StaticCredentials{}, nil)); err != nil {
 		return nil, nil, fmt.Errorf("controlplane: release drivers: %w", err)
 	}
 	w.RegisterActivity(acts)

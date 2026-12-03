@@ -117,6 +117,24 @@ A project with member repositories (D172) ships them together. The `Release` wor
 
 A stage with driver `github-releases` tags the commit of the repository that declares it with that repository's version and publishes a GitHub Release with the release agent's notes, through the git provider (the call the core publishes versions with, D129). It has no `config`, cannot roll back (a published release stays; the stage cannot ask for `rollback: true`) and has no health to verify, and it reports the release's other repositories as not deployed. Its capability is `versions`: a driver that has it needs the repository's version, so the project must have `release.agent` on (checked when the configuration is saved), and the release waits, before the stage, for that repository's notes session, which runs next to the earlier stages, then gives the driver `Subject.Version` and `Subject.Notes`. A repository with nothing new in the release has no version and the stage publishes nothing. The version is recorded before the driver runs, so a retry publishes the same one. The core's publishing after the last stage does not publish a repository twice: the provider returns the release that exists for the tag, and the core records its page. A later stage failing leaves the release published, since a stage that publishes cannot be undone.
 
+### The `registry` driver (D209)
+
+A stage with driver `registry` means "this image is published": it copies the release's image by digest from the repository its build pushed to, to a target repository and tags, over the OCI distribution API, and reports the digest as the stage's version.
+
+```yaml
+stages:
+  - name: published
+    driver: registry
+    config:
+      credential: ghcr                      # an oci-registry driver credential (D207): host, user, token
+      source: ghcr.io/misarescu/frankie-dummy
+      sourceTag: "sha-{short}"              # default
+      target: ghcr.io/misarescu/frankie-dummy-released
+      tags: ["{version}", "latest"]         # default ["{version}"]
+```
+
+`{version}` is the repository's vX.Y.Z, `{sha}` and `{short}` the commit. The credential serves any repository on its host; another host is read anonymously. The driver reads the source manifest by tag and keeps its exact bytes, copies every blob it references (for an index, every child manifest and its blobs; a cross-repository mount on one host, a streamed copy otherwise or when the mount is refused; blobs the target has are skipped), then puts the manifest under each tag, so the target digest equals the source digest. A repeat finds everything in place. Status is ready when every tag of the target has the digest (`<target>:<tag> at <digest>`), progressing otherwise. Its capability is `versions` (so the project needs `release.agent`): a repository with no new version in the release publishes nothing when a tag names `{version}`. A tag with a placeholder that already names another image is refused for good; a tag without one (`latest`) moves. There is no rollback: a version tag is final. A missing source, a refused login or a credential of another kind fail the stage for good; a registry error or an unreachable host is retried.
+
 ### Stages and versions per repository (D185, D186, D192)
 
 Each repository of a project declares the stages that deploy it, in its own `.factory/config.yaml`; a member's `stages` are read as the primary's are (a member's `workflow`, `services` and the rest of the file still have no effect, D175). The release reads each repository's configuration at the commit the release records for it and runs the stages together:
@@ -225,7 +243,7 @@ type Driver interface {
 ```
 
 - The contract is a **gRPC service** (`proto/driver.proto`), so a driver can be an **out-of-process plugin** (hashicorp/go-plugin, like Terraform providers) and a new target never touches the control plane. M7's built-in drivers implement the same interface in-process; the plugin host comes with the first driver built outside this repository (D109). Either way drivers run only in control-plane Activities.
-- **First drivers**: `flux`, `flux-preview`, `flagd`, `github-releases` (D196). Later candidates: Argo CD, GitLab Releases, Helm chart/OCI registries, npm/PyPI/Go module tags, update feeds.
+- **First drivers**: `flux`, `flux-preview`, `flagd`, `github-releases` (D196), `registry` (D209). Later candidates: Argo CD, GitLab Releases, Helm charts, npm/PyPI/Go module tags, update feeds.
 - **Executors**: all steps (builds, verification) run in Kubernetes pods for now, so supported projects are limited to what the cluster can build. A later `runsOn:` field can target external executors (e.g. macOS/Windows hosts for signing and notarization).
 
 ## Feature flags (optional, per project)

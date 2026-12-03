@@ -40,25 +40,9 @@ egress:
 e2e:
   command: mise run e2e:factory
 
-# Before the merge queue, each change request's head is checked in a preview
-# of Frankie on Kapsule (D131, D134, D136): the flux-preview driver adds the
-# head's images to the ResourceSet inputs in misarescu/frankie-cd, Kapsule's
-# Flux runs a complete factory as Helm release frankie-pr-<number> in its own
-# namespaces, and the factory reaches its control plane in the cluster. Once
-# the preview reports the head, the e2e check above runs against it; failures
-# go back to the coder. The preview is removed after the check. At most two
-# run at once (they fill an agent node); a third change request waits for
-# room. A preview starts a factory and may wait for a node, so it gets 20
-# minutes to come up. There are no release stages: production's pin in
-# misarescu/frankie-cd is still bumped by a person (invariant 5).
-stages:
-  - name: preview
-    driver: flux-preview
-    url: http://frankie-pr-{changeRequest}-controlplane.frankie-pr-{changeRequest}.svc.cluster.local:8080
-    verify: e2e-suite
-    readyTimeout: 20m
-    config:
-      repo: misarescu/frankie-cd
-      path: apps/kapsule/frankie-previews/inputs.yaml
-      versionURL: http://frankie-pr-{changeRequest}-controlplane.frankie-pr-{changeRequest}.svc.cluster.local:8080/api/version
-      maxPreviews: 2
+# Frankie's own previews are off (D204): no preview stage, so default-build's
+# preview gate is skipped and open change requests get no frankie/preview
+# check. Each preview started a whole factory on Kapsule for about 20 minutes
+# per change request and caught little that CI and review did not. To turn them
+# back on, restore the preview stage removed in D204 (see git history of this
+# file and docs/spec/08-self-hosting.md).

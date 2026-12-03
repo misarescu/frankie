@@ -100,13 +100,6 @@ export function can(me: Pick<Me, "admin" | "projects"> | null | undefined, proje
   return project !== undefined && (me.projects?.[project]?.permissions.includes(perm) ?? false);
 }
 
-// canAnywhere says whether the person holds a permission in at least one
-// project; for an action whose project the page does not know (a release gate).
-export function canAnywhere(me: Pick<Me, "admin" | "projects"> | null | undefined, perm: Permission): boolean {
-  if (!me) return false;
-  return me.admin || Object.values(me.projects ?? {}).some((a) => a.permissions.includes(perm));
-}
-
 // issueProject is the key prefix of the project an issue key belongs to
 // ("frk-42" is "frk"), or undefined for no key.
 export function issueProject(issueKey?: string): string | undefined {

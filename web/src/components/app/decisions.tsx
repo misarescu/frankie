@@ -23,7 +23,7 @@ const decided: Record<Decision, string> = { approve: "Approved", reject: "Reject
 // GateDecision approves or rejects a human gate, or requests changes where
 // the gate takes it; a comment goes with the decision, and requesting
 // changes needs one (the coder gets it).
-export function GateDecision({ approval, children }: { approval: Pick<Approval, "step_run_id" | "can_request_changes" | "step" | "issue_key" | "flag_project">; children?: ReactNode }) {
+export function GateDecision({ approval, children }: { approval: Pick<Approval, "step_run_id" | "can_request_changes" | "step" | "issue_key" | "project">; children?: ReactNode }) {
   const me = useQuery(meQuery());
   const writable = canDecideGate(me.data, approval);
   const help = approvalHelp(approval);
@@ -61,9 +61,9 @@ export function GateDecision({ approval, children }: { approval: Pick<Approval, 
 
 // QuestionAnswer answers an agent's question; the agent gets the answer as
 // its tool's result, and later steps of the issue see it (D56).
-export function QuestionAnswer({ question, children }: { question: Pick<Question, "id" | "issue_key">; children?: ReactNode }) {
+export function QuestionAnswer({ question, children }: { question: Pick<Question, "id" | "project" | "issue_key">; children?: ReactNode }) {
   const me = useQuery(meQuery());
-  const writable = can(me.data, issueProject(question.issue_key), "agents.interact");
+  const writable = can(me.data, question.project, "agents.interact");
   const [text, setText] = useState("");
   const m = useAnswerQuestion();
   if (!writable) {

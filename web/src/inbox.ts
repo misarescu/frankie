@@ -6,7 +6,7 @@
 // release-<sha7>.
 
 import type { Approval } from "./approvals";
-import { can, canAnywhere, issueProject, type Me } from "./auth";
+import { can, type Me } from "./auth";
 import type { RunSummary } from "./events";
 import type { ApprovalKind } from "./paths";
 import type { PlanInbox } from "./plan";
@@ -66,13 +66,10 @@ export function flagGateKey(a: Pick<Approval, "issue_key">): string | undefined 
 
 // canDecideGate says whether the person may decide a gate (D188): a gate on an
 // issue's run needs gates.changes in its project, a release's or a flag
-// rollout's needs gates.releases. A release gate does not name its project, so
-// holding the permission in any project shows it; the API refuses the rest.
-export function canDecideGate(me: Pick<Me, "admin" | "projects"> | null | undefined, a: Pick<Approval, "issue_key" | "flag_project">): boolean {
-  if (releaseGateSHA(a)) return canAnywhere(me, "gates.releases");
-  if (flagGateKey(a)) return a.flag_project ? can(me, a.flag_project, "gates.releases") : canAnywhere(me, "gates.releases");
-  if (previewGateNumber(a) !== undefined) return canAnywhere(me, "gates.changes");
-  return can(me, issueProject(a.issue_key), "gates.changes");
+// rollout's needs gates.releases there. The API names each gate's project.
+export function canDecideGate(me: Pick<Me, "admin" | "projects"> | null | undefined, a: Pick<Approval, "issue_key" | "project">): boolean {
+  if (releaseGateSHA(a) || flagGateKey(a)) return can(me, a.project, "gates.releases");
+  return can(me, a.project, "gates.changes");
 }
 
 // flagStepWords says where a rollout step puts a flag, from its step ID in the

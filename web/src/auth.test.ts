@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { accessSummary, accessText, can, canAnywhere, displayUserName, inviteProjectKey, issueProject, safeNextPath, ssoErrorMessage, withSession } from "./auth";
+import { accessSummary, accessText, can, displayUserName, inviteProjectKey, issueProject, safeNextPath, ssoErrorMessage, withSession } from "./auth";
 
 describe("auth helpers (M10)", () => {
   test("D187, D188: a person holds a permission in a project through their role there", () => {
@@ -10,14 +10,6 @@ describe("auth helpers (M10)", () => {
     expect(can(dan, undefined, "issues.run")).toBe(false);
     expect(can(undefined, "gc", "project.view")).toBe(false);
     expect(can({ admin: true, projects: {} }, "dum", "gates.releases")).toBe(true);
-  });
-
-  test("D188: a permission held in any project counts where the project is not known", () => {
-    const dan = { admin: false, projects: { gc: { role: "member", permissions: ["project.view", "gates.releases"] } } };
-    expect(canAnywhere(dan, "gates.releases")).toBe(true);
-    expect(canAnywhere(dan, "members.manage")).toBe(false);
-    expect(canAnywhere({ admin: true, projects: {} }, "members.manage")).toBe(true);
-    expect(canAnywhere(null, "project.view")).toBe(false);
   });
 
   test("an issue key names its project, an invite row its key, and access reads as text", () => {

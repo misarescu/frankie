@@ -6,11 +6,11 @@ import type { Question } from "./questions";
 import type { Spec } from "./specs";
 
 const gate = (o: Partial<Approval>): Approval => ({
-  step_run_id: "g1", run_id: "r1", step: "approve", issue_key: "vfy-6", issue_title: "Lint", reason: "Protected paths changed: .golangci.yml",
+  step_run_id: "g1", run_id: "r1", step: "approve", issue_key: "vfy-6", project: "vfy", issue_title: "Lint", reason: "Protected paths changed: .golangci.yml",
   expires_at: "2026-11-29T12:00:00Z", created_at: "2026-11-28T10:00:00Z", ...o,
 });
 const question = (o: Partial<Question>): Question => ({
-  id: "q1", step_run_id: "s1", run_id: "r2", step: "implement", issue_key: "vfy-12", issue_title: "Emails", question: "Which sender?",
+  id: "q1", step_run_id: "s1", run_id: "r2", step: "implement", issue_key: "vfy-12", project: "vfy", issue_title: "Emails", question: "Which sender?",
   created_at: "2026-11-28T11:00:00Z", ...o,
 });
 const spec = (o: Partial<Spec>): Spec => ({
@@ -100,16 +100,16 @@ test("an empty inbox says what would appear, per kind", () => {
 test("D188: an issue's gate needs gates.changes there, a release's or a rollout's gates.releases", () => {
   const dan = { admin: false, projects: { gc: { role: "custom", permissions: ["project.view", "gates.changes"] } } };
   const releaser = { admin: false, projects: { gc: { role: "releaser", permissions: ["project.view", "gates.releases"] } } };
-  const issueGate = { issue_key: "gc-12" };
-  const release = { issue_key: "release-abc1234" };
-  const flag = { issue_key: "flag-new-ui", flag_project: "gc" };
+  const issueGate = { issue_key: "gc-12", project: "gc" };
+  const release = { issue_key: "release-abc1234", project: "gc" };
+  const flag = { issue_key: "flag-new-ui", project: "gc" };
   expect(canDecideGate(dan, issueGate)).toBe(true);
-  expect(canDecideGate(dan, { issue_key: "dum-3" })).toBe(false);
+  expect(canDecideGate(dan, { issue_key: "dum-3", project: "dum" })).toBe(false);
   expect(canDecideGate(dan, release)).toBe(false);
   expect(canDecideGate(dan, flag)).toBe(false);
   expect(canDecideGate(releaser, release)).toBe(true);
   expect(canDecideGate(releaser, flag)).toBe(true);
-  expect(canDecideGate(releaser, { issue_key: "flag-new-ui", flag_project: "dum" })).toBe(false);
+  expect(canDecideGate(releaser, { issue_key: "flag-new-ui", project: "dum" })).toBe(false);
   expect(canDecideGate(releaser, issueGate)).toBe(false);
   expect(canDecideGate({ admin: true, projects: {} }, release)).toBe(true);
   expect(canDecideGate(undefined, issueGate)).toBe(false);

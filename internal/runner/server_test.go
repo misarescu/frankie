@@ -814,6 +814,107 @@ func TestIssueOpenedWithoutOpenIssue(t *testing.T) {
 	wantCode(t, err, codes.FailedPrecondition)
 }
 
+// factoryCallRequest waits for the session's factory_call event and returns it.
+func factoryCallRequest(t *testing.T, c runnerv1.RunnerServiceClient) FactoryCall {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	stream, err := c.Events(ctx, &runnerv1.EventsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		resp, err := stream.Recv()
+		if err != nil {
+			t.Fatalf("no factory_call event: %v", err)
+		}
+		if e := resp.GetEvent(); e.GetType() == runnerv1.EventType_EVENT_TYPE_FACTORY_CALL {
+			var p FactoryCall
+			_ = json.Unmarshal(e.GetPayload(), &p)
+			return p
+		}
+	}
+}
+
+// M17, D211: with factory_driver the runner serves a second MCP server, named
+// factory-driver, beside frankie. A call is an event, and the control plane's
+// ToolResult is the call's result: the runner reads nothing of the factory.
+func TestFactoryDriverTools(t *testing.T) {
+	c, h := newTestRunner(t)
+	if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, AskHuman: true, FactoryDriver: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	servers := h.cfg.MCPServers
+	h.mu.Unlock()
+	if len(servers) != 2 || servers[0].Name != "frankie" || servers[1].Name != "factory-driver" ||
+		!slices.Equal(servers[1].Tools, []string{"release_status", "stage_status", "flag_rollout_status", "propose_rollout_step"}) || servers[0].URL == servers[1].URL {
+		t.Fatalf("MCP servers = %+v", servers)
+	}
+	if list := callMCP(t, servers[1].URL, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); strings.Contains(list, "ask_human") || !strings.Contains(list, "propose_rollout_step") {
+		t.Errorf("tools/list = %s", list)
+	}
+	result := make(chan string, 1)
+	go func() {
+		result <- callMCP(t, servers[1].URL, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"stage_status","arguments":{"stage":"staging"}}}`)
+	}()
+	p := factoryCallRequest(t, c)
+	if p.Tool != "stage_status" || string(p.Arguments) != `{"stage":"staging"}` || p.RequestID == "" {
+		t.Errorf("payload = %+v", p)
+	}
+	_, err := c.ToolResult(t.Context(), &runnerv1.ToolResultRequest{RequestId: "nope", Result: "{}"})
+	wantCode(t, err, codes.NotFound)
+	_, err = c.ToolResult(t.Context(), &runnerv1.ToolResultRequest{RequestId: p.RequestID})
+	wantCode(t, err, codes.InvalidArgument)
+	if _, err := c.ToolResult(t.Context(), &runnerv1.ToolResultRequest{RequestId: p.RequestID, Result: `{"deployed":true,"phase":"succeeded"}`}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-result; !strings.Contains(got, "succeeded") || !strings.Contains(got, `"isError":false`) {
+		t.Errorf("tool result = %s", got)
+	}
+}
+
+// A failure the control plane reports is the tool's error, and a call the
+// runner can refuse on its own never leaves the sandbox.
+func TestFactoryDriverToolFailure(t *testing.T) {
+	c, h := newTestRunner(t)
+	if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, FactoryDriver: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	servers := h.cfg.MCPServers
+	h.mu.Unlock()
+	if len(servers) != 1 || servers[0].Name != "factory-driver" {
+		t.Fatalf("MCP servers = %+v", servers)
+	}
+	if got := callMCP(t, servers[0].URL, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"propose_rollout_step","arguments":{"flag":"new-ui","step":"internal","decision":"maybe","reason":"r"}}}`); !strings.Contains(got, "advance or hold") || !strings.Contains(got, `"isError":true`) {
+		t.Errorf("a bad decision = %s", got)
+	}
+	result := make(chan string, 1)
+	go func() {
+		result <- callMCP(t, servers[0].URL, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"flag_rollout_status","arguments":{"flag":"new-ui"}}}`)
+	}()
+	p := factoryCallRequest(t, c)
+	if p.Tool != "flag_rollout_status" {
+		t.Errorf("the refused call left the sandbox: first call = %+v", p)
+	}
+	if _, err := c.ToolResult(t.Context(), &runnerv1.ToolResultRequest{RequestId: p.RequestID, Error: `this project has no flag "new-ui"`}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-result; !strings.Contains(got, "no flag") || !strings.Contains(got, `"isError":true`) {
+		t.Errorf("tool result = %s", got)
+	}
+}
+
+func TestToolResultWithoutFactoryDriver(t *testing.T) {
+	c, _ := newTestRunner(t)
+	if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, AskHuman: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.ToolResult(t.Context(), &runnerv1.ToolResultRequest{RequestId: "r", Result: "{}"})
+	wantCode(t, err, codes.FailedPrecondition)
+}
+
 func TestAnswerWithoutAskHuman(t *testing.T) {
 	c, h := newTestRunner(t)
 	if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE}); err != nil {

@@ -58,6 +58,25 @@ func TestParseRoleOpenIssue(t *testing.T) {
 	}
 }
 
+// M17, D211: a role offers the factory-driver server only when its file says
+// so; the default is off, and the setting is a boolean.
+func TestParseRoleFactoryDriver(t *testing.T) {
+	files := promptFiles(map[string]string{"p.md": "Do the work."})
+	for yaml, want := range map[string]bool{
+		"name: r\nversion: 1\nsystem_prompt_file: p.md\n":                        false,
+		"name: r\nversion: 1\nsystem_prompt_file: p.md\nfactory_driver: false\n": false,
+		"name: r\nversion: 1\nsystem_prompt_file: p.md\nfactory_driver: true\n":  true,
+	} {
+		r, err := ParseRole([]byte(yaml), files)
+		if err != nil || r.FactoryDriver != want {
+			t.Errorf("%q: FactoryDriver = %v, %v; want %v", yaml, r.FactoryDriver, err, want)
+		}
+	}
+	if _, err := ParseRole([]byte("name: r\nversion: 1\nsystem_prompt_file: p.md\nfactory_driver: sometimes\n"), files); err == nil {
+		t.Error("factory_driver: sometimes was accepted")
+	}
+}
+
 func TestParseRoleRejects(t *testing.T) {
 	files := promptFiles(map[string]string{"p.md": "Do the work.", "empty.md": " \n", "big.md": strings.Repeat("x", maxSystemPrompt+1)})
 	const head = "name: r\nversion: 1\n"

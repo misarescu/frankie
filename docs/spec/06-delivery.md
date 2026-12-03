@@ -164,6 +164,17 @@ A project opts in with `release: {agent: true}` in `.factory/config.yaml`. Its r
 
 The agent's sessions are the steps of a *release run*, a Run that belongs to the release instead of an issue. Their transcripts, cost and tokens are recorded like any step's. Their keys share a per-release budget (`controlPlane.release.agentBudgetUSD`, default 1 USD). Like an issue's steps, their pods and the toolchain builds they start reach the project's egress hosts, read at the release commit (D140). The stage's verification shares that build. The agent never deploys and never pushes (FR-RL-1).
 
+### The factory-driver server (D211)
+
+The release agent's sessions are offered the `factory-driver` MCP server (`04`, "Agent MCP servers"), so it can read where a release stands and propose what a person should decide at a rollout step. Its tools are scoped to the session's project and release and read Postgres; none deploys, promotes or decides.
+
+- `release_status`: the session's release: its status, its version for each repository, and for each stage its deployment (`phase`, `message`, times) with how its verification ended, in each flag state (D162).
+- `stage_status` (`stage`): the stage's deployment of the session's release in the same shape; `deployed: false` with a message when the release has not reached the stage. A session with no release reads the latest of the project's last 20 releases that reached the stage.
+- `flag_rollout_status` (`flag`): the flag's state and percentage, why it is held, its rollout steps with their gate (`human` or `none`) and where each stands (`done`, `waiting` or `next`), the gate that waits for a person with its reason and advice, and the history of the last three rollout runs' steps with each gate's decision, who decided and the advice it had.
+- `propose_rollout_step` (`flag`, `step`, `decision` `advance` or `hold`, `reason`): records the proposal as **advice** on the pending human gate of that flag's step in the session's project (`approvals.advice`, `{by, decision, reason, at}`, replacing an earlier proposal). It fails when no gate of the flag waits at the step, and says at which steps one does. It never approves or rejects: the approvals inbox shows "Release agent advises: advance" or "hold" with the reason under the gate's own reason, and the person decides as before (D161).
+
+A call is scoped by the session, not by its arguments: a tool cannot name another release, and a flag or gate is looked up by key in the session's project only.
+
 ### The flux driver (D117)
 
 ```yaml

@@ -220,6 +220,10 @@ type AgentStep struct {
 	// it when the step's role asks for it, and the control plane writes what
 	// the agent opens.
 	OpenIssue bool `json:",omitempty"`
+	// FactoryDriver offers the agent the factory-driver MCP server (M17, D211):
+	// the release agent's sessions set it from their role, and the control plane
+	// answers the agent's calls, scoped to the session's project and release.
+	FactoryDriver bool `json:",omitempty"`
 	// Heads are, for an issue across several repositories (M15, D175), the
 	// commit this run has pushed to each repository's agent branch so far, in
 	// the order of IssueRunInput.Repos; "" is a repository this run has not
@@ -512,6 +516,9 @@ type Activities struct {
 	// IssueWriter writes the follow-up issues agents open (D177); nil refuses
 	// them, and the agent is told so.
 	IssueWriter IssueWriter
+	// FactoryDriver answers the calls agents make to the factory-driver MCP
+	// server (M17, D211); nil refuses them, and the agent is told so.
+	FactoryDriver FactoryDriver
 	// PublicURL is the web UI's origin; the preview check's commit status
 	// links to its run there (D158). Empty links to the preview instead.
 	PublicURL string

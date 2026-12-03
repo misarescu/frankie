@@ -27,6 +27,10 @@ service RunnerService {
   // IssueOpened returns the outcome of an issue the agent asked to open with
   // the open-issue tool (EVENT_TYPE_OPEN_ISSUE); the agent's tool call returns it.
   rpc IssueOpened(IssueOpenedRequest) returns (IssueOpenedResponse);
+  // ToolResult returns the control plane's result of a call the agent made to
+  // the factory-driver server (EVENT_TYPE_FACTORY_CALL); the agent's tool call
+  // returns it (M17, D211).
+  rpc ToolResult(ToolResultRequest) returns (ToolResultResponse);
   // Events replays the session's events after after_seq, then follows live
   // events until done. Reconnect with the last seen seq to resume.
   rpc Events(EventsRequest) returns (stream EventsResponse);
@@ -105,6 +109,11 @@ message StartRequest {
   // IssueOpened, which carries the new issue's key and URL. The runner holds no
   // credential for the issue's host: the control plane writes the issue.
   bool open_issue = 14;
+  // Offer the agent the factory-driver MCP server (M17, D211): a second server
+  // in the runner whose tools read a stage's status and propose a rollout step.
+  // The runner reaches no cluster and no database: each call is emitted as
+  // EVENT_TYPE_FACTORY_CALL and waits for ToolResult from the control plane.
+  bool factory_driver = 15;
 }
 
 // Workspace is the step's git checkout (FR-SB-6). Start clones base_ref through
@@ -177,6 +186,18 @@ message IssueOpenedRequest {
 
 message IssueOpenedResponse {}
 
+message ToolResultRequest {
+  // The request_id of an EVENT_TYPE_FACTORY_CALL.
+  string request_id = 1;
+  // The tool's result, a JSON document the agent reads as text. Exactly one of
+  // result and error is set.
+  string result = 2;
+  // Why the call failed; the agent's tool call returns it as an error.
+  string error = 3;
+}
+
+message ToolResultResponse {}
+
 message AbortRequest {
   string reason = 1;
 }
@@ -237,6 +258,10 @@ enum EventType {
   // payload: {"request_id": string, "type": "task"|"bug"|"story", "title": string,
   //           "body": string}
   EVENT_TYPE_OPEN_ISSUE = 10;
+  // The agent called a tool of the factory-driver server and waits for
+  // ToolResult.
+  // payload: {"request_id": string, "tool": string, "arguments": object}
+  EVENT_TYPE_FACTORY_CALL = 11;
 }
 
 message Event {

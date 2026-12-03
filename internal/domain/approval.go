@@ -46,4 +46,26 @@ type Approval struct {
 	// CanRequestChanges: a person may send the change back to the coder
 	// instead of approving or rejecting it (D92).
 	CanRequestChanges bool
+	// Advice is what the release agent proposed for the gate (M17, D211); nil
+	// when it proposed nothing. It never decides: a person does.
+	Advice *Advice
 }
+
+// Advice decisions: what the release agent proposes a person does at a gate.
+const (
+	AdviceAdvance = "advance"
+	AdviceHold    = "hold"
+)
+
+// Advice is the release agent's proposal for a human gate (M17, D211), kept
+// with the approval it is about. A later proposal replaces the earlier one.
+type Advice struct {
+	// By names the agent that proposed it, e.g. agent:release-agent.
+	By       string    `json:"by"`
+	Decision string    `json:"decision"` // AdviceAdvance or AdviceHold
+	Reason   string    `json:"reason"`
+	At       time.Time `json:"at"`
+}
+
+// ValidAdviceDecision reports whether s is a decision an agent may propose.
+func ValidAdviceDecision(s string) bool { return s == AdviceAdvance || s == AdviceHold }

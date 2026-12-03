@@ -35,7 +35,7 @@ export type RunSummary = {
 export const eventTypes = [
   "assistant_message", "tool_call", "tool_result", "file_diff", "command_output",
   "token_usage", "error", "done", "gate_result", "state_change", "intervention", "question", "image_build", "build_log", "findings",
-  "open_issue", "issue_opened",
+  "open_issue", "issue_opened", "factory_call",
 ] as const;
 
 // The transcript has an event type named "error", which is also the name of
@@ -82,6 +82,7 @@ export function label(e: RunEvent): string {
     case "findings": return "Findings";
     case "open_issue": return "Follow-up issue requested";
     case "issue_opened": return p.error ? "Follow-up issue refused" : "Follow-up issue";
+    case "factory_call": return `Factory: ${str(p.tool)}`;
     case "intervention": return p.action === "abort" ? "Abort" : p.action === "answer" ? "Answer" : "Steer";
     default: return e.type.replaceAll("_", " ");
   }
@@ -176,6 +177,8 @@ export function summary(e: RunEvent): string {
     // at once, as a draft, and answers with its key or why it wrote none.
     case "open_issue": return `asked to open a ${str(p.type) || "task"}: ${str(p.title)}`;
     case "issue_opened": return p.error ? `not opened (${str(p.title)}): ${str(p.error)}` : `opened ${str(p.key)}: ${str(p.title)}`;
+    // M17, D211: the agent calls a tool of the factory-driver server; the control plane answers.
+    case "factory_call": return `${str(p.tool)}${p.arguments && Object.keys(p.arguments as object).length ? " " + str(p.arguments) : ""}`;
     case "findings": {
       // D94: what an investigation found, or why its answer was not findings.
       if (p.error) return `no valid findings: ${str(p.error)}`;

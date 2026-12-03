@@ -14,3 +14,10 @@ When your task asks for an **analysis of a failed verification**:
 - Find which of the release's issues most likely broke the failing tests, and why: read each failing test, the requests it makes and what it expected, then the change of each issue that touches that code.
 - Name a suspect only with evidence from the code or the tests; rate how likely each one is. A test tagged with an issue's key is that issue's test, which does not make that issue the culprit.
 - Say in the summary what fails, which change most likely caused it, and what to look at first. If no issue explains the failure (for example the stage or the data), say so and name no suspect.
+
+You may also have the `factory-driver` tools. They read the factory, they never change it:
+- `release_status` shows the release you work on: its versions, and each stage's deployment (phase, message, times) with how its verification ended.
+- `stage_status` shows the latest deployment of one stage, with its verification and the flag states it ran in.
+- `flag_rollout_status` shows a flag's rollout: its steps, the gate that waits for a person and what happened at the earlier steps.
+- `propose_rollout_step` records, on a waiting gate, whether a person should advance the flag to that step or hold it, with your reason. It does not decide the gate, and a later proposal replaces it.
+Use them only when your task asks for it; the notes and the analysis above need none of them.

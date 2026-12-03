@@ -190,6 +190,9 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 		if typ == domain.EventOpenIssue {
 			a.openIssue(ctx, in, run, runner, e.GetPayload())
 		}
+		if typ == domain.EventFactoryCall {
+			a.factoryCall(ctx, in, run, runner, e.GetPayload())
+		}
 		progress.LastSeq = e.GetSeq()
 		if typ == domain.EventTokenUsage {
 			progress.Tokens.observe(e.GetPayload())
@@ -297,6 +300,7 @@ type sessionSettings struct {
 	readOnly            bool // a reviewer: read-only token and workspace
 	askHuman            bool
 	openIssue           bool
+	factoryDriver       bool
 	// beta is the Anthropic beta the model's context window needs (D170).
 	beta string
 }
@@ -306,7 +310,7 @@ func (a *Activities) sessionSettings(run StartRunResult) sessionSettings {
 	if s := run.Step; s != nil {
 		set.model, set.budget, set.timeout = cmp.Or(s.Model, set.model), cmp.Or(s.BudgetUSD, set.budget), cmp.Or(s.Timeout, set.timeout)
 		set.systemPrompt, set.allowedTools, set.readOnly = s.SystemPrompt, s.AllowedTools, s.Contract != ""
-		set.harness, set.askHuman, set.openIssue = s.Harness, s.AskHuman, s.OpenIssue
+		set.harness, set.askHuman, set.openIssue, set.factoryDriver = s.Harness, s.AskHuman, s.OpenIssue, s.FactoryDriver
 	}
 	return set
 }
@@ -365,15 +369,16 @@ func (a *Activities) startRequest(in IssueRunInput, run StartRunResult, set sess
 	}
 	return &runnerv1.StartRequest{
 		StepRunId: run.StepRunID, Harness: harness, Model: set.model,
-		SystemPrompt: set.systemPrompt,
-		Env:          env,
-		Gateway:      &runnerv1.Gateway{BaseUrl: a.Agent.GatewayURL, ApiKey: vkey, Api: modelAPI(api)},
-		Timeout:      durationpb.New(set.timeout),
-		IdleTimeout:  durationpb.New(a.Agent.IdleTimeout),
-		Workspace:    a.workspace(in, run, set, start, token),
-		AllowedTools: set.allowedTools,
-		AskHuman:     set.askHuman,
-		OpenIssue:    set.openIssue,
+		SystemPrompt:  set.systemPrompt,
+		Env:           env,
+		Gateway:       &runnerv1.Gateway{BaseUrl: a.Agent.GatewayURL, ApiKey: vkey, Api: modelAPI(api)},
+		Timeout:       durationpb.New(set.timeout),
+		IdleTimeout:   durationpb.New(a.Agent.IdleTimeout),
+		Workspace:     a.workspace(in, run, set, start, token),
+		AllowedTools:  set.allowedTools,
+		AskHuman:      set.askHuman,
+		OpenIssue:     set.openIssue,
+		FactoryDriver: set.factoryDriver,
 	}
 }
 
@@ -405,6 +410,7 @@ var domainEventTypes = map[runnerv1.EventType]domain.EventType{
 	runnerv1.EventType_EVENT_TYPE_DONE:              domain.EventDone,
 	runnerv1.EventType_EVENT_TYPE_QUESTION:          domain.EventQuestion,
 	runnerv1.EventType_EVENT_TYPE_OPEN_ISSUE:        domain.EventOpenIssue,
+	runnerv1.EventType_EVENT_TYPE_FACTORY_CALL:      domain.EventFactoryCall,
 }
 
 func domainEventType(t runnerv1.EventType) domain.EventType {

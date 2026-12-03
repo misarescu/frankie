@@ -276,6 +276,9 @@ CREATE TABLE approvals (
   -- Whether a person may send the change back to the coder instead of
   -- approving or rejecting it (D92): the gates before a merge.
   can_request_changes boolean  NOT NULL DEFAULT false,
+  -- What the release agent advised on the gate (M17, D211): {by, decision,
+  -- reason, at}. Advice only; a person decides. A later proposal replaces it.
+  advice             jsonb,
   decided_by         text,
   comment            text,
   expires_at         timestamptz NOT NULL,

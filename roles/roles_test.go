@@ -354,6 +354,21 @@ func TestReleaseAgent(t *testing.T) {
 	if r.OutputContract != "" || slices.ContainsFunc(r.AllowedTools, func(t string) bool { return t == "edit" || t == "write" || t == "bash" }) {
 		t.Errorf("release agent = %+v", r)
 	}
+	// M17, D211: it reads the factory and proposes rollout steps; its prompt
+	// names the tools, and no other built-in role has the server.
+	if !r.FactoryDriver {
+		t.Error("the release agent is not offered the factory-driver server")
+	}
+	for _, tool := range []string{"release_status", "stage_status", "flag_rollout_status", "propose_rollout_step"} {
+		if !strings.Contains(r.SystemPrompt, tool) {
+			t.Errorf("the release agent's prompt does not mention %s", tool)
+		}
+	}
+	for _, name := range Names() {
+		if other, err := Get(name); err == nil && name != "release-agent" && other.FactoryDriver {
+			t.Errorf("role %s is offered the factory-driver server", name)
+		}
+	}
 	for contract, valid := range map[string]string{
 		config.ContractReleaseNotes:    `{"bump":"minor","reason":"r","notes":"- gc-1: x","breaking":[]}`,
 		config.ContractReleaseAnalysis: `{"suspects":[{"issue":"gc-1","likelihood":"high","why":"w"}],"summary":"s"}`,

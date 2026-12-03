@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -46,6 +47,7 @@ var protoEventTypes = map[domain.EventType]runnerv1.EventType{
 	domain.EventDone:             runnerv1.EventType_EVENT_TYPE_DONE,
 	domain.EventQuestion:         runnerv1.EventType_EVENT_TYPE_QUESTION,
 	domain.EventOpenIssue:        runnerv1.EventType_EVENT_TYPE_OPEN_ISSUE,
+	domain.EventFactoryCall:      runnerv1.EventType_EVENT_TYPE_FACTORY_CALL,
 }
 
 // Server implements RunnerService for a single session.
@@ -70,8 +72,9 @@ type Server struct {
 	session   Session
 	log       *EventLog
 	prompted  bool
-	questions *questions  // nil unless the session offers ask_human
-	issues    *openIssues // nil unless the session offers open_issue
+	questions *questions    // nil unless the session offers ask_human
+	issues    *openIssues   // nil unless the session offers open_issue
+	factory   *factoryCalls // nil unless the session offers factory-driver
 }
 
 // NewServer returns a runner whose harness works in workdir, or, when a
@@ -151,7 +154,13 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 	ended := make(chan struct{})
 	var qs *questions
 	var is *openIssues
-	var stopAsk func()
+	var fc *factoryCalls
+	var stops []func() // the session's MCP servers
+	stopAll := func() {
+		for _, stop := range stops {
+			stop()
+		}
+	}
 	if req.GetAskHuman() || req.GetOpenIssue() {
 		handler := &askhuman.Handler{}
 		var tools []string
@@ -167,26 +176,32 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 		if err != nil {
 			return nil, status.Errorf(codes.Internal, "frankie tools server: %v", err)
 		}
-		cfg.MCPServers, stopAsk = append(cfg.MCPServers, server), stop
+		cfg.MCPServers, stops = append(cfg.MCPServers, server), append(stops, stop)
+	}
+	if req.GetFactoryDriver() {
+		// A second server, named for what it reaches: the factory (M17, D211).
+		fc = newFactoryCalls(log, ended)
+		server, stop, err := serveTools(askhuman.FactoryDriverHandler(fc.call), askhuman.FactoryDriverToolNames)
+		if err != nil {
+			stopAll()
+			return nil, status.Errorf(codes.Internal, "factory-driver server: %v", err)
+		}
+		cfg.MCPServers, stops = append(cfg.MCPServers, server), append(stops, stop)
 	}
 	// The session outlives this RPC, so it must not inherit its cancellation.
 	sess, err := h.Start(context.WithoutCancel(ctx), cfg, emit)
 	if err != nil {
-		if stopAsk != nil {
-			stopAsk()
-		}
+		stopAll()
 		return nil, status.Errorf(codes.Internal, "start harness: %v", err)
 	}
 	go func() {
 		<-sess.Done()
 		close(ended)
-		if stopAsk != nil {
-			stopAsk()
-		}
+		stopAll()
 	}()
 	s.mu.Lock()
 	s.sessionID = domain.NewID().String()
-	s.session, s.log, s.questions, s.issues = sess, log, qs, is
+	s.session, s.log, s.questions, s.issues, s.factory = sess, log, qs, is, fc
 	id := s.sessionID
 	s.mu.Unlock()
 	go s.watch(sess, log, qs, timeout, idle)
@@ -335,6 +350,23 @@ func (s *Server) IssueOpened(_ context.Context, req *runnerv1.IssueOpenedRequest
 	return &runnerv1.IssueOpenedResponse{}, nil
 }
 
+// ToolResult delivers the control plane's result to a call of a factory-driver tool.
+func (s *Server) ToolResult(_ context.Context, req *runnerv1.ToolResultRequest) (*runnerv1.ToolResultResponse, error) {
+	if req.GetRequestId() == "" || (req.GetResult() == "") == (req.GetError() == "") {
+		return nil, status.Error(codes.InvalidArgument, "request_id and exactly one of result and error are required")
+	}
+	s.mu.Lock()
+	fc := s.factory
+	s.mu.Unlock()
+	if fc == nil {
+		return nil, status.Error(codes.FailedPrecondition, "the session does not offer the factory-driver server")
+	}
+	if err := fc.resolve(req.GetRequestId(), req.GetResult(), req.GetError()); err != nil {
+		return nil, status.Error(codes.NotFound, err.Error())
+	}
+	return &runnerv1.ToolResultResponse{}, nil
+}
+
 // Abort stops the session.
 func (s *Server) Abort(_ context.Context, req *runnerv1.AbortRequest) (*runnerv1.AbortResponse, error) {
 	s.mu.Lock()
@@ -420,8 +452,8 @@ func gatewayConfig(g *runnerv1.Gateway) Gateway {
 	return out
 }
 
-// serveTools serves the frankie MCP endpoint, with the tools the handler
-// offers, on a loopback port for the session's harness, and returns it as the
+// serveTools serves an MCP endpoint, the frankie server or factory-driver, with
+// the tools the handler offers, on a loopback port for the session's harness, and returns it as the
 // harness sees it.
 func serveTools(handler *askhuman.Handler, tools []string) (MCPServer, func(), error) {
 	lis, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
@@ -435,5 +467,5 @@ func serveTools(handler *askhuman.Handler, tools []string) (MCPServer, func(), e
 		defer cancel()
 		_ = srv.Shutdown(ctx)
 	}
-	return MCPServer{Name: askhuman.ServerName, URL: "http://" + lis.Addr().String(), Tools: tools}, stop, nil
+	return MCPServer{Name: cmp.Or(handler.Name, askhuman.ServerName), URL: "http://" + lis.Addr().String(), Tools: tools}, stop, nil
 }

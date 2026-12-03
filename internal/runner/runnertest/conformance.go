@@ -44,6 +44,18 @@ type Adapter struct {
 	// AskTool is the runner's ask-human tool as the harness names it for
 	// the model (askhuman.ServerName and askhuman.ToolName).
 	AskTool string
+	// FactoryTool is the factory-driver server's release_status tool as the
+	// harness names it for the model (askhuman.FactoryDriverServerName and
+	// askhuman.ToolReleaseStatus; M17, D211).
+	FactoryTool string
+	// FactoryEventTool is the name the harness reports in its tool_call events
+	// for that tool when it is not the model's (Codex reports the server's own
+	// name where the model uses it with _ for -); default FactoryTool.
+	FactoryEventTool string
+	// MCPToolsUnlisted is set for a harness whose request to the model lists no
+	// MCP tool though a call by name runs (Codex 0.172.0): the offered tools
+	// are then not checked.
+	MCPToolsUnlisted bool
 	// ShellInput makes the arguments of the shell tool call from a command,
 	// for a harness whose shell tool does not take a single string field
 	// (it wins over ShellArg).
@@ -106,6 +118,7 @@ func RunConformance(t *testing.T, a Adapter) {
 			t.Run("abort", func(t *testing.T) { conformAbort(t, a, bin, api) })
 			t.Run("read-only shell", func(t *testing.T) { conformReadOnly(t, a, bin, api) })
 			t.Run("ask human", func(t *testing.T) { conformAskHuman(t, a, bin, api) })
+			t.Run("factory driver", func(t *testing.T) { conformFactoryDriver(t, a, bin, api) })
 		})
 	}
 }
@@ -429,6 +442,62 @@ func conformAskHuman(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
 	calls := payloads[runner.ToolCall](s.rec.All())
 	if !slices.ContainsFunc(calls, func(c runner.ToolCall) bool { return c.Name == a.AskTool }) {
 		t.Errorf("tool calls %+v lack %s", calls, a.AskTool)
+	}
+}
+
+// conformFactoryDriver: the model calls a tool of the factory-driver server
+// (served by the real handler, as the runner serves it beside frankie), the
+// call reaches the relay, and its result reaches the model. A read-only role,
+// the release agent's, may use it, and every tool of the server is offered to
+// the model under the server's name (M17, D211).
+func conformFactoryDriver(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
+	const result = `{"status":"succeeded","stage":"staging-green-marker"}`
+	calls := make(chan string, 4)
+	srv := httptest.NewServer(askhuman.FactoryDriverHandler(func(_ context.Context, tool string, _ json.RawMessage) (string, error) {
+		calls <- tool
+		return result, nil
+	}))
+	t.Cleanup(srv.Close)
+	f := a.fake(t)
+	f.AskTool = a.FactoryTool
+	// release_status takes no arguments, and a harness may validate them.
+	f.AskInput = func(string) map[string]any {
+		in := map[string]any{}
+		if a.AskInput != nil {
+			in = a.AskInput(AskQuestion)
+			delete(in, "question")
+		}
+		return in
+	}
+	s := start(t, a, bin, api, f, a.ReadOnlyRole,
+		runner.MCPServer{Name: askhuman.FactoryDriverServerName, URL: srv.URL, Tools: askhuman.FactoryDriverToolNames})
+	s.send(t, "Read the release")
+	d := s.wait(t)
+
+	select {
+	case tool := <-calls:
+		if tool != askhuman.ToolReleaseStatus {
+			t.Errorf("the relay got %q", tool)
+		}
+	default:
+		t.Fatalf("the harness never called the factory-driver tool; offered %v; events %+v", f.TaskRequests()[0].Tools, s.rec.All())
+	}
+	if d.Status != runner.DoneSucceeded || !strings.Contains(d.Result, "staging-green-marker") {
+		t.Errorf("done = %+v; the result did not reach the model", d)
+	}
+	calls2 := payloads[runner.ToolCall](s.rec.All())
+	if !slices.ContainsFunc(calls2, func(c runner.ToolCall) bool { return c.Name == cmp.Or(a.FactoryEventTool, a.FactoryTool) }) {
+		t.Errorf("tool calls %+v lack %s", calls2, cmp.Or(a.FactoryEventTool, a.FactoryTool))
+	}
+	offered := f.TaskRequests()[0].Tools
+	for _, tool := range askhuman.FactoryDriverToolNames {
+		if a.MCPToolsUnlisted {
+			break
+		}
+		name := strings.Replace(a.FactoryTool, askhuman.ToolReleaseStatus, tool, 1)
+		if !slices.Contains(offered, name) {
+			t.Errorf("the model was not offered %s; offered %v", name, offered)
+		}
 	}
 }
 

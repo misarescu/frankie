@@ -14,12 +14,15 @@ func TestConformance(t *testing.T) {
 		New: func(t *testing.T, bin string) runner.Harness {
 			return &Harness{Binary: bin, TempDir: t.TempDir(), KillGrace: 2 * time.Second}
 		},
-		ShellTool:    shellTool,
-		ShellArg:     "cmd",
-		OwnCallIDs:   true,
-		AskTool:      "mcp__frankie__ask_human",
-		APIs:         []runner.ModelAPI{runner.ModelAPIOpenAI},
-		ReadOnlyRole: []string{"read", "grep", "glob", "bash:readonly"},
-		WriteTools:   []string{"apply_patch"},
+		ShellTool:        shellTool,
+		ShellArg:         "cmd",
+		OwnCallIDs:       true,
+		AskTool:          "mcp__frankie__ask_human",
+		FactoryTool:      "mcp__factory_driver__release_status",
+		FactoryEventTool: "mcp__factory-driver__release_status",
+		MCPToolsUnlisted: true,
+		APIs:             []runner.ModelAPI{runner.ModelAPIOpenAI},
+		ReadOnlyRole:     []string{"read", "grep", "glob", "bash:readonly"},
+		WriteTools:       []string{"apply_patch"},
 	})
 }

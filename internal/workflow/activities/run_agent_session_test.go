@@ -239,11 +239,30 @@ func TestStartRequestOffersOpenIssue(t *testing.T) {
 	}
 }
 
+// M17, D211: the factory-driver server is offered exactly to the steps that ask.
+func TestStartRequestOffersFactoryDriver(t *testing.T) {
+	a := &Activities{Agent: AgentConfig{Model: "claude-sonnet-5-5", SessionTimeout: time.Hour}}
+	for _, on := range []bool{false, true} {
+		run := testRun
+		run.Step = &AgentStep{StepID: "notes", FactoryDriver: on}
+		set := a.sessionSettings(run)
+		if got := a.startRequest(testInput, run, set, runnerv1.Harness_HARNESS_CLAUDE_CODE, "", StartPoint{CloneRef: "main"}, "tok", "vkey").GetFactoryDriver(); got != on {
+			t.Errorf("FactoryDriver %v: start request offers %v", on, got)
+		}
+	}
+}
+
 // eventRunner serves a fixed event stream and records the answers to open-issue
-// requests, like a runner whose agent opened an issue and then finished.
+// requests and the results of factory-driver calls, like a runner whose agent
+// opened an issue and then finished.
 type eventRunner struct {
 	answerLog
-	events []*runnerv1.Event
+	results toolResults
+	events  []*runnerv1.Event
+}
+
+func (r *eventRunner) ToolResult(ctx context.Context, req *runnerv1.ToolResultRequest) (*runnerv1.ToolResultResponse, error) {
+	return r.results.ToolResult(ctx, req)
 }
 
 func (r *eventRunner) Events(_ *runnerv1.EventsRequest, s grpc.ServerStreamingServer[runnerv1.EventsResponse]) error {
@@ -293,6 +312,56 @@ func TestRunAgentSessionAnswersOpenIssueEvents(t *testing.T) {
 	}
 	if n := len(f.host.written()); n != 1 {
 		t.Errorf("the host got %d issues", n)
+	}
+}
+
+// M17, D211: a factory_call event in the session's stream is persisted, run for
+// the session's project, and answered through the runner; the session goes on.
+func TestRunAgentSessionAnswersFactoryCallEvents(t *testing.T) {
+	f := newOpenIssueFixture(t)
+	call, _ := json.Marshal(map[string]any{"request_id": "c1", "tool": "flag_rollout_status", "arguments": map[string]string{"flag": "new-ui"}})
+	runner := &eventRunner{events: []*runnerv1.Event{
+		{Seq: 1, Time: timestamppb.Now(), Type: runnerv1.EventType_EVENT_TYPE_FACTORY_CALL, Payload: call},
+		{Seq: 2, Time: timestamppb.Now(), Type: runnerv1.EventType_EVENT_TYPE_DONE, Payload: []byte(`{"status":"succeeded","result":"ok"}`)},
+	}}
+	lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := grpc.NewServer()
+	runnerv1.RegisterRunnerServiceServer(srv, runner)
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+	f.a.RunnerAddr = func(AgentPod) string { return lis.Addr().String() }
+	f.a.Agent = AgentConfig{Model: "claude-sonnet-5-5", SessionTimeout: time.Hour}
+	driver := &fakeFactory{result: `{"flag":"new-ui","state":"off"}`}
+	f.a.FactoryDriver = driver
+	env := activityEnv(f.a)
+	env.SetHeartbeatDetails(sessionProgress{Started: true})
+
+	val, err := env.ExecuteActivity(f.a.RunAgentSession, f.in, f.run, AgentPod{Name: "p", IP: "127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res SessionResult
+	if err := val.Get(&res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "succeeded" {
+		t.Errorf("result = %+v", res)
+	}
+	if reply := runner.results.last(t); reply.GetRequestId() != "c1" || reply.GetResult() != driver.result || reply.GetError() != "" {
+		t.Errorf("the runner was answered %+v", reply)
+	}
+	if driver.tool != "flag_rollout_status" || driver.args != `{"flag":"new-ui"}` || driver.scope.ProjectID != f.task.ProjectID {
+		t.Errorf("tool run = %+v", driver)
+	}
+	events, err := f.a.Store.ListRunEvents(t.Context(), uuid.MustParse(f.run.RunID), 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(events, func(e domain.Event) bool { return e.Type == domain.EventFactoryCall }) {
+		t.Errorf("the call is not in the transcript: %+v", events)
 	}
 }
 

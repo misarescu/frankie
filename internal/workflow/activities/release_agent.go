@@ -122,7 +122,7 @@ func (a *Activities) PrepareReleaseSession(ctx context.Context, req ReleaseAgent
 		Run: StartRunResult{RunID: run.ID.String(), StepRunID: step.ID.String(), Branch: "agent/" + key + "/" + stepID, ReleaseID: rel.ID.String(),
 			Step: &AgentStep{StepID: stepID, Role: role.Name, RoleVersion: role.Version, SystemPrompt: system,
 				Model: config.GatewayModel(role.DefaultModel), BudgetUSD: a.Release.agentBudget(), Timeout: releaseSessionTimeout,
-				Inputs: []string{"spec"}, AllowedTools: role.AllowedTools, Contract: contract}},
+				Inputs: []string{"spec"}, AllowedTools: role.AllowedTools, Contract: contract, FactoryDriver: role.FactoryDriver}},
 	}, nil
 }
 

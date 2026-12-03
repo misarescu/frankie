@@ -28,6 +28,7 @@ import (
 	"github.com/misarescu/frankie/internal/drivers/gitreleases"
 	"github.com/misarescu/frankie/internal/drivers/registry"
 	"github.com/misarescu/frankie/internal/egress"
+	"github.com/misarescu/frankie/internal/factorydriver"
 	"github.com/misarescu/frankie/internal/flagcleanup"
 	"github.com/misarescu/frankie/internal/gateway"
 	"github.com/misarescu/frankie/internal/gitproxy"
@@ -326,7 +327,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	}
 	acts := &activities.Activities{Store: st, Kube: cfg.Kube, Gateway: gw, Signer: signer, GitHub: prov, Toolchain: toolchain, Agent: cfg.Agent, Gate: cfg.Gate, Services: cfg.Services, Providers: cfg.Models.Providers,
 		Egress: egressSigner, Queue: c, Rollouts: flagRolloutStarter{c: c}, TaskQueue: workflow.TaskQueue, IntakeLabel: cfg.IntakeLabel,
-		IssueWriter: &issuewrite.Writer{Source: prov, Store: st, Label: cfg.IntakeLabel}, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
+		IssueWriter: &issuewrite.Writer{Source: prov, Store: st, Label: cfg.IntakeLabel}, FactoryDriver: &factorydriver.Driver{Store: st}, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
 	// Stages that verify with e2e-suite run the project's suite in a gate pod (D116).
 	acts.Verifier = activities.SuiteVerifier{A: acts}
 	// Release drivers run in-process (D109): flux commits to a stage's GitOps

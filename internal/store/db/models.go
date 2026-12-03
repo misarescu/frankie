@@ -45,6 +45,7 @@ type Approval struct {
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 	CanRequestChanges bool
+	Advice            []byte
 }
 
 type BootstrapMarker struct {

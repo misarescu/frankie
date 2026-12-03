@@ -22,6 +22,9 @@ test("summarizes each event type", () => {
     .toBe("not opened (Retry flake): this step opened 5 issues already");
   expect(label(ev("issue_opened", { key: "gc-12" }))).toBe("Follow-up issue");
   expect(label(ev("issue_opened", { error: "x" }))).toBe("Follow-up issue refused");
+  expect(summary(ev("factory_call", { request_id: "r1", tool: "release_status", arguments: {} }))).toBe("release_status");
+  expect(summary(ev("factory_call", { request_id: "r2", tool: "stage_status", arguments: { stage: "staging" } }))).toBe('stage_status {"stage":"staging"}');
+  expect(label(ev("factory_call", { tool: "propose_rollout_step" }))).toBe("Factory: propose_rollout_step");
   expect(summary(ev("intervention", { action: "abort", by: "ana", text: "wrong", delivered: false }))).toBe("ana aborted: wrong (the session had already ended)");
   expect(summary(ev("intervention", { action: "answer", by: "ana", text: "8080", question_id: "q1", delivered: true }))).toBe("ana answered: 8080");
   expect(summary(ev("intervention", { action: "answer", by: "ana", text: "8080", question_id: "q1", delivered: false }))).toBe("ana answered: 8080 (the agent no longer waited for it)");

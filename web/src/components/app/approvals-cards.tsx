@@ -1,5 +1,6 @@
 import { ChevronDownIcon, EyeIcon, ExternalLinkIcon, FileTextIcon, FlagIcon, GavelIcon, GitPullRequestIcon, MessageCircleQuestionIcon, RocketIcon, ShieldAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { AdviceNote } from "@/components/app/advice-note";
 import { AppLink } from "@/components/app/AppLink";
 import { GateDecision, QuestionAnswer, SpecDecision } from "@/components/app/decisions";
 import { IssueLink } from "@/components/app/IssueLink";
@@ -100,6 +101,7 @@ export function GateCard({ approval: a, release, findingRelease = false }: {
       footer={<GateDecision approval={a} />}
     >
       <Reason>{a.reason}</Reason>
+      <AdviceNote advice={a.advice} />
     </InboxCard>
   );
 }

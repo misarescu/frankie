@@ -192,6 +192,8 @@ function EventRow({ e }: { e: RunEvent }) {
       );
     case "open_issue":
       return <Line e={e} icon={<FilePlusIcon className={ic} />} text={text} />;
+    case "factory_call":
+      return <Line e={e} icon={<BotIcon className={ic} />} text={text} />;
     case "issue_opened":
       return (
         <div role={e.payload.error ? "alert" : undefined} className={cn("px-4 py-3", Boolean(e.payload.error) && "bg-bad-soft")}>

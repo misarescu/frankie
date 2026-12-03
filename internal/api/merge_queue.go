@@ -36,6 +36,13 @@ const (
 	queueCI       = "ci"       // waiting for the repo's own CI
 	queueMerging  = "merging"  // asking the provider to merge
 	queueHeld     = "held"     // green, holding the head until the rest of its change set is (D179)
+	// In a batch (M16, D206): the entry's gates and CI passed and it waits for
+	// the entries before it to merge; it is being synced with the base branch
+	// after them (squash); its branch is being put back after its candidate
+	// turned red.
+	queueGreen     = "green"
+	queueSyncing   = "syncing"
+	queueResetting = "resetting"
 )
 
 // liveChecksTimeout bounds the provider read of a running CI wait's checks.
@@ -52,7 +59,15 @@ type queueEntryJSON struct {
 	ChangeRequestNumber int    `json:"change_request_number"`
 	Branch              string `json:"branch,omitempty"`
 	HeadSHA             string `json:"head_sha,omitempty"`
-	// State is waiting, starting, updating, gates, ci or merging.
+	// BatchPosition is the entry's place (1-based) among the entries tested
+	// together, BatchSize how many there are; zero outside a batch. CandidateSHA
+	// is the commit its gates and CI run on, its change on top of the entries
+	// before it (M16, D206).
+	BatchPosition int    `json:"batch_position,omitempty"`
+	BatchSize     int    `json:"batch_size,omitempty"`
+	CandidateSHA  string `json:"candidate_sha,omitempty"`
+	// State is waiting, starting, updating, gates, ci, green, syncing,
+	// resetting, merging or held.
 	State string `json:"state"`
 	// Step is the queue step the state comes from, e.g. the gate being
 	// re-run; empty while waiting.
@@ -87,6 +102,9 @@ type mergeQueueRepoJSON struct {
 	BaseBranch string           `json:"base_branch,omitempty"`
 	Primary    bool             `json:"primary"`
 	Entries    []queueEntryJSON `json:"entries"`
+	// FillingUntil is set while the queue waits for more change requests to
+	// fill a batch (M16).
+	FillingUntil *time.Time `json:"filling_until,omitempty"`
 }
 
 type queueCheckJSON struct {
@@ -103,6 +121,8 @@ type mergeQueueJSON struct {
 	// from the change requests Postgres records, oldest first.
 	Source  string           `json:"source"`
 	Entries []queueEntryJSON `json:"entries"`
+	// FillingUntil is the primary's, as in the queues.
+	FillingUntil *time.Time `json:"filling_until,omitempty"`
 	// Queues are the queues of every repository the project links, in its
 	// declared order, the primary's included (M15, D179); Entries are the
 	// primary's.
@@ -144,12 +164,12 @@ func (s *Server) getMergeQueue(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
 		}
-		q := mergeQueueRepoJSON{Repo: repo.FullName, BaseBranch: repo.BaseBranch, Primary: repo.Primary, Entries: []queueEntryJSON{}}
-		for i, e := range view.Entries() {
-			q.Entries = append(q.Entries, s.queueEntry(ctx, repo.FullName, e, i+1, view.Current != nil))
+		q := mergeQueueRepoJSON{Repo: repo.FullName, BaseBranch: repo.BaseBranch, Primary: repo.Primary, Entries: []queueEntryJSON{}, FillingUntil: fillingUntil(view)}
+		for i, e := range queueEntries(view) {
+			q.Entries = append(q.Entries, s.queueEntry(ctx, repo.FullName, e, i+1, view))
 		}
 		if repo.Primary {
-			out.Repo, out.BaseBranch, out.Entries = repo.FullName, repo.BaseBranch, q.Entries
+			out.Repo, out.BaseBranch, out.Entries, out.FillingUntil = repo.FullName, repo.BaseBranch, q.Entries, q.FillingUntil
 		}
 		out.Queues = append(out.Queues, q)
 	}
@@ -193,6 +213,25 @@ func groupChangeSets(queues []mergeQueueRepoJSON) {
 			}
 		}
 	}
+}
+
+// queueEntries lists the entries in merge order: the batch (whose first entry
+// is Current) when there is one, else Current, then the pending ones. An entry
+// is listed once.
+func queueEntries(v workflow.QueueView) []workflow.QueueViewEntry {
+	if len(v.Batch) < 2 {
+		return v.Entries()
+	}
+	return append(slices.Clone(v.Batch), v.Pending...)
+}
+
+// fillingUntil is the end of the queue's batch wait, nil when it does not wait.
+func fillingUntil(v workflow.QueueView) *time.Time {
+	if v.FillingUntil.IsZero() {
+		return nil
+	}
+	t := v.FillingUntil
+	return &t
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -294,13 +333,23 @@ const (
 	queueUpdateSuffix = "-update"
 	queueCISuffix     = "-ci"
 	queueMergeSuffix  = "-merge"
+	queueSyncSuffix   = "-sync"
+	queueResetSuffix  = "-reset"
+	queueSyncCISuffix = "-sync-ci"
 )
 
 // queueEntry joins one queue entry with its issue, change request and step
 // runs. A part that cannot be read leaves its fields out: the entry still
 // shows.
-func (s *Server) queueEntry(ctx context.Context, repo string, e workflow.QueueViewEntry, position int, working bool) queueEntryJSON {
-	out := s.queueEntryState(ctx, repo, e, position, working)
+func (s *Server) queueEntry(ctx context.Context, repo string, e workflow.QueueViewEntry, position int, view workflow.QueueView) queueEntryJSON {
+	batch := 0
+	if len(view.Batch) > 1 {
+		batch = len(view.Batch)
+	}
+	out := s.queueEntryState(ctx, repo, e, position, view.Current != nil, batch)
+	if position <= batch {
+		out.BatchPosition, out.BatchSize, out.CandidateSHA = position, batch, e.Candidate
+	}
 	out.Repo, out.SetID, out.Revert = repo, e.SetID, e.Revert
 	if e.Held {
 		out.State = queueHeld
@@ -309,10 +358,11 @@ func (s *Server) queueEntry(ctx context.Context, repo string, e workflow.QueueVi
 }
 
 // queueEntryState is queueEntry before what a change set adds.
-func (s *Server) queueEntryState(ctx context.Context, repo string, e workflow.QueueViewEntry, position int, working bool) queueEntryJSON {
+func (s *Server) queueEntryState(ctx context.Context, repo string, e workflow.QueueViewEntry, position int, working bool, batch int) queueEntryJSON {
+	active := working && (position == 1 || position <= batch)
 	out := queueEntryJSON{Position: position, IssueKey: e.IssueKey, ChangeRequestNumber: e.Number, Branch: e.Branch, HeadSHA: e.HeadSHA,
 		RunID: e.RunID, State: queueWaiting}
-	if position == 1 && working {
+	if active {
 		out.State = queueStarting
 	}
 	var issueID uuid.UUID
@@ -346,6 +396,10 @@ func (s *Server) queueEntryState(ctx context.Context, repo string, e workflow.Qu
 		if e.StepID == "" || !isQueueStep(st, e.StepID) {
 			continue
 		}
+		// A batched entry's steps of an earlier pass are history.
+		if e.BatchSize > 1 && st.Attempt != batchStepAttempt(e) {
+			continue
+		}
 		if strings.HasSuffix(st.StepID, queueUpdateSuffix) {
 			out.Tries++
 		}
@@ -353,7 +407,7 @@ func (s *Server) queueEntryState(ctx context.Context, repo string, e workflow.Qu
 			latest = &steps[i]
 		}
 	}
-	if latest == nil || position != 1 || !working {
+	if latest == nil || !active {
 		if !joined.IsZero() {
 			out.Since = &joined
 		}
@@ -364,15 +418,30 @@ func (s *Server) queueEntryState(ctx context.Context, repo string, e workflow.Qu
 	switch {
 	case strings.HasSuffix(latest.StepID, queueUpdateSuffix):
 		out.State = queueUpdating
+	case strings.HasSuffix(latest.StepID, queueSyncSuffix):
+		out.State = queueSyncing
+	case strings.HasSuffix(latest.StepID, queueResetSuffix):
+		out.State = queueResetting
 	case strings.HasSuffix(latest.StepID, queueCISuffix):
 		out.State = queueCI
 		out.Checks = s.queueChecks(ctx, repo, e, *latest)
+		// Its candidate is green and it waits for the entries before it to merge.
+		if position > 1 && position <= batch && latest.Status == domain.ExecSucceeded && !strings.HasSuffix(latest.StepID, queueSyncCISuffix) {
+			out.State = queueGreen
+		}
 	case strings.HasSuffix(latest.StepID, queueMergeSuffix):
 		out.State = queueMerging
 	default:
 		out.State = queueGates
 	}
 	return out
+}
+
+// batchStepAttempt is the attempt the queue records a batched entry's steps
+// under in its current pass (workflow's batchAttempt).
+func batchStepAttempt(e workflow.QueueViewEntry) int {
+	const maxBatchPasses = 10
+	return (max(e.Attempt, 1)-1)*maxBatchPasses + min(e.Passes, maxBatchPasses-1) + 1
 }
 
 // isQueueStep reports whether a step run is one the queue recorded for the
@@ -408,7 +477,7 @@ func (s *Server) queueChecks(ctx context.Context, repo string, e workflow.QueueV
 			}
 		}
 	} else if s.Checks != nil {
-		sha := cmp.Or(ci.CommitSHA, e.HeadSHA)
+		sha := cmp.Or(ci.CommitSHA, e.Candidate, e.HeadSHA)
 		cctx, cancel := context.WithTimeout(ctx, liveChecksTimeout)
 		defer cancel()
 		st, err := s.Checks.CommitStatus(cctx, repo, sha)

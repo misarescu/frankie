@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { checksSummary, checkTone, queueAction, queueSince, setNote, shortRepo } from "./mergequeue";
+import { batchTitle, checksSummary, checkTone, fillingNote, queueAction, queueSince, setNote, shortRepo, splitBatch, type QueueEntry } from "./mergequeue";
 
 test("D156: each state says what the queue does or waits on", () => {
   expect(queueAction({ state: "waiting" })).toBe("Waiting for the entries ahead");
@@ -36,4 +36,29 @@ test("a change set's member lists what it merges with; a revert says what it is"
   expect(setNote({ ...api, set_repos: ["acme/api"] })).toBeUndefined();
   expect(setNote({ repo: "acme/api" })).toBeUndefined();
   expect(setNote({ ...api, revert: true })).toBe("Takes a merged change request back out");
+});
+
+const entry = (n: number, extra: Partial<QueueEntry> = {}): QueueEntry => ({
+  position: n, issue_key: `x-${n}`, issue_title: "t", change_request_number: n, state: "waiting", ...extra,
+});
+
+test("M16, D206: the entries tested together are grouped, those behind them are not", () => {
+  const es = [
+    entry(1, { state: "merging", batch_position: 1, batch_size: 3, candidate_sha: "aaa" }),
+    entry(2, { state: "green", batch_position: 2, batch_size: 3, candidate_sha: "bbb" }),
+    entry(3, { state: "syncing", batch_position: 3, batch_size: 3, candidate_sha: "ccc" }),
+    entry(4),
+  ];
+  const { batch, rest } = splitBatch(es);
+  expect(batch.map((e) => e.issue_key)).toEqual(["x-1", "x-2", "x-3"]);
+  expect(rest.map((e) => e.issue_key)).toEqual(["x-4"]);
+  expect(batchTitle(batch.length)).toBe("Batch of 3, tested together");
+  expect(splitBatch([entry(1), entry(2)])).toEqual({ batch: [], rest: [entry(1), entry(2)] });
+});
+
+test("M16: batch states say what the entry waits on", () => {
+  expect(queueAction({ state: "green" })).toBe("Green, waiting for the entries before it to merge");
+  expect(queueAction({ state: "syncing" }, "main")).toBe("Syncing the branch with main after the entries before it");
+  expect(queueAction({ state: "resetting" })).toBe("Putting the branch back after its commit turned red");
+  expect(fillingNote("14:05")).toBe("Waiting for more change requests to fill a batch, until 14:05");
 });

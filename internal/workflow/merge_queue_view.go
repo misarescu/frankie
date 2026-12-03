@@ -32,6 +32,10 @@ type QueueViewEntry struct {
 	// the queue built it for a batch: the base branch plus this change request
 	// and the ones before it in the batch (D206).
 	Candidate string `json:",omitempty"`
+	// BatchSize and Passes say which attempt the entry's queue steps are
+	// recorded under when it is batched: see batchAttempt.
+	BatchSize int `json:",omitempty"`
+	Passes    int `json:",omitempty"`
 	// SetID names the change set the entry belongs to, when it does (M15,
 	// D179): it merges only when every member is green, and a revert carries
 	// the set's ID too. Held is set while a green member holds the head of the
@@ -87,7 +91,8 @@ func newQueueView(repo string, st *queueState, pending []QueueEntry, held bool) 
 
 func viewEntry(e QueueEntry) QueueViewEntry {
 	return QueueViewEntry{IssueKey: e.Issue.IssueKey, WorkflowID: e.WorkflowID, RunID: e.RunID, StepID: e.StepID,
-		Attempt: e.Attempt, Number: e.Number, Branch: e.Branch, HeadSHA: e.HeadSHA, SetID: e.SetID, Revert: e.Revert}
+		Attempt: e.Attempt, Number: e.Number, Branch: e.Branch, HeadSHA: e.HeadSHA, SetID: e.SetID, Revert: e.Revert,
+		BatchSize: e.BatchSize, Passes: e.Passes}
 }
 
 // Entries are the entries being worked on first (the batch, or the current

@@ -133,3 +133,25 @@ func TestRoleOfAcceptedInviteIsDeletable_M15_2(t *testing.T) {
 		t.Errorf("delete a role only an accepted invite named: %v", err)
 	}
 }
+
+// M15.2, D205: a role stored with its permissions out of order (written by
+// hand or by a later migration) still grants every one of them.
+func TestRoleReadInAnyOrder_M15_2(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	if _, err := s.pool.Exec(ctx, `INSERT INTO roles (name, permissions) VALUES ('unsorted', ARRAY['specs.edit', 'project.view', 'issues.run', 'issues.run'])`); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.GetRole(ctx, "unsorted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []domain.Permission{domain.PermViewProject, domain.PermRunIssues, domain.PermEditSpecs} {
+		if !r.Permissions.Has(p) {
+			t.Errorf("unsorted role lacks %s: %v", p, r.Permissions)
+		}
+	}
+	if len(r.Permissions) != 3 {
+		t.Errorf("permissions = %v, want three distinct", r.Permissions)
+	}
+}

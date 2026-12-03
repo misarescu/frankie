@@ -44,11 +44,7 @@ func (s *Store) ListProjectMembers(ctx context.Context, projectID uuid.UUID) ([]
 }
 
 func accessFromRow(projectID uuid.UUID, prefix, role string, perms []string) domain.ProjectAccess {
-	set := make(domain.PermissionSet, len(perms))
-	for i, p := range perms {
-		set[i] = domain.Permission(p)
-	}
-	return domain.ProjectAccess{ProjectID: projectID, Prefix: prefix, Role: role, Permissions: set}
+	return domain.ProjectAccess{ProjectID: projectID, Prefix: prefix, Role: role, Permissions: permSetFromDB(perms)}
 }
 
 // UserAccess lists the projects the person belongs to with what their role

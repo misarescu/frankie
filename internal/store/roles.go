@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store/db"
@@ -28,12 +29,20 @@ type RoleUse struct {
 }
 
 func toRole(r db.Role) domain.ProjectRole {
-	perms := make(domain.PermissionSet, len(r.Permissions))
-	for i, p := range r.Permissions {
-		perms[i] = domain.Permission(p)
-	}
-	return domain.ProjectRole{Name: r.Name, Description: r.Description, Permissions: perms, Preset: r.Preset,
+	return domain.ProjectRole{Name: r.Name, Description: r.Description, Permissions: permSetFromDB(r.Permissions), Preset: r.Preset,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+}
+
+// permSetFromDB reads a stored permission array. It sorts, because
+// PermissionSet.Has searches a sorted set and a row written by hand or by a
+// later migration need not be.
+func permSetFromDB(perms []string) domain.PermissionSet {
+	set := make(domain.PermissionSet, len(perms))
+	for i, p := range perms {
+		set[i] = domain.Permission(p)
+	}
+	slices.Sort(set)
+	return slices.Compact(set)
 }
 
 func permStrings(set domain.PermissionSet) []string {

@@ -327,7 +327,7 @@ func (it *interpreter) enqueueRepos(ctx workflow.Context, pc int, s config.Step)
 			Issue: it.issueFor(r), RunID: it.run.RunID, StepRunID: stepRunID, WorkflowID: workflow.GetInfo(ctx).WorkflowExecution.ID,
 			StepID: id, Attempt: attempt, Branch: it.run.Branch, HeadSHA: r.head,
 			Gates: it.queueGates(), Method: cmp.Or(it.in.Snapshot.MergeMethod, domain.MergeSquash),
-			CILogs: it.in.Snapshot.CILogs,
+			CILogs: it.in.Snapshot.CILogs, BatchSize: it.in.Snapshot.MergeBatchSize, BatchWait: it.in.Snapshot.MergeBatchWait,
 		}).Get(ctx, nil)
 		if err != nil {
 			it.finishStep(ctx, stepRunID, false)

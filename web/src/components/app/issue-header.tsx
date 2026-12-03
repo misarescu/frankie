@@ -3,7 +3,7 @@ import { CheckIcon, ExternalLinkIcon, FlagIcon, FolderGitIcon, GitBranchPlusIcon
 import { useState } from "react";
 import { useCancelIssue, useCompleteIssue, useRetryIssue, useStartIssues, useStartPlan, useStartSplit } from "@/api/mutations";
 import { issuesQuery, meQuery, projectsQuery } from "@/api/queries";
-import { canOperate, effectiveRole, issueProject } from "@/auth";
+import { can, issueProject } from "@/auth";
 import { sourceLabel } from "@/activity";
 import { IssueLink } from "@/components/app/IssueLink";
 import { NewIssueDialog } from "@/components/app/new-issue-dialog";
@@ -89,7 +89,9 @@ function CompleteDialog({ issue, open, onOpenChange, onClosed }: {
 // what the issue waits for when there is nothing to do.
 export function IssueHeader({ issue }: { issue: IssueDetail }) {
   const me = useQuery(meQuery());
-  const writable = canOperate(effectiveRole(me.data, issueProject(issue.key)));
+  // Starting, retrying, completing and canceling are issues.run; writing sub-issues and planning are issues.write.
+  const runnable = can(me.data, issueProject(issue.key), "issues.run");
+  const writable = can(me.data, issueProject(issue.key), "issues.write");
   const actions = issueActions(issue);
   const start = useStartIssues();
   const retry = useRetryIssue();
@@ -158,17 +160,17 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {writable && actions.start && (
+          {runnable && actions.start && (
             <Button disabled={busy} onClick={() => start.mutate([issue.key], { onSuccess: (r) => { setReply(r); toast(`Start requested: ${issue.key}.`); } })}>
               <PlayIcon className="size-3.5" />{actions.start}
             </Button>
           )}
-          {writable && actions.retry && (
+          {runnable && actions.retry && (
             <Button disabled={busy} onClick={() => retry.mutate(issue.key, { onSuccess: () => toast(`Retrying ${issue.key}.`) })}>
               <RotateCwIcon className="size-3.5" />Retry
             </Button>
           )}
-          {writable && actions.complete && <Button variant="outline" onClick={() => setDialog("complete")}><CheckIcon className="size-3.5" />Complete</Button>}
+          {runnable && actions.complete && <Button variant="outline" onClick={() => setDialog("complete")}><CheckIcon className="size-3.5" />Complete</Button>}
           {canAddChild && (
             <Button variant="outline" onClick={() => setDialog("sub-issue")}><PlusIcon className="size-3.5" />Add sub-issue</Button>
           )}
@@ -191,7 +193,7 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
               <a href={actions.changeRequest} target="_blank" rel="noreferrer"><GitPullRequestIcon className="size-3.5" />Review change request</a>
             </Button>
           )}
-          {writable && actions.cancel && <Button variant="destructive" onClick={() => setDialog("cancel")}><XIcon className="size-3.5" />Cancel…</Button>}
+          {runnable && actions.cancel && <Button variant="destructive" onClick={() => setDialog("cancel")}><XIcon className="size-3.5" />Cancel…</Button>}
         </div>
       </div>
       {actions.note && <p className="text-[13px] text-muted-fg">{actions.note}.</p>}

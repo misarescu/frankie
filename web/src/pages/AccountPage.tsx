@@ -5,8 +5,9 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   useChangePassword, useCreateToken, useRevokeToken, useUnlinkIdentity, useUpdateProfile,
 } from "@/api/mutations";
-import { meQuery, providersQuery, tokensQuery } from "@/api/queries";
-import { roleLabel, ssoErrorMessage, type APIToken } from "@/auth";
+import { meQuery, providersQuery, rolesQuery, tokensQuery } from "@/api/queries";
+import { ssoErrorMessage, type APIToken } from "@/auth";
+import { permissionLabels } from "@/roles";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { LoadingState, WriteError } from "@/components/app/states";
@@ -28,6 +29,7 @@ export function AccountPage() {
   const me = useQuery(meQuery());
   const providers = useQuery(providersQuery());
   const tokens = useQuery(tokensQuery());
+  const roles = useQuery(rolesQuery());
   const user = me.data;
 
   const [displayName, setDisplayName] = useState("");
@@ -125,6 +127,38 @@ export function AccountPage() {
         </Alert>
       )}
 
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Your projects</CardTitle>
+            <CardDescription>
+              {user.admin
+                ? "As a deployment administrator you see and manage every project; a role below is one you also hold as a member."
+                : "You see only the projects you belong to. What you may do in each is set by your role there."}
+            </CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {Object.keys(user.projects).length === 0 ? (
+            <p className="text-[13px] text-muted-fg">{user.admin ? "You are not a member of a project." : "You do not belong to any project yet. Ask an administrator to add you."}</p>
+          ) : (
+            <ul className="divide-y divide-line" aria-label="Your projects">
+              {Object.entries(user.projects).sort(([a], [b]) => a.localeCompare(b)).map(([key, access]) => (
+                <li key={key} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2">
+                  <div className="flex items-center gap-2">
+                    <span className="mono text-[13px] font-medium">{key}</span>
+                    {access.role && <Badge tone="neutral">{access.role}</Badge>}
+                  </div>
+                  <span className="max-w-[60ch] text-xs text-muted-fg">
+                    {user.admin ? "Everything" : (permissionLabels(access.permissions, roles.data?.permissions ?? []).join(", ") || access.permissions.join(", "))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
@@ -132,7 +166,7 @@ export function AccountPage() {
               <CardTitle>Profile</CardTitle>
               <CardDescription>Recorded on decisions, answers, steers and start requests.</CardDescription>
             </div>
-            <Badge tone={user.role === "admin" ? "primary" : "neutral"}>{roleLabel(user.role)}</Badge>
+            <Badge tone={user.admin ? "primary" : "neutral"}>{user.admin ? "Administrator" : "Not an administrator"}</Badge>
           </CardHeader>
           <CardContent>
             <form onSubmit={saveProfile} className="grid gap-3">

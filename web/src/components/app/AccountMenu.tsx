@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronsUpDownIcon, CpuIcon, FolderKanbanIcon, GitBranchIcon, KeyRoundIcon, LogOutIcon, UserIcon, UsersIcon } from "lucide-react";
+import { ChevronsUpDownIcon, CpuIcon, FolderKanbanIcon, GitBranchIcon, KeyRoundIcon, LogOutIcon, ShieldCheckIcon, UserIcon, UsersIcon } from "lucide-react";
 import { useLogout } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
-import { displayUserName, isAdmin, roleLabel } from "@/auth";
+import { accessSummary, displayUserName } from "@/auth";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/toast";
 import { paths } from "@/paths";
@@ -44,7 +44,7 @@ export function AccountMenu({ onNavigate }: { onNavigate?: () => void }) {
         </span>
         <span className="min-w-0 flex-1 text-xs">
           <span className="block truncate font-medium">{displayUserName(user)}</span>
-          <span className="block truncate text-muted-fg">{roleLabel(user.role)}</span>
+          <span className="block truncate text-muted-fg">{user.admin ? "Administrator" : accessSummary(user.projects)}</span>
         </span>
         <ChevronsUpDownIcon className="size-3.5 shrink-0 text-muted-fg" />
       </DropdownMenuTrigger>
@@ -55,7 +55,7 @@ export function AccountMenu({ onNavigate }: { onNavigate?: () => void }) {
         <DropdownMenuItem onSelect={() => go(paths.providers())}>
           <CpuIcon className="size-4" />Model providers
         </DropdownMenuItem>
-        {isAdmin(user.role) && (
+        {user.admin && (
           <>
             <DropdownMenuItem onSelect={() => go(paths.projects())}>
               <FolderKanbanIcon className="size-4" />Projects
@@ -65,6 +65,9 @@ export function AccountMenu({ onNavigate }: { onNavigate?: () => void }) {
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => go(paths.users())}>
               <UsersIcon className="size-4" />Users & invites
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => go(paths.roles())}>
+              <ShieldCheckIcon className="size-4" />Roles
             </DropdownMenuItem>
           </>
         )}

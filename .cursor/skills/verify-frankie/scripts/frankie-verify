@@ -154,6 +154,22 @@ EOF
 	mv "$RUN_DIR/state.env.new" "$RUN_DIR/state.env"
 	chmod 600 "$RUN_DIR/state.env"
 
+	# Access (M15.2, D187, D188): a custom role without "decide release gates", and two
+	# people who each belong to verify/demo (vfy) only, so verify/other (oth) is
+	# hidden from them: dan holds the preset member role, rae holds the custom one.
+	echo "== access: a custom role, dan (member of vfy only) and rae (releaser-less in vfy only)"
+	DAN_PASS="$(node -e 'console.log(require("crypto").randomBytes(16).toString("hex"))')"
+	RAE_PASS="$(node -e 'console.log(require("crypto").randomBytes(16).toString("hex"))')"
+	api_post() {
+		curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$2" "http://127.0.0.1:$API_PORT$1" >/dev/null || die "POST $1 failed (the API of this checkout needs the access endpoints, D187, D188)"
+	}
+	api_post /api/roles '{"name":"releaser-less","description":"Starts issues and decides change gates, but not release gates","permissions":["project.view","issues.run","issues.write","specs.edit","gates.changes","agents.interact"]}'
+	api_post /api/users "{\"username\":\"dan\",\"display_name\":\"Dan\",\"email\":\"dan@verify.local\",\"password\":\"$DAN_PASS\",\"admin\":false,\"projects\":[{\"project\":\"vfy\",\"role\":\"member\"}]}"
+	api_post /api/users "{\"username\":\"rae\",\"display_name\":\"Rae\",\"email\":\"rae@verify.local\",\"password\":\"$RAE_PASS\",\"admin\":false,\"projects\":[{\"project\":\"vfy\",\"role\":\"releaser-less\"}]}"
+	{ grep -v -e '^DAN_PASS=' -e '^RAE_PASS=' "$RUN_DIR/state.env" || true; printf 'DAN_PASS=%q\n' "$DAN_PASS"; printf 'RAE_PASS=%q\n' "$RAE_PASS"; } >"$RUN_DIR/state.env.new"
+	mv "$RUN_DIR/state.env.new" "$RUN_DIR/state.env"
+	chmod 600 "$RUN_DIR/state.env"
+
 	echo "== seed"
 	psql_in <"$SKILL_DIR/scripts/seed.sql"
 	psql_in <"$SKILL_DIR/scripts/seed-spec-edit.sql"
@@ -261,6 +277,10 @@ API=http://127.0.0.1:$API_PORT
 ADMIN_USER=$ADMIN_USER
 ADMIN_PASSWORD=$ADMIN_PASS
 API_TOKEN=$TOKEN
+DAN_USER=dan
+DAN_PASSWORD=${DAN_PASS:-}
+RAE_USER=rae
+RAE_PASSWORD=${RAE_PASS:-}
 EVIDENCE_DIR=$EVIDENCE_DIR
 STATE_DIR=$RUN_DIR
 EOF
@@ -302,6 +322,19 @@ cmd_doctor() {
 	if [ "$unauth" = 401 ]; then ok "unauthenticated /api/projects returns 401"; else fail "unauthenticated /api/projects returned $unauth, want 401"; fi
 	n="$(curl -fsS -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$WEB_PORT/api/issues?project=verify%2Fdemo" 2>/dev/null | node -pe 'JSON.parse(require("fs").readFileSync(0)).length' 2>/dev/null || echo 0)"
 	if [ "$n" -ge 18 ]; then ok "web UI proxies to the API; $n seeded issues"; else fail "web UI shows $n issues for verify/demo, want at least 18 (seed missing?)"; fi
+	# A person who belongs to vfy only sees vfy only, and is refused on oth (D187).
+	if [ -n "${DAN_PASS:-}" ]; then
+		jar="$RUN_DIR/dan-doctor.txt"
+		if curl -fsS -c "$jar" -X POST -H 'Content-Type: application/json' -d "{\"username\":\"dan\",\"password\":\"$DAN_PASS\"}" "http://127.0.0.1:$API_PORT/api/auth/login" >/dev/null 2>&1; then
+			keys="$(curl -fsS -b "$jar" "http://127.0.0.1:$API_PORT/api/projects" 2>/dev/null | node -pe 'JSON.parse(require("fs").readFileSync(0)).map((p) => p.key_prefix).join(",")' 2>/dev/null || true)"
+			if [ "$keys" = vfy ]; then ok "dan sees only vfy"; else fail "dan sees projects '$keys', want vfy only"; fi
+			oth="$(curl -s -b "$jar" -o /dev/null -w '%{http_code}' "http://127.0.0.1:$API_PORT/api/issues/oth-1")"
+			if [ "$oth" = 403 ] || [ "$oth" = 404 ]; then ok "dan is refused on oth-1 ($oth)"; else fail "dan reading oth-1 got $oth, want 403 or 404"; fi
+		else
+			fail "dan cannot sign in (the access seed did not run?)"
+		fi
+		rm -f "$jar"
+	fi
 	# A 400 on an empty body means the personal token passed; a 401 means it did not.
 	code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"keys":[]}' "http://127.0.0.1:$API_PORT/api/issues/start")"
 	if [ "$code" = 400 ]; then ok "personal API token accepted"; else fail "personal API token check answered $code, want 400"; fi

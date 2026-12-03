@@ -3,7 +3,6 @@ import { CpuIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "
 import { useState, type FormEvent } from "react";
 import { useCreateProvider, useDeleteProvider, useDiscoverModels, useUpdateProvider } from "@/api/mutations";
 import { meQuery, modelProvidersQuery } from "@/api/queries";
-import { isAdmin } from "@/auth";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { EmptyState, ErrorState, LoadingState, WriteError } from "@/components/app/states";
@@ -32,7 +31,7 @@ type SyncNote = { what: string; synced: boolean; error?: string };
 export function ProvidersPage() {
   useCrumbs([{ label: "Settings" }, { label: "Model providers" }]);
   const me = useQuery(meQuery());
-  const admin = isAdmin(me.data?.role);
+  const admin = me.data?.admin ?? false;
   const providers = useQuery(modelProvidersQuery());
   const create = useCreateProvider();
   const update = useUpdateProvider();

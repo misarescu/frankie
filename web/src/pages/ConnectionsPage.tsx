@@ -9,7 +9,6 @@ import {
   useLinkProjectRepository, useRegisterWebhooks, useRotateWebhookSecret, useTestConnection, useUpdateConnection, useUpdateRepository,
 } from "@/api/mutations";
 import { connectionRemoteReposQuery, connectionsQuery, meQuery, projectsQuery, repositoriesQuery, settingsChangesQuery } from "@/api/queries";
-import { isAdmin } from "@/auth";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { ConfirmDestructive } from "@/components/app/ConfirmDestructive";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -37,7 +36,7 @@ const selectClass =
 export function ConnectionsPage() {
   useCrumbs([{ label: "Settings" }, { label: "Git connections" }]);
   const me = useQuery(meQuery());
-  const admin = isAdmin(me.data?.role);
+  const admin = me.data?.admin ?? false;
   const connections = useQuery({ ...connectionsQuery(), enabled: admin });
   const repositories = useQuery({ ...repositoriesQuery(), enabled: admin });
   const projects = useQuery({ ...projectsQuery(), enabled: admin });

@@ -28,7 +28,7 @@ export FRANKIE_VERIFY_FEATURE=providers
 Q="SELECT name, md5(api_key_sealed) AS key_md5, updated_by FROM model_providers ORDER BY name"
 # make a viewer for the read-only check
 curl -fsS -X POST -H "Authorization: Bearer $API_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"username":"viewer1","display_name":"Viewer One","email":"v@example.com","role":"viewer","password":"viewer-pass-12345"}' $API/api/users
+  -d '{"username":"viewer1","display_name":"Viewer One","email":"v@example.com","admin":false,"projects":[{"project":"vfy","role":"viewer"}],"password":"viewer-pass-12345"}' $API/api/users
 # sign in as admin (auth.md), then:
 $B goto /settings/providers
 $B expect --text "No model providers yet"

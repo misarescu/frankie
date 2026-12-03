@@ -4,12 +4,13 @@
 
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import type { Approval } from "@/approvals";
-import { apiFetch, notifyUnauthorized, type APIToken, type AuthProviders, type Invite, type InvitePreview, type User } from "@/auth";
+import { apiFetch, notifyUnauthorized, type APIToken, type AuthProviders, type Invite, type InvitePreview, type Me, type User } from "@/auth";
 import type { GitConnection, RemoteRepository, Repository, SettingsChange } from "@/connections";
 import type { ModelProvider } from "@/providers";
 import type { RunEvent, RunSummary } from "@/events";
 import type { Flags, ProjectSettings } from "@/flags";
-import type { ProjectMember } from "@/members";
+import type { ProjectMembers } from "@/members";
+import type { RolesCatalogue } from "@/roles";
 import { detailWithTotal, summaryWithTotal, type IssueDetail, type IssueSummary, type Project } from "@/issues";
 import type { PlanInbox } from "@/plan";
 import { getProjectDeletion } from "@/projects-admin";
@@ -28,6 +29,7 @@ export const keys = {
   tokens: ["tokens"] as const,
   users: ["users"] as const,
   invites: ["invites"] as const,
+  roles: ["roles"] as const,
   connections: ["connections"] as const,
   modelProviders: ["model-providers"] as const,
   settingsChanges: ["connections", "changes"] as const,
@@ -85,7 +87,7 @@ const enc = encodeURIComponent;
 // meQuery resolves the signed-in user or null when unauthenticated (401).
 export const meQuery = () => queryOptions({
   queryKey: keys.me,
-  queryFn: async (): Promise<User | null> => {
+  queryFn: async (): Promise<Me | null> => {
     let r: Response;
     try {
       r = await fetch("/api/auth/me", { credentials: "same-origin" });
@@ -95,8 +97,8 @@ export const meQuery = () => queryOptions({
     if (r.status === 401) return null;
     if (r.status === 502) throw new ApiError(502, "the control plane is not reachable");
     if (!r.ok) throw new ApiError(r.status, (await r.text()).trim() || `status ${r.status}`);
-    const body = await r.json() as { user: User; project_roles?: User["project_roles"] };
-    return { ...body.user, project_roles: body.project_roles ?? {} };
+    const body = await r.json() as { user: User; admin?: boolean; projects?: Me["projects"] };
+    return { ...body.user, admin: body.admin ?? body.user.admin ?? false, projects: body.projects ?? {} };
   },
   staleTime: 60_000,
 });
@@ -121,6 +123,13 @@ export const tokensQuery = () => queryOptions({
 export const usersQuery = () => queryOptions({
   queryKey: keys.users,
   queryFn: () => getJSON<User[]>("/api/users"),
+});
+
+// The permission catalogue and the roles built from it (D188); any signed-in
+// person reads it, an administrator edits it.
+export const rolesQuery = () => queryOptions({
+  queryKey: keys.roles,
+  queryFn: () => getJSON<RolesCatalogue>("/api/roles"),
 });
 
 export const invitesQuery = () => queryOptions({
@@ -263,10 +272,11 @@ export const projectSettingsQuery = (project: string) => queryOptions({
   queryFn: () => getJSON<ProjectSettings>(`/api/projects/${enc(project)}/settings`),
 });
 
-// The people of a project with their role there (D173).
+// The members of a project with their role there, and for a person who may
+// manage them, everyone who could be added (D187).
 export const projectMembersQuery = (project: string) => queryOptions({
   queryKey: keys.projectMembers(project),
-  queryFn: () => getJSON<ProjectMember[]>(`/api/projects/${enc(project)}/members`),
+  queryFn: () => getJSON<ProjectMembers>(`/api/projects/${enc(project)}/members`),
 });
 
 // What runs resolve for a project's workflows and roles at its base branch

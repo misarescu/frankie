@@ -4,7 +4,7 @@ import { CheckCircle2Icon, CodeIcon, GitBranchIcon, GitPullRequestIcon, Loader2I
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSaveWorkflows } from "@/api/mutations";
 import { meQuery, modelsQuery, workflowCheckQuery, workflowsQuery } from "@/api/queries";
-import { canOperate } from "@/auth";
+import { can } from "@/auth";
 import { AddBranchPanel, AddStepPanel } from "@/components/app/add-panel";
 import { AppLink } from "@/components/app/AppLink";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
@@ -134,7 +134,7 @@ function Editor({ view, project, repo, header, bar, stale }: {
   const search = route.useSearch();
   const navigate = route.useNavigate();
   const me = useQuery(meQuery());
-  const writable = canOperate(me.data?.role);
+  const writable = can(me.data, project, "workflows.edit");
   const catalog = useModelCatalog();
   const save = useSaveWorkflows();
 
@@ -223,7 +223,7 @@ function Editor({ view, project, repo, header, bar, stale }: {
       {stale && <Alert tone="warn">Could not refresh the workflows: {stale}. Showing what loaded last.</Alert>}
       {view.incomplete && <Alert tone="warn">The git host did not list every file, so a workflow of the repo may be missing here.</Alert>}
       {!writable && (
-        <p className="flex items-center gap-2 text-xs text-muted-fg"><LockIcon className="size-3" aria-hidden />Only a member can change workflows and roles.</p>
+        <p className="flex items-center gap-2 text-xs text-muted-fg"><LockIcon className="size-3" aria-hidden />Your role here does not include editing workflows and roles.</p>
       )}
       {saved && <SavedAlert saved={saved} />}
       <div className="flex flex-wrap items-center gap-2">

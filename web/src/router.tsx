@@ -25,6 +25,7 @@ import { MergeQueuePage } from "@/pages/MergeQueuePage";
 import { ReleasesPage } from "@/pages/ReleasesPage";
 import { RunPage } from "@/pages/RunPage";
 import { RunsPage } from "@/pages/RunsPage";
+import { RolesPage } from "@/pages/RolesPage";
 import { UsersPage } from "@/pages/UsersPage";
 import { WorkflowsPage } from "@/pages/WorkflowsPage";
 import { loadLastProject, startProject } from "@/prefs";
@@ -103,6 +104,7 @@ const projectsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/set
 const connectionsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/connections", component: ConnectionsPage });
 const providersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/providers", component: ProvidersPage });
 const usersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/users", component: UsersPage });
+const rolesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/roles", component: RolesPage });
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
@@ -118,6 +120,7 @@ const routeTree = rootRoute.addChildren([
   connectionsRoute,
   providersRoute,
   usersRoute,
+  rolesRoute,
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {

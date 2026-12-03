@@ -13,7 +13,7 @@
 - `wf-new` the `New workflow` dialog (name validated, path preview, copy of default-build, bug-fix, build-e2e or minimal) and `New role` (name, `Change code` / `Only read`, harness, model, prompt from a copy or a short starter).
 - `wf-remove` `Remove workflow` / `Remove role`, `Reset to built-in` for a repo copy of a built-in, `Discard` for what only the draft has, `Undo the removal`; disabled with the reason when a workflow still runs the role, `.factory/config.yaml` still names the workflow, or it is the platform's own.
 - `wf-role` `Harness, model and budget` (each writes one line of the role), `System prompt`, `Edit the role file in the code view`.
-- `wf-change` `Your change`: files with add / modify / delete, a note, `Save as change request` (enabled when the checks pass), `Discard changes`. `wf-saved` after a save. `wf-viewer` `Only a member can change workflows and roles.`, everything disabled.
+- `wf-change` `Your change`: files with add / modify / delete, a note, `Save as change request` (enabled when the checks pass), `Discard changes`. `wf-saved` after a save. `wf-viewer` `Your role here does not include editing workflows and roles.`, everything disabled.
 
 ## How to get to it (user POV)
 
@@ -30,7 +30,7 @@ Preconditions: fresh launch and signed in (`../SKILL.md`). `frankie-verify launc
 - **New role.** `New role`, name `scout`, `Create and edit`; `Your change` lists `add .factory/roles/scout.yaml` and `.factory/roles/prompts/scout.md`.
 - **Save and merge.** `fill --label "Note for the reviewer"`; `click --role button --name "Save as change request"`; `expect --text "Saved. Frankie opened change request #1"`. Side effects: `curl -s $GH/_control/repo` (branch `agent/vfy-32/...`, the pull request); `$S/frankie-verify sql "select key, status, labels from issues where 'config-change' = any(labels)"`. `curl -s -X POST $GH/_control/merge/<branch>` plays the merge queue; reload to see the new base.
 - **Remove.** An unused repo role: `Remove role`, `expect --text "Removed in your change."`, `Your change` lists the two `delete` files; after save and merge `curl $GH/_control/repo` no longer has them. A role a merged workflow runs (change quick-fix to `docs-writer`, save, merge): `expect --role button --name "Remove role" --disabled`, `expect --text "quick-fix still runs it"`. A repo copy of a built-in (edit `coder`'s budget, save, merge): `Reset to built-in` marks both files `delete`. Server side: `POST /api/projects/vfy/workflows/validate` with `{"files":[{"path":".factory/workflows/quick-fix.yaml","content":"","delete":true}]}` answers `cannot be removed: bug issues still runs it`.
-- **Viewer.** Sign in as a viewer (`auth.md`): `expect --text "Only a member can change workflows and roles."`; no New buttons; validate and save answer 403.
+- **Viewer.** Sign in as a viewer (`auth.md`): `expect --text "Your role here does not include editing workflows and roles."`; no New buttons; validate and save answer 403.
 - **Flows.** `$S/run-flows.sh --workflows` runs these recipes as scripted flows (next section).
 - **Walk.** `/projects/vfy/workflows`, `?workflow=quick-fix&step=implement`, `?workflow=default-build&step=review`, `?workflow=quick-fix&view=code&file=.factory/workflows/quick-fix.yaml`, `?role=coder`, in both viewports and themes (`walk.mjs` needs `"auth"` in the paths file, not `storage`). `/api/models` is read on every load of the page.
 

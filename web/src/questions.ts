@@ -8,6 +8,8 @@ export type Question = {
   step: string;
   issue_key: string;
   issue_title: string;
+  // The key prefix of the project the question belongs to (M15.2).
+  project: string;
   question: string;
   created_at: string;
 };

@@ -3,7 +3,6 @@ import { PencilIcon, SettingsIcon, Trash2Icon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useDeleteProject, useRenameProject } from "@/api/mutations";
 import { meQuery, projectDeletionQuery, projectsQuery } from "@/api/queries";
-import { isAdmin } from "@/auth";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { AppLink } from "@/components/app/AppLink";
@@ -27,7 +26,7 @@ import { deleteSummary, issuesText, MAX_PROJECT_NAME, nameProblem } from "@/proj
 export function ProjectsPage() {
   useCrumbs([{ label: "Settings" }, { label: "Projects" }]);
   const me = useQuery(meQuery());
-  const admin = isAdmin(me.data?.role);
+  const admin = me.data?.admin ?? false;
   const projects = useQuery({ ...projectsQuery(), enabled: admin });
   const rename = useRenameProject();
   const remove = useDeleteProject();

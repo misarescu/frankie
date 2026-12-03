@@ -9,12 +9,13 @@ import { CheckIcon, SendIcon, Undo2Icon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useAnswerQuestion, useDecideGate, useDecideSpec } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
-import { canOperate, effectiveRole, issueProject } from "@/auth";
+import { can, issueProject } from "@/auth";
 import { WriteError } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { approvalHelp, type Approval, type Decision } from "@/approvals";
+import { canDecideGate } from "@/inbox";
 import type { Question } from "@/questions";
 
 const decided: Record<Decision, string> = { approve: "Approved", reject: "Rejected", "request-changes": "Changes requested" };
@@ -22,9 +23,9 @@ const decided: Record<Decision, string> = { approve: "Approved", reject: "Reject
 // GateDecision approves or rejects a human gate, or requests changes where
 // the gate takes it; a comment goes with the decision, and requesting
 // changes needs one (the coder gets it).
-export function GateDecision({ approval, children }: { approval: Pick<Approval, "step_run_id" | "can_request_changes" | "step" | "issue_key">; children?: ReactNode }) {
+export function GateDecision({ approval, children }: { approval: Pick<Approval, "step_run_id" | "can_request_changes" | "step" | "issue_key" | "project">; children?: ReactNode }) {
   const me = useQuery(meQuery());
-  const writable = canOperate(effectiveRole(me.data, issueProject(approval.issue_key)));
+  const writable = canDecideGate(me.data, approval);
   const help = approvalHelp(approval);
   const [comment, setComment] = useState("");
   const m = useDecideGate();
@@ -35,7 +36,7 @@ export function GateDecision({ approval, children }: { approval: Pick<Approval, 
   if (!writable) {
     return (
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-fg">
-        <span>Viewer role is read-only; ask a member or admin to decide this gate.</span>
+        <span>Your role here does not include deciding this gate; ask someone who can.</span>
         {children}
       </div>
     );
@@ -60,15 +61,15 @@ export function GateDecision({ approval, children }: { approval: Pick<Approval, 
 
 // QuestionAnswer answers an agent's question; the agent gets the answer as
 // its tool's result, and later steps of the issue see it (D56).
-export function QuestionAnswer({ question, children }: { question: Pick<Question, "id" | "issue_key">; children?: ReactNode }) {
+export function QuestionAnswer({ question, children }: { question: Pick<Question, "id" | "project" | "issue_key">; children?: ReactNode }) {
   const me = useQuery(meQuery());
-  const writable = canOperate(effectiveRole(me.data, issueProject(question.issue_key)));
+  const writable = can(me.data, question.project, "agents.interact");
   const [text, setText] = useState("");
   const m = useAnswerQuestion();
   if (!writable) {
     return (
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-fg">
-        <span>Viewer role is read-only; ask a member or admin to answer this question.</span>
+        <span>Your role here does not include answering agents; ask someone who can.</span>
         {children}
       </div>
     );
@@ -98,13 +99,13 @@ export function QuestionAnswer({ question, children }: { question: Pick<Question
 // which needs feedback saying what to change.
 export function SpecDecision({ issueKey, children }: { issueKey: string; children?: ReactNode }) {
   const me = useQuery(meQuery());
-  const writable = canOperate(effectiveRole(me.data, issueProject(issueKey)));
+  const writable = can(me.data, issueProject(issueKey), "specs.edit");
   const [comment, setComment] = useState("");
   const m = useDecideSpec();
   if (!writable) {
     return (
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-fg">
-        <span>Viewer role is read-only; ask a member or admin to decide this spec.</span>
+        <span>Your role here does not include deciding specs; ask someone who can.</span>
         {children}
       </div>
     );

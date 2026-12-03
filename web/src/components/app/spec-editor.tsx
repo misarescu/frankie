@@ -3,7 +3,7 @@ import { LockIcon, PencilIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useEditSpec } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
-import { canOperate, effectiveRole, issueProject } from "@/auth";
+import { can, issueProject } from "@/auth";
 import { WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ export function SpecEditable({ issue, text, modes, children }: { issue: IssueDet
   const me = useQuery(meQuery());
   const state = specEditOf(issue);
   const [editing, setEditing] = useState<{ base?: string } | null>(null);
-  if (!canOperate(effectiveRole(me.data, issueProject(issue.key))) || (!modes.includes(state.mode) && !(state.mode === "locked" && state.reason))) return <>{children}</>;
+  if (!can(me.data, issueProject(issue.key), "specs.edit") || (!modes.includes(state.mode) && !(state.mode === "locked" && state.reason))) return <>{children}</>;
   if (state.mode === "locked") {
     return (
       <>

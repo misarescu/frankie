@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { ActivityIcon } from "lucide-react";
 import { issuesQuery, meQuery, runsQuery } from "@/api/queries";
-import { isAdmin } from "@/auth";
 import { navItems, settingsNavItems } from "@/components/app/nav";
 import { useCurrentProject } from "@/components/app/project";
 import { StatusBadge } from "@/components/app/StatusBadge";
@@ -22,7 +21,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const router = useRouter();
   const { project } = useCurrentProject();
   const me = useQuery(meQuery());
-  const settings = settingsNavItems.filter((i) => !i.adminOnly || isAdmin(me.data?.role));
+  const settings = settingsNavItems.filter((i) => !i.adminOnly || (me.data?.admin ?? false));
   const issues = useQuery({ ...issuesQuery(project?.name ?? ""), enabled: open && !!project }).data ?? [];
   const runs = (useQuery({ ...runsQuery(), enabled: open }).data ?? []).slice(0, RECENT_RUNS);
   const go = (href: string) => {

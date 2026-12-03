@@ -4,10 +4,11 @@
 
 import { useMutation, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { decide, type Decision } from "@/approvals";
-import { apiFetch, type APIToken, type Invite, type Role, type User } from "@/auth";
+import { apiFetch, type APIToken, type Invite, type User } from "@/auth";
 import type { ConnectionAuthType, ConnectionTestResult, GitConnection, GitProviderKind, Repository, WebhookResponse } from "@/connections";
 import { putProjectSettings, resumeFlagRollout } from "@/flags";
 import { putProjectMember } from "@/members";
+import { createRole, deleteRole, saveRole, type roleBody } from "@/roles";
 import { deleteProject, renameProject } from "@/projects-admin";
 import { linkRepository, orderRepositories, unlinkRepository } from "@/project-repos";
 import { createIssue, type NewIssue } from "@/issue-write";
@@ -21,7 +22,7 @@ import { abort, steer } from "@/steps";
 import { saveChange, type ChangeFile } from "@/workflows";
 import { keys } from "./queries";
 
-export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "project-repositories" | "project-admin" | "start-plan" | "start-split" | "edit-plan" | "decide-plan" | "plan-idea";
+export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "role" | "project-repositories" | "project-admin" | "start-plan" | "start-split" | "edit-plan" | "decide-plan" | "plan-idea";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -63,7 +64,10 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
     case "save-workflows":
       return [["workflows"], ["issues"], keys.runs];
     case "project-member":
-      return [["project-members"], ["project-settings"], keys.me];
+      return [["project-members"], ["project-settings"], keys.me, keys.roles];
+    case "role":
+      // A role's permissions apply at once, to what each person may do and see.
+      return [keys.roles, keys.me, keys.users, keys.invites, ["project-members"]];
   }
 }
 
@@ -195,7 +199,7 @@ export function useRevokeToken() {
 export function useCreateUser() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { username: string; display_name: string; email: string; role: Role; password: string }) =>
+    mutationFn: (v: { username: string; display_name: string; email: string; admin: boolean; projects: ProjectRoleRow[]; password: string }) =>
       jsonRequest<User>(apiFetch, "/api/users", "POST", v),
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.users }),
   });
@@ -204,9 +208,9 @@ export function useCreateUser() {
 export function useUpdateUser() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { id: string; role?: Role; disabled?: boolean }) =>
+    mutationFn: (v: { id: string; admin?: boolean; disabled?: boolean }) =>
       jsonRequest<User>(apiFetch, `/api/users/${encodeURIComponent(v.id)}`, "PATCH", {
-        ...(v.role !== undefined ? { role: v.role } : {}),
+        ...(v.admin !== undefined ? { admin: v.admin } : {}),
         ...(v.disabled !== undefined ? { disabled: v.disabled } : {}),
       }),
     onSuccess: () => {
@@ -226,7 +230,7 @@ export function useRevokeUserSessions() {
 export function useCreateInvite() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { email?: string; role: Role; expires_in_hours?: number }) =>
+    mutationFn: (v: { email?: string; admin: boolean; projects: ProjectRoleRow[]; expires_in_hours?: number }) =>
       jsonRequest<{ invite: Invite; token: string; path: string }>(apiFetch, "/api/invites", "POST", v),
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.invites }),
   });
@@ -241,7 +245,36 @@ export function useDeleteInvite() {
   });
 }
 
-// ---- Operational writes (member+) ----
+// A project (by key prefix) and the role a person holds there.
+export type ProjectRoleRow = { project: string; role: string };
+
+// useSaveRole, useCreateRole and useDeleteRole edit the roles administrators
+// define (D188); a change applies to everyone who holds the role at once.
+export function useCreateRole() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ReturnType<typeof roleBody>) => createRole(apiFetch, body),
+    onSuccess: () => refresh(qc, staleAfter("role")),
+  });
+}
+
+export function useSaveRole() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { name: string; body: ReturnType<typeof roleBody> }) => saveRole(apiFetch, v.name, v.body),
+    onSuccess: () => refresh(qc, staleAfter("role")),
+  });
+}
+
+export function useDeleteRole() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => deleteRole(apiFetch, name),
+    onSuccess: () => refresh(qc, staleAfter("role")),
+  });
+}
+
+// ---- Operational writes (by permission) ----
 
 export function useStartIssues() {
   const qc = useQueryClient();
@@ -392,13 +425,13 @@ export function useSetFlagCleanupDays() {
   });
 }
 
-// useSetProjectMember sets a person's role in a project, or clears it with a
-// null role so their deployment role applies again (D173); the project is its
-// key prefix.
+// useSetProjectMember sets a person's role in a project (which adds them when
+// they are not a member), or removes them with a null role (D187); the project
+// is its key prefix.
 export function useSetProjectMember() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { project: string; userID: string; role: Role | null }) => putProjectMember(apiFetch, v.project, v.userID, v.role),
+    mutationFn: (v: { project: string; userID: string; role: string | null }) => putProjectMember(apiFetch, v.project, v.userID, v.role),
     onSuccess: () => refresh(qc, staleAfter("project-member")),
   });
 }

@@ -3,9 +3,10 @@
 #
 #   mise exec -- .cursor/skills/verify-frankie/scripts/run-flows.sh [--viewports desktop,phone] [--themes light,dark] <flow.json>...
 #   mise exec -- .cursor/skills/verify-frankie/scripts/run-flows.sh --workflows       # the Workflows editor's flows
+#   mise exec -- .cursor/skills/verify-frankie/scripts/run-flows.sh --access          # project access and roles (M15.2)
 #
 # Reads the instance from frankie-verify env, exports ADMIN_USER, ADMIN_PASSWORD,
-# API, FAKE_GH (the fake GitHub's URL) and EVIDENCE_DIR for the flow files'
+# API, FAKE_GH (the fake GitHub's URL), EVIDENCE_DIR and the DAN_ and RAE_ credentials for the flow files'
 # ${NAME}s, makes sure model providers exist (the editor checks models; the
 # provider list comes from fake-provider.mjs on port 18940 and prices from the
 # catalogs, which needs the network) and writes <EVIDENCE_DIR>/flows-<time>/.
@@ -22,15 +23,16 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--viewports | --themes) walk_args+=("$1" "$2"); shift 2 ;;
 	--workflows) files+=("$FLOWS"/workflows-*.json); shift ;;
+	--access) files+=("$FLOWS"/access-*.json); shift ;;
 	*) files+=("$1"); shift ;;
 	esac
 done
-[ ${#files[@]} -gt 0 ] || { echo "run-flows: name flow files or --workflows" >&2; exit 2; }
+[ ${#files[@]} -gt 0 ] || { echo "run-flows: name flow files, --workflows or --access" >&2; exit 2; }
 
 eval "$("$SCRIPTS/frankie-verify" env)"
 # shellcheck disable=SC1090
 . "$STATE_DIR/state.env"
-export ADMIN_USER ADMIN_PASSWORD API API_TOKEN EVIDENCE_DIR
+export ADMIN_USER ADMIN_PASSWORD API API_TOKEN EVIDENCE_DIR DAN_USER DAN_PASSWORD RAE_USER RAE_PASSWORD
 export FAKE_GH="http://127.0.0.1:${FAKE_GH_PORT:?the instance has no fake GitHub: launch again}"
 
 # Model providers: one Anthropic provider whose list comes from the fake.

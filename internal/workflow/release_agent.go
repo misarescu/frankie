@@ -45,7 +45,7 @@ func releaseAgentSession(ctx workflow.Context, req activities.ReleaseAgentReques
 	case session.Status != "succeeded":
 		failed = "agent session " + session.Status + ": " + session.Reason
 	}
-	_ = workflow.ExecuteActivity(cleanup, a.FinishStep, activities.StepEnd{StepRunID: s.Run.StepRunID, Succeeded: failed == ""}).Get(cleanup, nil)
+	_ = workflow.ExecuteActivity(cleanup, a.FinishStep, activities.StepEnd{StepRunID: s.Run.StepRunID, Succeeded: failed == "", Canceled: ctx.Err() != nil && req.Step == activities.ReleaseStepAdvice}).Get(cleanup, nil)
 	return session.Result, failed
 }
 

@@ -109,6 +109,11 @@ func Parse(raw []byte, readFile func(name string) ([]byte, error)) (config.Role,
 // WithContract appends the platform's instructions for an output contract to
 // a system prompt. The release agent's sessions use it per step (D129).
 func WithContract(prompt, contract string) (string, error) {
+	if contract == config.ContractRolloutAdvice {
+		// The proposal is a tool call; the final message is not read (D212).
+		return strings.TrimRight(prompt, "\n") + "\n\n" +
+			"Your result is the proposal you record with propose_rollout_step. Your final message is not read: end it with one sentence saying what you proposed.", nil
+	}
 	schema, err := ContractSchema(contract)
 	if err != nil {
 		return "", err

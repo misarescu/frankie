@@ -20,11 +20,12 @@ import (
 	"github.com/misarescu/frankie/roles"
 )
 
-// The release agent's steps (D129): notes while the release deploys, and the
-// analysis of a failed verification.
+// The release agent's steps (D129): notes while the release deploys, the
+// analysis of a failed verification, and the advice on a rollout step (D212).
 const (
 	ReleaseStepNotes    = "notes"
 	ReleaseStepAnalysis = "analysis"
+	ReleaseStepAdvice   = "advice"
 )
 
 // releaseAgentRole is the role the release agent's sessions run.
@@ -39,9 +40,11 @@ type ReleaseAgentRequest struct {
 	Repo       string
 	SHA        string
 	BaseBranch string
-	Step       string // ReleaseStepNotes or ReleaseStepAnalysis
+	Step       string // ReleaseStepNotes, ReleaseStepAnalysis or ReleaseStepAdvice
 	// Failure is the failed verification an analysis reads.
 	Failure *ReleaseFailureReport `json:",omitempty"`
+	// Advice is the rollout step an advice session is about (D212).
+	Advice *RolloutAdviceTarget `json:",omitempty"`
 }
 
 // ReleaseSession is a release agent session ready to run with the agent step
@@ -63,8 +66,9 @@ func (a *Activities) PrepareReleaseSession(ctx context.Context, req ReleaseAgent
 	if err != nil {
 		return ReleaseSession{}, temporal.NewNonRetryableApplicationError("bad release id", "input", err)
 	}
-	contract := map[string]string{ReleaseStepNotes: config.ContractReleaseNotes, ReleaseStepAnalysis: config.ContractReleaseAnalysis}[req.Step]
-	if contract == "" || (req.Step == ReleaseStepAnalysis && req.Failure == nil) {
+	contract := map[string]string{ReleaseStepNotes: config.ContractReleaseNotes, ReleaseStepAnalysis: config.ContractReleaseAnalysis,
+		ReleaseStepAdvice: config.ContractRolloutAdvice}[req.Step]
+	if contract == "" || (req.Step == ReleaseStepAnalysis && req.Failure == nil) || (req.Step == ReleaseStepAdvice && req.Advice == nil) {
 		return ReleaseSession{}, temporal.NewNonRetryableApplicationError("unknown release agent step "+req.Step, "input", nil)
 	}
 	rel, err := a.Store.GetRelease(ctx, relID)
@@ -96,14 +100,17 @@ func (a *Activities) PrepareReleaseSession(ctx context.Context, req ReleaseAgent
 		return ReleaseSession{}, err
 	}
 	var task string
-	if req.Step == ReleaseStepNotes {
+	switch req.Step {
+	case ReleaseStepNotes:
 		prev, err := a.previousVersion(ctx, rel, req.Repo)
 		if err != nil {
 			return ReleaseSession{}, err
 		}
 		task = notesTask(rel, req.Repo, req.SHA, prev, issuesIn(rel, issues, req.Repo))
-	} else {
+	case ReleaseStepAnalysis:
 		task = analysisTask(rel, req.Repo, req.SHA, *req.Failure, issues)
+	default:
+		task = adviceTask(rel, req.Repo, req.SHA, *req.Advice, issues)
 	}
 
 	run, err := a.releaseRun(ctx, rel)
@@ -111,7 +118,16 @@ func (a *Activities) PrepareReleaseSession(ctx context.Context, req ReleaseAgent
 		return ReleaseSession{}, err
 	}
 	stepID := releaseStepID(rel, req.Step, req.Repo)
-	step, err := a.stepRun(ctx, store.NewStepRun{RunID: run.ID, StepID: stepID, Attempt: 1, Kind: domain.StepAgent})
+	attempt := 1
+	if req.Step == ReleaseStepAdvice {
+		// A rollout step has an advice session each time it opens a gate,
+		// which a resumed rollout does again.
+		stepID = AdviceStepID(*req.Advice)
+		if attempt, err = a.adviceAttempt(ctx, run.ID, stepID); err != nil {
+			return ReleaseSession{}, err
+		}
+	}
+	step, err := a.stepRun(ctx, store.NewStepRun{RunID: run.ID, StepID: stepID, Attempt: attempt, Kind: domain.StepAgent})
 	if err != nil {
 		return ReleaseSession{}, err
 	}
@@ -170,7 +186,9 @@ func (a *Activities) FinishReleaseRun(ctx context.Context, releaseID string) err
 	}
 	status := domain.ExecSucceeded
 	for _, s := range steps {
-		if s.Status != domain.ExecSucceeded {
+		// A rollout step's advice session outlives the release, or ends with its
+		// gate, and is no part of what the release prepared (D212).
+		if s.Status != domain.ExecSucceeded && !strings.HasPrefix(s.StepID, ReleaseStepAdvice+"-") {
 			status = domain.ExecFailed
 		}
 	}
@@ -360,7 +378,10 @@ func clipText(s string, n int) string {
 
 // releasePrompt is the task of a release agent session: what
 // PrepareReleaseSession wrote, then the contract reminder.
-func releasePrompt(in IssueRunInput) string {
+func releasePrompt(in IssueRunInput, contract string) string {
+	if contract == config.ContractRolloutAdvice {
+		return strings.TrimRight(in.Spec, "\n") + "\n\nRecord your proposal with propose_rollout_step; your final message is not read."
+	}
 	return strings.TrimRight(in.Spec, "\n") + "\n\nYour final message must be only the JSON result your instructions describe."
 }
 

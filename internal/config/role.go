@@ -90,9 +90,13 @@ const ContractBugFindings = "bug-findings"
 // The release agent's output contracts (D129): a release's notes and the
 // analysis of a failed verification. Its sessions pick one per step; a role
 // file does not declare them, since no workflow step runs the release agent.
+// ContractRolloutAdvice is a rollout step's advice session (D212): it has no
+// result to read, its answer is the proposal it records through the
+// factory-driver server, so it has no schema; the contract keeps it read-only.
 const (
 	ContractReleaseNotes    = "release-notes"
 	ContractReleaseAnalysis = "release-analysis"
+	ContractRolloutAdvice   = "rollout-advice"
 )
 
 // contractFields are the result fields of an output contract a step can be

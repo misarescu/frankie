@@ -484,3 +484,26 @@ func TestRaw(t *testing.T) {
 		t.Errorf("Raw(nope) = %v", err)
 	}
 }
+
+// M17, D212: the advice on a rollout step has no JSON result: its contract
+// appends no schema and says the final message is not read, and the release
+// agent's prompt describes the advice task.
+func TestReleaseAgentAdviceContract(t *testing.T) {
+	r, err := Get("release-agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := WithContract(r.SystemPrompt, config.ContractRolloutAdvice)
+	if err != nil || !strings.HasPrefix(p, strings.TrimRight(r.SystemPrompt, "\n")) || strings.Contains(p, "JSON Schema") ||
+		!strings.Contains(p, "Your final message is not read") {
+		t.Errorf("prompt = %q, %v", p, err)
+	}
+	if _, err := ContractSchema(config.ContractRolloutAdvice); err == nil {
+		t.Error("the advice contract has a schema")
+	}
+	for _, want := range []string{"advice on a rollout step", "exactly once", "`advance`", "`hold`"} {
+		if !strings.Contains(r.SystemPrompt, want) {
+			t.Errorf("the release agent's prompt lacks %q", want)
+		}
+	}
+}

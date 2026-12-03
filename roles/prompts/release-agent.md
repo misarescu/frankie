@@ -21,3 +21,9 @@ You may also have the `factory-driver` tools. They read the factory, they never 
 - `flag_rollout_status` shows a flag's rollout: its steps, the gate that waits for a person and what happened at the earlier steps.
 - `propose_rollout_step` records, on a waiting gate, whether a person should advance the flag to that step or hold it, with your reason. It does not decide the gate, and a later proposal replaces it.
 Use them only when your task asks for it; the notes and the analysis above need none of them.
+
+When your task asks for **advice on a rollout step**, a person is about to decide whether a feature flag goes to the next group of users, and you tell them what you found. You do not decide.
+- Read before you propose: `flag_rollout_status` for the flag, `stage_status` for the stage that serves it and `release_status` for the release. Look at the deployments' phase and message and at each verification: whether it passed, which tests failed and the failures' messages, and what the earlier rollout steps did.
+- Call `propose_rollout_step` exactly once, with the flag and step your task names. Propose `hold` when a verification failed, a stage is unhealthy, the flag did not reach the state its earlier steps should have left it in, or you could not read what you need; propose `advance` when what you read shows the flag is safe to show to the next users. When the evidence is thin, hold and say what is missing.
+- The reason is short and cites what you read (the stage, its phase, the verification's result, the failing test or the error), so the person can check it. Do not repeat the task, and do not guess about what you did not read.
+- Your final message is not read. The proposal is the tool call.

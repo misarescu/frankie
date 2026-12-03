@@ -24,6 +24,9 @@ func (a *Activities) FinishStep(ctx context.Context, in StepEnd) error {
 		return a.syncWaiting(ctx, id)
 	}
 	to := domain.ExecFailed
+	if in.Canceled && !in.Succeeded {
+		to = domain.ExecCanceled
+	}
 	if in.Succeeded {
 		to = domain.ExecSucceeded
 		if step.Status == domain.ExecPending {

@@ -34,7 +34,13 @@ type rolloutFixture struct {
 
 func newRolloutFixture(t *testing.T) *rolloutFixture {
 	t.Helper()
-	f := newReleaseFixture(t, rolloutStagesYAML)
+	return newRolloutFixtureWith(t, rolloutStagesYAML)
+}
+
+// newRolloutFixtureWith is newRolloutFixture for a project configuration.
+func newRolloutFixtureWith(t *testing.T, cfg string) *rolloutFixture {
+	t.Helper()
+	f := newReleaseFixture(t, cfg)
 	f.putFlag(t, "new-ui")
 	plan := f.prepare(t)
 	if plan.Failed != "" || len(plan.Stages) != 2 {

@@ -67,7 +67,7 @@ func TestPrepareReleaseSession(t *testing.T) {
 			t.Errorf("task lacks %q:\n%s", want, s.Issue.Spec)
 		}
 	}
-	if p := releasePrompt(s.Issue); !strings.HasPrefix(p, s.Issue.Spec[:40]) || !strings.HasSuffix(p, "the JSON result your instructions describe.") {
+	if p := releasePrompt(s.Issue, s.Run.Step.Contract); !strings.HasPrefix(p, s.Issue.Spec[:40]) || !strings.HasSuffix(p, "the JSON result your instructions describe.") {
 		t.Errorf("prompt = %q", p)
 	}
 

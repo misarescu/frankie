@@ -128,7 +128,7 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 		prompt := Prompt(in, run.Branch, start.Continuing)
 		switch {
 		case run.ReleaseID != "":
-			prompt = releasePrompt(in)
+			prompt = releasePrompt(in, set.contract)
 		case run.Step != nil:
 			answers, err := a.issueAnswers(ctx, in.IssueID)
 			if err != nil {
@@ -301,6 +301,7 @@ type sessionSettings struct {
 	askHuman            bool
 	openIssue           bool
 	factoryDriver       bool
+	contract            string // the step's output contract, if any
 	// beta is the Anthropic beta the model's context window needs (D170).
 	beta string
 }
@@ -309,7 +310,7 @@ func (a *Activities) sessionSettings(run StartRunResult) sessionSettings {
 	set := sessionSettings{model: a.Agent.Model, budget: a.Agent.BudgetUSD, timeout: a.Agent.SessionTimeout, systemPrompt: SystemPrompt()}
 	if s := run.Step; s != nil {
 		set.model, set.budget, set.timeout = cmp.Or(s.Model, set.model), cmp.Or(s.BudgetUSD, set.budget), cmp.Or(s.Timeout, set.timeout)
-		set.systemPrompt, set.allowedTools, set.readOnly = s.SystemPrompt, s.AllowedTools, s.Contract != ""
+		set.systemPrompt, set.allowedTools, set.readOnly, set.contract = s.SystemPrompt, s.AllowedTools, s.Contract != "", s.Contract
 		set.harness, set.askHuman, set.openIssue, set.factoryDriver = s.Harness, s.AskHuman, s.OpenIssue, s.FactoryDriver
 	}
 	return set

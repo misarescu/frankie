@@ -86,7 +86,11 @@ func rollOut(ctx workflow.Context, in FlagRolloutInput, runID string) flagRollou
 			return stop("recording the step failed: " + err.Error())
 		}
 		if step.Step().Approval() {
-			if why := awaitApproval(ctx, step.StepRunID, timeout, "the rollout was canceled"); why != "" {
+			// The release agent advises the person while the gate waits (D212).
+			advice := startRolloutAdvice(ctx, step)
+			why := awaitApproval(ctx, step.StepRunID, timeout, "the rollout was canceled")
+			advice.stop(ctx)
+			if why != "" {
 				return stop(why)
 			}
 		}
@@ -125,4 +129,58 @@ func rollBackFlag(ctx workflow.Context, step activities.FlagStep) string {
 		return "; rolling the flag back failed: " + err.Error()
 	}
 	return "; the flag was rolled back"
+}
+
+// rolloutAdvice is the release agent's session beside a rollout step's human
+// gate (D212): it reads the stage and proposes advance or hold, which the
+// gate shows. A nil one is no session.
+type rolloutAdvice struct {
+	cancel workflow.CancelFunc
+	done   workflow.Future
+}
+
+// startRolloutAdvice starts the advice session of a step whose gate just
+// opened, when the project has the release agent on, and returns at once; the
+// session runs next to the wait for the decision. It never fails the rollout:
+// a plan that cannot be made, or a session that fails, is logged and the
+// person decides without advice.
+func startRolloutAdvice(ctx workflow.Context, step activities.FlagStep) *rolloutAdvice {
+	if workflow.GetVersion(ctx, "rollout-advice", workflow.DefaultVersion, 1) < 1 {
+		return nil
+	}
+	var a *activities.Activities
+	log := workflow.GetLogger(ctx)
+	var plan activities.RolloutAdvicePlan
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), a.PlanRolloutAdvice, step).Get(ctx, &plan); err != nil {
+		log.Warn("planning the advice on a rollout step failed", "step", step.StepID(), "error", err)
+		return nil
+	}
+	if !plan.Advise {
+		return nil
+	}
+	sessionCtx, cancel := workflow.WithCancel(ctx)
+	done, settle := workflow.NewFuture(ctx)
+	workflow.Go(sessionCtx, func(c workflow.Context) {
+		defer settle.Set(nil, nil)
+		if _, failed := releaseAgentSession(c, plan.Request); failed != "" {
+			log.Info("the advice on a rollout step did not finish", "step", step.StepID(), "reason", failed)
+		}
+	})
+	return &rolloutAdvice{cancel: cancel, done: done}
+}
+
+// stop ends the session once the gate is decided: one still running is
+// canceled, with its pod deleted and its step ended as canceled, and waited
+// for, so the rollout does not move on, or end, with a pod left. It waits
+// even when the rollout itself is canceled.
+func (r *rolloutAdvice) stop(ctx workflow.Context) {
+	if r == nil {
+		return
+	}
+	if !r.done.IsReady() {
+		r.cancel()
+	}
+	wait, cancel := workflow.NewDisconnectedContext(ctx)
+	defer cancel()
+	_ = r.done.Get(wait, nil)
 }

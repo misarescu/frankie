@@ -283,6 +283,9 @@ type StepStart struct {
 type StepEnd struct {
 	StepRunID string
 	Succeeded bool
+	// Canceled ends the step as canceled, not failed: it was stopped because
+	// what it was for no longer needed it (D212).
+	Canceled bool `json:",omitempty"`
 }
 
 // GateRequest is one execution of a definition's command gate.

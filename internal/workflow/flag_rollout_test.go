@@ -14,6 +14,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
+	"go.temporal.io/sdk/workflow"
 
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
@@ -45,6 +46,15 @@ type flagFixture struct {
 	// promote and rollback decide how those end; default: they succeed.
 	promote  func(s activities.FlagStep) error
 	rollback func(s activities.FlagStep) error
+
+	// advise turns the release agent on (D212): each step with a gate then
+	// gets an advice session, which runs sessionDelay (the test clock) and
+	// ends as session says; default: it succeeds. planErr makes planning fail.
+	advise       bool
+	sessionDelay time.Duration
+	session      func(req activities.ReleaseAgentRequest) (activities.SessionResult, error)
+	planErr      error
+	requests     []activities.ReleaseAgentRequest
 }
 
 func (f *flagFixture) log(s string) {
@@ -107,6 +117,55 @@ func newFlagFixture(t *testing.T, opts ...func(*flagFixture)) *flagFixture {
 	})
 	f.env.OnActivity(a.RecordFlagStep, mock.Anything, mock.Anything).Return(func(_ context.Context, s activities.FlagStep) error {
 		f.log("record " + s.StepID())
+		return nil
+	})
+	f.env.OnActivity(a.PlanRolloutAdvice, mock.Anything, mock.Anything).Return(func(_ context.Context, s activities.FlagStep) (activities.RolloutAdvicePlan, error) {
+		if f.planErr != nil {
+			return activities.RolloutAdvicePlan{}, f.planErr
+		}
+		if !f.advise {
+			return activities.RolloutAdvicePlan{}, nil
+		}
+		return activities.RolloutAdvicePlan{Advise: true, Request: activities.ReleaseAgentRequest{ReleaseID: "rel-1", Repo: s.Repo, SHA: "ccccccc", BaseBranch: "main",
+			Step: activities.ReleaseStepAdvice, Advice: &activities.RolloutAdviceTarget{Flag: "new-ui", Stage: s.Stage.Name, Step: s.Step()}}}, nil
+	})
+	f.env.OnActivity(a.PrepareReleaseSession, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.ReleaseAgentRequest) (activities.ReleaseSession, error) {
+		f.mu.Lock()
+		f.requests = append(f.requests, req)
+		f.mu.Unlock()
+		id := activities.AdviceStepID(*req.Advice)
+		f.log("advice session " + req.Advice.Step.ID())
+		return activities.ReleaseSession{Issue: activities.IssueRunInput{IssueKey: "release-x", Repo: req.Repo},
+			Run: activities.StartRunResult{RunID: "run-rel-1", StepRunID: "sr-" + id, ReleaseID: req.ReleaseID,
+				Step: &activities.AgentStep{StepID: id, Timeout: 20 * time.Minute, Contract: "rollout-advice"}}}, nil
+	})
+	f.env.OnActivity(a.EnsureStepImage, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return("toolchain@sha256:1", nil)
+	f.env.OnActivity(a.LaunchAgentPod, mock.Anything, mock.Anything, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, run activities.StartRunResult) (activities.AgentPod, error) {
+		return activities.AgentPod{Name: "pod-" + run.StepRunID, IP: "10.0.0.1"}, nil
+	})
+	f.env.OnActivity(a.RunAgentSession, mock.Anything, mock.Anything, mock.Anything, mock.Anything).After(f.sessionDelay).Return(
+		func(_ context.Context, _ activities.IssueRunInput, run activities.StartRunResult, _ activities.AgentPod) (activities.SessionResult, error) {
+			if f.session != nil {
+				f.mu.Lock()
+				req := f.requests[len(f.requests)-1]
+				f.mu.Unlock()
+				return f.session(req)
+			}
+			return activities.SessionResult{Status: "succeeded", Result: "proposed advance"}, nil
+		})
+	f.env.OnActivity(a.DeleteAgentPod, mock.Anything, mock.Anything).Return(func(_ context.Context, pod string) error {
+		f.log("delete " + pod)
+		return nil
+	})
+	f.env.OnActivity(a.FinishStep, mock.Anything, mock.Anything).Return(func(_ context.Context, in activities.StepEnd) error {
+		how := "failed"
+		switch {
+		case in.Succeeded:
+			how = "succeeded"
+		case in.Canceled:
+			how = "canceled"
+		}
+		f.log("finish " + in.StepRunID + " " + how)
 		return nil
 	})
 	f.env.OnActivity(a.CloseHumanGate, mock.Anything, mock.Anything).Return(func(_ context.Context, in activities.HumanGateClose) error {
@@ -320,11 +379,165 @@ func TestFlagRolloutCanceledWhileWaiting(t *testing.T) {
 	}
 }
 
+// agentCalls are the calls that are the release agent's: its session, pod and
+// step.
+func (f *flagFixture) agentCalls() []string {
+	var out []string
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "advice ") || strings.HasPrefix(c, "delete ") || strings.HasPrefix(c, "finish ") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// decideAll approves the three gates of flagRolloutInput.
+func (f *flagFixture) decideAll() {
+	f.decide(time.Hour, "internal", true, "")
+	f.decide(2*time.Hour, "percentage-25", true, "")
+	f.decide(3*time.Hour, "full", true, "")
+}
+
+// M17, D212: with the release agent on, each step that asks for a person gets
+// an advice session as its gate opens; one that ends before the decision is
+// finished, its pod deleted, and the rollout waits for the person as before.
+func TestFlagRolloutAdviceBeforeTheDecision(t *testing.T) {
+	f := newFlagFixture(t, func(f *flagFixture) { f.advise, f.sessionDelay = true, 10*time.Minute })
+	f.decideAll()
+	f.run(t, flagRolloutInput())
+
+	want := []string{"start-run from 0",
+		"open internal", "advice session internal", "delete pod-sr-advice-new-ui-internal", "finish sr-advice-new-ui-internal succeeded",
+		"close gate-internal approved", "promote internal", "await internal", "record internal",
+		"open test-pool", "promote test-pool", "await test-pool", "record test-pool",
+		"open percentage-25", "advice session percentage-25", "delete pod-sr-advice-new-ui-percentage-25", "finish sr-advice-new-ui-percentage-25 succeeded",
+		"close gate-percentage-25 approved", "promote percentage-25", "await percentage-25", "record percentage-25",
+		"open full", "advice session full", "delete pod-sr-advice-new-ui-full", "finish sr-advice-new-ui-full succeeded",
+		"close gate-full approved", "promote full", "await full", "record full"}
+	if !slices.Equal(f.calls, want) {
+		t.Errorf("calls = %v\nwant    %v", f.calls, want)
+	}
+	// The session is told which flag and step, in the release's repository.
+	if r := f.requests[0]; r.Step != activities.ReleaseStepAdvice || r.Advice == nil || r.Advice.Flag != "new-ui" || r.Advice.Stage != "rollout" || r.Advice.Step.ID() != "internal" || r.Repo != "misarescu/Goodreads-Clone" {
+		t.Errorf("request = %+v", r)
+	}
+	if len(f.ended) != 1 || f.ended[0].Status != domain.ExecSucceeded {
+		t.Errorf("ended = %+v", f.ended)
+	}
+}
+
+// A person who decides first does not wait for the agent: its session is
+// canceled, its pod deleted and its step ended as canceled before the rollout
+// goes on.
+func TestFlagRolloutDecisionBeforeTheAdvice(t *testing.T) {
+	f := newFlagFixture(t, func(f *flagFixture) { f.advise, f.sessionDelay = true, 2*time.Hour })
+	f.decide(time.Hour, "internal", true, "")
+	f.decide(2*time.Hour, "percentage-25", false, "no")
+	f.run(t, flagRolloutInput())
+
+	want := []string{"start-run from 0",
+		"open internal", "advice session internal",
+		"close gate-internal approved",
+		"delete pod-sr-advice-new-ui-internal", "finish sr-advice-new-ui-internal canceled",
+		"promote internal", "await internal", "record internal",
+		"open test-pool", "promote test-pool", "await test-pool", "record test-pool",
+		"open percentage-25", "advice session percentage-25",
+		"close gate-percentage-25 rejected",
+		"delete pod-sr-advice-new-ui-percentage-25", "finish sr-advice-new-ui-percentage-25 canceled"}
+	if !slices.Equal(f.calls, want) {
+		t.Errorf("calls = %v\nwant    %v", f.calls, want)
+	}
+	if len(f.ended) != 1 || f.ended[0].Status != domain.ExecFailed || f.ended[0].HeldReason != "step percentage-25: rejected by mihai: no" {
+		t.Errorf("ended = %+v", f.ended)
+	}
+}
+
+// A canceled rollout cancels the session it waits beside and cleans up after it.
+func TestFlagRolloutCanceledDuringTheAdvice(t *testing.T) {
+	f := newFlagFixture(t, func(f *flagFixture) { f.advise, f.sessionDelay = true, 2*time.Hour })
+	f.env.RegisterDelayedCallback(func() { f.env.CancelWorkflow() }, time.Hour)
+	f.env.ExecuteWorkflow(FlagRollout, flagRolloutInput())
+	if !f.env.IsWorkflowCompleted() {
+		t.Fatal("the workflow did not complete")
+	}
+	want := []string{"advice session internal", "delete pod-sr-advice-new-ui-internal", "finish sr-advice-new-ui-internal canceled"}
+	if got := f.agentCalls(); !slices.Equal(got, want) {
+		t.Errorf("agent calls = %v, want %v", got, want)
+	}
+	if len(f.ended) != 1 || f.ended[0].Status != domain.ExecCanceled {
+		t.Errorf("ended = %+v", f.ended)
+	}
+}
+
+// An advice session that fails, runs out of budget or cannot be planned never
+// fails the rollout: the person decides without advice.
+func TestFlagRolloutAdviceFailureIsIgnored(t *testing.T) {
+	for name, opt := range map[string]func(*flagFixture){
+		"session failed": func(f *flagFixture) {
+			f.session = func(activities.ReleaseAgentRequest) (activities.SessionResult, error) {
+				return activities.SessionResult{Status: "failed", Reason: "the release's model budget of $1.00 is used up ($1.00 spent)"}, nil
+			}
+		},
+		"activity error": func(f *flagFixture) {
+			f.session = func(activities.ReleaseAgentRequest) (activities.SessionResult, error) {
+				return activities.SessionResult{}, temporal.NewNonRetryableApplicationError("the pod was lost", "test", nil)
+			}
+		},
+		"plan error": func(f *flagFixture) {
+			f.planErr = temporal.NewNonRetryableApplicationError("no such release", "test", nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFlagFixture(t, func(f *flagFixture) { f.advise, f.sessionDelay = true, time.Minute }, opt)
+			f.decideAll()
+			f.run(t, flagRolloutInput())
+			if len(f.ended) != 1 || f.ended[0].Status != domain.ExecSucceeded || f.ended[0].HeldReason != "" || !slices.Contains(f.calls, "record full") {
+				t.Errorf("ended = %+v, calls = %v; want the rollout to go on", f.ended, f.calls)
+			}
+			if name != "plan error" && !slices.Contains(f.calls, "finish sr-advice-new-ui-internal failed") {
+				t.Errorf("calls = %v, want the session's step recorded as failed", f.calls)
+			}
+		})
+	}
+}
+
+// Without the release agent (the plan says no), and in a history that began
+// before D212, there is no session; a step that asks for no person has none
+// either.
+func TestFlagRolloutWithoutAdvice(t *testing.T) {
+	f := newFlagFixture(t)
+	f.decideAll()
+	f.run(t, flagRolloutInput())
+	if len(f.agentCalls()) != 0 || len(f.requests) != 0 {
+		t.Errorf("agent calls = %v, requests = %+v; want none", f.agentCalls(), f.requests)
+	}
+
+	g := newFlagFixture(t, func(f *flagFixture) { f.advise = true })
+	g.env.OnGetVersion("rollout-advice", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
+	g.decideAll()
+	g.run(t, flagRolloutInput())
+	if len(g.agentCalls()) != 0 || len(g.requests) != 0 {
+		t.Errorf("an old history ran the agent: %v", g.agentCalls())
+	}
+
+	h := newFlagFixture(t, func(f *flagFixture) { f.advise = true })
+	h.decideAll()
+	h.run(t, flagRolloutInput())
+	for _, r := range h.requests {
+		if r.Advice.Step.ID() == "test-pool" {
+			t.Errorf("the step without a gate was advised: %+v", r)
+		}
+	}
+	if len(h.requests) != 3 {
+		t.Errorf("requests = %d, want one for each of the three gates", len(h.requests))
+	}
+}
+
 // Recorded histories (record_test.go) keep replaying as the workflow changes.
 func TestFlagRolloutReplaysRecordedHistories(t *testing.T) {
 	r := worker.NewWorkflowReplayer()
 	r.RegisterWorkflow(FlagRollout)
-	for _, f := range []string{"flag_rollout_completed.json", "flag_rollout_rejected.json", "flag_rollout_rolled_back.json"} {
+	for _, f := range []string{"flag_rollout_completed.json", "flag_rollout_rejected.json", "flag_rollout_rolled_back.json", "flag_rollout_advice.json", "flag_rollout_advice_canceled.json"} {
 		if err := r.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/"+f); err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	historypb "go.temporal.io/api/history/v1"
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -1120,6 +1121,65 @@ type flagRolloutStub struct {
 	gates chan string
 	// notServed makes the stage never serve the promoted step.
 	notServed bool
+	// advise turns the release agent on (D212): each gate gets an advice
+	// session. hang keeps it running until it is canceled; otherwise it ends
+	// at once, and advised receives a value for each session that ended, so
+	// the recording decides after it.
+	advise  bool
+	hang    bool
+	advised chan struct{}
+	// started receives a value when a session that hangs has started.
+	started chan struct{}
+}
+
+func (s *flagRolloutStub) PlanRolloutAdvice(_ context.Context, st activities.FlagStep) (activities.RolloutAdvicePlan, error) {
+	if !s.advise {
+		return activities.RolloutAdvicePlan{}, nil
+	}
+	return activities.RolloutAdvicePlan{Advise: true, Request: activities.ReleaseAgentRequest{ReleaseID: "0198f2a4-6666-7000-8000-000000000001", Repo: st.Repo, SHA: "ccccccc",
+		BaseBranch: "main", Step: activities.ReleaseStepAdvice, Advice: &activities.RolloutAdviceTarget{Flag: "new-ui", Stage: st.Stage.Name, Step: st.Step()}}}, nil
+}
+
+func (s *flagRolloutStub) PrepareReleaseSession(_ context.Context, req activities.ReleaseAgentRequest) (activities.ReleaseSession, error) {
+	id := activities.AdviceStepID(*req.Advice)
+	return activities.ReleaseSession{Issue: activities.IssueRunInput{IssueKey: "release-ccccccc", Repo: req.Repo, BaseBranch: "main"},
+		Run: activities.StartRunResult{RunID: "0198f2a4-7777-7000-8000-000000000001", StepRunID: "0198f2a4-8888-7000-8000-000000000009",
+			Branch: "agent/release-ccccccc/" + id, ReleaseID: req.ReleaseID,
+			Step: &activities.AgentStep{StepID: id, Role: "release-agent", RoleVersion: 2, Timeout: 20 * time.Minute, Inputs: []string{"spec"}, Contract: config.ContractRolloutAdvice, FactoryDriver: true}}}, nil
+}
+
+func (s *flagRolloutStub) EnsureStepImage(context.Context, activities.IssueRunInput, string, string) (string, error) {
+	return "localhost:30500/toolchains/goodreads@sha256:1111111111111111111111111111111111111111111111111111111111111111", nil
+}
+
+func (s *flagRolloutStub) LaunchAgentPod(_ context.Context, _ activities.IssueRunInput, run activities.StartRunResult) (activities.AgentPod, error) {
+	return activities.AgentPod{Name: "release-agent-" + run.Step.StepID, IP: "10.48.0.9"}, nil
+}
+
+// RunAgentSession ends at once, or when the workflow cancels it; it
+// heartbeats so the cancellation reaches it.
+func (s *flagRolloutStub) RunAgentSession(ctx context.Context, _ activities.IssueRunInput, _ activities.StartRunResult, _ activities.AgentPod) (activities.SessionResult, error) {
+	if s.hang {
+		s.started <- struct{}{}
+	}
+	for s.hang {
+		select {
+		case <-ctx.Done():
+			return activities.SessionResult{}, ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+			activity.RecordHeartbeat(ctx)
+		}
+	}
+	return activities.SessionResult{Status: "succeeded", Result: "proposed advance"}, nil
+}
+
+func (s *flagRolloutStub) DeleteAgentPod(context.Context, string) error { return nil }
+
+func (s *flagRolloutStub) FinishStep(context.Context, activities.StepEnd) error {
+	if s.advised != nil {
+		s.advised <- struct{}{}
+	}
+	return nil
 }
 
 func (s *flagRolloutStub) StartFlagRolloutRun(context.Context, activities.FlagRolloutInput) (activities.FlagRolloutStarted, error) {
@@ -1180,6 +1240,8 @@ func TestRecordFlagRolloutHistories(t *testing.T) {
 		{"flag_rollout_completed.json", &flagRolloutStub{gates: make(chan string, 4)}, []bool{true, true, true}},
 		{"flag_rollout_rejected.json", &flagRolloutStub{gates: make(chan string, 4)}, []bool{false}},
 		{"flag_rollout_rolled_back.json", &flagRolloutStub{gates: make(chan string, 4), notServed: true}, []bool{true}},
+		{"flag_rollout_advice.json", &flagRolloutStub{gates: make(chan string, 4), advise: true, advised: make(chan struct{}, 8)}, []bool{true, true, true}},
+		{"flag_rollout_advice_canceled.json", &flagRolloutStub{gates: make(chan string, 4), advise: true, hang: true, started: make(chan struct{}, 8), advised: make(chan struct{}, 8)}, []bool{true, false}},
 	} {
 		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != rec.file {
 			continue
@@ -1196,7 +1258,14 @@ func TestRecordFlagRolloutHistories(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, approved := range rec.decisions {
-			d := HumanDecision{StepRunID: <-rec.stub.gates, Approved: approved, By: "mihai"}
+			gate := <-rec.stub.gates
+			switch {
+			case rec.stub.advise && rec.stub.hang:
+				<-rec.stub.started // the person decides while the agent still works
+			case rec.stub.advise:
+				<-rec.stub.advised // the agent's advice is in before the person decides
+			}
+			d := HumanDecision{StepRunID: gate, Approved: approved, By: "mihai"}
 			if !approved {
 				d.Comment = "not before the launch"
 			}

@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -89,7 +90,7 @@ func mergedKeys(f *queueFixture) []string {
 // D206: three change requests that are green merge after one gate run each.
 // Each candidate is the entry's change with the one before it; the first merges
 // with the base its update reported and each later one onto the commit the one
-// before it merged to. With squash a later entry is first synced with the base
+// before it merged to. A later entry is first synced with the base
 // branch, and the repo's CI waits for the synced commit.
 func TestMergeQueueBatchMergesAllGreen(t *testing.T) {
 	f := newBatchFixture(t, &fakeGit{})
@@ -149,17 +150,38 @@ func TestMergeQueueBatchMergesAllGreen(t *testing.T) {
 	}
 }
 
-// With the merge method the provider's merge of a candidate onto the commit
-// before it has the candidate's tree: nothing is synced.
-func TestMergeQueueBatchMergeMethodSyncsNothing(t *testing.T) {
+// Whatever the merge method, a later entry is synced with the base before it
+// merges: its head then contains the base branch, which "require up to date"
+// branch protection and fast-forward or semi-linear merges need, and the tree
+// check keeps the merge exactly the tested tree.
+func TestMergeQueueBatchMergeMethodSyncsToo(t *testing.T) {
 	f := newBatchFixture(t, &fakeGit{})
 	f.run(t, MergeQueueInput{Repo: "r", Pending: batchEntries(3, domain.MergeCommit, "gc-1", "gc-2", "gc-3")})
 
-	if len(f.updates) != 3 || len(f.cis) != 3 {
-		t.Errorf("updates %d, CI waits %d; want only the three candidates", len(f.updates), len(f.cis))
+	if len(f.updates) != 5 || len(f.cis) != 5 {
+		t.Errorf("updates %d, CI waits %d; want the three candidates and two syncs", len(f.updates), len(f.cis))
 	}
-	if len(f.merges) != 3 || f.merges[1].HeadSHA != cand("gc-2", 1) || f.merges[1].BaseSHA != "merge-gc-1" || f.merges[2].BaseSHA != "merge-gc-2" {
+	if len(f.merges) != 3 || f.merges[1].HeadSHA != "sync-gc-2" || f.merges[1].BaseSHA != "merge-gc-1" ||
+		f.merges[2].HeadSHA != "sync-gc-3" || f.merges[2].BaseSHA != "merge-gc-2" {
 		t.Errorf("merges = %+v", f.merges)
+	}
+}
+
+// Review: entries of one batch may use different methods (the config changed
+// between the issues' starts). The second is synced after the first's squash
+// even though it merges with a merge commit.
+func TestMergeQueueBatchMixedMethodsSyncAfterASquash(t *testing.T) {
+	f := newBatchFixture(t, &fakeGit{})
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{
+		batchEntry("gc-1", 2, domain.MergeSquash), batchEntry("gc-2", 2, domain.MergeCommit),
+	}})
+	if len(f.merges) != 2 || f.merges[1].HeadSHA != "sync-gc-2" || f.merges[1].BaseSHA != "merge-gc-1" {
+		t.Errorf("merges = %+v; want gc-2's synced commit onto the squash commit", f.merges)
+	}
+	if !slices.ContainsFunc(f.updates, func(u activities.BranchUpdateRequest) bool {
+		return u.Mode == "sync" && u.Issue.IssueKey == "gc-2" && u.Expect == cand("gc-1", 1)
+	}) {
+		t.Errorf("updates = %+v; want gc-2 synced after gc-1's candidate", f.updates)
 	}
 }
 
@@ -564,7 +586,7 @@ func TestMergeQueueBatchWaitEnds(t *testing.T) {
 }
 
 // Without a wait the queue takes what is there: the first change request goes
-// alone, as it does for a project that does not batch.
+// alone, as a batch of one, on the base branch.
 func TestMergeQueueBatchWithoutWaitTakesWhatIsThere(t *testing.T) {
 	f := newBatchFixture(t, &fakeGit{})
 	f.run(t, MergeQueueInput{Repo: "r", Pending: batchEntries(3, domain.MergeSquash, "gc-1")})
@@ -590,5 +612,191 @@ func TestMergeQueueBatchCountsTowardContinueAsNew(t *testing.T) {
 	}
 	if len(f.order) < maxQueueEntriesPerRun || len(f.order) > maxQueueEntriesPerRun+2 {
 		t.Errorf("answered %d before continuing; want about %d", len(f.order), maxQueueEntriesPerRun)
+	}
+}
+
+// Review: an issue whose first attempt went round a batch several times and
+// whose next attempt comes alone numbers its steps the batch way too, so no
+// step of the run repeats (a StepRun is unique per run, step and attempt).
+func TestMergeQueueBatchAttemptsDoNotCollideAcrossAttempts(t *testing.T) {
+	f := newBatchFixture(t, &fakeGit{})
+	first := batchEntry("gc-1", 3, domain.MergeSquash)
+	first.Passes, first.BranchSHA = 3, cand("gc-1", 3) // went round three batches
+	revert := batchEntry("gc-9", 3, domain.MergeSquash)
+	revert.Revert = true // ends the batch, so the next attempt of gc-1 is alone
+	next := batchEntry("gc-1", 3, domain.MergeSquash)
+	next.Attempt = 2
+	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{first, revert, next}})
+
+	seen := map[string]int{}
+	for _, s := range f.steps {
+		seen[s]++
+	}
+	for _, s := range []string{"enqueue-update#4", "enqueue-update#11", "enqueue-merge#4", "enqueue-merge#11"} {
+		if seen[s] != 1 {
+			t.Errorf("step %s started %d times; steps = %v", s, seen[s], f.steps)
+		}
+	}
+}
+
+// Review: an entry whose branch holds a candidate from an earlier pass, and that
+// leaves the queue for any reason but a merge or a moved branch, has its branch
+// put back to the commit its issue's gates passed, so its coder never continues
+// from other entries' changes.
+func TestMergeQueueBatchLeavingEntryPutsItsBranchBack(t *testing.T) {
+	conflict := func(_ *QueueEntry, _ *queueFixture, g *fakeGit) {
+		g.override = func(req activities.BranchUpdateRequest) (activities.BranchUpdateResult, bool) {
+			if req.Mode == "" {
+				return activities.BranchUpdateResult{Outcome: activities.BranchConflict, BaseSHA: shaM, Conflicts: []string{"a.go"}}, true
+			}
+			return activities.BranchUpdateResult{}, false
+		}
+	}
+	state := func(s activities.QueueEntryState) func(*QueueEntry, *queueFixture, *fakeGit) {
+		return func(_ *QueueEntry, f *queueFixture, _ *fakeGit) {
+			f.state = func(activities.IssueRunInput) activities.QueueEntryState { return s }
+		}
+	}
+	tests := []struct {
+		name  string
+		setup func(*QueueEntry, *queueFixture, *fakeGit)
+		kind  string
+		reset bool
+	}{
+		{"conflict", conflict, QueueOutcomeConflict, true},
+		{"busy past the passes", func(e *QueueEntry, _ *queueFixture, _ *fakeGit) { e.Passes = maxBatchPasses }, QueueOutcomeBusy, true},
+		{"issue left the queue", state(activities.QueueEntryState{Queued: false, ChangeRequest: domain.ChangeRequestOpen}), QueueOutcomeDequeued, true},
+		{"change request closed", state(activities.QueueEntryState{Queued: true, ChangeRequest: domain.ChangeRequestClosed}), QueueOutcomeClosed, true},
+		{"update failed", func(_ *QueueEntry, f *queueFixture, _ *fakeGit) {
+			f.updateErr = func(req activities.BranchUpdateRequest) error {
+				if req.Mode == "" {
+					return errors.New("pod failed")
+				}
+				return nil
+			}
+		}, QueueOutcomeError, true},
+		{"merged on the provider", state(activities.QueueEntryState{Queued: true, ChangeRequest: domain.ChangeRequestMerged}), QueueOutcomeMerged, false},
+		{"nothing of a pass on the branch", func(e *QueueEntry, f *queueFixture, g *fakeGit) {
+			e.Passes, e.BranchSHA = 0, ""
+			conflict(e, f, g)
+		}, QueueOutcomeConflict, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := &fakeGit{}
+			e := batchEntry("gc-3", 3, domain.MergeSquash)
+			e.Passes, e.BranchSHA = 1, cand("gc-3", 1) // holds gc-1 and the red gc-2
+			f := newBatchFixture(t, g)
+			tt.setup(&e, f, g)
+			f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{e}})
+
+			out := f.outcomes["issue-gc-3"]
+			if out.Kind != tt.kind || out.Reset != tt.reset {
+				t.Errorf("outcome = %+v, want %s with reset %v", out, tt.kind, tt.reset)
+			}
+			var resets []activities.BranchUpdateRequest
+			for _, u := range f.updates {
+				if u.Mode == "reset" {
+					resets = append(resets, u)
+				}
+			}
+			switch {
+			case !tt.reset && len(resets) != 0:
+				t.Errorf("resets = %+v", resets)
+			case tt.reset && (len(resets) != 1 || resets[0].HeadSHA != cand("gc-3", 1) || resets[0].Start != "head-gc-3"):
+				t.Errorf("resets = %+v; want the branch put back at its head from the candidate it holds", resets)
+			case tt.reset && out.HeadSHA != "head-gc-3":
+				t.Errorf("outcome head = %s, want the commit its gates passed", out.HeadSHA)
+			}
+		})
+	}
+}
+
+// A later entry whose merge is refused had a candidate with the entries before
+// it: its branch goes back before it is sent to its coder.
+func TestMergeQueueBatchRefusedMergePutsTheBranchBack(t *testing.T) {
+	f := newBatchFixture(t, &fakeGit{}, func(f *queueFixture) {
+		f.merge = func(_ int, req activities.QueueMergeRequest) activities.QueueMergeResult {
+			if req.Issue.IssueKey == "gc-2" {
+				return activities.QueueMergeResult{Outcome: activities.QueueRefused, Reason: "branch protection"}
+			}
+			return activities.QueueMergeResult{Outcome: activities.QueueMerged, MergeSHA: "merge-" + req.Issue.IssueKey}
+		}
+	})
+	f.run(t, MergeQueueInput{Repo: "r", Pending: batchEntries(2, domain.MergeSquash, "gc-1", "gc-2")})
+
+	out := f.outcomes["issue-gc-2"]
+	if out.Kind != QueueOutcomeRefused || !out.Reset || out.HeadSHA != "head-gc-2" {
+		t.Errorf("outcome = %+v", out)
+	}
+	if !slices.ContainsFunc(f.updates, func(u activities.BranchUpdateRequest) bool {
+		return u.Mode == "reset" && u.Issue.IssueKey == "gc-2" && u.HeadSHA == "sync-gc-2" && u.Start == "head-gc-2"
+	}) {
+		t.Errorf("updates = %+v; want gc-2's synced branch put back", f.updates)
+	}
+}
+
+// Review: a signal the issue's enqueue Activity sent again (it retried) for an
+// entry already pending keeps the queue's copy, which knows what earlier
+// batches left on the branch; a newer attempt replaces it.
+func TestMergeQueueDuplicateEnqueueKeepsTheQueuesCopy(t *testing.T) {
+	for _, attempt := range []int{1, 2} {
+		t.Run(fmt.Sprintf("attempt %d", attempt), func(t *testing.T) {
+			f := newBatchFixture(t, &fakeGit{})
+			first := batchEntry("gc-1", 3, domain.MergeSquash)
+			first.BatchWait = 10 * time.Minute // the queue waits, taking in signals
+			second := batchEntry("gc-2", 3, domain.MergeSquash)
+			second.Passes, second.BranchSHA = 2, cand("gc-2", 1)
+			again := batchEntry("gc-2", 3, domain.MergeSquash) // as the Activity sends it
+			again.Attempt = attempt
+			f.env.RegisterDelayedCallback(func() { f.env.SignalWorkflow(MergeQueueEnqueueSignal, again) }, time.Minute)
+			f.env.RegisterDelayedCallback(func() {
+				f.env.SignalWorkflow(MergeQueueEnqueueSignal, batchEntry("gc-3", 3, domain.MergeSquash))
+			}, 2*time.Minute)
+			f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{first, second}})
+
+			var build *activities.BranchUpdateRequest
+			for _, u := range f.updates {
+				if u.Issue.IssueKey == "gc-2" && u.Mode == "" {
+					build = &u
+					break
+				}
+			}
+			if build == nil {
+				t.Fatalf("gc-2 was not built; updates = %+v", f.updates)
+			}
+			if attempt == 1 && (build.HeadSHA != cand("gc-2", 1) || build.Start != "head-gc-2") {
+				t.Errorf("build = %+v; want the queue's copy: from its head, leasing the candidate an earlier pass pushed", *build)
+			}
+			if attempt == 2 && (build.HeadSHA != "head-gc-2" || build.Start != "") {
+				t.Errorf("build = %+v; want the newer attempt's copy, whose branch is at its head", *build)
+			}
+		})
+	}
+}
+
+// An inconclusive wait for the repo's CI on a synced commit says nothing of the
+// commit: the entry goes round again, as when the base moved, rather than back
+// to its coder as an error.
+func TestMergeQueueBatchInconclusiveSyncCIGoesAgain(t *testing.T) {
+	inconclusive := true
+	f := newBatchFixture(t, &fakeGit{}, func(f *queueFixture) {
+		f.ci = func(req activities.ProviderChecksRequest) activities.GateOutcome {
+			if req.HeadSHA == "sync-gc-2" && inconclusive {
+				inconclusive = false
+				return activities.GateOutcome{StepRunID: req.StepRunID, Inconclusive: true, Summary: "the provider reported no checks"}
+			}
+			return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true}
+		}
+	})
+	f.run(t, MergeQueueInput{Repo: "r", Pending: batchEntries(2, domain.MergeSquash, "gc-1", "gc-2")})
+
+	for _, o := range f.sent {
+		if !o.out.Merged() {
+			t.Errorf("%s: %+v", o.target, o.out)
+		}
+	}
+	if !slices.Equal(mergedKeys(f), []string{"gc-1", "gc-2"}) || inconclusive {
+		t.Errorf("merged %v, inconclusive wait still pending %v", mergedKeys(f), inconclusive)
 	}
 }

@@ -119,10 +119,16 @@ func MergeQueue(ctx workflow.Context, in MergeQueueInput) error {
 			return
 		}
 		for i, p := range pending {
-			if p.WorkflowID == e.WorkflowID { // the issue enqueued again: the newer attempt replaces it
-				pending[i] = e
-				return
+			if p.WorkflowID != e.WorkflowID {
+				continue
 			}
+			// The issue enqueued again: the newer attempt replaces it. The same
+			// attempt is an Activity that retried; the queue's copy knows what its
+			// batches left on the branch (BranchSHA, Passes).
+			if p.StepID != e.StepID || p.Attempt != e.Attempt {
+				pending[i] = e
+			}
+			return
 		}
 		pending = append(pending, e)
 	}
@@ -180,8 +186,9 @@ func MergeQueue(ctx workflow.Context, in MergeQueueInput) error {
 				fill(e.BatchWait)
 				e = pending[0]
 			}
-			// An entry alone and not yet tried in a batch takes today's path.
-			if n := batchLen(pending); n > 1 || (n == 1 && !fresh(e)) {
+			// An entry alone takes the batch path too, so every attempt of a run
+			// numbers its steps the same way.
+			if n := batchLen(pending); n >= 1 {
 				batch := slices.Clone(pending[:n])
 				pending = pending[n:]
 				done += n - 1

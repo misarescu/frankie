@@ -225,6 +225,13 @@ func (a *Activities) gateInRepo(ctx context.Context, in IssueRunInput, step doma
 	}
 	finished, err := a.waitForGatePod(ctx, pod.Name)
 	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			// Nothing retries a canceled gate (a batch cancels the later candidates'
+			// gates when one is red, D206), so its pod must not run on.
+			if derr := pods.Delete(context.WithoutCancel(ctx), pod.Name, metav1.DeleteOptions{}); derr != nil && !apierrors.IsNotFound(derr) {
+				a.Log.Warn("canceled gate pod not deleted", "pod", pod.Name, "error", derr)
+			}
+		}
 		return repoGate{}, err
 	}
 	return repoGate{details: a.gateDetails(ctx, finished, image, commands), pod: pod.Name}, nil

@@ -36,6 +36,17 @@ export function accessNote(a: Access): string {
   return "";
 }
 
+// holdsAll says whether a person holding `held` holds every permission of a
+// role. A non-administrator who manages a project's members may only give
+// roles they hold all of, and only change or remove people who hold no more
+// than they do; the API answers 403 otherwise (D205). An administrator is
+// unrestricted.
+export function holdsAll(admin: boolean, held: string[], role: { permissions: string[] } | undefined): boolean {
+  if (admin) return true;
+  if (!role) return false;
+  return role.permissions.every((p) => held.includes(p));
+}
+
 // The role a new member of a project gets by default: member when it exists.
 export function defaultRole(roles: { name: string }[]): string {
   return roles.find((r) => r.name === "member")?.name ?? roles[0]?.name ?? "viewer";

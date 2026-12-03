@@ -3,7 +3,7 @@ import { Trash2Icon, UserPlusIcon } from "lucide-react";
 import { useState } from "react";
 import { useSetProjectMember } from "@/api/mutations";
 import { meQuery, projectMembersQuery, rolesQuery } from "@/api/queries";
-import { defaultRole } from "@/access";
+import { defaultRole, holdsAll } from "@/access";
 import { can, displayUserName } from "@/auth";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
@@ -23,11 +23,16 @@ export function ProjectMembers({ project }: { project: string }) {
   const roles = useQuery(rolesQuery());
   const set = useSetProjectMember();
   const manage = can(me.data, project, "members.manage");
-  const names = roles.data?.roles.map((r) => r.name) ?? [];
+  const roleList = roles.data?.roles ?? [];
+  // A manager who is not an administrator is bounded by their own permissions (D205).
+  const held = me.data?.projects?.[project]?.permissions ?? [];
+  const admin = me.data?.admin ?? false;
+  const within = (name: string) => holdsAll(admin, held, roleList.find((r) => r.name === name));
+  const givable = roleList.filter((r) => within(r.name)).map((r) => r.name);
   const [person, setPerson] = useState("");
   const [role, setRole] = useState("");
   const people = members.data ? addable(members.data) : [];
-  const chosenRole = role || defaultRole(roles.data?.roles ?? []);
+  const chosenRole = role || defaultRole(roleList.filter((r) => within(r.name)));
 
   const change = (m: ProjectMember, value: string) =>
     set.mutate({ project, userID: m.user_id, role: value }, { onSuccess: () => toast(`${displayUserName(m)} is ${value} here.`) });
@@ -65,12 +70,13 @@ export function ProjectMembers({ project }: { project: string }) {
                     <div className="flex flex-wrap items-center gap-2">
                       {manage ? (
                         <>
-                          <select aria-label={`Role of ${m.username} in this project`} value={m.role} disabled={set.isPending}
+                          <select aria-label={`Role of ${m.username} in this project`} value={m.role} disabled={set.isPending || !within(m.role)}
+                            title={within(m.role) ? undefined : "This person holds more than you do here."}
                             onChange={(e) => change(m, e.target.value)} className={selectClass}>
-                            {!names.includes(m.role) && <option value={m.role}>{m.role}</option>}
-                            {names.map((r) => <option key={r} value={r}>{r}</option>)}
+                            {!givable.includes(m.role) && <option value={m.role}>{m.role}</option>}
+                            {givable.map((r) => <option key={r} value={r}>{r}</option>)}
                           </select>
-                          <Button size="sm" variant="ghost" aria-label={`Remove ${m.username} from this project`} disabled={set.isPending} onClick={() => remove(m)}>
+                          <Button size="sm" variant="ghost" aria-label={`Remove ${m.username} from this project`} disabled={set.isPending || !within(m.role)} onClick={() => remove(m)}>
                             <Trash2Icon className="size-3.5" />Remove
                           </Button>
                         </>
@@ -96,7 +102,7 @@ export function ProjectMembers({ project }: { project: string }) {
                     Role
                     <select aria-label="Role of the person to add" className="h-9 rounded-md border border-line bg-bg px-2.5 text-[13px]" value={chosenRole}
                       disabled={set.isPending} onChange={(e) => setRole(e.target.value)}>
-                      {names.map((r) => <option key={r} value={r}>{r}</option>)}
+                      {givable.map((r) => <option key={r} value={r}>{r}</option>)}
                     </select>
                   </label>
                   <Button type="submit" disabled={set.isPending || person === ""}><UserPlusIcon className="size-3.5" />Add</Button>

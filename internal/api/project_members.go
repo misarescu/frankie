@@ -2,7 +2,9 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -98,8 +100,20 @@ func (s *Server) putProjectMember(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	grant, err := s.Store.GetRole(r.Context(), req.Role)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "no such role "+req.Role, http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	if !s.mayChangeMember(w, r, p, userID, grant.Permissions) {
+		return
+	}
 	by := actorName(r)
-	err := s.Store.SetProjectMemberRole(r.Context(), p.ID, userID, req.Role, by)
+	err = s.Store.SetProjectMemberRole(r.Context(), p.ID, userID, req.Role, by)
 	switch {
 	case errors.Is(err, store.ErrUnknownRole):
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -119,7 +133,7 @@ func (s *Server) putProjectMember(w http.ResponseWriter, r *http.Request) {
 // longer see: DELETE /api/projects/{project}/members/{user_id}.
 func (s *Server) deleteProjectMember(w http.ResponseWriter, r *http.Request) {
 	p, userID, ok := s.memberTarget(w, r)
-	if !ok {
+	if !ok || !s.mayChangeMember(w, r, p, userID, nil) {
 		return
 	}
 	by := actorName(r)
@@ -134,6 +148,36 @@ func (s *Server) deleteProjectMember(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Log.Info("project member removed", "project", p.Name, "user", userID, "by", by)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// mayChangeMember refuses, with a 403 it writes, a member manager who would
+// give a permission they do not hold themselves, or change or remove a person
+// who holds one: managing members never raises anyone above the manager
+// (D188). An administrator may do anything.
+func (s *Server) mayChangeMember(w http.ResponseWriter, r *http.Request, p domain.Project, userID uuid.UUID, grant domain.PermissionSet) bool {
+	ctx := r.Context()
+	actor, _ := actorFromContext(ctx)
+	if actor == nil || actor.User.Admin || actor.PreviewService {
+		return true
+	}
+	have, err := s.accessOf(ctx, actor)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return false
+	}
+	own := have[p.ID].Permissions
+	target, _, err := s.Store.UserProjectAccess(ctx, userID, p.ID)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return false
+	}
+	for _, perm := range slices.Concat(grant, target.Permissions) {
+		if !own.Has(perm) {
+			http.Error(w, fmt.Sprintf("you do not have %q in %s, so you cannot give it or change who has it", domain.PermissionLabel(perm), p.KeyPrefix), http.StatusForbidden)
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) memberTarget(w http.ResponseWriter, r *http.Request) (domain.Project, uuid.UUID, bool) {

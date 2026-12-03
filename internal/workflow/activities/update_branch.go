@@ -33,6 +33,12 @@ type BranchUpdateRequest struct {
 	Method    domain.MergeMethod
 	// From is the branch merged or rebased in; empty: the issue's base branch.
 	From string `json:",omitempty"`
+	// Start is the commit to build on; empty: HeadSHA (D206).
+	Start string `json:",omitempty"`
+	// Expect is, for Mode "sync", the commit whose tree the base tip must have.
+	Expect string `json:",omitempty"`
+	// Mode is "", "sync" or "reset" (empty: merge or rebase per Method).
+	Mode string `json:",omitempty"`
 }
 
 // Branch update outcomes.
@@ -41,6 +47,7 @@ const (
 	BranchUpdated  = "updated"  // the base was merged or rebased in and pushed
 	BranchMoved    = "moved"    // the branch no longer points to HeadSHA
 	BranchConflict = "conflict" // the base cannot be taken in cleanly
+	BranchDiverged = "diverged" // sync found the base tip's tree differs from Expect
 )
 
 // BranchUpdateResult is what the update did.

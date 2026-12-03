@@ -68,6 +68,18 @@ type QueueEntry struct {
 	// ReportTo is the workflow that gets the entry's outcome, and its ready
 	// signal, when it is not the issue's: a change set's coordinator.
 	ReportTo string `json:",omitempty"`
+	// BatchSize is the project's merge.batch.maxSize at the issue's start
+	// (snapshot): above 1, the queue tests this entry with the ones behind it
+	// (D206).
+	BatchSize int `json:",omitempty"`
+	// BatchWait is how long the queue waits for a batch to fill (merge.batch.wait).
+	BatchWait time.Duration `json:",omitempty"`
+	// BranchSHA is where the queue left the branch, when it pushed a candidate
+	// that did not merge (empty: at HeadSHA). The next update starts from
+	// HeadSHA and leases BranchSHA (D206).
+	BranchSHA string `json:",omitempty"`
+	// Passes counts the times the queue took the entry back to pending (D206).
+	Passes int `json:",omitempty"`
 }
 
 // OutcomeTarget is the workflow the queue signals when the entry leaves.
@@ -129,6 +141,10 @@ type QueueOutcome struct {
 	// BaseSHA is the base commit a merged entry was merged onto, which a revert
 	// of the merge needs (D179).
 	BaseSHA string `json:",omitempty"`
+	// Reset is set when the entry was tested in a batch behind other change
+	// requests and the queue put its branch back at the commit its issue's
+	// gates passed (D206): HeadSHA is that commit.
+	Reset bool `json:",omitempty"`
 }
 
 // Merged reports whether the change request reached the base branch.

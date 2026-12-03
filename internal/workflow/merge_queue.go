@@ -86,12 +86,12 @@ const (
 // starts it again.
 func MergeQueue(ctx workflow.Context, in MergeQueueInput) error {
 	pending := in.Pending
-	var current *QueueEntry
+	st := &queueState{}
 	hold := &holdState{}
 	// The queue view (D156) reads this state; a query handler issues no
 	// commands, so it needs no version.
 	if err := workflow.SetQueryHandler(ctx, MergeQueueQuery, func() (QueueView, error) {
-		return newQueueView(in.Repo, current, pending, hold.holding), nil
+		return newQueueView(in.Repo, st, pending, hold.holding), nil
 	}); err != nil {
 		return err
 	}
@@ -126,6 +126,31 @@ func MergeQueue(ctx workflow.Context, in MergeQueueInput) error {
 		}
 		pending = append(pending, e)
 	}
+	// fill waits up to wait for the batch behind the head entry to fill (D206),
+	// taking in what arrives meanwhile like the main loop does.
+	fill := func(wait time.Duration) {
+		st.fillingUntil = workflow.Now(ctx).Add(wait)
+		defer func() { st.fillingUntil = time.Time{} }()
+		tctx, cancel := workflow.WithCancel(ctx)
+		defer cancel()
+		timer := workflow.NewTimer(tctx, wait)
+		fired := false
+		for !fired && !batchFull(pending) {
+			sel := workflow.NewSelector(ctx)
+			sel.AddFuture(timer, func(workflow.Future) { fired = true })
+			sel.AddReceive(ch, func(c workflow.ReceiveChannel, _ bool) {
+				var e QueueEntry
+				c.Receive(ctx, &e)
+				add(e)
+			})
+			sel.AddReceive(decisions, func(c workflow.ReceiveChannel, _ bool) {
+				var d activities.SetDecision
+				c.Receive(ctx, &d)
+				stash = append(stash, d)
+			})
+			sel.Select(ctx)
+		}
+	}
 	for done := 0; ; done++ {
 		for {
 			var e QueueEntry
@@ -146,19 +171,34 @@ func MergeQueue(ctx workflow.Context, in MergeQueueInput) error {
 		if len(pending) == 0 {
 			return nil
 		}
-		if done == maxQueueEntriesPerRun {
+		if done >= maxQueueEntriesPerRun {
 			return workflow.NewContinueAsNewError(ctx, MergeQueue, MergeQueueInput{Repo: in.Repo, Pending: pending})
 		}
 		e := pending[0]
+		if e.BatchSize > 1 && batchable(e) && workflow.GetVersion(ctx, "merge-batch", workflow.DefaultVersion, 1) >= 1 {
+			if e.BatchWait > 0 && fresh(e) {
+				fill(e.BatchWait)
+				e = pending[0]
+			}
+			// An entry alone and not yet tried in a batch takes today's path.
+			if n := batchLen(pending); n > 1 || (n == 1 && !fresh(e)) {
+				batch := slices.Clone(pending[:n])
+				pending = pending[n:]
+				done += n - 1
+				requeue := processBatch(ctx, batch, st)
+				pending = append(slices.Clone(requeue), pending...)
+				continue
+			}
+		}
 		pending = pending[1:]
-		current = &e
+		st.working = []QueueEntry{e}
 		var out QueueOutcome
 		if e.Hold && workflow.GetVersion(ctx, "change-set-hold", workflow.DefaultVersion, 1) >= 1 {
 			out = processHeldEntry(ctx, e, hold, decisions, &stash)
 		} else {
 			out = processQueueEntry(ctx, e, nil)
 		}
-		current = nil
+		st.working = nil
 		if e.SetID != "" {
 			handled = append(handled, e)
 		}

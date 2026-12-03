@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +22,9 @@ import (
 
 // queueFixture records what the merge queue asked its Activities to do.
 type queueFixture struct {
+	// mu guards what the Activities record: the candidates of a batch are
+	// checked at once.
+	mu       sync.Mutex
 	env      *testsuite.TestWorkflowEnvironment
 	steps    []string // stepID#attempt
 	updates  []activities.BranchUpdateRequest
@@ -86,15 +90,22 @@ func newQueueFixture(t *testing.T, opts ...func(*queueFixture)) *queueFixture {
 		return activities.QueueEntryState{Queued: true, ChangeRequest: domain.ChangeRequestOpen}, nil
 	})
 	f.env.OnActivity(a.StartStep, mock.Anything, mock.Anything).Return(func(_ context.Context, in activities.StepStart) (string, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
 		f.steps = append(f.steps, fmt.Sprintf("%s#%d", in.StepID, in.Attempt))
 		return fmt.Sprintf("sr-%s-%s-%d", in.RunID, in.StepID, in.Attempt), nil
 	})
 	f.env.OnActivity(a.FinishStep, mock.Anything, mock.Anything).Return(func(_ context.Context, in activities.StepEnd) error {
+		f.mu.Lock()
+		defer f.mu.Unlock()
 		f.ended[in.StepRunID] = in.Succeeded
 		return nil
 	})
 	f.env.OnActivity(a.UpdateBranch, mock.Anything, mock.Anything).Return(func(ctx context.Context, req activities.BranchUpdateRequest) (activities.BranchUpdateResult, error) {
+		f.mu.Lock()
 		f.updates = append(f.updates, req)
+		n := len(f.updates)
+		f.mu.Unlock()
 		if f.blockUpdate != nil && f.blockUpdate(req.Issue.IssueKey) {
 			<-ctx.Done()
 			return activities.BranchUpdateResult{}, ctx.Err()
@@ -105,26 +116,33 @@ func newQueueFixture(t *testing.T, opts ...func(*queueFixture)) *queueFixture {
 			}
 		}
 		if f.update != nil {
-			return f.update(len(f.updates), req), nil
+			return f.update(n, req), nil
 		}
 		return activities.BranchUpdateResult{Outcome: activities.BranchUpToDate, HeadSHA: req.HeadSHA, BaseSHA: shaM}, nil
 	})
 	f.env.OnActivity(a.RunGate, mock.Anything, mock.Anything, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, req activities.GateRequest) (activities.GateOutcome, error) {
+		f.mu.Lock()
 		f.gates = append(f.gates, req)
+		f.mu.Unlock()
 		if f.gate != nil {
 			return f.gate(req), nil
 		}
 		return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true}, nil
 	})
 	f.env.OnActivity(a.MergeQueued, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.QueueMergeRequest) (activities.QueueMergeResult, error) {
+		f.mu.Lock()
 		f.merges = append(f.merges, req)
+		n := len(f.merges)
+		f.mu.Unlock()
 		if f.merge != nil {
-			return f.merge(len(f.merges), req), nil
+			return f.merge(n, req), nil
 		}
 		return activities.QueueMergeResult{Outcome: activities.QueueMerged, MergeSHA: "merge-" + req.Issue.IssueKey}, nil
 	})
 	f.env.OnActivity(a.AwaitProviderChecks, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.ProviderChecksRequest) (activities.GateOutcome, error) {
+		f.mu.Lock()
 		f.cis = append(f.cis, req)
+		f.mu.Unlock()
 		if f.ci != nil {
 			return f.ci(req), nil
 		}
@@ -395,7 +413,7 @@ func TestMergeQueueContinuesAsNew(t *testing.T) {
 func TestMergeQueueReplaysRecordedHistories(t *testing.T) {
 	r := worker.NewWorkflowReplayer()
 	r.RegisterWorkflow(MergeQueue)
-	for _, f := range []string{"merge_queue_base_moved_then_merged.json", "merge_queue_conflict.json", "merge_queue_ci_failed.json", "merge_queue_set_member_merged.json", "merge_queue_set_member_released.json"} {
+	for _, f := range []string{"merge_queue_base_moved_then_merged.json", "merge_queue_conflict.json", "merge_queue_ci_failed.json", "merge_queue_set_member_merged.json", "merge_queue_set_member_released.json", "merge_queue_batch_merged.json", "merge_queue_batch_middle_red.json"} {
 		if err := r.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/"+f); err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}

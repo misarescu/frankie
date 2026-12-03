@@ -746,6 +746,14 @@ func queueFeedback(base string, out QueueOutcome) string {
 			"Run the checks before you push.\n\nWhat each side changed since your branch forked:\n\n%[3]s",
 			base, "`"+strings.Join(out.Conflicts, "`, `")+"`", out.Feedback)
 	}
+	if out.Reset {
+		// The queue tested the change together with the ones queued before it and
+		// put the branch back where the run left it (D206).
+		return fmt.Sprintf("The merge queue tested your change on `%[1]s` together with the change requests queued before it, and a check failed on the result: %[2]s\n\n"+
+			"Your branch is back at %[3]s, without those changes; they merge or wait without your change. Fetch and merge `%[1]s` into your branch "+
+			"(`git fetch origin %[1]s && git merge origin/%[1]s`), fix the failure, run the checks and push. "+
+			"The failure may come from how your change combines with theirs.\n\n%[4]s", base, out.Reason, out.HeadSHA, out.Feedback)
+	}
 	return fmt.Sprintf("The merge queue brought your branch up to date with `%s` (your branch is now at %s) and a check failed on the result: %s\n\n"+
 		"Your branch already contains the update; fix the failure and push.\n\n%s", base, out.HeadSHA, out.Reason, out.Feedback)
 }

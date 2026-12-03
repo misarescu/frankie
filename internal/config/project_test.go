@@ -214,6 +214,38 @@ func TestParseProjectMerge(t *testing.T) {
 	}
 }
 
+// M16 (D206): merge.batch.maxSize is 0..10, and above 1 needs a method whose
+// merge keeps the tested ancestry.
+func TestParseProjectMergeBatch(t *testing.T) {
+	for raw, want := range map[string]int{
+		"": 0, "merge: {batch: {maxSize: 0}}\n": 0, "merge: {batch: {maxSize: 1}}\n": 1, "merge: {batch: {maxSize: 3}}\n": 3,
+		"merge: {method: merge, batch: {maxSize: 10}}\n": 10, "merge: {method: squash, batch: {maxSize: 2}}\n": 2,
+		"merge: {method: rebase, batch: {maxSize: 1}}\n": 1,
+		"merge: {batch: {maxSize: 3, wait: 10m}}\n":      3, "merge: {batch: {maxSize: 3, wait: 0s}}\n": 3,
+	} {
+		p, err := ParseProject([]byte(raw), 2)
+		if err != nil || p.Merge.Batch.MaxSize != want {
+			t.Errorf("%q: %d, %v; want %d", raw, p.Merge.Batch.MaxSize, err, want)
+		}
+	}
+	for raw, msg := range map[string]string{
+		"merge: {method: rebase, batch: {maxSize: 2}}\n": "not rebase",
+		"merge: {batch: {maxSize: 11}}\n":                "between 0 and 10",
+		"merge: {batch: {maxSize: -1}}\n":                "between 0 and 10",
+		"merge: {batch: {size: 3}}\n":                    "",
+		"merge: {batch: {wait: 10m}}\n":                  "needs merge.batch.maxSize above 1",
+		"merge: {batch: {maxSize: 1, wait: 5m}}\n":       "needs merge.batch.maxSize above 1",
+		"merge: {batch: {maxSize: 3, wait: 2h}}\n":       "between 0 and 1h0m0s",
+		"merge: {batch: {maxSize: 3, wait: soon}}\n":     "not a duration",
+		"merge: {batch: {maxSize: 3, wait: -1m}}\n":      "between 0",
+	} {
+		_, err := ParseProject([]byte(raw), 2)
+		if err == nil || !strings.Contains(err.Error(), msg) {
+			t.Errorf("%q: err = %v; want one mentioning %q", raw, err, msg)
+		}
+	}
+}
+
 func TestParseProjectEgress(t *testing.T) {
 	p, err := ParseProject([]byte("egress:\n  allow: [nodejs.org, registry.npmjs.org]\n"), 0)
 	if err != nil {

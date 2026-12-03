@@ -11,6 +11,7 @@ import (
 	"math"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
@@ -49,6 +50,12 @@ type Snapshot struct {
 	// CILogs bound what the merge queue reads of failed CI checks' logs
 	// (D120); zero limits are the defaults.
 	CILogs domain.CILogLimits `json:"ciLogs,omitzero"`
+	// MergeBatchSize is the project's merge.batch.maxSize (M16, D206): how many
+	// change requests the merge queue tests together; 0 or 1 is one at a time.
+	MergeBatchSize int `json:"mergeBatchSize,omitempty"`
+	// MergeBatchWait is the project's merge.batch.wait (M16, D206): how long
+	// the queue waits to fill a batch; zero forms it from what is pending.
+	MergeBatchWait time.Duration `json:"mergeBatchWait,omitempty"`
 	// MergeApproval is whether a person approves the change request before
 	// the merge queue takes it (D92): the project's setting, then the issue's
 	// labels as the run started.
@@ -147,7 +154,7 @@ func ResolveForRepository(ctx context.Context, r FileReader, repo, baseBranch, p
 	}
 
 	s := Snapshot{BaseSHA: rd.sha, IssueBudgetUSD: policy.Budgets.IssueUSD, EgressAllow: project.Egress.Allow, MergeMethod: policy.MergeMethod(),
-		CILogs: policy.Merge.CILogs, MergeApproval: policy.MergeApprovalRequired(nil)}
+		CILogs: policy.Merge.CILogs, MergeBatchSize: policy.Merge.Batch.MaxSize, MergeBatchWait: policy.BatchWait(), MergeApproval: policy.MergeApprovalRequired(nil)}
 	raw, found, err := rd.read(config.ProtectedPathsFile)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("snapshot: %w", err)

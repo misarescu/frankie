@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
@@ -509,5 +510,23 @@ func TestResolveAppliesRoleDefaults(t *testing.T) {
 	files[".factory/roles/coder.yaml"] = "name: coder\nversion: 3\nsystem_prompt_file: prompts/coder.md\ndefault_harness: claude-code\ndefault_model: openai/gpt-x\n"
 	if _, err := Resolve(t.Context(), &repo{files: files}, "acme/app", "main"); !errors.Is(err, ErrInvalid) {
 		t.Errorf("err = %v, want an invalid configuration", err)
+	}
+}
+
+// M16 (D206): the project's batch size is read at the base commit with the
+// rest, so the merge queue applies what the run started with.
+func TestResolveMergeBatchSize(t *testing.T) {
+	for raw, want := range map[string]int{
+		"merge: {batch: {maxSize: 3, wait: 10m}}\n": 3, "merge: {method: merge, batch: {maxSize: 10}}\n": 10, "merge: {method: rebase}\n": 0,
+	} {
+		r := &repo{files: map[string]string{".factory/config.yaml": raw}}
+		if s, err := Resolve(t.Context(), r, "acme/app", "main"); err != nil || s.MergeBatchSize != want {
+			t.Errorf("%q: MergeBatchSize = %d, %v; want %d", raw, s.MergeBatchSize, err, want)
+		} else if wantWait := time.Duration(0); strings.Contains(raw, "wait: 10m") && s.MergeBatchWait != 10*time.Minute || !strings.Contains(raw, "wait") && s.MergeBatchWait != wantWait {
+			t.Errorf("%q: MergeBatchWait = %s", raw, s.MergeBatchWait)
+		}
+	}
+	if s, err := Resolve(t.Context(), &repo{files: map[string]string{}}, "acme/app", "main"); err != nil || s.MergeBatchSize != 0 {
+		t.Errorf("default: %d, %v", s.MergeBatchSize, err)
 	}
 }

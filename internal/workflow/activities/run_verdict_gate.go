@@ -99,15 +99,35 @@ func (a *Activities) recordedVerdict(ctx context.Context, step domain.StepRun) (
 }
 
 // parseVerdict takes the verdict out of a reviewer's final message. The role
-// is told to answer with the JSON object alone; a surrounding code fence or a
-// sentence before it is tolerated, anything else is not a verdict.
+// is told to answer with the JSON object alone; prose or a code fence around
+// it is tolerated. The verdict is the last JSON object of the message: prose
+// before it may quote JSON or code with braces (`{"version":"dev"}`,
+// `Todo{}`), which is not the verdict. A JSON object that is not a valid
+// verdict is reported as such.
 func parseVerdict(message string) (domain.ReviewVerdict, error) {
 	s := strings.TrimSpace(message)
-	start, end := strings.IndexByte(s, '{'), strings.LastIndexByte(s, '}')
-	if start < 0 || end < start {
-		return domain.ReviewVerdict{}, errors.New("the final message holds no JSON verdict")
+	end := strings.LastIndexByte(s, '}')
+	var invalid error
+	for start := end; start >= 0; start = strings.LastIndexByte(s[:start], '{') {
+		if s[start] != '{' {
+			continue
+		}
+		raw := []byte(s[start : end+1])
+		if !json.Valid(raw) {
+			continue
+		}
+		v, err := domain.ParseReviewVerdict(raw)
+		if err == nil {
+			return v, nil
+		}
+		if invalid == nil {
+			invalid = err
+		}
 	}
-	return domain.ParseReviewVerdict([]byte(s[start : end+1]))
+	if invalid != nil {
+		return domain.ReviewVerdict{}, invalid
+	}
+	return domain.ReviewVerdict{}, errors.New("the final message holds no JSON verdict")
 }
 
 // verdictOutcome summarizes a judged gate for the workflow.

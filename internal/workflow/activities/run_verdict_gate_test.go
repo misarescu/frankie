@@ -120,9 +120,27 @@ func TestParseVerdictToleratesWrapping(t *testing.T) {
 	for _, msg := range []string{
 		`{"verdict":"pass","findings":[]}`,
 		"Here is my verdict:\n```json\n{\"verdict\":\"pass\",\"findings\":[]}\n```",
+		// Prose before the verdict that quotes JSON or code with braces
+		// (dum-26 and dum-30 on 2026-12-03): the verdict is the last object.
+		"The handler returns 200 with `{\"version\":\"dev\"}`.\n\n{\"verdict\":\"pass\",\"summary\":\"Returns {\\\"version\\\":\\\"dev\\\"}.\",\"findings\":[]}",
+		"It returns (Todo{}, false) for an empty slice.\n\n```json\n{\"verdict\": \"pass\", \"summary\": \"returns (Todo{}, false)\", \"findings\": []}\n```",
+		"{\"verdict\":\"fail\",\"findings\":[{\"severity\":\"minor\",\"message\":\"x\"}]} was my first thought.\n{\"verdict\":\"pass\",\"findings\":[]}",
 	} {
 		if v, err := parseVerdict(msg); err != nil || v.Verdict != domain.GatePass {
 			t.Errorf("parseVerdict(%q) = %+v, %v", msg, v, err)
+		}
+	}
+}
+
+func TestParseVerdictReportsTheInvalidVerdict(t *testing.T) {
+	for msg, want := range map[string]string{
+		"No braces at all.": "holds no JSON verdict",
+		"It returns `{\"version\":\"dev\"}`, no verdict.":                                    "unknown field",
+		"{\"verdict\":\"maybe\",\"findings\":[]}":                                            "must be pass or fail",
+		"{\"verdict\":\"pass\",\"findings\":[{\"severity\":\"blocker\",\"message\":\"x\"}]}": "cannot carry a blocker",
+	} {
+		if _, err := parseVerdict(msg); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("parseVerdict(%q) error = %v, want it to mention %q", msg, err, want)
 		}
 	}
 }

@@ -234,6 +234,40 @@ func TestGetMergeQueueStates(t *testing.T) {
 	}
 }
 
+// The run's merge approval (`<enqueue>-approval`, D92) is recorded before the
+// entry joins the queue: it is not a queue step, so an entry the queue has not
+// started on is starting, not re-running a gate called approval (M16 live run).
+func TestGetMergeQueueIgnoresStepsBeforeTheEntryJoined(t *testing.T) {
+	st, _, _, _ := testServer(t)
+	p := queueProject(t, st)
+	e, _ := queuedIssue(t, st, p.ID, "Add search", 1)
+	queueStep(t, st, e, "-approval", domain.StepGate, 2, true)
+	run, err := uuid.Parse(e.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateStepRun(t.Context(), store.NewStepRun{RunID: run, StepID: e.StepID, Attempt: 2, Kind: domain.StepAction}); err != nil {
+		t.Fatal(err)
+	}
+	e.Attempt = 2
+	srv := queueServer(t, st, fakeQueue{view: workflow.QueueView{Repo: queueRepo, Current: &e}}, &fakeChecks{})
+	var got mergeQueueJSON
+	if code := getJSON(t, srv.URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK || len(got.Entries) != 1 {
+		t.Fatalf("GET = %d, %+v", code, got)
+	}
+	if g := got.Entries[0]; g.State != "starting" || g.Step != "" {
+		t.Errorf("entry = %+v, want starting with no step", g)
+	}
+
+	queueStep(t, st, e, "-update", domain.StepAction, 2, false)
+	if code := getJSON(t, srv.URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK || len(got.Entries) != 1 {
+		t.Fatalf("GET = %d, %+v", code, got)
+	}
+	if g := got.Entries[0]; g.State != "updating" || g.Step != "update" {
+		t.Errorf("entry = %+v, want updating", g)
+	}
+}
+
 // A finished CI wait reports the checks it recorded; a provider that cannot
 // be read leaves them out but not the entry.
 func TestGetMergeQueueChecksSources(t *testing.T) {

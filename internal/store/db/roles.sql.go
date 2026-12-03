@@ -12,9 +12,11 @@ import (
 
 const countRoleUses = `-- name: CountRoleUses :one
 SELECT ((SELECT count(*) FROM project_members m WHERE m.role = $1)
-      + (SELECT count(*) FROM invite_projects ip WHERE ip.role = $1))::bigint
+      + (SELECT count(*) FROM invite_projects ip JOIN user_invites i ON i.id = ip.invite_id
+         WHERE ip.role = $1 AND i.accepted_at IS NULL AND i.expires_at > now()))::bigint
 `
 
+// Memberships and pending invites; an accepted or expired invite holds no role.
 func (q *Queries) CountRoleUses(ctx context.Context, name string) (int64, error) {
 	row := q.db.QueryRow(ctx, countRoleUses, name)
 	var column_1 int64
@@ -59,6 +61,17 @@ func (q *Queries) DeleteRole(ctx context.Context, name string) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const deleteSpentInviteRoles = `-- name: DeleteSpentInviteRoles :exec
+DELETE FROM invite_projects ip USING user_invites i
+WHERE ip.invite_id = i.id AND ip.role = $1 AND (i.accepted_at IS NOT NULL OR i.expires_at <= now())
+`
+
+// What accepted and expired invites recorded of a role about to be deleted.
+func (q *Queries) DeleteSpentInviteRoles(ctx context.Context, name string) error {
+	_, err := q.db.Exec(ctx, deleteSpentInviteRoles, name)
+	return err
+}
+
 const getRole = `-- name: GetRole :one
 SELECT name, description, permissions, preset, created_at, updated_at FROM roles WHERE name = $1
 `
@@ -80,7 +93,8 @@ func (q *Queries) GetRole(ctx context.Context, name string) (Role, error) {
 const listRoles = `-- name: ListRoles :many
 SELECT r.name, r.description, r.permissions, r.preset, r.created_at, r.updated_at,
        (SELECT count(*) FROM project_members m WHERE m.role = r.name)::bigint AS members,
-       (SELECT count(*) FROM invite_projects ip WHERE ip.role = r.name)::bigint AS invites
+       (SELECT count(*) FROM invite_projects ip JOIN user_invites i ON i.id = ip.invite_id
+        WHERE ip.role = r.name AND i.accepted_at IS NULL AND i.expires_at > now())::bigint AS invites
 FROM roles r
 ORDER BY r.preset DESC, r.name ASC
 `

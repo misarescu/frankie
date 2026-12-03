@@ -116,7 +116,7 @@ func (s *Store) UpdateRole(ctx context.Context, name string, in domain.ProjectRo
 }
 
 // DeleteRole removes a role nothing uses; a preset or a role with members or
-// pending invites is refused.
+// pending invites is refused. Accepted and expired invites forget the role.
 func (s *Store) DeleteRole(ctx context.Context, name string) error {
 	return s.inTx(ctx, func(q *db.Queries) error {
 		cur, err := q.GetRole(ctx, name)
@@ -132,6 +132,9 @@ func (s *Store) DeleteRole(ctx context.Context, name string) error {
 		}
 		if n > 0 {
 			return ErrRoleInUse
+		}
+		if err := q.DeleteSpentInviteRoles(ctx, name); err != nil {
+			return mapErr("delete spent invite roles", err)
 		}
 		if _, err := q.DeleteRole(ctx, name); err != nil {
 			return mapErr("delete role", err)

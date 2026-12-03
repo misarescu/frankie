@@ -1,10 +1,11 @@
-// Package githubreleases holds the `github-releases` release driver (D185,
-// D196): a stage that tags the commit of the repository that declares it and
-// publishes a GitHub Release with the release agent's notes, for a repository
-// that deploys nothing, such as a mobile app whose own CI builds artifacts on
-// the tag. It publishes through the git provider with Frankie's credential and
-// holds no other.
-package githubreleases
+// Package gitreleases holds the `github-releases` and `gitlab-releases`
+// release drivers (D185, D196, D210): a stage that tags the commit of the
+// repository that declares it and publishes a Release with the release agent's
+// notes, for a repository that deploys nothing, such as a mobile app whose own
+// CI builds artifacts on the tag. One implementation serves both names; each
+// refuses a repository on the other provider. It publishes through the git
+// provider with Frankie's credential and holds no other.
+package gitreleases
 
 import (
 	"context"
@@ -17,8 +18,11 @@ import (
 	"github.com/misarescu/frankie/internal/drivers"
 )
 
-// Name is how stages name the driver.
-const Name = "github-releases"
+// Driver names, as stages name them.
+const (
+	NameGitHub = "github-releases"
+	NameGitLab = "gitlab-releases"
+)
 
 // Repo is what the driver needs of the git provider. It is the call the core
 // publishes a repository's version with (D129), so the release's own
@@ -26,13 +30,27 @@ const Name = "github-releases"
 // records its page.
 type Repo interface {
 	CreateRelease(ctx context.Context, repo string, in domain.NewProviderRelease) (string, error)
+	// RepoProviderKind is the git host of the repository's connection.
+	RepoProviderKind(ctx context.Context, repo string) (domain.GitProviderKind, error)
 }
 
 // Driver implements drivers.Driver.
-type Driver struct{ repo Repo }
+type Driver struct {
+	repo Repo
+	name string
+	kind domain.GitProviderKind
+	host string // for messages
+}
 
-// New returns the driver.
-func New(repo Repo) *Driver { return &Driver{repo: repo} }
+// NewGitHub returns the `github-releases` driver.
+func NewGitHub(repo Repo) *Driver {
+	return &Driver{repo: repo, name: NameGitHub, kind: domain.GitProviderGitHub, host: "GitHub"}
+}
+
+// NewGitLab returns the `gitlab-releases` driver (D210).
+func NewGitLab(repo Repo) *Driver {
+	return &Driver{repo: repo, name: NameGitLab, kind: domain.GitProviderGitLab, host: "GitLab"}
+}
 
 // state is the driver's record of a deployment.
 type state struct {
@@ -43,7 +61,7 @@ type state struct {
 }
 
 // Name implements drivers.Driver.
-func (d *Driver) Name() string { return Name }
+func (d *Driver) Name() string { return d.name }
 
 // Capabilities implements drivers.Driver: it wants the repository's version
 // and notes. There is nothing to roll back to, a published release being
@@ -57,7 +75,7 @@ func (d *Driver) ValidateConfig(_ context.Context, config json.RawMessage) error
 		return fmt.Errorf("%w: %w", drivers.ErrInvalidConfig, err)
 	}
 	for k := range obj {
-		return fmt.Errorf("%w: %s takes no configuration, got %q", drivers.ErrInvalidConfig, Name, k)
+		return fmt.Errorf("%w: %s takes no configuration, got %q", drivers.ErrInvalidConfig, d.name, k)
 	}
 	return nil
 }
@@ -68,16 +86,19 @@ func (d *Driver) ValidateConfig(_ context.Context, config json.RawMessage) error
 // commit is refused for good. Repeating the call finds the release it made.
 func (d *Driver) Publish(ctx context.Context, r drivers.Request) (drivers.State, error) {
 	ctx = connectors.WithFallbackRepo(ctx, r.Subject.Repo)
+	if err := d.ValidateRepo(ctx, r.Subject.Repo); err != nil {
+		return nil, fmt.Errorf("%w: %w", drivers.ErrInvalidRequest, err)
+	}
 	if r.Subject.Version == "" {
 		return encode(state{})
 	}
 	url, err := d.repo.CreateRelease(ctx, r.Subject.Repo, domain.NewProviderRelease{
 		Tag: r.Subject.Version, SHA: r.Subject.SHA, Name: r.Subject.Version, Body: r.Subject.Notes})
 	if errors.Is(err, domain.ErrTagTaken) {
-		return nil, fmt.Errorf("%w: github-releases: %w", drivers.ErrInvalidRequest, err)
+		return nil, fmt.Errorf("%w: %s: %w", drivers.ErrInvalidRequest, d.name, err)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("github-releases: publish %s of %s: %w", r.Subject.Version, r.Subject.Repo, err)
+		return nil, fmt.Errorf("%s: publish %s of %s: %w", d.name, r.Subject.Version, r.Subject.Repo, err)
 	}
 	return encode(state{Version: r.Subject.Version, URL: url})
 }
@@ -88,7 +109,7 @@ func (d *Driver) Publish(ctx context.Context, r drivers.Request) (drivers.State,
 func (d *Driver) Status(_ context.Context, r drivers.Request) (drivers.Status, error) {
 	var st state
 	if err := json.Unmarshal(r.Deployment.State, &st); err != nil {
-		return drivers.Status{}, fmt.Errorf("%w: github-releases: state: %w", drivers.ErrInvalidRequest, err)
+		return drivers.Status{}, fmt.Errorf("%w: %s: state: %w", drivers.ErrInvalidRequest, d.name, err)
 	}
 	msg := "no new version of " + r.Subject.Repo + " in the release"
 	if st.Version != "" {
@@ -99,12 +120,25 @@ func (d *Driver) Status(_ context.Context, r drivers.Request) (drivers.Status, e
 
 // Promote implements drivers.Driver: the driver is not progressive.
 func (d *Driver) Promote(context.Context, drivers.Request, drivers.RolloutStep) (drivers.State, error) {
-	return nil, fmt.Errorf("github-releases: promote: %w", drivers.ErrUnsupported)
+	return nil, fmt.Errorf("%s: promote: %w", d.name, drivers.ErrUnsupported)
 }
 
 // Rollback implements drivers.Driver: a published release stays.
 func (d *Driver) Rollback(context.Context, drivers.Request) (drivers.State, error) {
-	return nil, fmt.Errorf("github-releases: rollback: %w", drivers.ErrUnsupported)
+	return nil, fmt.Errorf("%s: rollback: %w", d.name, drivers.ErrUnsupported)
+}
+
+// ValidateRepo implements drivers.RepoChecker: the driver publishes on its own
+// provider only (D210) and refuses a repository on another.
+func (d *Driver) ValidateRepo(ctx context.Context, repo string) error {
+	kind, err := d.repo.RepoProviderKind(ctx, repo)
+	if err != nil {
+		return fmt.Errorf("driver %s: provider of %s: %w", d.name, repo, err)
+	}
+	if kind != d.kind {
+		return fmt.Errorf("driver %s publishes %s Releases, but %s is on %s", d.name, d.host, repo, kind)
+	}
+	return nil
 }
 
 func encode(s state) (drivers.State, error) {
@@ -112,4 +146,7 @@ func encode(s state) (drivers.State, error) {
 	return b, err
 }
 
-var _ drivers.Driver = (*Driver)(nil)
+var (
+	_ drivers.Driver      = (*Driver)(nil)
+	_ drivers.RepoChecker = (*Driver)(nil)
+)

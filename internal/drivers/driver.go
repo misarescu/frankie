@@ -297,6 +297,25 @@ func ValidateSteps(d Driver, config json.RawMessage, steps []RolloutStep) error 
 	return nil
 }
 
+// RepoChecker is what a driver implements when it works with one git provider
+// only (D210): it says, before a release is prepared and before each publish,
+// whether it can serve a repository. A driver served out of process is not
+// asked.
+type RepoChecker interface {
+	ValidateRepo(ctx context.Context, repo string) error
+}
+
+// ValidateRepo asks d, if it can say, whether it serves repo.
+func ValidateRepo(ctx context.Context, d Driver, repo string) error {
+	if c, ok := d.(*checked); ok {
+		d = c.d
+	}
+	if rc, ok := d.(RepoChecker); ok {
+		return rc.ValidateRepo(ctx, repo)
+	}
+	return nil
+}
+
 // ValidateObject checks raw is a JSON object.
 func ValidateObject(raw json.RawMessage) error {
 	var obj map[string]json.RawMessage

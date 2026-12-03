@@ -1,9 +1,14 @@
 package config
 
 import (
+	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/misarescu/frankie/internal/drivers"
+	"github.com/misarescu/frankie/internal/drivers/driverstest"
 )
 
 func parseStages(t *testing.T, yaml string) Project {
@@ -112,5 +117,47 @@ func TestProjectStagesGithubReleases(t *testing.T) {
 	_, err := ProjectStages(t.Context(), rollback, []RepoStages{{Repo: "o/api", Primary: true, Stages: rollback.Stages}}, testDrivers(t))
 	if err == nil || !strings.Contains(err.Error(), "cannot roll back") {
 		t.Errorf("rollback: true = %v, want a refusal", err)
+	}
+}
+
+// onlyOn is a driver that serves one repository, as the git-release drivers
+// serve their provider's (D210).
+type onlyOn struct {
+	driverstest.Fake
+	repo string
+}
+
+func (o *onlyOn) ValidateRepo(_ context.Context, repo string) error {
+	if repo != o.repo {
+		return fmt.Errorf("driver %s publishes GitLab Releases, but %s is on github", o.DriverName, repo)
+	}
+	return nil
+}
+
+// M17 D210: a stage whose driver does not serve its repository's provider
+// refuses the release before it is prepared.
+func TestProjectStagesChecksTheRepositoryProvider(t *testing.T) {
+	ds, err := drivers.NewRegistry(
+		&driverstest.Fake{DriverName: "flux", Caps: drivers.Capabilities{Rollback: true, Health: true}},
+		&onlyOn{Fake: driverstest.Fake{DriverName: "gitlab-releases", Caps: drivers.Capabilities{Versions: true}}, repo: "o/mobile"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	primary := parseStages(t, "release: {agent: true}\nstages: [{name: staging, driver: flux}]")
+	member := parseStages(t, "stages: [{name: store, driver: gitlab-releases}]")
+	check := func(memberRepo string) error {
+		_, err := ProjectStages(t.Context(), primary, []RepoStages{
+			{Repo: "o/api", Primary: true, Stages: primary.Stages},
+			{Repo: memberRepo, Stages: member.Stages},
+		}, ds)
+		return err
+	}
+	if err := check("o/mobile"); err != nil {
+		t.Errorf("on its provider: %v", err)
+	}
+	err = check("o/web")
+	if err == nil || !strings.Contains(err.Error(), "stage store: driver gitlab-releases publishes GitLab Releases, but o/web is on github") {
+		t.Errorf("on another provider: %v, want a refusal naming the stage, driver and repository", err)
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/misarescu/frankie/internal/drivers/gitops"
 )
 
 // previewEntry is one change request's preview in the inputs file (D125):
@@ -45,7 +47,7 @@ func (e previewEntry) check() error {
 	switch {
 	case err != nil || n < 1 || strconv.Itoa(n) != e.ChangeRequest:
 		return fmt.Errorf("changeRequest %q is not a change request number", e.ChangeRequest)
-	case !tagRE.MatchString(e.Tag):
+	case !gitops.TagRE.MatchString(e.Tag):
 		return fmt.Errorf("entry %s: tag %q is not an image tag", e.ChangeRequest, e.Tag)
 	case !shaRE.MatchString(e.SHA):
 		return fmt.Errorf("entry %s: sha %q is not a commit", e.ChangeRequest, e.SHA)

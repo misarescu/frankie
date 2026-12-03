@@ -96,6 +96,14 @@ func TestRouterDispatchesAcrossProvidersAndFallbackRepo(t *testing.T) {
 		t.Fatalf("ResolveRef(gl) = %q, %v", sha, err)
 	}
 
+	// M17 D210: the release drivers learn each repository's git host.
+	if k, err := r.RepoProviderKind(ctx, "org/app"); err != nil || k != domain.GitProviderGitHub {
+		t.Fatalf("RepoProviderKind(gh) = %q, %v", k, err)
+	}
+	if k, err := r.RepoProviderKind(ctx, "grp/svc"); err != nil || k != domain.GitProviderGitLab {
+		t.Fatalf("RepoProviderKind(gl) = %q, %v", k, err)
+	}
+
 	// Companion GitOps repo routed via WithFallbackRepo.
 	cdCtx := connectors.WithFallbackRepo(ctx, "org/app")
 	if sha, err := r.ResolveRef(cdCtx, "org/app-cd", "main"); err != nil || sha != "gh-cd-sha" {

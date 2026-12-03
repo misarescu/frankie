@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/misarescu/frankie/internal/domain"
 )
@@ -95,5 +96,40 @@ func TestRoleLifecycle_M15_2(t *testing.T) {
 	}
 	if err := s.DeleteRole(ctx, "missing"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("delete a missing role = %v, want ErrNotFound", err)
+	}
+}
+
+// M15.2, D205: only pending invites hold a role. Once an invite is accepted,
+// and its membership removed, the role is no longer in use and can be deleted.
+func TestRoleOfAcceptedInviteIsDeletable_M15_2(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	if _, err := s.CreateRole(ctx, domain.ProjectRole{Name: "short-lived"}); err != nil {
+		t.Fatal(err)
+	}
+	p := mustProject(t, s)
+	hash := []byte("accepted-invite-hash")
+	if _, err := s.CreateInvite(ctx, NewInvite{TokenHash: hash, Projects: []Membership{{ProjectID: p.ID, Role: "short-lived"}},
+		ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.AcceptInvite(ctx, hash, NewUser{Username: "erin", PasswordHash: "h"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RemoveProjectMember(ctx, p.ID, u.ID, "root"); err != nil {
+		t.Fatal(err)
+	}
+	roles, err := s.ListRoles(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ru := range roles {
+		if ru.Name == "short-lived" && ru.Members+ru.Invites != 0 {
+			t.Errorf("short-lived in use by %d members and %d invites, want none", ru.Members, ru.Invites)
+		}
+	}
+	if err := s.DeleteRole(ctx, "short-lived"); err != nil {
+		t.Errorf("delete a role only an accepted invite named: %v", err)
 	}
 }

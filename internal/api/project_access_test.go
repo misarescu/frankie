@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -342,5 +343,71 @@ func TestAdministratorRoutesRefuseMembers_M15_2(t *testing.T) {
 	}
 	if code, _ := flagsDo(t, http.MethodGet, f.url+"/api/projects/gc/repositories", tok, ""); code != http.StatusOK {
 		t.Errorf("GET gc repositories = %d, want 200", code)
+	}
+}
+
+// M15.2, D187: the start route reads the keys the way the handler does, so a
+// body the handler accepts cannot name an issue the guard did not check (JSON
+// with trailing bytes, which json.Unmarshal refuses and the handler's decoder
+// reads).
+func TestStartIssuesTrailingBodyIsChecked_M15_2(t *testing.T) {
+	f := newAccessFixture(t)
+	dan, tok := createUserWithToken(t, f.st, "dan", "a long password 1", "")
+	joinAs(t, f.st, f.gcProject, dan, domain.PresetMember)
+	for _, body := range []string{
+		fmt.Sprintf(`{"keys":[%q]} trailing`, f.zzKey),
+		fmt.Sprintf(`{"keys":[%q]}`, f.zzKey) + strings.Repeat(" ", maxInterventionBody),
+	} {
+		code, b := flagsDo(t, http.MethodPost, f.url+"/api/issues/start", tok, body)
+		if code != http.StatusForbidden && code != http.StatusBadRequest {
+			t.Errorf("start zz with a padded body = %d (%.80s), want 403 or 400", code, b)
+		}
+	}
+	is, err := f.st.GetIssueByKey(t.Context(), f.zzKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if is.StartRequestedAt != nil {
+		t.Errorf("%s was asked to start by a person who is no member of zz", f.zzKey)
+	}
+}
+
+// M15.2, D187: a run that exists but belongs to no project (a preview check of
+// a repository no project links any more) is the administrator's: a member of
+// another project cannot read it or act on it.
+func TestRunOfNoProjectIsAdministrators_M15_2(t *testing.T) {
+	f := newAccessFixture(t)
+	ctx := t.Context()
+	dan, tok := createUserWithToken(t, f.st, "dan", "a long password 1", "")
+	joinAs(t, f.st, f.gcProject, dan, domain.PresetMember)
+	pc, err := f.st.UpsertPreviewCheck(ctx, store.NewPreviewCheck{Repo: "o/unlinked", Number: 3, ChangeRequestURL: "https://github.com/o/unlinked/pull/3",
+		Title: "t", Branch: "b", BaseBranch: "main", HeadSHA: "ccccccc1", TemporalWorkflowID: "preview-check/o/unlinked/3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.st.CreateRun(ctx, store.NewRun{PreviewCheckID: pc.ID, WorkflowSnapshot: []byte(`{}`), WorkflowVersion: "1",
+		TemporalWorkflowID: "preview-check/o/unlinked/3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := stepIn(t, f.st, run, "implement", domain.StepAgent, domain.ExecRunning)
+	question := askedQuestion(t, f.st, step, "q-orphan")
+	gate := pendingGate(t, f.st, run)
+	api := f.url + "/api"
+	for _, a := range []struct{ method, path, body string }{
+		{"GET", "/runs/" + run.ID.String(), ""},
+		{"GET", "/runs/" + run.ID.String() + "/events", ""},
+		{"GET", "/runs/" + run.ID.String() + "/steps", ""},
+		{"POST", "/gates/" + gate.ID.String() + "/decision", `{"decision":"approve"}`},
+		{"POST", "/steps/" + step.ID.String() + "/steer", `{"text":"x"}`},
+		{"POST", "/steps/" + step.ID.String() + "/abort", `{"reason":"x"}`},
+		{"POST", "/questions/" + question.ID.String() + "/answer", `{"text":"x"}`},
+	} {
+		if code, _ := flagsDo(t, a.method, api+a.path, tok, a.body); code != http.StatusForbidden {
+			t.Errorf("%s %s as a gc member = %d, want 403", a.method, a.path, code)
+		}
+	}
+	if code, b := flagsDo(t, http.MethodGet, api+"/runs/"+run.ID.String(), testToken, ""); code != http.StatusOK {
+		t.Errorf("GET the run as administrator = %d: %s", code, b)
 	}
 }

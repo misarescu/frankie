@@ -22,7 +22,7 @@ import (
 func (it *interpreter) enqueueSet(ctx workflow.Context, pc int, s config.Step, open []int) (int, string) {
 	req := activities.SubmitSetRequest{
 		Issue: it.in.Issue, RunID: it.run.RunID, WorkflowID: workflow.GetInfo(ctx).WorkflowExecution.ID,
-		Gates: it.queueGates(), Method: cmp.Or(it.in.Snapshot.MergeMethod, domain.MergeSquash), CILogs: it.in.Snapshot.CILogs,
+		Gates: it.queueGates(), Method: cmp.Or(it.in.Snapshot.MergeMethod, domain.MergeSquash), CILogs: it.in.Snapshot.CILogs, BatchSize: it.in.Snapshot.MergeBatchSize, BatchWait: it.in.Snapshot.MergeBatchWait,
 	}
 	type memberStep struct {
 		repo      *repoRun

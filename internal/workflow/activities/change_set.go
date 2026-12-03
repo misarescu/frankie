@@ -231,6 +231,10 @@ type SubmitSetRequest struct {
 	Gates   []QueueGate
 	Method  domain.MergeMethod
 	CILogs  domain.CILogLimits `json:",omitzero"`
+	// BatchSize and BatchWait are the snapshot's merge.batch settings (M16);
+	// set members ignore them.
+	BatchSize int           `json:",omitempty"`
+	BatchWait time.Duration `json:",omitempty"`
 }
 
 // changeSetNamespace derives a set's ID from the run, so a retried Activity
@@ -310,7 +314,7 @@ func (a *Activities) SubmitChangeSet(ctx context.Context, req SubmitSetRequest) 
 		sub.Members = append(sub.Members, SetMember{Repo: m.Issue.Repo, Dir: m.Dir, Entry: QueueEntry{
 			Issue: m.Issue, RunID: req.RunID, WorkflowID: req.WorkflowID, StepID: m.StepID, Attempt: m.Attempt,
 			ChangeRequestID: cr.ID.String(), Number: cr.Number, Branch: m.Branch, HeadSHA: m.HeadSHA,
-			Gates: req.Gates, Method: req.Method, CILogs: req.CILogs,
+			Gates: req.Gates, Method: req.Method, CILogs: req.CILogs, BatchSize: req.BatchSize, BatchWait: req.BatchWait,
 			Title: fmt.Sprintf("%s: %s (#%d)", req.Issue.IssueKey, req.Issue.Title, cr.Number),
 			SetID: sub.SetID, Hold: true, ReportTo: coordinator,
 		}})

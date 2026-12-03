@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/yaml"
@@ -123,6 +124,33 @@ type Merge struct {
 	// CILogs bounds what the merge queue reads of a failed CI check's log
 	// for the coder (D120).
 	CILogs domain.CILogLimits `json:"ciLogs,omitzero"`
+	// Batch makes the merge queue test several change requests together
+	// (M16, D206).
+	Batch MergeBatch `json:"batch,omitzero"`
+}
+
+// MaxMergeBatchSize is the most change requests a merge queue tests together.
+const MaxMergeBatchSize = 10
+
+// MaxMergeBatchWait is the longest the merge queue waits to fill a batch.
+const MaxMergeBatchWait = time.Hour
+
+// MergeBatch is how the merge queue batches a project's change requests.
+type MergeBatch struct {
+	// MaxSize is how many change requests the merge queue tests together (D206);
+	// 0 or 1 tests one at a time. 1..10; above 1 requires method squash or merge.
+	MaxSize int `json:"maxSize,omitempty"`
+	// Wait is how long the queue waits for more change requests when the head
+	// entry would start a batch smaller than MaxSize, a Go duration such as
+	// "10m" (D206). Empty or "0s": form the batch from what is pending. 0..60m,
+	// and only with MaxSize above 1.
+	Wait string `json:"wait,omitempty"`
+}
+
+// BatchWait is the merge.batch.wait of a validated project; zero when unset.
+func (p Project) BatchWait() time.Duration {
+	d, _ := time.ParseDuration(p.Merge.Batch.Wait)
+	return d
 }
 
 // MergeMethod is the project's merge method, squash unless it chose another.
@@ -361,6 +389,22 @@ func ParseProject(raw []byte, maxServices int) (Project, error) {
 	}
 	if err := p.Merge.CILogs.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("merge.ciLogs: %w", err))
+	}
+	if n := p.Merge.Batch.MaxSize; n < 0 || n > MaxMergeBatchSize {
+		errs = append(errs, fmt.Errorf("merge.batch.maxSize: %d must be between 0 and %d (0 and 1 merge one change request at a time)", n, MaxMergeBatchSize))
+	} else if n > 1 && p.MergeMethod() == domain.MergeRebase {
+		errs = append(errs, fmt.Errorf("merge.batch.maxSize: %d needs merge.method squash or merge, not rebase (rebased commits do not keep the tested ancestry)", n))
+	}
+	if w := p.Merge.Batch.Wait; w != "" {
+		d, err := time.ParseDuration(w)
+		switch {
+		case err != nil:
+			errs = append(errs, fmt.Errorf("merge.batch.wait: %q is not a duration such as 10m", w))
+		case d < 0 || d > MaxMergeBatchWait:
+			errs = append(errs, fmt.Errorf("merge.batch.wait: %s must be between 0 and %s", w, MaxMergeBatchWait))
+		case d > 0 && p.Merge.Batch.MaxSize <= 1:
+			errs = append(errs, fmt.Errorf("merge.batch.wait: %s needs merge.batch.maxSize above 1", w))
+		}
 	}
 	if b := p.Budgets.IssueUSD; b < 0 || b > MaxIssueBudgetUSD {
 		errs = append(errs, fmt.Errorf("budgets.issueUSD: %v must be between 0 (the platform's default) and %d", b, MaxIssueBudgetUSD))

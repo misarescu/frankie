@@ -35,9 +35,17 @@ type located struct {
 	// perm replaces the route's permission when set: a gate's decision takes
 	// the permission its run's subject asks for.
 	perm domain.Permission
+	// ownerless is a thing that exists but belongs to no project (a preview
+	// check's run whose repository no project links any more): only an
+	// administrator may act on it.
+	ownerless bool
 }
 
-func (l located) empty() bool { return len(l.all) == 0 && len(l.any) == 0 }
+func (l located) empty() bool { return len(l.all) == 0 && len(l.any) == 0 && !l.ownerless }
+
+// errBadBody is a locator's answer to a body it cannot read: the guard refuses
+// the request rather than let the handler read what the guard did not check.
+var errBadBody = errors.New("invalid JSON body")
 
 // projectLocator finds the projects a request acts on.
 type projectLocator func(s *Server, r *http.Request) (located, error)
@@ -86,6 +94,10 @@ func (s *Server) guard(a access, next http.HandlerFunc) http.HandlerFunc {
 		ctx := context.WithValue(r.Context(), actorContextKey{}, actor)
 		r = r.WithContext(ctx)
 		denied, err := s.denied(r, actor, a)
+		if errors.Is(err, errBadBody) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		if err != nil {
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
@@ -112,6 +124,9 @@ func (s *Server) denied(r *http.Request, actor *Actor, a access) (string, error)
 	loc, err := a.project(s, r)
 	if err != nil || loc.empty() {
 		return "", err
+	}
+	if loc.ownerless {
+		return "administrator only", nil
 	}
 	perm := a.perm
 	if loc.perm != "" {
@@ -406,23 +421,34 @@ func (s *Server) runScope(ctx context.Context, runID uuid.UUID, perm domain.Perm
 	if err != nil {
 		return located{}, err
 	}
+	if len(byRun[runID]) == 0 {
+		// No project: either the run does not exist (the handler answers 404)
+		// or no project owns it, which leaves it to an administrator.
+		_, err := s.Store.GetRun(ctx, runID)
+		if errors.Is(err, store.ErrNotFound) {
+			return located{}, nil
+		}
+		return located{ownerless: err == nil}, err
+	}
 	return located{any: byRun[runID], perm: perm}, nil
 }
 
 // locateByBodyKeys finds the projects of the issue keys in the body's "keys",
 // as POST /api/issues/start takes them: every project must allow the caller.
-// The body is put back for the handler to read.
+// The body is put back for the handler to read, and read here the way
+// decodeJSON reads it, so the handler acts on the keys checked; a body that
+// cannot be read is refused.
 func locateByBodyKeys(s *Server, r *http.Request) (located, error) {
 	raw, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxInterventionBody))
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	if err != nil {
-		return located{}, nil
+		return located{}, errBadBody
 	}
 	var req struct {
 		Keys []string `json:"keys"`
 	}
-	if json.Unmarshal(raw, &req) != nil || len(req.Keys) > maxStartKeys {
-		return located{}, nil
+	if json.NewDecoder(bytes.NewReader(raw)).Decode(&req) != nil || len(req.Keys) > maxStartKeys {
+		return located{}, errBadBody
 	}
 	ids, err := s.issueKeyProjects(r.Context(), req.Keys...)
 	return located{all: ids}, err

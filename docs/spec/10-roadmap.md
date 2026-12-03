@@ -252,11 +252,10 @@ M15 made projects span repositories, but a release still deploys and versions on
 
 ## M15.2 - Project access and roles
 
-After M15.1, every signed-in person still sees every project and a role is one of three fixed ones (D146, D173). Split from M15.1 on 2026-12-02 so each half is proven on its own.
+After M15.1, every signed-in person still sees every project and a role is one of three fixed ones (D146, D173). Split from M15.1 on 2026-12-02 so each half is proven on its own. Its preview visibility item moved to Later when Frankie's own previews were turned off (D204).
 
 - **Project access.** A project is visible only to its members; a deployment administrator sees and manages every project (D187). The deployment-wide `member` and `viewer` roles go away: a person has a role per project (D173 becomes the only kind), and an invite names projects and roles. Lists that span projects (approvals inbox, runs, releases, the Cmd-K palette, `/api/issues/start`) show and act on the person's projects only. The upgrade gives every existing person their current deployment role in every existing project, so nobody loses access by the migration.
 - **Roles as permission sets.** Frankie defines a catalogue of permissions (D188), each checked by the API on the routes that need it: see the project; start, retry, cancel and complete issues; write issues and plan; edit specs and decide spec approvals; decide change-request gates (protected changes, merge approval, request changes); decide release gates (production, rollout steps); answer agents and steer or abort steps; edit workflows and roles; edit project settings and repositories; manage the project's members. An administrator creates roles as named sets of permissions in Settings, `admin`, `member` and `viewer` ship as presets they can change, and a role is assigned per person per project. The UI hides what the person may not do, and the API refuses it.
-- **Preview visibility.** A Frankie preview check (D131-D137) shows on its run page what it found: each test of the factory e2e check with its reason, the preview's URL, a link to the dummy issue and its run inside the preview, and the setup job's log. Today the step shows only its status, and a failure is read from the API. Asked by Mihai on 2026-12-02 after M15.1's previews failed four times for reasons of their own.
 - **Done when:** dan, a member of `gc` only, sees no other project and is refused on `dum`, while the admin sees both; a custom role without "decide release gates" cannot approve a production release but can start issues, and changing the role's permissions changes that at once.
 
 ## M16 - Merge batching
@@ -278,4 +277,4 @@ The drivers are `flux`, `flux-preview` and `flagd` (`06-delivery.md`); the relea
 
 ## Later
 
-PVC-per-issue workspaces; external executors (`runsOn:`); git hosts with no API (open question 24); Cursor as a harness, once its CLI can send model traffic to the gateway (M14); Unleash/GrowthBook behind OpenFeature; npm, PyPI and Go module drivers; full-profile services (NATS, Nexus, Harbor/Zot, Tempo/Loki).
+PVC-per-issue workspaces; external executors (`runsOn:`); git hosts with no API (open question 24); Cursor as a harness, once its CLI can send model traffic to the gateway (M14); Unleash/GrowthBook behind OpenFeature; npm, PyPI and Go module drivers; full-profile services (NATS, Nexus, Harbor/Zot, Tempo/Loki). Preview visibility (from M15.2, paused with Frankie's previews, D204): a Frankie preview check shows on its run page each test of the factory e2e check with its reason, the preview's URL, the dummy issue and its run, and the setup job's log.

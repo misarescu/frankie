@@ -1,5 +1,6 @@
 {
   "name": "access-admin",
+  "viewports": ["desktop"],
   "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
   "storage": {"frankie.project": "vfy"},
   "steps": [

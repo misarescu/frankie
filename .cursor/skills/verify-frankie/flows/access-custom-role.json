@@ -23,7 +23,7 @@
 
     {"goto": "/settings/account"},
     {"waitFor": {"role": "list", "name": "Your projects"}},
-    {"expectPresent": {"text": "releaser-less"}},
+    {"expectPresent": {"text": "releaser-less", "within": {"role": "list", "name": "Your projects"}}},
     {"screenshot": "account", "full": true}
   ]
 }

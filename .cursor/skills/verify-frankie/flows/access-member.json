@@ -1,5 +1,6 @@
 {
   "name": "access-member",
+  "viewports": ["desktop"],
   "auth": {"username": "${DAN_USER}", "password": "${DAN_PASSWORD}"},
   "storage": {"frankie.project": "vfy"},
   "expect": [

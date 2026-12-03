@@ -47,7 +47,7 @@ type BranchUpdateOp string
 // Update operations. The default takes the base in by merge or rebase per the
 // BranchUpdateMode. Reset points the branch at its start commit. Sync records
 // a base tip whose tree is the expected one as merged, keeping the branch's
-// tree (the merge queue's squash batches, M16).
+// tree (the merge queue's batches, M16).
 const (
 	OpUpdate BranchUpdateOp = ""
 	OpReset  BranchUpdateOp = "reset"

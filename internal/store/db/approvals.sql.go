@@ -17,7 +17,7 @@ UPDATE approvals
 SET status = $1::text, decided_by = $2, comment = $3,
     decided_at = now(), updated_at = now()
 WHERE step_run_id = $4 AND status = 'pending'
-RETURNING id, step_run_id, run_id, reason, commit_sha, change_request_url, status, decided_by, comment, expires_at, decided_at, created_at, updated_at, can_request_changes
+RETURNING id, step_run_id, run_id, reason, commit_sha, change_request_url, status, decided_by, comment, expires_at, decided_at, created_at, updated_at, can_request_changes, advice
 `
 
 type DecideApprovalParams struct {
@@ -51,6 +51,7 @@ func (q *Queries) DecideApproval(ctx context.Context, arg DecideApprovalParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CanRequestChanges,
+		&i.Advice,
 	)
 	return i, err
 }
@@ -58,7 +59,7 @@ func (q *Queries) DecideApproval(ctx context.Context, arg DecideApprovalParams) 
 const extendApproval = `-- name: ExtendApproval :one
 UPDATE approvals SET expires_at = $1, updated_at = now()
 WHERE step_run_id = $2 AND status = 'pending'
-RETURNING id, step_run_id, run_id, reason, commit_sha, change_request_url, status, decided_by, comment, expires_at, decided_at, created_at, updated_at, can_request_changes
+RETURNING id, step_run_id, run_id, reason, commit_sha, change_request_url, status, decided_by, comment, expires_at, decided_at, created_at, updated_at, can_request_changes, advice
 `
 
 type ExtendApprovalParams struct {
@@ -84,12 +85,13 @@ func (q *Queries) ExtendApproval(ctx context.Context, arg ExtendApprovalParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CanRequestChanges,
+		&i.Advice,
 	)
 	return i, err
 }
 
 const getApprovalByStepRun = `-- name: GetApprovalByStepRun :one
-SELECT id, step_run_id, run_id, reason, commit_sha, change_request_url, status, decided_by, comment, expires_at, decided_at, created_at, updated_at, can_request_changes FROM approvals WHERE step_run_id = $1
+SELECT id, step_run_id, run_id, reason, commit_sha, change_request_url, status, decided_by, comment, expires_at, decided_at, created_at, updated_at, can_request_changes, advice FROM approvals WHERE step_run_id = $1
 `
 
 func (q *Queries) GetApprovalByStepRun(ctx context.Context, stepRunID uuid.UUID) (Approval, error) {
@@ -110,12 +112,13 @@ func (q *Queries) GetApprovalByStepRun(ctx context.Context, stepRunID uuid.UUID)
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CanRequestChanges,
+		&i.Advice,
 	)
 	return i, err
 }
 
 const getPendingApproval = `-- name: GetPendingApproval :one
-SELECT a.id, a.step_run_id, a.run_id, a.reason, a.commit_sha, a.change_request_url, a.status, a.decided_by, a.comment, a.expires_at, a.decided_at, a.created_at, a.updated_at, a.can_request_changes, s.step_id,
+SELECT a.id, a.step_run_id, a.run_id, a.reason, a.commit_sha, a.change_request_url, a.status, a.decided_by, a.comment, a.expires_at, a.decided_at, a.created_at, a.updated_at, a.can_request_changes, a.advice, s.step_id,
        COALESCE(i.key, 'release-' || left(rel.sha, 7), 'preview-' || pc.number, 'flag-' || f.key)::text AS issue_key,
        COALESCE(i.title, 'Release ' || left(rel.sha, 7) || ' of ' || rel.repo, pc.repo || '#' || pc.number || ' ' || pc.title,
                 'Flag ' || f.key || ' of ' || fp.name)::text AS issue_title,
@@ -147,6 +150,7 @@ type GetPendingApprovalRow struct {
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	CanRequestChanges  bool
+	Advice             []byte
 	StepID             string
 	IssueKey           string
 	IssueTitle         string
@@ -173,6 +177,7 @@ func (q *Queries) GetPendingApproval(ctx context.Context, stepRunID uuid.UUID) (
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CanRequestChanges,
+		&i.Advice,
 		&i.StepID,
 		&i.IssueKey,
 		&i.IssueTitle,
@@ -184,7 +189,7 @@ func (q *Queries) GetPendingApproval(ctx context.Context, stepRunID uuid.UUID) (
 }
 
 const listPendingApprovals = `-- name: ListPendingApprovals :many
-SELECT a.id, a.step_run_id, a.run_id, a.reason, a.commit_sha, a.change_request_url, a.status, a.decided_by, a.comment, a.expires_at, a.decided_at, a.created_at, a.updated_at, a.can_request_changes, s.step_id,
+SELECT a.id, a.step_run_id, a.run_id, a.reason, a.commit_sha, a.change_request_url, a.status, a.decided_by, a.comment, a.expires_at, a.decided_at, a.created_at, a.updated_at, a.can_request_changes, a.advice, s.step_id,
        COALESCE(i.key, 'release-' || left(rel.sha, 7), 'preview-' || pc.number, 'flag-' || f.key)::text AS issue_key,
        COALESCE(i.title, 'Release ' || left(rel.sha, 7) || ' of ' || rel.repo, pc.repo || '#' || pc.number || ' ' || pc.title,
                 'Flag ' || f.key || ' of ' || fp.name)::text AS issue_title,
@@ -217,6 +222,7 @@ type ListPendingApprovalsRow struct {
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	CanRequestChanges  bool
+	Advice             []byte
 	StepID             string
 	IssueKey           string
 	IssueTitle         string
@@ -253,6 +259,7 @@ func (q *Queries) ListPendingApprovals(ctx context.Context) ([]ListPendingApprov
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.CanRequestChanges,
+			&i.Advice,
 			&i.StepID,
 			&i.IssueKey,
 			&i.IssueTitle,
@@ -274,7 +281,7 @@ const openApproval = `-- name: OpenApproval :one
 INSERT INTO approvals (id, step_run_id, run_id, reason, commit_sha, change_request_url, expires_at, can_request_changes)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (step_run_id) DO UPDATE SET updated_at = approvals.updated_at
-RETURNING id, step_run_id, run_id, reason, commit_sha, change_request_url, status, decided_by, comment, expires_at, decided_at, created_at, updated_at, can_request_changes
+RETURNING id, step_run_id, run_id, reason, commit_sha, change_request_url, status, decided_by, comment, expires_at, decided_at, created_at, updated_at, can_request_changes, advice
 `
 
 type OpenApprovalParams struct {
@@ -316,6 +323,43 @@ func (q *Queries) OpenApproval(ctx context.Context, arg OpenApprovalParams) (App
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.CanRequestChanges,
+		&i.Advice,
+	)
+	return i, err
+}
+
+const setApprovalAdvice = `-- name: SetApprovalAdvice :one
+UPDATE approvals SET advice = $1::jsonb, updated_at = now()
+WHERE step_run_id = $2 AND status = 'pending'
+RETURNING id, step_run_id, run_id, reason, commit_sha, change_request_url, status, decided_by, comment, expires_at, decided_at, created_at, updated_at, can_request_changes, advice
+`
+
+type SetApprovalAdviceParams struct {
+	Advice    []byte
+	StepRunID uuid.UUID
+}
+
+// The release agent's advice on a gate that still waits (M17, D211); a later
+// proposal replaces it. No row when the gate was decided.
+func (q *Queries) SetApprovalAdvice(ctx context.Context, arg SetApprovalAdviceParams) (Approval, error) {
+	row := q.db.QueryRow(ctx, setApprovalAdvice, arg.Advice, arg.StepRunID)
+	var i Approval
+	err := row.Scan(
+		&i.ID,
+		&i.StepRunID,
+		&i.RunID,
+		&i.Reason,
+		&i.CommitSha,
+		&i.ChangeRequestUrl,
+		&i.Status,
+		&i.DecidedBy,
+		&i.Comment,
+		&i.ExpiresAt,
+		&i.DecidedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CanRequestChanges,
+		&i.Advice,
 	)
 	return i, err
 }

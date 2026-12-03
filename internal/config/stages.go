@@ -107,6 +107,14 @@ type StageFlags struct {
 // Approval reports whether a person approves the step before it moves a flag.
 func (s RolloutStep) Approval() bool { return s.Gate != StepGateNone }
 
+// ID names the step in its rollout run: internal, test-pool, percentage-25, full.
+func (s RolloutStep) ID() string {
+	if s.Name == StepPercentage {
+		return fmt.Sprintf("%s-%d", s.Name, s.Percentage)
+	}
+	return s.Name
+}
+
 // RolloutSteps is the stage's steps as the driver contract names them.
 func (s Stage) RolloutSteps() []drivers.RolloutStep {
 	out := make([]drivers.RolloutStep, 0, len(s.Steps))

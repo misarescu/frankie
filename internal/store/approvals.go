@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -125,7 +126,7 @@ func (s *Store) ListPendingApprovals(ctx context.Context) ([]PendingApproval, er
 	for _, r := range rows {
 		out = append(out, PendingApproval{Approval: approvalFromRow(db.Approval{ID: r.ID, StepRunID: r.StepRunID, RunID: r.RunID,
 			Reason: r.Reason, CommitSha: r.CommitSha, ChangeRequestUrl: r.ChangeRequestUrl, Status: r.Status, DecidedBy: r.DecidedBy,
-			Comment: r.Comment, ExpiresAt: r.ExpiresAt, DecidedAt: r.DecidedAt, CreatedAt: r.CreatedAt, CanRequestChanges: r.CanRequestChanges}),
+			Comment: r.Comment, ExpiresAt: r.ExpiresAt, DecidedAt: r.DecidedAt, CreatedAt: r.CreatedAt, CanRequestChanges: r.CanRequestChanges, Advice: r.Advice}),
 			StepID: r.StepID, IssueKey: r.IssueKey, IssueTitle: r.IssueTitle, FlagProject: r.FlagProject, TemporalWorkflowID: r.TemporalWorkflowID,
 			TemporalRunID: deref(r.TemporalRunID)})
 	}
@@ -141,14 +142,39 @@ func (s *Store) GetPendingApproval(ctx context.Context, stepRunID uuid.UUID) (Pe
 	}
 	return PendingApproval{Approval: approvalFromRow(db.Approval{ID: r.ID, StepRunID: r.StepRunID, RunID: r.RunID,
 		Reason: r.Reason, CommitSha: r.CommitSha, ChangeRequestUrl: r.ChangeRequestUrl, Status: r.Status, DecidedBy: r.DecidedBy,
-		Comment: r.Comment, ExpiresAt: r.ExpiresAt, DecidedAt: r.DecidedAt, CreatedAt: r.CreatedAt, CanRequestChanges: r.CanRequestChanges}),
+		Comment: r.Comment, ExpiresAt: r.ExpiresAt, DecidedAt: r.DecidedAt, CreatedAt: r.CreatedAt, CanRequestChanges: r.CanRequestChanges, Advice: r.Advice}),
 		StepID: r.StepID, IssueKey: r.IssueKey, IssueTitle: r.IssueTitle, FlagProject: r.FlagProject, TemporalWorkflowID: r.TemporalWorkflowID,
 		TemporalRunID: deref(r.TemporalRunID)}, nil
 }
 
+// SetApprovalAdvice records the release agent's advice on a gate that still
+// waits (M17, D211), replacing an earlier one. It never decides the gate. A
+// gate that was decided, or that does not exist, returns ErrNotFound.
+func (s *Store) SetApprovalAdvice(ctx context.Context, stepRunID uuid.UUID, advice domain.Advice) (domain.Approval, error) {
+	if !domain.ValidAdviceDecision(advice.Decision) || advice.By == "" || advice.At.IsZero() {
+		return domain.Approval{}, errors.New("store: approval advice: a decision, an author and a time are required")
+	}
+	b, err := json.Marshal(advice)
+	if err != nil {
+		return domain.Approval{}, fmt.Errorf("store: approval advice: %w", err)
+	}
+	row, err := s.q.SetApprovalAdvice(ctx, db.SetApprovalAdviceParams{StepRunID: stepRunID, Advice: b})
+	if err != nil {
+		return domain.Approval{}, mapErr("set approval advice", err)
+	}
+	return approvalFromRow(row), nil
+}
+
 func approvalFromRow(r db.Approval) domain.Approval {
-	return domain.Approval{ID: r.ID, StepRunID: r.StepRunID, RunID: r.RunID, Reason: r.Reason, CommitSHA: deref(r.CommitSha),
+	a := domain.Approval{ID: r.ID, StepRunID: r.StepRunID, RunID: r.RunID, Reason: r.Reason, CommitSHA: deref(r.CommitSha),
 		ChangeRequestURL: deref(r.ChangeRequestUrl), Status: domain.ApprovalStatus(r.Status), DecidedBy: deref(r.DecidedBy),
 		Comment: deref(r.Comment), ExpiresAt: r.ExpiresAt, DecidedAt: r.DecidedAt, CreatedAt: r.CreatedAt,
 		CanRequestChanges: r.CanRequestChanges}
+	if len(r.Advice) > 0 {
+		var adv domain.Advice
+		if json.Unmarshal(r.Advice, &adv) == nil {
+			a.Advice = &adv
+		}
+	}
+	return a
 }

@@ -81,6 +81,42 @@ func TestApprovalsInbox(t *testing.T) {
 	}
 }
 
+// M17, D211: the inbox carries what the release agent proposed for a gate, and
+// nothing for a gate it proposed nothing for.
+func TestApprovalsInboxReturnsAdvice(t *testing.T) {
+	st, srv, run, _ := testServer(t)
+	step := pendingGate(t, st, run)
+	inbox := func() approvalJSON {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/approvals", nil)
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var got []approvalJSON
+		if err := json.NewDecoder(resp.Body).Decode(&got); err != nil || len(got) != 1 {
+			t.Fatalf("inbox = %+v, %v", got, err)
+		}
+		return got[0]
+	}
+	if got := inbox(); got.Advice != nil {
+		t.Errorf("advice on a gate with none: %+v", got.Advice)
+	}
+	at := time.Now().UTC().Truncate(time.Second)
+	if _, err := st.SetApprovalAdvice(t.Context(), step.ID, domain.Advice{By: "agent:release-agent", Decision: domain.AdviceAdvance, Reason: "Staging passed.", At: at}); err != nil {
+		t.Fatal(err)
+	}
+	got := inbox()
+	if got.Advice == nil || got.Advice.Decision != "advance" || got.Advice.Reason != "Staging passed." || got.Advice.By != "agent:release-agent" || !got.Advice.At.Equal(at) {
+		t.Errorf("advice = %+v", got.Advice)
+	}
+	if got.Reason != "protected paths changed" {
+		t.Errorf("the advice replaced the gate's reason: %q", got.Reason)
+	}
+}
+
 // FR-WF-3: a decision reaches the run's workflow as a signal.
 func TestDecideGateSignalsTheWorkflow(t *testing.T) {
 	sig := &fakeSignaler{}

@@ -97,6 +97,32 @@ func TestEnvironment(t *testing.T) {
 	}
 }
 
+// M17, D211: pi names a tool of a server whose name has a dash with an
+// underscore, and its allowlist must name it that way or the model never sees it.
+func TestMCPToolNameAndAllowlistOfFactoryDriver(t *testing.T) {
+	if got := MCPToolName("factory-driver", "release_status"); got != "mcp__factory_driver__release_status" {
+		t.Errorf("MCPToolName = %q", got)
+	}
+	if got := MCPToolName("frankie", "ask_human"); got != "mcp__frankie__ask_human" {
+		t.Errorf("MCPToolName = %q", got)
+	}
+	cfg := runner.SessionConfig{Model: "m", AllowedTools: []string{"read"}, MCPServers: []runner.MCPServer{
+		{Name: "frankie", URL: "http://127.0.0.1:9000", Tools: []string{"ask_human"}},
+		{Name: "factory-driver", URL: "http://127.0.0.1:9001", Tools: []string{"release_status", "propose_rollout_step"}},
+	}}
+	args, err := Args(cfg, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := " --tools read,mcp__frankie__ask_human,mcp__factory_driver__release_status,mcp__factory_driver__propose_rollout_step "; !strings.Contains(" "+strings.Join(args, " ")+" ", want) {
+		t.Errorf("args %q lack %q", args, want)
+	}
+	raw, err := MCP(cfg)
+	if err != nil || !strings.Contains(string(raw), `"factory-driver"`) {
+		t.Errorf("mcp.json = %s, %v", raw, err)
+	}
+}
+
 // D54: pi loads only its built-in MCP support, reads only the session's
 // servers from its agent directory, and names their tools in an allowlist.
 func TestMCPConfig(t *testing.T) {

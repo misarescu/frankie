@@ -29,6 +29,10 @@ const (
 	// answer, naming the issue it wrote or why it wrote none (D177).
 	EventOpenIssue   EventType = "open_issue"
 	EventIssueOpened EventType = "issue_opened"
+	// EventFactoryCall is the agent calling a tool of the factory-driver MCP
+	// server, which the control plane answers (M17, D211). It is not
+	// EventToolCall, which is the harness's own record of any tool call.
+	EventFactoryCall EventType = "factory_call"
 
 	EventGateResult  EventType = "gate_result"
 	EventStateChange EventType = "state_change"

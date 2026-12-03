@@ -16,6 +16,13 @@ SET status = @status::text, decided_by = sqlc.narg('decided_by'), comment = sqlc
 WHERE step_run_id = @step_run_id AND status = 'pending'
 RETURNING *;
 
+-- The release agent's advice on a gate that still waits (M17, D211); a later
+-- proposal replaces it. No row when the gate was decided.
+-- name: SetApprovalAdvice :one
+UPDATE approvals SET advice = @advice::jsonb, updated_at = now()
+WHERE step_run_id = @step_run_id AND status = 'pending'
+RETURNING *;
+
 -- name: ExtendApproval :one
 UPDATE approvals SET expires_at = @expires_at, updated_at = now()
 WHERE step_run_id = @step_run_id AND status = 'pending'

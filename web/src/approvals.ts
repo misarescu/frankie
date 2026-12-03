@@ -17,7 +17,21 @@ export type Approval = {
   project: string;
   // The key prefix of the project whose flag a rollout gate is about (D161); only on those.
   flag_project?: string;
+  // What the release agent proposed for the gate (M17, D211); the person still decides.
+  advice?: Advice;
 };
+
+// Advice is the release agent's proposal for a gate: advance (approve it) or
+// hold (reject it and keep the flag where it is), with its reason.
+export type Advice = {
+  by: string;
+  decision: "advance" | "hold";
+  reason: string;
+  at: string;
+};
+
+// adviceHeadline is the first line of the advice a gate shows.
+export const adviceHeadline = (a: Pick<Advice, "decision">): string => `Release agent advises: ${a.decision}`;
 
 export type Decision = "approve" | "reject" | "request-changes";
 

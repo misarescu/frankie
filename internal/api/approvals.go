@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/workflow"
 )
@@ -34,12 +35,30 @@ type approvalJSON struct {
 	CreatedAt        time.Time `json:"created_at"`
 	// CanRequestChanges: the gate also takes "request-changes" (D92).
 	CanRequestChanges bool `json:"can_request_changes,omitempty"`
+	// Advice is what the release agent proposed for the gate (M17, D211); the
+	// person still decides.
+	Advice *adviceJSON `json:"advice,omitempty"`
 	// FlagProject is the key prefix of the project whose flag a rollout gate is
 	// about (D161); only on those.
 	FlagProject string `json:"flag_project,omitempty"`
 	// Project is the key prefix of the project the gate belongs to (D187); of
 	// the first when a preview check's repository is linked by several.
 	Project string `json:"project"`
+}
+
+// adviceJSON is the release agent's proposal for a gate.
+type adviceJSON struct {
+	By       string    `json:"by"`
+	Decision string    `json:"decision"` // advance or hold
+	Reason   string    `json:"reason"`
+	At       time.Time `json:"at"`
+}
+
+func adviceOf(a *domain.Advice) *adviceJSON {
+	if a == nil {
+		return nil
+	}
+	return &adviceJSON{By: a.By, Decision: a.Decision, Reason: a.Reason, At: a.At}
 }
 
 // listApprovals is the approvals inbox: human gates waiting for a decision.
@@ -70,7 +89,7 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, approvalJSON{Project: owners[p.RunID].prefix, StepRunID: p.StepRunID, RunID: p.RunID, Step: p.StepID, IssueKey: p.IssueKey,
 			IssueTitle: p.IssueTitle, FlagProject: p.FlagProject, Reason: p.Reason, CommitSHA: p.CommitSHA, ChangeRequestURL: p.ChangeRequestURL,
-			ExpiresAt: p.ExpiresAt, CreatedAt: p.CreatedAt, CanRequestChanges: p.CanRequestChanges})
+			ExpiresAt: p.ExpiresAt, CreatedAt: p.CreatedAt, CanRequestChanges: p.CanRequestChanges, Advice: adviceOf(p.Advice)})
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)

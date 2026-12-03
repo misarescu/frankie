@@ -18,6 +18,7 @@ func TestConformance(t *testing.T) {
 		},
 		ShellTool:    shellTool,
 		AskTool:      "mcp__frankie__ask_human",
+		FactoryTool:  "mcp__factory-driver__release_status",
 		APIs:         []runner.ModelAPI{runner.ModelAPIAnthropic},
 		ReadOnlyRole: []string{"read", "grep", "glob", "bash:readonly"},
 		WriteTools:   []string{"Edit", "Write", "WebFetch"},

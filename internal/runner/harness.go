@@ -6,6 +6,7 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -151,6 +152,13 @@ type (
 		Type      domain.IssueType `json:"type"`
 		Title     string           `json:"title"`
 		Body      string           `json:"body"`
+	}
+	// FactoryCall is an agent's call to a tool of the factory-driver server
+	// (M17, D211), which the control plane answers.
+	FactoryCall struct {
+		RequestID string          `json:"request_id"`
+		Tool      string          `json:"tool"`
+		Arguments json.RawMessage `json:"arguments"`
 	}
 	Done struct {
 		Status           DoneStatus `json:"status"`

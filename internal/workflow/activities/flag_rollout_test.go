@@ -60,8 +60,8 @@ func TestFlagStepStateAndID(t *testing.T) {
 	}
 	for _, tt := range tests {
 		state, pct := FlagStepState(tt.step)
-		if state != tt.state || pct != tt.pct || flagStepID(tt.step) != tt.id {
-			t.Errorf("%+v = %s, %d, %q; want %s, %d, %q", tt.step, state, pct, flagStepID(tt.step), tt.state, tt.pct, tt.id)
+		if state != tt.state || pct != tt.pct || tt.step.ID() != tt.id {
+			t.Errorf("%+v = %s, %d, %q; want %s, %d, %q", tt.step, state, pct, tt.step.ID(), tt.state, tt.pct, tt.id)
 		}
 	}
 	if got := FlagRolloutWorkflowID("gc", "new-ui"); got != "flag/gc/new-ui" {

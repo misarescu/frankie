@@ -33,6 +33,11 @@ type Role struct {
 	// open a follow-up issue, written at once as a draft labelled
 	// agent-proposed (D177). Off by default.
 	OpenIssue bool `json:"openIssue,omitempty"`
+	// FactoryDriver offers a step of the role the factory-driver MCP server (M17,
+	// D211): tools to read a stage and a flag's rollout and to propose a rollout
+	// step. Only the release agent's sessions offer it; a workflow step of the
+	// role does not. Off by default.
+	FactoryDriver bool `json:"factoryDriver,omitempty"`
 	// OutputContract names the structured result the role returns, if any.
 	OutputContract string `json:"outputContract,omitempty"`
 }
@@ -63,6 +68,7 @@ type roleFile struct {
 	DefaultHarness   string          `json:"default_harness,omitempty"`
 	DefaultBudgetUSD float64         `json:"default_budget_usd,omitempty"`
 	OpenIssue        bool            `json:"open_issue,omitempty"`
+	FactoryDriver    bool            `json:"factory_driver,omitempty"`
 	OutputContract   *outputContract `json:"output_contract,omitempty"`
 }
 
@@ -108,7 +114,7 @@ func ParseRole(raw []byte, readFile func(name string) ([]byte, error)) (Role, er
 		return Role{}, fmt.Errorf("role: %w", err)
 	}
 	r := Role{Name: f.Name, Version: f.Version, AllowedTools: f.AllowedTools, DefaultModel: f.DefaultModel,
-		DefaultHarness: f.DefaultHarness, DefaultBudgetUSD: f.DefaultBudgetUSD, OpenIssue: f.OpenIssue}
+		DefaultHarness: f.DefaultHarness, DefaultBudgetUSD: f.DefaultBudgetUSD, OpenIssue: f.OpenIssue, FactoryDriver: f.FactoryDriver}
 	var errs []error
 	errf := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 

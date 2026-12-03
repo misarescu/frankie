@@ -88,6 +88,58 @@ func TestOpenApprovalValidates(t *testing.T) {
 	}
 }
 
+// M17 (D211): the release agent's advice is kept on a gate that waits, shows in
+// the inbox, is replaced by a later proposal, and never decides the gate.
+func TestApprovalAdvice(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	is := mustIssue(t, s, mustProject(t, s).ID, domain.IssueRunning)
+	run := mustRun(t, s, is.ID)
+	step, err := s.CreateStepRun(ctx, NewStepRun{RunID: run.ID, StepID: "internal", Attempt: 1, Kind: domain.StepGate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.OpenApproval(ctx, NewApproval{StepRunID: step.ID, Reason: "roll it out?", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.GetPendingApproval(ctx, step.ID); p.Advice != nil {
+		t.Fatalf("a new gate has advice: %+v", p.Advice)
+	}
+
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	first := domain.Advice{By: "agent:release-agent", Decision: domain.AdviceAdvance, Reason: "staging is green", At: at}
+	a, err := s.SetApprovalAdvice(ctx, step.ID, first)
+	if err != nil || a.Status != domain.ApprovalPending || a.Advice == nil || *a.Advice != first {
+		t.Fatalf("advice = %+v, %v", a, err)
+	}
+	second := domain.Advice{By: "agent:release-agent", Decision: domain.AdviceHold, Reason: "the e2e suite failed", At: at.Add(time.Minute)}
+	if _, err := s.SetApprovalAdvice(ctx, step.ID, second); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := s.GetPendingApproval(ctx, step.ID); err != nil || p.Advice == nil || *p.Advice != second {
+		t.Errorf("pending = %+v, %v; want the later advice", p.Advice, err)
+	}
+	if list, _ := s.ListPendingApprovals(ctx); len(list) != 1 || list[0].Advice == nil || list[0].Advice.Decision != domain.AdviceHold {
+		t.Errorf("inbox = %+v", list)
+	}
+
+	for _, bad := range []domain.Advice{{By: "a", Decision: "approve", Reason: "r", At: at}, {Decision: domain.AdviceHold, Reason: "r", At: at}, {By: "a", Decision: domain.AdviceHold, Reason: "r"}} {
+		if _, err := s.SetApprovalAdvice(ctx, step.ID, bad); err == nil {
+			t.Errorf("advice %+v accepted", bad)
+		}
+	}
+
+	if _, err := s.DecideApproval(ctx, step.ID, domain.ApprovalRejected, "ana", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetApprovalAdvice(ctx, step.ID, first); !errors.Is(err, ErrNotFound) {
+		t.Errorf("advice on a decided gate: err = %v, want ErrNotFound", err)
+	}
+	if d, _ := s.GetApproval(ctx, step.ID); d.Advice == nil || *d.Advice != second {
+		t.Errorf("the decided gate lost its advice: %+v", d.Advice)
+	}
+}
+
 // M6 (D92): a gate before a merge lets a person request changes; the inbox
 // says so, and the decision is recorded as such.
 func TestApprovalRequestChanges(t *testing.T) {

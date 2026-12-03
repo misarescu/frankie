@@ -81,7 +81,7 @@ func Args(cfg runner.SessionConfig, promptFile, extensionFile string) ([]string,
 		// despite its docs): name the session's own.
 		for _, m := range cfg.MCPServers {
 			for _, t := range m.Tools {
-				list = append(list, "mcp__"+m.Name+"__"+t)
+				list = append(list, MCPToolName(m.Name, t))
 			}
 		}
 		args = append(args, "--tools", strings.Join(list, ","))
@@ -113,6 +113,21 @@ func environment(cfg runner.SessionConfig, agentDir string) (map[string]string, 
 		"PI_SKIP_VERSION_CHECK": "1",
 		"PI_TELEMETRY":          "0",
 	}, nil
+}
+
+// MCPToolName is how pi names an MCP tool: mcp__<server>__<tool>, with every
+// character other than letters, digits and _ replaced by _ (pi docs, mcp.md), so
+// the factory-driver server's tools are mcp__factory_driver__<tool>.
+func MCPToolName(server, tool string) string {
+	clean := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+				return r
+			}
+			return '_'
+		}, s)
+	}
+	return "mcp__" + clean(server) + "__" + clean(tool)
 }
 
 // MCP is pi's mcp.json for a session's MCP servers: each declared to the

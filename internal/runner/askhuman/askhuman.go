@@ -1,10 +1,12 @@
-// Package askhuman is the runner's MCP server (named frankie), which offers an
-// agent the tools that reach beyond its sandbox through the control plane:
+// Package askhuman is the runner's MCP server code. The server named frankie
+// offers an agent the tools that reach beyond its sandbox through the control plane:
 // ask_human, where an agent stuck on a decision only a person can make asks a
 // question and the call returns the person's answer (docs/spec/04, "Human
 // intervention"), and open_issue, where it opens a follow-up issue and the call
 // returns the issue's key (openissue.go, D177). A session is offered each tool
 // by its own switch: the handler serves a tool only when its function is set.
+// The same handler serves the factory-driver server (factorydriver.go, M17,
+// D211), whose tools are Tool values.
 //
 // It implements the part of MCP's Streamable HTTP transport the harnesses
 // use (initialize, tools/list, tools/call, ping, notifications), with the
@@ -14,6 +16,7 @@
 package askhuman
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -41,6 +44,12 @@ type Handler struct {
 	Ask Ask
 	// OpenIssue serves open_issue; nil does not offer the tool.
 	OpenIssue OpenIssue
+	// Tools are further tools, each served by its own function.
+	Tools []Tool
+	// Name is the server's name; default ServerName. Instructions are what it
+	// tells a client about its tools; default those of the frankie server.
+	Name         string
+	Instructions string
 	// Progress is how often a waiting call reports progress; default 20s.
 	Progress time.Duration
 }
@@ -99,7 +108,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch req.Method {
 	case "initialize":
-		writeJSON(w, response{JSONRPC: "2.0", ID: req.ID, Result: initializeResult(req.Params)})
+		writeJSON(w, response{JSONRPC: "2.0", ID: req.ID, Result: h.initializeResult(req.Params)})
 	case "ping":
 		writeJSON(w, response{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}})
 	case "tools/list":
@@ -111,7 +120,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func initializeResult(params json.RawMessage) map[string]any {
+func (h *Handler) initializeResult(params json.RawMessage) map[string]any {
 	var p struct {
 		ProtocolVersion string `json:"protocolVersion"`
 	}
@@ -123,8 +132,8 @@ func initializeResult(params json.RawMessage) map[string]any {
 	return map[string]any{
 		"protocolVersion": version,
 		"capabilities":    map[string]any{"tools": map[string]any{}},
-		"serverInfo":      map[string]any{"name": ServerName, "version": "1"},
-		"instructions":    "Use ask_human only when you cannot proceed without a person's decision. Use open_issue for work outside this task.",
+		"serverInfo":      map[string]any{"name": cmp.Or(h.Name, ServerName), "version": "1"},
+		"instructions":    cmp.Or(h.Instructions, "Use ask_human only when you cannot proceed without a person's decision. Use open_issue for work outside this task."),
 	}
 }
 
@@ -136,6 +145,9 @@ func (h *Handler) tools() []any {
 	}
 	if h.OpenIssue != nil {
 		out = append(out, openIssueSchema())
+	}
+	for _, t := range h.Tools {
+		out = append(out, t.schema())
 	}
 	return out
 }
@@ -165,6 +177,14 @@ func (h *Handler) call(w http.ResponseWriter, r *http.Request, req request) {
 		} `json:"_meta"`
 	}
 	_ = json.Unmarshal(req.Params, &p)
+	if t, ok := h.tool(p.Name); ok {
+		var raw struct {
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		_ = json.Unmarshal(req.Params, &raw)
+		h.callTool(w, r, req, t, raw.Arguments)
+		return
+	}
 	switch {
 	case p.Name == OpenIssueToolName && h.OpenIssue != nil:
 		h.callOpenIssue(w, r, req)

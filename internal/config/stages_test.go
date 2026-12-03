@@ -327,3 +327,18 @@ func TestValidateStagesRejectsRollout(t *testing.T) {
 		})
 	}
 }
+
+// M17: a rollout step is named in its run by its name, and a percentage step
+// by its percentage too; the factory-driver tools use the same names.
+func TestRolloutStepID(t *testing.T) {
+	for step, want := range map[RolloutStep]string{
+		{Name: StepInternal}:                   "internal",
+		{Name: StepTestPool}:                   "test-pool",
+		{Name: StepPercentage, Percentage: 25}: "percentage-25",
+		{Name: StepFull}:                       "full",
+	} {
+		if got := step.ID(); got != want {
+			t.Errorf("%+v.ID() = %q, want %q", step, got, want)
+		}
+	}
+}

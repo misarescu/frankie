@@ -53,6 +53,10 @@ func TestPrepareReleaseSession(t *testing.T) {
 		t.Errorf("session = %+v", s)
 	}
 	st := s.Run.Step
+	if st != nil && !st.FactoryDriver {
+		// M17, D211: the release agent is offered the factory-driver tools.
+		t.Errorf("the release agent's session lacks the factory-driver server: %+v", st)
+	}
 	if st == nil || st.Role != "release-agent" || st.Contract != config.ContractReleaseNotes || st.BudgetUSD != 1 ||
 		!strings.Contains(st.SystemPrompt, "You are the release agent") || !strings.Contains(st.SystemPrompt, `"title": "Release notes"`) {
 		t.Fatalf("step = %+v", st)
@@ -98,7 +102,8 @@ func TestPrepareReleaseSession(t *testing.T) {
 		})
 		p := g.prepare(t)
 		got := g.session(t, ReleaseAgentRequest{ReleaseID: p.ReleaseID, Repo: relRepo, SHA: relSHA, BaseBranch: "main", Step: ReleaseStepNotes})
-		if got.Run.Step.RoleVersion != 4 || !strings.HasPrefix(got.Run.Step.SystemPrompt, "Write notes for librarians.") {
+		if got.Run.Step.RoleVersion != 4 || !strings.HasPrefix(got.Run.Step.SystemPrompt, "Write notes for librarians.") || got.Run.Step.FactoryDriver {
+			// A role of the repo's own offers the tools only if it says so.
 			t.Errorf("step = %+v", got.Run.Step)
 		}
 	})

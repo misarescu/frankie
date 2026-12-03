@@ -82,14 +82,7 @@ type FlagStep struct {
 func (s FlagStep) Step() config.RolloutStep { return s.Stage.Steps[s.Index] }
 
 // StepID names the step in its run: internal, test-pool, percentage-25, full.
-func (s FlagStep) StepID() string { return flagStepID(s.Step()) }
-
-func flagStepID(st config.RolloutStep) string {
-	if st.Name == config.StepPercentage {
-		return fmt.Sprintf("%s-%d", st.Name, st.Percentage)
-	}
-	return st.Name
-}
+func (s FlagStep) StepID() string { return s.Step().ID() }
 
 // FlagStepState is where the step puts a flag: its state and, in the
 // percentage state, its percentage.

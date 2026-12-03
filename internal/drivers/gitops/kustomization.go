@@ -1,4 +1,4 @@
-package flux
+package gitops
 
 import (
 	"errors"
@@ -17,21 +17,21 @@ type kustomizationImages struct {
 	} `json:"images"`
 }
 
-// imageTag returns the newTag the kustomization pins image to.
-func imageTag(content []byte, image string) (string, error) {
+// ImageTag returns the newTag the kustomization pins image to.
+func ImageTag(content []byte, image string) (string, error) {
 	var k kustomizationImages
 	if err := yaml.Unmarshal(content, &k); err != nil {
-		return "", fmt.Errorf("flux: kustomization: %w", err)
+		return "", fmt.Errorf("gitops: kustomization: %w", err)
 	}
 	for _, i := range k.Images {
 		if i.Name == image {
 			if i.NewTag == "" {
-				return "", fmt.Errorf("flux: kustomization pins %s without a newTag", image)
+				return "", fmt.Errorf("gitops: kustomization pins %s without a newTag", image)
 			}
 			return i.NewTag, nil
 		}
 	}
-	return "", fmt.Errorf("flux: kustomization has no images entry for %s", image)
+	return "", fmt.Errorf("gitops: kustomization has no images entry for %s", image)
 }
 
 var (
@@ -39,12 +39,12 @@ var (
 	newTagRE = regexp.MustCompile(`^(\s*newTag:\s*)(["']?)[^"'#\s]*(["']?)(\s*(#.*)?)$`)
 )
 
-// setImageTag changes the newTag of image's entry to tag, line by line, so
+// SetImageTag changes the newTag of image's entry to tag, line by line, so
 // comments and layout stay as they are; the result is read back to check that
 // exactly that changed.
-func setImageTag(content []byte, image, tag string) ([]byte, error) {
+func SetImageTag(content []byte, image, tag string) ([]byte, error) {
 	if strings.ContainsAny(tag, "\"'#: \n") || tag == "" {
-		return nil, fmt.Errorf("flux: %q is not an image tag", tag)
+		return nil, fmt.Errorf("gitops: %q is not an image tag", tag)
 	}
 	lines := strings.Split(string(content), "\n")
 	inEntry, itemIndent, changed := false, "", 0
@@ -64,15 +64,15 @@ func setImageTag(content []byte, image, tag string) ([]byte, error) {
 		}
 	}
 	if changed != 1 {
-		return nil, errors.New("flux: found no single newTag line for " + image + " to change")
+		return nil, errors.New("gitops: found no single newTag line for " + image + " to change")
 	}
 	out := []byte(strings.Join(lines, "\n"))
-	got, err := imageTag(out, image)
+	got, err := ImageTag(out, image)
 	if err != nil {
-		return nil, fmt.Errorf("flux: changing the newTag of %s broke the kustomization: %w", image, err)
+		return nil, fmt.Errorf("gitops: changing the newTag of %s broke the kustomization: %w", image, err)
 	}
 	if got != tag {
-		return nil, fmt.Errorf("flux: changing the newTag of %s did not take (read back %q)", image, got)
+		return nil, fmt.Errorf("gitops: changing the newTag of %s did not take (read back %q)", image, got)
 	}
 	return out, nil
 }

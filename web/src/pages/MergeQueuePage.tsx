@@ -13,7 +13,7 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { projectCrumb } from "@/crumbs";
 import { ago, formatWhen, shortSHA } from "@/format";
-import { checksSummary, checkTone, queueAction, queueSince, setNote, type QueueEntry, type RepoQueue } from "@/mergequeue";
+import { batchTitle, checksSummary, checkTone, fillingNote, queueAction, queueSince, setNote, splitBatch, type QueueEntry, type RepoQueue } from "@/mergequeue";
 
 // MergeQueuePage shows a project's merge queue (D156): each change request
 // waiting to merge, in the order it merges, with what the queue is doing with
@@ -42,6 +42,7 @@ export function MergeQueuePage() {
             <p className="text-[13px] text-muted-fg">
               <span className="mono">{rq.repo}</span>{rq.base_branch && <> into <span className="mono">{rq.base_branch}</span></>}
             </p>
+            <Filling until={rq.filling_until} />
             {rq.entries.length === 0 ? <p className="text-[13px] text-muted-fg">Empty.</p> : <QueueEntries entries={rq.entries} base={rq.base_branch} />}
           </section>
         ))}
@@ -59,6 +60,7 @@ export function MergeQueuePage() {
           {q.source === "database" && <span> (read from the change requests the database records, without the queue workflow)</span>}
         </p>
       )}
+      <Filling until={q.filling_until} />
       {q.entries.length === 0 ? (
         <EmptyState icon={<GitMergeIcon className="size-6" />} title="The merge queue is empty">
           {q.repo ? "A change request joins it when its issue's run reaches the enqueue step." : "This project has no repository, so it has no merge queue."}
@@ -72,6 +74,21 @@ export function MergeQueuePage() {
 
 // QueueEntries is one repository's queue: a table, and cards at phone width.
 function QueueEntries({ entries, base }: { entries: QueueEntry[]; base?: string }) {
+  const { batch, rest } = splitBatch(entries);
+  return (
+    <div className="space-y-3">
+      {batch.length > 0 && (
+        <section aria-label={batchTitle(batch.length)} className="space-y-2 rounded-lg border border-primary/40 bg-primary/5 p-2">
+          <h3 className="px-1 text-[13px] font-semibold">{batchTitle(batch.length)}</h3>
+          <QueueList entries={batch} base={base} />
+        </section>
+      )}
+      {rest.length > 0 && <QueueList entries={rest} base={base} />}
+    </div>
+  );
+}
+
+function QueueList({ entries, base }: { entries: QueueEntry[]; base?: string }) {
   return (
     <>
       <QueueTable entries={entries} base={base} />
@@ -79,6 +96,24 @@ function QueueEntries({ entries, base }: { entries: QueueEntry[]; base?: string 
         {entries.map((e) => <li key={entryKey(e)}><QueueCard entry={e} base={base} /></li>)}
       </ul>
     </>
+  );
+}
+
+// Filling says the queue holds back to collect more change requests for a batch.
+function Filling({ until }: { until?: string }) {
+  if (!until) return null;
+  const time = new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return <p className="text-[13px] text-muted-fg">{fillingNote(time)}</p>;
+}
+
+// Candidate is the commit an entry of a batch is tested on, with its place among the batch.
+function Candidate({ e }: { e: QueueEntry }) {
+  if (!e.batch_position) return null;
+  return (
+    <div className="text-xs text-muted-fg">
+      {e.batch_position} of {e.batch_size}
+      {e.candidate_sha && <> tested on <span className="mono" title={e.candidate_sha}>{shortSHA(e.candidate_sha)}</span></>}
+    </div>
   );
 }
 
@@ -164,6 +199,7 @@ function QueueTable({ entries, base }: { entries: QueueEntry[]; base?: string })
                 <div className="space-y-1">
                   <ChangeRequest e={e} />
                   {e.head_sha && <div className="mono text-xs text-muted-fg" title={e.head_sha}>{shortSHA(e.head_sha)}</div>}
+                  <Candidate e={e} />
                 </div>
               </TableCell>
               <TableCell className="align-top whitespace-normal"><Doing e={e} base={base} /></TableCell>
@@ -187,6 +223,7 @@ function QueueCard({ entry: e, base }: { entry: QueueEntry; base?: string }) {
         <ChangeRequest e={e} />
         {e.head_sha && <span className="mono text-muted-fg" title={e.head_sha}>{shortSHA(e.head_sha)}</span>}
       </div>
+      <Candidate e={e} />
       <Doing e={e} base={base} />
     </Card>
   );

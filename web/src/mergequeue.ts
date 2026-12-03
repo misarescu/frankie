@@ -3,7 +3,7 @@
 
 export type QueueCheck = { name: string; state: string; url?: string };
 
-export type QueueState = "waiting" | "starting" | "updating" | "gates" | "ci" | "merging" | "held";
+export type QueueState = "waiting" | "starting" | "updating" | "gates" | "ci" | "merging" | "held" | "green" | "syncing" | "resetting";
 
 export type QueueEntry = {
   position: number;
@@ -15,6 +15,12 @@ export type QueueEntry = {
   change_request_number: number;
   branch?: string;
   head_sha?: string;
+  // Entries tested together (M16, D206): the place among them (1-based; absent
+  // outside a batch), how many there are, and the commit the entry's gates and
+  // CI run on: its change on top of the base branch and the entries before it.
+  batch_position?: number;
+  batch_size?: number;
+  candidate_sha?: string;
   state: QueueState;
   step?: string;
   step_status?: string;
@@ -38,6 +44,8 @@ export type RepoQueue = {
   base_branch?: string;
   primary: boolean;
   entries: QueueEntry[];
+  // Set while the queue waits for more change requests to fill a batch.
+  filling_until?: string;
 };
 
 export type MergeQueue = {
@@ -47,6 +55,7 @@ export type MergeQueue = {
   // Postgres when the control plane runs without Temporal.
   source: "workflow" | "database";
   entries: QueueEntry[];
+  filling_until?: string;
   // Every repository's queue, in the project's declared order; entries are the primary's.
   queues?: RepoQueue[];
 };
@@ -61,8 +70,23 @@ export function queueAction(e: Pick<QueueEntry, "state" | "step" | "tries" | "wa
     case "gates": return `Re-running the ${e.step ?? "command"} gate on the updated commit`;
     case "ci": return "Waiting for the repo's CI";
     case "merging": return "Merging";
+    case "green": return "Green, waiting for the entries before it to merge";
+    case "syncing": return `Syncing the branch with ${base} after the entries before it`;
+    case "resetting": return "Putting the branch back after its commit turned red";
   }
 }
+
+// splitBatch separates the entries tested together from those behind them.
+export function splitBatch(entries: QueueEntry[]): { batch: QueueEntry[]; rest: QueueEntry[] } {
+  const batch = entries.filter((e) => (e.batch_position ?? 0) > 0);
+  return batch.length > 1 ? { batch, rest: entries.filter((e) => !(e.batch_position ?? 0)) } : { batch: [], rest: entries };
+}
+
+// batchTitle heads a group of entries tested together.
+export const batchTitle = (n: number): string => `Batch of ${n}, tested together`;
+
+// fillingNote says the queue waits for more change requests to fill a batch.
+export const fillingNote = (time: string): string => `Waiting for more change requests to fill a batch, until ${time}`;
 
 // shortRepo is a repository's name without its owner.
 export const shortRepo = (repo: string): string => repo.slice(repo.lastIndexOf("/") + 1);

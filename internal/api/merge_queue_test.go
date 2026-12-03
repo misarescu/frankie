@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"go.temporal.io/sdk/client"
@@ -400,5 +401,80 @@ func TestGetMergeQueueFromDatabaseOfASharedRepository(t *testing.T) {
 	}
 	if len(got.Entries) != 2 || got.Entries[0].IssueKey != mine.IssueKey || got.Entries[1].IssueKey != theirs.IssueKey {
 		t.Errorf("queue of acme/widgets = %+v, want both projects' issues in arrival order", got.Entries)
+	}
+}
+
+// A batch is listed once, in merge order, with each entry's place, candidate
+// commit and state: the first merging, the second green and waiting, the third
+// syncing, and one behind the batch still waiting (M16, D206).
+func TestGetMergeQueueBatch(t *testing.T) {
+	st, _, _, _ := testServer(t)
+	p := queueProject(t, st)
+	a, _ := queuedIssue(t, st, p.ID, "A", 1)
+	b, _ := queuedIssue(t, st, p.ID, "B", 2)
+	c, _ := queuedIssue(t, st, p.ID, "C", 3)
+	d, _ := queuedIssue(t, st, p.ID, "D", 4)
+	a.Candidate, b.Candidate, c.Candidate = "cand-a", "cand-b", "cand-c"
+	queueStep(t, st, a, "-update", domain.StepAction, 1, true)
+	queueStep(t, st, a, "-ci", domain.StepGate, 1, true)
+	queueStep(t, st, a, "-merge", domain.StepAction, 1, false)
+	queueStep(t, st, b, "-update", domain.StepAction, 1, true)
+	queueStep(t, st, b, "-ci", domain.StepGate, 1, true)
+	queueStep(t, st, c, "-update", domain.StepAction, 1, true)
+	queueStep(t, st, c, "-sync", domain.StepAction, 1, false)
+	view := workflow.QueueView{Repo: queueRepo, Current: &a, Batch: []workflow.QueueViewEntry{a, b, c}, Pending: []workflow.QueueViewEntry{d}}
+	srv := queueServer(t, st, fakeQueue{view: view}, &fakeChecks{})
+	var got mergeQueueJSON
+	if code := getJSON(t, srv.URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK {
+		t.Fatalf("GET = %d", code)
+	}
+	type want struct {
+		state     string
+		pos, size int
+		candidate string
+	}
+	wants := []want{{"merging", 1, 3, "cand-a"}, {"green", 2, 3, "cand-b"}, {"syncing", 3, 3, "cand-c"}, {"waiting", 0, 0, ""}}
+	if len(got.Entries) != len(wants) {
+		t.Fatalf("entries = %+v, want %d", got.Entries, len(wants))
+	}
+	for i, w := range wants {
+		g := got.Entries[i]
+		if g.Position != i+1 || g.State != w.state || g.BatchPosition != w.pos || g.BatchSize != w.size || g.CandidateSHA != w.candidate {
+			t.Errorf("entry %d = %+v, want %+v", i+1, g, w)
+		}
+	}
+}
+
+// While the queue waits for more change requests to fill a batch, the view says until when.
+func TestGetMergeQueueFilling(t *testing.T) {
+	st, _, _, _ := testServer(t)
+	p := queueProject(t, st)
+	a, _ := queuedIssue(t, st, p.ID, "A", 1)
+	until := time.Now().Add(time.Minute).UTC().Truncate(time.Second)
+	srv := queueServer(t, st, fakeQueue{view: workflow.QueueView{Repo: queueRepo, Pending: []workflow.QueueViewEntry{a}, FillingUntil: &until}}, &fakeChecks{})
+	var got mergeQueueJSON
+	if code := getJSON(t, srv.URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK {
+		t.Fatalf("GET = %d", code)
+	}
+	if got.FillingUntil == nil || !got.FillingUntil.Equal(until) || len(got.Queues) != 1 || got.Queues[0].FillingUntil == nil {
+		t.Errorf("filling_until = %v, queues %+v, want %v", got.FillingUntil, got.Queues, until)
+	}
+}
+
+// A red entry's branch being put back reads as resetting.
+func TestGetMergeQueueBatchResetting(t *testing.T) {
+	st, _, _, _ := testServer(t)
+	p := queueProject(t, st)
+	a, _ := queuedIssue(t, st, p.ID, "A", 1)
+	b, _ := queuedIssue(t, st, p.ID, "B", 2)
+	queueStep(t, st, b, "-update", domain.StepAction, 1, true)
+	queueStep(t, st, b, "-reset", domain.StepAction, 1, false)
+	srv := queueServer(t, st, fakeQueue{view: workflow.QueueView{Repo: queueRepo, Current: &a, Batch: []workflow.QueueViewEntry{a, b}}}, &fakeChecks{})
+	var got mergeQueueJSON
+	if code := getJSON(t, srv.URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK || len(got.Entries) != 2 {
+		t.Fatalf("GET = %d, %+v", code, got)
+	}
+	if g := got.Entries[1]; g.State != "resetting" || g.Step != "reset" {
+		t.Errorf("entry = %+v", g)
 	}
 }

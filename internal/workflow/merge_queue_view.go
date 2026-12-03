@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
@@ -34,6 +35,9 @@ type QueueViewEntry struct {
 	SetID  string `json:",omitempty"`
 	Revert bool   `json:",omitempty"`
 	Held   bool   `json:",omitempty"`
+	// Candidate is the commit its gates and CI run on: its change on top of the
+	// base branch and the batch entries before it (M16, D206).
+	Candidate string `json:",omitempty"`
 }
 
 // QueueView is a repo's queue: the entry it works on and those behind it, in
@@ -41,7 +45,13 @@ type QueueViewEntry struct {
 type QueueView struct {
 	Repo    string
 	Current *QueueViewEntry `json:",omitempty"`
+	// Batch is every entry tested together, in merge order, when more than one;
+	// Current is the first of them (M16, D206).
+	Batch   []QueueViewEntry `json:",omitempty"`
 	Pending []QueueViewEntry
+	// FillingUntil is set while the queue waits for more change requests to
+	// fill a batch (merge.batch.wait).
+	FillingUntil *time.Time `json:",omitempty"`
 }
 
 func newQueueView(repo string, current *QueueEntry, pending []QueueEntry, held bool) QueueView {

@@ -36,4 +36,5 @@ export const paths = {
   projects: () => `/settings/projects`,
   connections: () => `/settings/connections`,
   providers: () => `/settings/providers`,
+  driverCredentials: () => `/settings/driver-credentials`,
 };

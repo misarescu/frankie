@@ -100,6 +100,20 @@ type Deployment struct {
 	Repo              string
 }
 
+type DriverCredential struct {
+	ID           uuid.UUID
+	Name         string
+	Kind         string
+	Endpoint     string
+	Username     string
+	SecretSealed []byte
+	SecretHint   string
+	CreatedBy    string
+	UpdatedBy    string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
 type Event struct {
 	ID        uuid.UUID
 	Seq       int64

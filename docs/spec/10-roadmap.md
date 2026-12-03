@@ -272,6 +272,7 @@ The merge queue tests and merges one change request at a time (D87-D89). `06-del
 
 The drivers are `flux`, `flux-preview` and `flagd` (`06-delivery.md`); the release agent publishes GitHub Releases from the core (D129).
 
+- **Driver credentials in Settings (D207).** The `argocd` and `registry` drivers take their login from a named credential an administrator enters in Settings > Driver credentials, sealed in Postgres (`06-delivery.md`); a stage's config names it.
 - **`argocd` driver.** Deploys by committing the image tag to the GitOps repository an Argo CD Application tracks, and reads sync and health from Argo CD's API for the stage's status; rollback commits the previous tag (D115). Proving it needs a cluster running Argo CD: installing it on the homelab is a cluster change and is asked first.
 - **`registry` driver.** Promotes by copying an image's digest to a target registry or tag (OCI distribution API), for projects whose stage is "this image is published", and reports the digest as the stage's version.
 - **GitLab Releases.** The `github-releases` driver moved forward to M15.1 (D185, built as D196); M17 adds GitLab Releases behind the same driver contract, for a repository whose connection is GitLab: the `gitlab-releases` driver (D210), the same implementation under its own name, each refusing a repository of the other provider.

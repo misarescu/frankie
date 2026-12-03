@@ -38,12 +38,6 @@ const (
 	queueResetStep      = "-reset"
 )
 
-// The modes of a branch update besides the merge of the base (D206).
-const (
-	branchModeSync  = "sync"
-	branchModeReset = "reset"
-)
-
 // batchable reports whether the entry may be tested with others. A member of a
 // change set waits for its coordinator and a revert takes back a merge (D179):
 // both are processed alone. A rebase does not keep the tested ancestry.
@@ -363,7 +357,7 @@ func (p *batchPass) merge(c, prev *batchCand, prevMerge string) (string, mergeSt
 	if prev != nil {
 		base = prevMerge
 		if e.Method == domain.MergeSquash {
-			u, err := p.update(c, queueSyncStep, activities.BranchUpdateRequest{HeadSHA: c.head, Expect: prev.head, Mode: branchModeSync})
+			u, err := p.update(c, queueSyncStep, activities.BranchUpdateRequest{HeadSHA: c.head, Expect: prev.head, Mode: activities.BranchModeSync})
 			out.HeadSHA = c.head
 			switch {
 			case err != nil:
@@ -476,7 +470,7 @@ func (p *batchPass) sendBack(c *batchCand, r QueueOutcome, with string) {
 	reason := r.Reason
 	if with != "" && c.branchHead() != e.HeadSHA {
 		reason = fmt.Sprintf("%s (checked at %s, together with %s)", reason, c.branchHead(), with)
-		u, err := p.update(c, queueResetStep, activities.BranchUpdateRequest{HeadSHA: c.branchHead(), Start: e.HeadSHA, Mode: branchModeReset})
+		u, err := p.update(c, queueResetStep, activities.BranchUpdateRequest{HeadSHA: c.branchHead(), Start: e.HeadSHA, Mode: activities.BranchModeReset})
 		switch {
 		case err != nil:
 			p.leave(e, out, QueueOutcomeError, "putting the branch back failed: "+err.Error())

@@ -138,6 +138,7 @@ func TestUpdateBranchOutcomes(t *testing.T) {
 		{"already up to date", 0, "uptodate " + queuedHead + " " + queuedBase, BranchUpToDate, domain.ExecSucceeded, false},
 		{"conflict", 4, "conflict " + queuedBase + " web/App.jsx", BranchConflict, domain.ExecFailed, false},
 		{"moved", 3, "moved " + updatedHead, BranchMoved, domain.ExecFailed, false},
+		{"diverged (M16)", 5, "diverged " + queuedBase, BranchDiverged, domain.ExecFailed, false},
 		// The pod claims a push the provider does not show.
 		{"unverified push", 0, "updated " + updatedHead + " " + queuedBase, "", "", true},
 		{"no report", 1, "", "", "", true},
@@ -156,6 +157,69 @@ func TestUpdateBranchOutcomes(t *testing.T) {
 				t.Errorf("step = %s, want %s", step.Status, tt.status)
 			}
 		})
+	}
+}
+
+// M16: Start, Mode and Expect reach the pod, and HeadSHA stays the lease.
+func TestUpdateBranchStartModes(t *testing.T) {
+	start := "cccccccccccccccccccccccccccccccccccccccc"
+	tests := []struct {
+		name string
+		req  BranchUpdateRequest
+		want map[string]string
+	}{
+		{"merge from a start commit", BranchUpdateRequest{Start: start, From: "agent/gc-2/prev"},
+			map[string]string{"UPDATE_START": start, "UPDATE_OP": "", "UPDATE_HEAD": queuedHead, "UPDATE_BASE": "agent/gc-2/prev"}},
+		{"reset", BranchUpdateRequest{Start: start, Mode: BranchModeReset},
+			map[string]string{"UPDATE_START": start, "UPDATE_OP": "reset", "UPDATE_HEAD": queuedHead}},
+		{"sync", BranchUpdateRequest{Mode: BranchModeSync, Expect: start},
+			map[string]string{"UPDATE_OP": "sync", "UPDATE_EXPECT": start, "UPDATE_START": ""}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newQueueActivityFixture(t)
+			f.prov.branches[f.run.Branch] = updatedHead
+			kube := fake.NewClientset()
+			var created []*corev1.Pod
+			finishUpdatePods(kube, &created, 0, "updated "+updatedHead+" "+queuedBase)
+			f.a.Kube = kube
+			tt.req.Issue, tt.req.RunID, tt.req.StepRunID, tt.req.StepID = f.in, f.run.RunID, f.step(t, "enqueue-update", domain.StepAction), "enqueue-update"
+			tt.req.Branch, tt.req.HeadSHA, tt.req.Method = f.run.Branch, queuedHead, domain.MergeSquash
+			if _, err := activityEnv(f.a).ExecuteActivity(f.a.UpdateBranch, tt.req); err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]string{}
+			for _, e := range created[0].Spec.Containers[0].Env {
+				got[e.Name] = e.Value
+			}
+			for k, v := range tt.want {
+				if got[k] != v {
+					t.Errorf("%s = %q, want %q", k, got[k], v)
+				}
+			}
+		})
+	}
+}
+
+// M16: bad Start, Mode and Expect are refused before a pod exists.
+func TestUpdateBranchRejectsBadModes(t *testing.T) {
+	sha := "cccccccccccccccccccccccccccccccccccccccc"
+	for name, req := range map[string]BranchUpdateRequest{
+		"unknown mode":        {Mode: "squash"},
+		"sync without expect": {Mode: BranchModeSync},
+		"reset without start": {Mode: BranchModeReset},
+		"expect without sync": {Expect: sha},
+		"short start":         {Start: "abc"},
+		"short expect":        {Mode: BranchModeSync, Expect: "abc"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if req.validate() == nil {
+				t.Errorf("%+v accepted", req)
+			}
+		})
+	}
+	if err := (BranchUpdateRequest{Mode: BranchModeSync, Expect: sha, Start: sha}).validate(); err != nil {
+		t.Errorf("valid request refused: %v", err)
 	}
 }
 

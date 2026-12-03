@@ -77,12 +77,6 @@ type QueueEntry struct {
 	// ReportTo is the workflow that gets the entry's outcome, and its ready
 	// signal, when it is not the issue's: a change set's coordinator.
 	ReportTo string `json:",omitempty"`
-	// BatchSize is the project's merge.batch.maxSize at the issue's start
-	// (snapshot): above 1, the queue tests this entry with the ones behind it
-	// (D206).
-	BatchSize int `json:",omitempty"`
-	// BatchWait is how long the queue waits for a batch to fill (merge.batch.wait).
-	BatchWait time.Duration `json:",omitempty"`
 	// BranchSHA is where the queue left the branch, when it pushed a candidate
 	// that did not merge (empty: at HeadSHA). The next update starts from
 	// HeadSHA and leases BranchSHA (D206).

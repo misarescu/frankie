@@ -3,7 +3,9 @@ package activities
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -33,12 +35,53 @@ type BranchUpdateRequest struct {
 	Method    domain.MergeMethod
 	// From is the branch merged or rebased in; empty: the issue's base branch.
 	From string `json:",omitempty"`
-	// Start is the commit to build on; empty: HeadSHA (D206).
+	// M16: Start is the commit to build on, an ancestor of the branch head;
+	// empty: HeadSHA. HeadSHA stays the lease.
 	Start string `json:",omitempty"`
-	// Expect is, for Mode "sync", the commit whose tree the base tip must have.
+	// Mode is "" (merge or rebase per Method), BranchModeReset (point the
+	// branch at Start) or BranchModeSync (record From's tip as merged when its
+	// tree is Expect's; Expect is required).
+	Mode   string `json:",omitempty"`
 	Expect string `json:",omitempty"`
-	// Mode is "", "sync" or "reset" (empty: merge or rebase per Method).
-	Mode string `json:",omitempty"`
+}
+
+// Branch update modes (M16).
+const (
+	BranchModeReset = "reset"
+	BranchModeSync  = "sync"
+)
+
+var updateSHARE = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// validate checks the M16 fields before a pod is made for them.
+func (r BranchUpdateRequest) validate() error {
+	var errs []error
+	if r.Start != "" && !updateSHARE.MatchString(r.Start) {
+		errs = append(errs, fmt.Errorf("start %q is not a full SHA", r.Start))
+	}
+	if r.Expect != "" && !updateSHARE.MatchString(r.Expect) {
+		errs = append(errs, fmt.Errorf("expect %q is not a full SHA", r.Expect))
+	}
+	switch r.Mode {
+	case "":
+		if r.Expect != "" {
+			errs = append(errs, errors.New("expect is only for sync"))
+		}
+	case BranchModeReset:
+		if r.Start == "" {
+			errs = append(errs, errors.New("reset needs a start commit"))
+		}
+		if r.Expect != "" {
+			errs = append(errs, errors.New("expect is only for sync"))
+		}
+	case BranchModeSync:
+		if r.Expect == "" {
+			errs = append(errs, errors.New("sync needs an expected commit"))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("mode %q is not reset or sync", r.Mode))
+	}
+	return errors.Join(errs...)
 }
 
 // Branch update outcomes.
@@ -47,7 +90,7 @@ const (
 	BranchUpdated  = "updated"  // the base was merged or rebased in and pushed
 	BranchMoved    = "moved"    // the branch no longer points to HeadSHA
 	BranchConflict = "conflict" // the base cannot be taken in cleanly
-	BranchDiverged = "diverged" // sync found the base tip's tree differs from Expect
+	BranchDiverged = "diverged" // sync: the base tip's tree is not the expected one (M16)
 )
 
 // BranchUpdateResult is what the update did.
@@ -77,6 +120,9 @@ func (a *Activities) UpdateBranch(ctx context.Context, req BranchUpdateRequest) 
 	if err != nil {
 		return BranchUpdateResult{}, temporal.NewNonRetryableApplicationError("bad step run id", "input", err)
 	}
+	if err := req.validate(); err != nil {
+		return BranchUpdateResult{}, temporal.NewNonRetryableApplicationError("invalid branch update", "input", err)
+	}
 	ctx = withProviderWaits(ctx)
 	step, err := a.Store.GetStepRun(ctx, id)
 	if err != nil {
@@ -100,6 +146,7 @@ func (a *Activities) UpdateBranch(ctx context.Context, req BranchUpdateRequest) 
 	pod, err := sandbox.BranchUpdatePod(sandbox.BranchUpdatePodSpec{
 		GitPodSpec: a.gitPodSpec(stepPodName(req.Issue.IssueKey, req.StepID, req.StepRunID), req.Issue, req.RunID, req.StepRunID, token),
 		Branch:     req.Branch, HeadSHA: req.HeadSHA, BaseBranch: cmp.Or(req.From, req.Issue.BaseBranch), Mode: mode,
+		Start: req.Start, Op: sandbox.BranchUpdateOp(req.Mode), Expect: req.Expect,
 	})
 	if err != nil {
 		return BranchUpdateResult{}, temporal.NewNonRetryableApplicationError("invalid branch update pod spec", "config", err)
@@ -136,7 +183,7 @@ func (a *Activities) UpdateBranch(ctx context.Context, req BranchUpdateRequest) 
 		}
 	}
 	status := domain.ExecSucceeded
-	if update.Outcome == BranchMoved || update.Outcome == BranchConflict {
+	if update.Outcome == BranchMoved || update.Outcome == BranchConflict || update.Outcome == BranchDiverged {
 		status = domain.ExecFailed
 	}
 	if _, err := a.Store.TransitionStepRun(ctx, id, domain.ExecRunning, status); err != nil {

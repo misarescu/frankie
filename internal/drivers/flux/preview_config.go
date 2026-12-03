@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/misarescu/frankie/internal/drivers/gitops"
 )
 
 // PreviewConfig is a preview stage's `config` for the flux-preview driver
@@ -62,7 +64,7 @@ func parsePreviewConfig(raw json.RawMessage) (PreviewConfig, error) {
 	errs := checkShared(c.Repo, c.Branch, c.Path, c.Tag, c.VersionField)
 	if !strings.Contains(c.VersionURL, "{changeRequest}") {
 		errs = append(errs, fmt.Errorf("versionURL %q names no {changeRequest}", c.VersionURL))
-	} else if err := checkURL("versionURL", c.versionURL(1)); err != nil {
+	} else if err := gitops.CheckURL("versionURL", c.versionURL(1)); err != nil {
 		errs = append(errs, err)
 	}
 	if c.MaxPreviews < 1 || c.MaxPreviews > maxMaxPreviews {

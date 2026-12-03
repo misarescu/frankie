@@ -192,6 +192,15 @@ func (r *Router) Upstream(ctx context.Context, repo string) (gitproxy.Upstream, 
 	return gitproxy.Upstream{}, fmt.Errorf("router: repository %q is not configured", repo)
 }
 
+// RepoProviderKind returns the git host of the connection that owns repo.
+func (r *Router) RepoProviderKind(ctx context.Context, repo string) (domain.GitProviderKind, error) {
+	p, err := r.ProviderForRepo(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	return p.ProviderKind(), nil
+}
+
 // ProviderKind returns the fallback provider kind or GitHub by default.
 func (r *Router) ProviderKind() domain.GitProviderKind {
 	if r.fallback != nil {

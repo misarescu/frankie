@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/misarescu/frankie/internal/drivers"
 )
 
 // RepoStages are the stages one repository of a project declares in its own
@@ -55,6 +57,9 @@ func ProjectStages(ctx context.Context, p Project, repos []RepoStages, ds StageD
 			d, err := ds.Get(s.Driver)
 			if err != nil {
 				continue // ValidateProjectStages reported it
+			}
+			if err := drivers.ValidateRepo(ctx, d, r.Repo); err != nil {
+				errs = append(errs, fmt.Errorf("stage %s: %w", s.Name, err))
 			}
 			caps := d.Capabilities()
 			if caps.Preview && !r.Primary {

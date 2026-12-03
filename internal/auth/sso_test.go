@@ -21,7 +21,7 @@ func TestAllowlistMatches(t *testing.T) {
 	al := Allowlist{
 		EmailDomains: []string{"Example.com"},
 		GitHubOrgs:   []string{"frankie-team"},
-		DefaultRole:  domain.RoleMember,
+		DefaultRole:  domain.PresetMember,
 	}
 	if !al.Matches(SSOIdentity{Provider: domain.ProviderGoogle, Email: "alice@example.com", EmailVerified: true}) {
 		t.Error("verified allowed email domain should match")

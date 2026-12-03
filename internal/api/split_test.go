@@ -55,7 +55,7 @@ func TestStartSplit(t *testing.T) {
 	st, url, host, planner, p := planServer(t)
 	splitProject(t, st, p)
 	story := syncedIssue(t, st, p, 1, domain.IssueStory)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 
 	code, raw := flagsDo(t, http.MethodPost, url+"/api/issues/"+story.Key+"/split", memberTok, `{}`)
 	if code != http.StatusAccepted {
@@ -87,8 +87,8 @@ func TestStartSplitRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	post := func(tok, key string) (int, string) {
 		code, raw := flagsDo(t, http.MethodPost, url+"/api/issues/"+key+"/split", tok, `{}`)
 		return code, string(raw)
@@ -144,7 +144,7 @@ func TestStartRequestSplitsAStoryAcrossRepositories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	start := func() (int, string) {
 		code, raw := flagsDo(t, http.MethodPost, url+"/api/issues/start", memberTok, `{"keys":["`+across.Key+`"]}`)
 		return code, string(raw)
@@ -178,7 +178,7 @@ func TestEditAndApproveASplit(t *testing.T) {
 	st, url, host, _, p := planServer(t)
 	splitProject(t, st, p)
 	story := syncedIssue(t, st, p, 1, domain.IssueStory)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	proposedSplit(t, st, story, testSplit)
 
 	code, raw := flagsDo(t, http.MethodGet, url+"/api/plans", memberTok, "")
@@ -264,7 +264,7 @@ func TestApproveASplitWithAnUnlinkedRepository(t *testing.T) {
 	st, url, host, _, p := planServer(t)
 	splitProject(t, st, p)
 	story := syncedIssue(t, st, p, 1, domain.IssueStory)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	proposedSplit(t, st, story, testSplit)
 	repos, err := st.ListProjectRepos(t.Context(), p.ID)
 	if err != nil {

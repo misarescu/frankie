@@ -41,6 +41,8 @@ type Actor struct {
 	SessionHash    []byte
 	TokenID        *uuid.UUID
 	PreviewService bool
+	// access is the person's projects, loaded once per request (D187).
+	access map[uuid.UUID]domain.ProjectAccess
 }
 
 func actorFromContext(ctx context.Context) (*Actor, bool) {
@@ -58,21 +60,14 @@ func actorName(r *http.Request) string {
 	return "unknown"
 }
 
-// requireRead serves a read endpoint: open only when PreviewMode is enabled and
-// previewOpen is true (D146 (4)); otherwise requires viewer authentication.
-func (s *Server) requireRead(previewOpen bool, next http.HandlerFunc) http.HandlerFunc {
+// requireRead serves a read of projects: open to anyone when PreviewMode is
+// enabled and previewOpen is true (D146 (4)); otherwise the caller needs
+// project.view in what locate finds (D187).
+func (s *Server) requireRead(previewOpen bool, locate projectLocator, next http.HandlerFunc) http.HandlerFunc {
 	if previewOpen && s.Auth.PreviewMode {
 		return next
 	}
-	return s.requireAuth(domain.RoleViewer, next)
-}
-
-// requireAuth authenticates the request (Bearer token or session cookie),
-// enforces CSRF Origin checks on cookie-authenticated writes, and checks that
-// the caller holds at least minRole deployment-wide (D144, D146). A route that
-// acts on a project goes through requireProject instead (D173).
-func (s *Server) requireAuth(minRole domain.Role, next http.HandlerFunc) http.HandlerFunc {
-	return s.guard(access{min: minRole}, next)
+	return s.requireProject(domain.PermViewProject, locate, next)
 }
 
 func (s *Server) authenticate(r *http.Request) (*Actor, bool) {
@@ -86,7 +81,6 @@ func (s *Server) authenticate(r *http.Request) (*Actor, bool) {
 				User: domain.User{
 					Username:    "preview-setup",
 					DisplayName: "preview-setup",
-					Role:        domain.RoleMember,
 				},
 				PreviewService: true,
 			}, true
@@ -301,15 +295,25 @@ func tokenEqual(got, want string) bool {
 }
 
 type userJSON struct {
-	ID          uuid.UUID      `json:"id"`
-	Username    string         `json:"username"`
-	DisplayName string         `json:"display_name"`
-	Email       string         `json:"email,omitempty"`
-	Role        domain.Role    `json:"role"`
-	HasPassword bool           `json:"has_password"`
-	DisabledAt  *time.Time     `json:"disabled_at,omitempty"`
-	CreatedAt   time.Time      `json:"created_at"`
-	Identities  []identityJSON `json:"identities,omitempty"`
+	ID          uuid.UUID `json:"id"`
+	Username    string    `json:"username"`
+	DisplayName string    `json:"display_name"`
+	Email       string    `json:"email,omitempty"`
+	Admin       bool      `json:"admin"`
+	// ProjectRoles is the role the person holds in each project, by key prefix
+	// (D187); filled for the administrators' user list.
+	ProjectRoles map[string]string `json:"project_roles,omitempty"`
+	HasPassword  bool              `json:"has_password"`
+	DisabledAt   *time.Time        `json:"disabled_at,omitempty"`
+	CreatedAt    time.Time         `json:"created_at"`
+	Identities   []identityJSON    `json:"identities,omitempty"`
+}
+
+// projectAccessJSON is a person's access to one project: the role and what it
+// permits (D187, D188).
+type projectAccessJSON struct {
+	Role        string               `json:"role"`
+	Permissions domain.PermissionSet `json:"permissions"`
 }
 
 type identityJSON struct {
@@ -326,7 +330,7 @@ func toUserJSON(u domain.User, ids []domain.UserIdentity) userJSON {
 		Username:    u.Username,
 		DisplayName: u.DisplayName,
 		Email:       u.Email,
-		Role:        u.Role,
+		Admin:       u.Admin,
 		HasPassword: u.HasPassword(),
 		DisabledAt:  u.DisabledAt,
 		CreatedAt:   u.CreatedAt,
@@ -448,10 +452,28 @@ func (s *Server) authMe(w http.ResponseWriter, r *http.Request) {
 	if s.Auth.SSO != nil {
 		sso = s.Auth.SSO.EnabledProviders()
 	}
-	projectRoles, err := s.Store.UserProjectRoles(r.Context(), actor.User.ID)
-	if err != nil {
+	projectRoles := map[string]string{}
+	projects := map[string]projectAccessJSON{}
+	if have, err := s.accessOf(r.Context(), actor); err != nil {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
+	} else {
+		for _, a := range have {
+			projectRoles[a.Prefix] = a.Role
+			projects[a.Prefix] = projectAccessJSON{Role: a.Role, Permissions: a.Permissions}
+		}
+	}
+	if actor.User.Admin {
+		// An administrator has every permission in every project; role is the
+		// one they hold as a member, or empty.
+		all, err := s.Store.ListProjects(r.Context())
+		if err != nil {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
+		for _, p := range all {
+			projects[p.KeyPrefix] = projectAccessJSON{Role: projectRoles[p.KeyPrefix], Permissions: domain.AllPermissions()}
+		}
 	}
 	outIDs := make([]identityJSON, len(ids))
 	for i, id := range ids {
@@ -463,6 +485,8 @@ func (s *Server) authMe(w http.ResponseWriter, r *http.Request) {
 		"identities":    outIDs,
 		"sso_providers": sso,
 		"project_roles": projectRoles,
+		"admin":         actor.User.Admin,
+		"projects":      projects,
 	})
 }
 
@@ -725,7 +749,6 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 				Username:    ident.Login,
 				DisplayName: display,
 				Email:       email,
-				Role:        s.Auth.SSO.Allowlist().NormalizedRole(),
 			}, newIdent)
 			if cerr != nil {
 				s.Log.Warn("sso allowlist provision failed", "provider", provider, "error", cerr)

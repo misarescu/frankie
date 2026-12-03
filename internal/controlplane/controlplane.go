@@ -119,6 +119,10 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	if err != nil {
 		return err
 	}
+	if cfg.Auth.Allowlist.DefaultRole != "" {
+		log.Warn("auth.allowlist.defaultRole is ignored: a person the allowlist provisions belongs to no project until an administrator adds them (D187)",
+			"defaultRole", cfg.Auth.Allowlist.DefaultRole)
+	}
 
 	var fallbackGH connectors.Provider
 	var staticResolver gitproxy.Resolver

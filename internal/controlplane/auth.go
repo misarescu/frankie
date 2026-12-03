@@ -58,7 +58,7 @@ func validateAuthConfig(cfg Config) error {
 			return fmt.Errorf("controlplane: auth.publicURL %q must be an http(s) URL", a.PublicURL)
 		}
 	}
-	if a.Allowlist.DefaultRole != "" && a.Allowlist.DefaultRole != domain.RoleViewer && a.Allowlist.DefaultRole != domain.RoleMember {
+	if a.Allowlist.DefaultRole != "" && a.Allowlist.DefaultRole != domain.PresetViewer && a.Allowlist.DefaultRole != domain.PresetMember {
 		return fmt.Errorf("controlplane: auth.allowlist.defaultRole %q must be viewer or member", a.Allowlist.DefaultRole)
 	}
 	if a.PreviewMode {
@@ -191,7 +191,7 @@ func runBootstrapAdmin(ctx context.Context, st *store.Store, b BootstrapAdminCon
 		Username:     username,
 		DisplayName:  displayName,
 		Email:        email,
-		Role:         domain.RoleAdmin,
+		Admin:        true,
 		PasswordHash: hash,
 	})
 	if err != nil {

@@ -58,9 +58,9 @@ func newProviderEnv(t *testing.T, withKey bool) *providerEnv {
 	t.Helper()
 	e := &providerEnv{t: t, st: storetest.New(t), sync: &fakeSync{}, catalog: &fakeCatalog{}, logs: &bytes.Buffer{}}
 	e.box, _ = secrets.NewBox([]byte("0123456789abcdef0123456789abcdef"))
-	_, e.admin = createUserWithToken(t, e.st, "admin", "secret-pass-1", domain.RoleAdmin)
-	_, e.member = createUserWithToken(t, e.st, "member", "secret-pass-2", domain.RoleMember)
-	_, e.viewer = createUserWithToken(t, e.st, "viewer", "secret-pass-3", domain.RoleViewer)
+	_, e.admin = createUserWithToken(t, e.st, "admin", "secret-pass-1", domain.PresetAdmin)
+	_, e.member = createUserWithToken(t, e.st, "member", "secret-pass-2", domain.PresetMember)
+	_, e.viewer = createUserWithToken(t, e.st, "viewer", "secret-pass-3", domain.PresetViewer)
 	s := &Server{Store: e.st, Log: slog.New(slog.NewTextHandler(e.logs, nil)), Providers: e.sync, Catalog: e.catalog, DefaultModel: "anthropic/claude-sonnet-5-5"}
 	if withKey {
 		s.Secrets = e.box

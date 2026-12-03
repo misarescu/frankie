@@ -74,3 +74,55 @@ func TestMigrationReleasesIssuesMergedBeforeReleases(t *testing.T) {
 		}
 	}
 }
+
+// M15.2, D187: a project becomes visible only to its members, so the migration
+// makes every user a member of every project with their deployment role; a
+// D173 override already in place wins.
+func TestMigrationBackfillsMemberships_M15_2(t *testing.T) {
+	pool := newTestPool(t)
+	if err := migrateTo(t.Context(), pool, 20261202150050); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	projectA, projectB := domain.NewID(), domain.NewID()
+	for _, p := range []struct {
+		id     uuid.UUID
+		prefix string
+	}{{projectA, "ma"}, {projectB, "mb"}} {
+		if _, err := pool.Exec(ctx, `INSERT INTO projects (id, name, key_prefix) VALUES ($1, $2, $2)`, p.id, p.prefix); err != nil {
+			t.Fatal(err)
+		}
+	}
+	users := map[string]uuid.UUID{}
+	for _, role := range []string{"admin", "member", "viewer"} {
+		id := domain.NewID()
+		users[role] = id
+		if _, err := pool.Exec(ctx, `INSERT INTO users (id, username, role) VALUES ($1, $2, $2)`, id, role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A D173 override: the member is a viewer in project A.
+	if _, err := pool.Exec(ctx, `INSERT INTO project_members (project_id, user_id, role, created_by) VALUES ($1, $2, 'viewer', 'ana')`, projectA, users["member"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	s := New(pool)
+	want := map[string]map[uuid.UUID]string{
+		"admin":  {projectA: "admin", projectB: "admin"},
+		"member": {projectA: "viewer", projectB: "member"},
+		"viewer": {projectA: "viewer", projectB: "viewer"},
+	}
+	for name, perProject := range want {
+		acc, err := s.UserAccess(ctx, users[name])
+		if err != nil || len(acc) != 2 {
+			t.Fatalf("%s access = %+v, %v; want both projects", name, acc, err)
+		}
+		for _, a := range acc {
+			if a.Role != perProject[a.ProjectID] {
+				t.Errorf("%s in %s = %s, want %s", name, a.Prefix, a.Role, perProject[a.ProjectID])
+			}
+		}
+	}
+}

@@ -548,6 +548,8 @@ CREATE TABLE users (
   username      text        NOT NULL UNIQUE CHECK (username ~ '^[a-z0-9][a-z0-9._-]{0,63}$'),
   display_name  text        NOT NULL DEFAULT '',
   email         text,
+  -- 'admin' marks a deployment administrator; anything else is not one. Kept
+  -- for the previous binary (D187): new code writes 'admin' or 'viewer'.
   role          text        NOT NULL CHECK (role IN ('admin', 'member', 'viewer')),
   password_hash text        NOT NULL DEFAULT '',
   disabled_at   timestamptz,
@@ -557,12 +559,28 @@ CREATE TABLE users (
 
 CREATE UNIQUE INDEX users_email_lower_idx ON users (lower(email)) WHERE email IS NOT NULL AND email <> '';
 
--- A person's role in one project, overriding their deployment role there, up
--- or down (D173). Absent means the deployment role applies.
+-- A named permission set an administrator defines (D188). admin, member and
+-- viewer are presets: editable, never renamed or deleted. permissions always
+-- holds project.view; the application validates the keys against the catalogue
+-- (internal/domain/access.go), so a new permission needs no migration.
+CREATE TABLE roles (
+  name        text        PRIMARY KEY CHECK (name ~ '^[a-z][a-z0-9-]{0,31}$'),
+  description text        NOT NULL DEFAULT '',
+  permissions text[]      NOT NULL,
+  preset      boolean     NOT NULL DEFAULT false,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- A person's membership of one project and the role they hold there (D187,
+-- D188). A person who is no member does not see the project; a deployment
+-- administrator sees every project without a row. Before D187 the role was an
+-- override of the deployment role (D173): the migration made every user a
+-- member of every project with their deployment role.
 CREATE TABLE project_members (
   project_id uuid        NOT NULL REFERENCES projects (id),
   user_id    uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-  role       text        NOT NULL CHECK (role IN ('admin', 'member', 'viewer')),
+  role       text        NOT NULL REFERENCES roles (name) ON UPDATE CASCADE,
   created_by text        NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -618,12 +636,22 @@ CREATE TABLE user_invites (
   id          uuid        PRIMARY KEY,
   token_hash  bytea       NOT NULL UNIQUE,
   email       text        NOT NULL DEFAULT '',
+  -- Kept for the previous binary (D187); 'admin' marks an administrator.
   role        text        NOT NULL CHECK (role IN ('admin', 'member', 'viewer')),
   invited_by  uuid        REFERENCES users (id) ON DELETE SET NULL,
   expires_at  timestamptz NOT NULL,
   accepted_at timestamptz,
   accepted_by uuid        REFERENCES users (id) ON DELETE SET NULL,
   created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- The memberships an invite creates on acceptance (D187). user_invites.role
+-- stays for the previous binary: new code writes 'admin' or 'viewer' there.
+CREATE TABLE invite_projects (
+  invite_id  uuid NOT NULL REFERENCES user_invites (id) ON DELETE CASCADE,
+  project_id uuid NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  role       text NOT NULL REFERENCES roles (name) ON UPDATE CASCADE,
+  PRIMARY KEY (invite_id, project_id)
 );
 
 -- Git provider connections (M11, open question 23): credentials are AES-256-GCM

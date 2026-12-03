@@ -41,8 +41,8 @@ func freeRepo(t *testing.T, st *store.Store, conn uuid.UUID, fullName, prefix st
 func TestProjectRepositoriesAPI(t *testing.T) {
 	st, srv, _, _ := testServer(t)
 	ctx := t.Context()
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
-	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
+	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
 
 	conn, err := st.CreateGitConnection(ctx, store.NewGitConnection{
 		Name: "GitHub", Provider: domain.GitProviderGitHub, AuthType: domain.AuthTypeToken,
@@ -66,15 +66,25 @@ func TestProjectRepositoriesAPI(t *testing.T) {
 
 	for _, tok := range []string{memberTok, viewerTok} {
 		for _, c := range []struct{ method, url, body string }{
-			{http.MethodGet, base, ""},
 			{http.MethodPost, base, body(map[string]any{"repository_id": mobile})},
-			{http.MethodPut, base + "/order", body(map[string]any{"ids": []uuid.UUID{app}})},
 			{http.MethodDelete, base + "/" + app.String(), ""},
 		} {
 			if code, _ := flagsDo(t, c.method, c.url, tok, c.body); code != http.StatusForbidden {
 				t.Errorf("%s %s as a non-admin = %d, want 403", c.method, c.url, code)
 			}
 		}
+		// M15.2, D187: whoever sees the project reads its repositories.
+		if code, _ := flagsDo(t, http.MethodGet, base, tok, ""); code != http.StatusOK {
+			t.Errorf("GET %s as a member of the project = %d, want 200", base, code)
+		}
+	}
+	// Ordering takes project.settings, which a member holds and a viewer does not.
+	order := body(map[string]any{"ids": []uuid.UUID{app}})
+	if code, _ := flagsDo(t, http.MethodPut, base+"/order", viewerTok, order); code != http.StatusForbidden {
+		t.Errorf("PUT order as a viewer = %d, want 403", code)
+	}
+	if code, _ := flagsDo(t, http.MethodPut, base+"/order", memberTok, order); code == http.StatusForbidden {
+		t.Errorf("PUT order as a member: 403, want it allowed")
 	}
 	if code, _ := flagsDo(t, http.MethodGet, base, "", ""); code != http.StatusUnauthorized {
 		t.Errorf("GET without a token = %d, want 401", code)

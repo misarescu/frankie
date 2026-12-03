@@ -9,29 +9,20 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 )
 
-// D173: a deployment viewer with a project admin override changes that
-// project's settings and members, but nothing deployment-wide.
-func TestProjectAdminOverrideStopsAtTheProject(t *testing.T) {
+// M15.2, D188: a project admin who is no deployment administrator manages
+// that project's members and settings, and nothing in another project.
+func TestMembersManagementStopsAtTheProject_M15_2(t *testing.T) {
 	f := newAccessFixture(t)
-	u, tok := createUserWithToken(t, f.st, "pa", "a long password 1", domain.RoleViewer)
-	other, _ := createUserWithToken(t, f.st, "other", "a long password 1", domain.RoleViewer)
-	if err := f.st.SetProjectMemberRole(t.Context(), f.gcProject.ID, u.ID, domain.RoleAdmin, "root"); err != nil {
-		t.Fatal(err)
-	}
+	u, tok := createUserWithToken(t, f.st, "pa", "a long password 1", "")
+	other, _ := createUserWithToken(t, f.st, "other", "a long password 1", "")
+	joinAs(t, f.st, f.gcProject, u, domain.PresetAdmin)
+
 	gcSettings, zzSettings := f.url+"/api/projects/gc/settings", f.url+"/api/projects/zz/settings"
 	if code, _ := flagsDo(t, http.MethodPut, gcSettings, tok, `{"flagCleanupDays":9}`); code != http.StatusOK {
 		t.Errorf("PUT gc settings as project admin = %d, want 200", code)
 	}
 	if code, _ := flagsDo(t, http.MethodPut, zzSettings, tok, `{"flagCleanupDays":9}`); code != http.StatusForbidden {
 		t.Errorf("PUT zz settings = %d, want 403", code)
-	}
-	for _, url := range []string{f.url + "/api/users", f.url + "/api/invites", f.url + "/api/connections", f.url + "/api/repositories"} {
-		if code, _ := flagsDo(t, http.MethodGet, url, tok, ""); code != http.StatusForbidden {
-			t.Errorf("GET %s as project admin = %d, want 403", url, code)
-		}
-	}
-	if code, _ := flagsDo(t, http.MethodPost, f.url+"/api/providers", tok, `{}`); code != http.StatusForbidden {
-		t.Errorf("POST /api/providers as project admin = %d, want 403", code)
 	}
 
 	member := fmt.Sprintf("%s/api/projects/gc/members/%s", f.url, other.ID)
@@ -42,81 +33,155 @@ func TestProjectAdminOverrideStopsAtTheProject(t *testing.T) {
 		t.Errorf("PUT member in zz = %d, want 403", code)
 	}
 	if code, _ := flagsDo(t, http.MethodPut, member, tok, `{"role":"root"}`); code != http.StatusBadRequest {
-		t.Errorf("PUT member with a bad role = %d, want 400", code)
+		t.Errorf("PUT member with a role that does not exist = %d, want 400", code)
 	}
-	if code, _ := flagsDo(t, http.MethodDelete, member, tok, ""); code != http.StatusNoContent {
-		t.Errorf("DELETE member = %d, want 204", code)
+	if code, _ := flagsDo(t, http.MethodPut, member, tok, `{}`); code != http.StatusBadRequest {
+		t.Errorf("PUT member without a role = %d, want 400", code)
 	}
 	if code, _ := flagsDo(t, http.MethodPut, fmt.Sprintf("%s/api/projects/gc/members/%s", f.url, "00000000-0000-0000-0000-000000000000"), tok, `{"role":"member"}`); code != http.StatusNotFound {
 		t.Errorf("PUT member for no such user = %d, want 404", code)
 	}
+	if code, _ := flagsDo(t, http.MethodDelete, member, tok, ""); code != http.StatusNoContent {
+		t.Errorf("DELETE member = %d, want 204", code)
+	}
 }
 
-// D173: a deployment admin manages members whatever their own override.
-func TestDeploymentAdminManagesMembers(t *testing.T) {
+// M15.2, D187: adding a person makes the project visible to them; removing
+// them hides it again at once.
+func TestAddAndRemoveMemberChangesVisibility_M15_2(t *testing.T) {
 	f := newAccessFixture(t)
-	admin, tok := createUserWithToken(t, f.st, "boss", "a long password 1", domain.RoleAdmin)
-	other, otherTok := createUserWithToken(t, f.st, "worker", "a long password 1", domain.RoleMember)
-	if err := f.st.SetProjectMemberRole(t.Context(), f.gcProject.ID, admin.ID, domain.RoleViewer, "root"); err != nil {
-		t.Fatal(err)
+	p, pTok := createUserWithToken(t, f.st, "newcomer", "a long password 1", "")
+	issue := f.url + "/api/issues/" + f.gcKey
+	if code, _ := flagsDo(t, http.MethodGet, issue, pTok, ""); code != http.StatusForbidden {
+		t.Fatalf("GET issue before joining = %d, want 403", code)
 	}
-	if code, _ := flagsDo(t, http.MethodPut, fmt.Sprintf("%s/api/projects/gc/members/%s", f.url, other.ID), tok, `{"role":"viewer"}`); code != http.StatusNoContent {
-		t.Fatalf("PUT member as deployment admin overridden to viewer = %d, want 204", code)
+	member := fmt.Sprintf("%s/api/projects/gc/members/%s", f.url, p.ID)
+	if code, _ := flagsDo(t, http.MethodPut, member, testToken, `{"role":"viewer"}`); code != http.StatusNoContent {
+		t.Fatalf("PUT member as administrator = %d, want 204", code)
 	}
-	if code, _ := flagsDo(t, http.MethodPut, f.url+"/api/projects/gc/settings", otherTok, `{"flagCleanupDays":3}`); code != http.StatusForbidden {
-		t.Errorf("PUT settings after demotion = %d, want 403", code)
+	if code, _ := flagsDo(t, http.MethodGet, issue, pTok, ""); code != http.StatusOK {
+		t.Errorf("GET issue after joining = %d, want 200", code)
 	}
-	// a plain member cannot manage members
-	if code, _ := flagsDo(t, http.MethodPut, fmt.Sprintf("%s/api/projects/zz/members/%s", f.url, other.ID), otherTok, `{"role":"admin"}`); code != http.StatusForbidden {
+	if code, _ := flagsDo(t, http.MethodDelete, member, testToken, ""); code != http.StatusNoContent {
+		t.Fatalf("DELETE member = %d, want 204", code)
+	}
+	if code, _ := flagsDo(t, http.MethodGet, issue, pTok, ""); code != http.StatusForbidden {
+		t.Errorf("GET issue after removal = %d, want 403", code)
+	}
+}
+
+// M15.2, D187: a plain member cannot manage members.
+func TestMemberCannotManageMembers_M15_2(t *testing.T) {
+	f := newAccessFixture(t)
+	_, tok := createUserWithToken(t, f.st, "worker", "a long password 1", domain.PresetMember)
+	other, _ := createUserWithToken(t, f.st, "someone", "a long password 1", "")
+	if code, _ := flagsDo(t, http.MethodPut, fmt.Sprintf("%s/api/projects/gc/members/%s", f.url, other.ID), tok, `{"role":"admin"}`); code != http.StatusForbidden {
 		t.Errorf("PUT member as member = %d, want 403", code)
 	}
 }
 
-// D173: the members list shows each person's deployment role and override,
-// and /api/auth/me carries the caller's overrides by project key prefix.
-func TestProjectMembersListAndMe(t *testing.T) {
+// M15.2, D187: the members list shows each member's role and, for whoever
+// manages members, the people who could be added; /api/auth/me carries the
+// caller's admin flag and their access by project key prefix.
+func TestProjectMembersListAndMe_M15_2(t *testing.T) {
 	f := newAccessFixture(t)
-	u, tok := createUserWithToken(t, f.st, "lister", "a long password 1", domain.RoleViewer)
-	if err := f.st.SetProjectMemberRole(t.Context(), f.gcProject.ID, u.ID, domain.RoleMember, "root"); err != nil {
-		t.Fatal(err)
-	}
+	viewer, viewerTok := createUserWithToken(t, f.st, "lister", "a long password 1", "")
+	joinAs(t, f.st, f.gcProject, viewer, domain.PresetViewer)
+	createUserWithToken(t, f.st, "bystander", "a long password 1", "")
 
-	code, body := flagsDo(t, http.MethodGet, f.url+"/api/projects/gc/members", tok, "")
-	if code != http.StatusOK {
-		t.Fatalf("GET members as viewer = %d", code)
-	}
-	var list []projectMemberJSON
-	if err := json.Unmarshal(body, &list); err != nil {
-		t.Fatal(err)
-	}
-	var found bool
-	for _, m := range list {
-		if m.Username != "lister" {
-			continue
+	read := func(tok string) (members []projectMemberJSON, people []personJSON) {
+		t.Helper()
+		code, body := flagsDo(t, http.MethodGet, f.url+"/api/projects/gc/members", tok, "")
+		if code != http.StatusOK {
+			t.Fatalf("GET members = %d: %s", code, body)
 		}
-		found = true
-		if m.DeploymentRole != domain.RoleViewer || m.Role == nil || *m.Role != domain.RoleMember || m.EffectiveRole != domain.RoleMember {
-			t.Errorf("lister = %+v, want viewer deployment, member override", m)
+		var out struct {
+			Members []projectMemberJSON `json:"members"`
+			People  []personJSON        `json:"people"`
 		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Members, out.People
 	}
-	if !found {
-		t.Fatal("lister is not in the list")
+	members, people := read(viewerTok)
+	if len(members) != 1 || members[0].Username != "lister" || members[0].Role != domain.PresetViewer {
+		t.Errorf("members = %+v, want lister as viewer", members)
 	}
-	if code, _ := flagsDo(t, http.MethodGet, f.url+"/api/projects/nope/members", tok, ""); code != http.StatusNotFound {
+	if len(people) != 0 {
+		t.Errorf("a viewer was shown the people to add: %+v", people)
+	}
+	if _, people = read(testToken); len(people) != 3 { // the test admin, lister, bystander
+		t.Errorf("people for the administrator = %+v, want 3", people)
+	}
+	if code, _ := flagsDo(t, http.MethodGet, f.url+"/api/projects/nope/members", viewerTok, ""); code != http.StatusNotFound {
 		t.Errorf("GET members of no project = %d, want 404", code)
 	}
 
-	code, body = flagsDo(t, http.MethodGet, f.url+"/api/auth/me", tok, "")
+	code, body := flagsDo(t, http.MethodGet, f.url+"/api/auth/me", viewerTok, "")
 	if code != http.StatusOK {
 		t.Fatalf("GET me = %d", code)
 	}
 	var me struct {
-		ProjectRoles map[string]domain.Role `json:"project_roles"`
+		User     struct{ Admin bool }         `json:"user"`
+		Admin    bool                         `json:"admin"`
+		Projects map[string]projectAccessJSON `json:"projects"`
+		Roles    map[string]string            `json:"project_roles"`
 	}
 	if err := json.Unmarshal(body, &me); err != nil {
 		t.Fatal(err)
 	}
-	if len(me.ProjectRoles) != 1 || me.ProjectRoles["gc"] != domain.RoleMember {
-		t.Errorf("project_roles = %v, want {gc: member}", me.ProjectRoles)
+	gc := me.Projects["gc"]
+	if me.Admin || me.User.Admin || len(me.Projects) != 1 || gc.Role != domain.PresetViewer || !gc.Permissions.Has(domain.PermViewProject) || gc.Permissions.Has(domain.PermRunIssues) {
+		t.Errorf("me = %+v, want a viewer in gc only", me)
+	}
+	if me.Roles["gc"] != domain.PresetViewer {
+		t.Errorf("project_roles = %v", me.Roles)
+	}
+
+	// An administrator has every permission in every project, a role only where a member.
+	_, body = flagsDo(t, http.MethodGet, f.url+"/api/auth/me", testToken, "")
+	var adminMe struct {
+		Admin    bool                         `json:"admin"`
+		Projects map[string]projectAccessJSON `json:"projects"`
+	}
+	if err := json.Unmarshal(body, &adminMe); err != nil {
+		t.Fatal(err)
+	}
+	if !adminMe.Admin || len(adminMe.Projects) != 2 || len(adminMe.Projects["zz"].Permissions) != len(domain.Permissions) || adminMe.Projects["zz"].Role != "" {
+		t.Errorf("administrator me = %+v", adminMe)
+	}
+}
+
+// M15.2, D188: managing members grants no more than the manager holds: a role
+// with members.manage alone cannot make its holder, or anyone, a project admin,
+// nor change or remove a member who holds more than the manager does.
+func TestMemberManagerCannotGrantMoreThanTheyHold_M15_2(t *testing.T) {
+	f := newAccessFixture(t)
+	mm := customRole(t, f.st, "membership", domain.PermManageMembers)
+	u, tok := createUserWithToken(t, f.st, "mm", "a long password 1", "")
+	joinAs(t, f.st, f.gcProject, u, mm)
+	boss, _ := createUserWithToken(t, f.st, "boss", "a long password 1", "")
+	joinAs(t, f.st, f.gcProject, boss, domain.PresetAdmin)
+	other, _ := createUserWithToken(t, f.st, "other", "a long password 1", "")
+	member := func(id fmt.Stringer) string { return fmt.Sprintf("%s/api/projects/gc/members/%s", f.url, id) }
+
+	if code, _ := flagsDo(t, http.MethodPut, member(u.ID), tok, `{"role":"admin"}`); code != http.StatusForbidden {
+		t.Errorf("make self project admin = %d, want 403", code)
+	}
+	if code, _ := flagsDo(t, http.MethodPut, member(other.ID), tok, `{"role":"member"}`); code != http.StatusForbidden {
+		t.Errorf("grant member (more than held) = %d, want 403", code)
+	}
+	if code, _ := flagsDo(t, http.MethodPut, member(boss.ID), tok, `{"role":"viewer"}`); code != http.StatusForbidden {
+		t.Errorf("demote the project admin = %d, want 403", code)
+	}
+	if code, _ := flagsDo(t, http.MethodDelete, member(boss.ID), tok, ``); code != http.StatusForbidden {
+		t.Errorf("remove the project admin = %d, want 403", code)
+	}
+	if code, _ := flagsDo(t, http.MethodPut, member(other.ID), tok, `{"role":"viewer"}`); code != http.StatusNoContent {
+		t.Errorf("add a viewer = %d, want 204", code)
+	}
+	if acc, _, _ := f.st.UserProjectAccess(t.Context(), u.ID, f.gcProject.ID); acc.Role != mm {
+		t.Errorf("manager's role = %q, want %q", acc.Role, mm)
 	}
 }

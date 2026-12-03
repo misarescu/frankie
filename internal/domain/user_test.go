@@ -6,30 +6,6 @@ import (
 	"time"
 )
 
-func TestRoleAtLeast(t *testing.T) {
-	cases := []struct {
-		have, min Role
-		want      bool
-	}{
-		{RoleAdmin, RoleAdmin, true},
-		{RoleAdmin, RoleMember, true},
-		{RoleAdmin, RoleViewer, true},
-		{RoleMember, RoleAdmin, false},
-		{RoleMember, RoleMember, true},
-		{RoleMember, RoleViewer, true},
-		{RoleViewer, RoleAdmin, false},
-		{RoleViewer, RoleMember, false},
-		{RoleViewer, RoleViewer, true},
-		{Role("other"), RoleViewer, false},
-		{RoleAdmin, Role("other"), false},
-	}
-	for _, tc := range cases {
-		if got := tc.have.AtLeast(tc.min); got != tc.want {
-			t.Errorf("%q.AtLeast(%q) = %v, want %v", tc.have, tc.min, got, tc.want)
-		}
-	}
-}
-
 func TestNormalizeUsername(t *testing.T) {
 	good := map[string]string{
 		"Mihai":        "mihai",

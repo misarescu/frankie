@@ -157,6 +157,12 @@ type GitConnection struct {
 	WebhookSecretCiphertext []byte
 }
 
+type InviteProject struct {
+	InviteID  uuid.UUID
+	ProjectID uuid.UUID
+	Role      string
+}
+
 type Issue struct {
 	ID                 uuid.UUID
 	ProjectID          uuid.UUID
@@ -384,6 +390,15 @@ type RepositoryWebhook struct {
 	HookID       string
 	Message      string
 	CheckedAt    time.Time
+}
+
+type Role struct {
+	Name        string
+	Description string
+	Permissions []string
+	Preset      bool
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 type Run struct {

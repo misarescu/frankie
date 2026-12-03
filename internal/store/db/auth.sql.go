@@ -141,6 +141,21 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Use
 	return i, err
 }
 
+const createInviteProject = `-- name: CreateInviteProject :exec
+INSERT INTO invite_projects (invite_id, project_id, role) VALUES ($1, $2, $3)
+`
+
+type CreateInviteProjectParams struct {
+	InviteID  uuid.UUID
+	ProjectID uuid.UUID
+	Role      string
+}
+
+func (q *Queries) CreateInviteProject(ctx context.Context, arg CreateInviteProjectParams) error {
+	_, err := q.db.Exec(ctx, createInviteProject, arg.InviteID, arg.ProjectID, arg.Role)
+	return err
+}
+
 const createSession = `-- name: CreateSession :one
 INSERT INTO sessions (id, user_id, token_hash, expires_at)
 VALUES ($1, $2, $3, $4)
@@ -625,6 +640,38 @@ func (q *Queries) GetUserIdentityBySubject(ctx context.Context, arg GetUserIdent
 	return i, err
 }
 
+const getUserProjectAccess = `-- name: GetUserProjectAccess :one
+SELECT m.project_id, p.key_prefix, m.role, r.permissions
+FROM project_members m
+JOIN projects p ON p.id = m.project_id
+JOIN roles r ON r.name = m.role
+WHERE m.user_id = $1 AND m.project_id = $2
+`
+
+type GetUserProjectAccessParams struct {
+	UserID    uuid.UUID
+	ProjectID uuid.UUID
+}
+
+type GetUserProjectAccessRow struct {
+	ProjectID   uuid.UUID
+	KeyPrefix   string
+	Role        string
+	Permissions []string
+}
+
+func (q *Queries) GetUserProjectAccess(ctx context.Context, arg GetUserProjectAccessParams) (GetUserProjectAccessRow, error) {
+	row := q.db.QueryRow(ctx, getUserProjectAccess, arg.UserID, arg.ProjectID)
+	var i GetUserProjectAccessRow
+	err := row.Scan(
+		&i.ProjectID,
+		&i.KeyPrefix,
+		&i.Role,
+		&i.Permissions,
+	)
+	return i, err
+}
+
 const listAPITokens = `-- name: ListAPITokens :many
 SELECT id, user_id, name, token_prefix, token_hash, last_used_at, expires_at, revoked_at, created_at FROM api_tokens WHERE user_id = $1 ORDER BY created_at DESC, id DESC
 `
@@ -659,6 +706,40 @@ func (q *Queries) ListAPITokens(ctx context.Context, userID uuid.UUID) ([]ApiTok
 	return items, nil
 }
 
+const listAllMemberships = `-- name: ListAllMemberships :many
+SELECT m.user_id, p.key_prefix, m.role
+FROM project_members m
+JOIN projects p ON p.id = m.project_id
+ORDER BY p.key_prefix ASC
+`
+
+type ListAllMembershipsRow struct {
+	UserID    uuid.UUID
+	KeyPrefix string
+	Role      string
+}
+
+// Every membership, for the administrators' user list.
+func (q *Queries) ListAllMemberships(ctx context.Context) ([]ListAllMembershipsRow, error) {
+	rows, err := q.db.Query(ctx, listAllMemberships)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllMembershipsRow
+	for rows.Next() {
+		var i ListAllMembershipsRow
+		if err := rows.Scan(&i.UserID, &i.KeyPrefix, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAllUserIdentities = `-- name: ListAllUserIdentities :many
 SELECT id, user_id, provider, subject, email, login, created_at FROM user_identities ORDER BY created_at ASC, id ASC
 `
@@ -680,6 +761,46 @@ func (q *Queries) ListAllUserIdentities(ctx context.Context) ([]UserIdentity, er
 			&i.Email,
 			&i.Login,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInviteProjects = `-- name: ListInviteProjects :many
+SELECT ip.invite_id, ip.project_id, p.key_prefix, ip.role
+FROM invite_projects ip
+JOIN projects p ON p.id = ip.project_id
+WHERE ip.invite_id = ANY($1::uuid[])
+ORDER BY p.key_prefix ASC
+`
+
+type ListInviteProjectsRow struct {
+	InviteID  uuid.UUID
+	ProjectID uuid.UUID
+	KeyPrefix string
+	Role      string
+}
+
+func (q *Queries) ListInviteProjects(ctx context.Context, inviteIds []uuid.UUID) ([]ListInviteProjectsRow, error) {
+	rows, err := q.db.Query(ctx, listInviteProjects, inviteIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInviteProjectsRow
+	for rows.Next() {
+		var i ListInviteProjectsRow
+		if err := rows.Scan(
+			&i.InviteID,
+			&i.ProjectID,
+			&i.KeyPrefix,
+			&i.Role,
 		); err != nil {
 			return nil, err
 		}
@@ -745,25 +866,78 @@ func (q *Queries) ListInvites(ctx context.Context) ([]ListInvitesRow, error) {
 }
 
 const listProjectMembers = `-- name: ListProjectMembers :many
-SELECT project_id, user_id, role, created_by, created_at, updated_at FROM project_members WHERE project_id = $1 ORDER BY created_at ASC, user_id ASC
+SELECT m.user_id, u.username, u.display_name, m.role
+FROM project_members m
+JOIN users u ON u.id = m.user_id
+WHERE m.project_id = $1 AND u.disabled_at IS NULL
+ORDER BY u.username ASC
 `
 
-func (q *Queries) ListProjectMembers(ctx context.Context, projectID uuid.UUID) ([]ProjectMember, error) {
+type ListProjectMembersRow struct {
+	UserID      uuid.UUID
+	Username    string
+	DisplayName string
+	Role        string
+}
+
+// A project's members with who they are; a disabled person is left out.
+func (q *Queries) ListProjectMembers(ctx context.Context, projectID uuid.UUID) ([]ListProjectMembersRow, error) {
 	rows, err := q.db.Query(ctx, listProjectMembers, projectID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ProjectMember
+	var items []ListProjectMembersRow
 	for rows.Next() {
-		var i ProjectMember
+		var i ListProjectMembersRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Username,
+			&i.DisplayName,
+			&i.Role,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserAccess = `-- name: ListUserAccess :many
+SELECT m.project_id, p.key_prefix, m.role, r.permissions
+FROM project_members m
+JOIN projects p ON p.id = m.project_id
+JOIN roles r ON r.name = m.role
+WHERE m.user_id = $1
+ORDER BY p.key_prefix ASC
+`
+
+type ListUserAccessRow struct {
+	ProjectID   uuid.UUID
+	KeyPrefix   string
+	Role        string
+	Permissions []string
+}
+
+// A person's memberships with the key prefix of each project, the role and
+// what the role permits: one read answers every access check (D187, D188).
+func (q *Queries) ListUserAccess(ctx context.Context, userID uuid.UUID) ([]ListUserAccessRow, error) {
+	rows, err := q.db.Query(ctx, listUserAccess, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUserAccessRow
+	for rows.Next() {
+		var i ListUserAccessRow
 		if err := rows.Scan(
 			&i.ProjectID,
-			&i.UserID,
+			&i.KeyPrefix,
 			&i.Role,
-			&i.CreatedBy,
-			&i.CreatedAt,
-			&i.UpdatedAt,
+			&i.Permissions,
 		); err != nil {
 			return nil, err
 		}
@@ -797,40 +971,6 @@ func (q *Queries) ListUserIdentities(ctx context.Context, userID uuid.UUID) ([]U
 			&i.Login,
 			&i.CreatedAt,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listUserProjectRoles = `-- name: ListUserProjectRoles :many
-SELECT p.key_prefix, m.role
-FROM project_members m
-JOIN projects p ON p.id = m.project_id
-WHERE m.user_id = $1
-ORDER BY p.key_prefix ASC
-`
-
-type ListUserProjectRolesRow struct {
-	KeyPrefix string
-	Role      string
-}
-
-// A person's overrides, with the project key prefix each applies to.
-func (q *Queries) ListUserProjectRoles(ctx context.Context, userID uuid.UUID) ([]ListUserProjectRolesRow, error) {
-	rows, err := q.db.Query(ctx, listUserProjectRoles, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListUserProjectRolesRow
-	for rows.Next() {
-		var i ListUserProjectRolesRow
-		if err := rows.Scan(&i.KeyPrefix, &i.Role); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1038,6 +1178,8 @@ type UpdateUserRoleParams struct {
 	Role string
 }
 
+// The deployment administrator flag (D187): users.role stays for the
+// previous binary, 'admin' or 'viewer'.
 func (q *Queries) UpdateUserRole(ctx context.Context, arg UpdateUserRoleParams) (User, error) {
 	row := q.db.QueryRow(ctx, updateUserRole, arg.ID, arg.Role)
 	var i User

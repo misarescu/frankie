@@ -10,43 +10,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// Role is a deployment-wide permission level for a signed-in person (D146).
-type Role string
-
-const (
-	RoleAdmin  Role = "admin"
-	RoleMember Role = "member"
-	RoleViewer Role = "viewer"
-)
-
-// ValidRole reports whether r is a known role.
-func ValidRole(r Role) bool {
-	switch r {
-	case RoleAdmin, RoleMember, RoleViewer:
-		return true
-	}
-	return false
-}
-
-// AtLeast reports whether r grants at least the permissions of min
-// (admin >= member >= viewer).
-func (r Role) AtLeast(min Role) bool {
-	return roleRank(r) >= roleRank(min) && roleRank(min) > 0
-}
-
-func roleRank(r Role) int {
-	switch r {
-	case RoleViewer:
-		return 1
-	case RoleMember:
-		return 2
-	case RoleAdmin:
-		return 3
-	default:
-		return 0
-	}
-}
-
 // SSOProvider is a supported external sign-in provider (D145).
 type SSOProvider string
 
@@ -67,11 +30,13 @@ func ValidSSOProvider(p SSOProvider) bool {
 
 // User is a person who can sign in to Frankie (D144).
 type User struct {
-	ID           uuid.UUID
-	Username     string
-	DisplayName  string
-	Email        string
-	Role         Role
+	ID          uuid.UUID
+	Username    string
+	DisplayName string
+	Email       string
+	// Admin marks a deployment administrator: sees and manages every project,
+	// and alone manages connections, providers, users and roles (D187).
+	Admin        bool
 	PasswordHash string // argon2id PHC string; empty for SSO-only accounts
 	DisabledAt   *time.Time
 	CreatedAt    time.Time
@@ -132,15 +97,25 @@ type APIToken struct {
 
 // Invite is a single-use administrator invitation to join Frankie (D145).
 type Invite struct {
-	ID            uuid.UUID
-	Email         string
-	Role          Role
+	ID    uuid.UUID
+	Email string
+	// Admin makes the person a deployment administrator on acceptance.
+	Admin bool
+	// Projects are the memberships the person gets on acceptance (D187).
+	Projects      []InviteProject
 	InvitedBy     *uuid.UUID
 	InvitedByName string
 	ExpiresAt     time.Time
 	AcceptedAt    *time.Time
 	AcceptedBy    *uuid.UUID
 	CreatedAt     time.Time
+}
+
+// InviteProject is a project an invite adds its person to, with their role there.
+type InviteProject struct {
+	ProjectID uuid.UUID
+	Prefix    string
+	Role      string
 }
 
 // Usable reports whether the invite has not been accepted and has not expired.

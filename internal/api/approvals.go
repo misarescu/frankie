@@ -37,6 +37,9 @@ type approvalJSON struct {
 	// FlagProject is the key prefix of the project whose flag a rollout gate is
 	// about (D161); only on those.
 	FlagProject string `json:"flag_project,omitempty"`
+	// Project is the key prefix of the project the gate belongs to (D187); of
+	// the first when a preview check's repository is linked by several.
+	Project string `json:"project"`
 }
 
 // listApprovals is the approvals inbox: human gates waiting for a decision.
@@ -46,9 +49,26 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
+	visibleAll, visible, err := s.visibleProjects(r.Context())
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	runIDs := make([]uuid.UUID, len(pending))
+	for i, p := range pending {
+		runIDs[i] = p.RunID
+	}
+	owners, err := s.runOwners(r.Context(), runIDs)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
 	out := make([]approvalJSON, 0, len(pending))
 	for _, p := range pending {
-		out = append(out, approvalJSON{StepRunID: p.StepRunID, RunID: p.RunID, Step: p.StepID, IssueKey: p.IssueKey,
+		if !sees(visibleAll, visible, owners[p.RunID].ids...) {
+			continue
+		}
+		out = append(out, approvalJSON{Project: owners[p.RunID].prefix, StepRunID: p.StepRunID, RunID: p.RunID, Step: p.StepID, IssueKey: p.IssueKey,
 			IssueTitle: p.IssueTitle, FlagProject: p.FlagProject, Reason: p.Reason, CommitSHA: p.CommitSHA, ChangeRequestURL: p.ChangeRequestURL,
 			ExpiresAt: p.ExpiresAt, CreatedAt: p.CreatedAt, CanRequestChanges: p.CanRequestChanges})
 	}

@@ -20,17 +20,31 @@ import (
 	"github.com/misarescu/frankie/internal/store"
 )
 
-func createUserWithToken(t *testing.T, st *store.Store, username, password string, role domain.Role) (domain.User, string) {
+// createUserWithToken makes a person with a personal API token. The role "admin"
+// makes a deployment administrator, "" a person who belongs to no project, and
+// any other name the role the person holds in every project that exists now (D187).
+func createUserWithToken(t *testing.T, st *store.Store, username, password string, role string) (domain.User, string) {
 	t.Helper()
 	hash, err := auth.HashPassword(password)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var memberships []store.Membership
+	if role != domain.PresetAdmin && role != "" {
+		projects, err := st.ListProjects(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range projects {
+			memberships = append(memberships, store.Membership{ProjectID: p.ID, Role: role})
+		}
+	}
 	u, err := st.CreateUser(t.Context(), store.NewUser{
 		Username:     username,
 		DisplayName:  username,
 		Email:        username + "@example.com",
-		Role:         role,
+		Admin:        role == domain.PresetAdmin,
+		Memberships:  memberships,
 		PasswordHash: hash,
 	})
 	if err != nil {
@@ -244,8 +258,8 @@ func TestSessionLoginCSRFAndLogout(t *testing.T) {
 // endpoints; disabled users lose access immediately.
 func TestRoleEnforcementAndDisabledUser(t *testing.T) {
 	st, srv, _, _ := testServer(t)
-	viewer, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	viewer, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 
 	do := func(method, path, tok, body string) int {
 		req, _ := http.NewRequestWithContext(t.Context(), method, srv.URL+path, strings.NewReader(body))
@@ -436,7 +450,7 @@ func TestSSOLoginAllowlistAndLinking(t *testing.T) {
 		[]auth.ProviderConfig{{
 			ID: domain.ProviderGoogle, Name: "Google", ClientID: "cid", ClientSecret: "csec", IssuerURL: idpURL,
 		}},
-		auth.Allowlist{EmailDomains: []string{"acme.io"}, DefaultRole: domain.RoleMember},
+		auth.Allowlist{EmailDomains: []string{"acme.io"}, DefaultRole: domain.PresetMember},
 		idp.Client(),
 	)
 	if err != nil {
@@ -490,10 +504,12 @@ func TestSSOLoginAllowlistAndLinking(t *testing.T) {
 	var me struct {
 		User       userJSON       `json:"user"`
 		Identities []identityJSON `json:"identities"`
+		// M15.2, D187: an allowlisted person belongs to no project.
+		Projects map[string]projectAccessJSON `json:"projects"`
 	}
 	_ = json.NewDecoder(meResp.Body).Decode(&me)
 	_ = meResp.Body.Close()
-	if meResp.StatusCode != http.StatusOK || me.User.Role != domain.RoleMember || me.User.HasPassword || len(me.Identities) != 1 {
+	if meResp.StatusCode != http.StatusOK || me.User.Admin || len(me.Projects) != 0 || me.User.HasPassword || len(me.Identities) != 1 {
 		t.Fatalf("me = %d %+v", meResp.StatusCode, me)
 	}
 

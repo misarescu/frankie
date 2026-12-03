@@ -28,8 +28,8 @@ func TestConnectionsAndRepositoriesAPI(t *testing.T) {
 	}
 	rtr := router.New(st, box, nil)
 
-	_, adminTok := createUserWithToken(t, st, "admin", "secret-pass-1", domain.RoleAdmin)
-	_, memberTok := createUserWithToken(t, st, "member", "secret-pass-2", domain.RoleMember)
+	_, adminTok := createUserWithToken(t, st, "admin", "secret-pass-1", domain.PresetAdmin)
+	_, memberTok := createUserWithToken(t, st, "member", "secret-pass-2", domain.PresetMember)
 
 	// Fake Bitbucket & GitLab servers for test/list/capability validation.
 	bbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -185,7 +185,7 @@ func TestConnectionsAndRepositoriesAPI(t *testing.T) {
 	}
 
 	// GET /api/projects now includes the new project with provider metadata.
-	status, body = doReq(memberTok, http.MethodGet, "/api/projects", "")
+	status, body = doReq(adminTok, http.MethodGet, "/api/projects", "")
 	if status != http.StatusOK || !strings.Contains(string(body), `"provider":"bitbucket"`) {
 		t.Fatalf("GET /api/projects = %d: %s", status, body)
 	}
@@ -244,7 +244,7 @@ func TestConnectionsAndRepositoriesAPI(t *testing.T) {
 // A connection and a repository tell when a delivery was last accepted (D155).
 func TestConnectionsShowLastWebhookDelivery(t *testing.T) {
 	st := storetest.New(t)
-	_, tok := createUserWithToken(t, st, "admin", "secret-pass-1", domain.RoleAdmin)
+	_, tok := createUserWithToken(t, st, "admin", "secret-pass-1", domain.PresetAdmin)
 	mux := http.NewServeMux()
 	(&Server{Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}).Register(mux)
 	srv := httptest.NewServer(mux)

@@ -24,7 +24,9 @@ type questionJSON struct {
 	IssueKey   string    `json:"issue_key"`
 	IssueTitle string    `json:"issue_title"`
 	Question   string    `json:"question"`
-	CreatedAt  time.Time `json:"created_at"`
+	// Project is the key prefix of the issue's project (D187).
+	Project   string    `json:"project"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // listQuestions is the questions inbox: what agents of running steps asked
@@ -35,9 +37,26 @@ func (s *Server) listQuestions(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
+	visibleAll, visible, err := s.visibleProjects(r.Context())
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	runIDs := make([]uuid.UUID, len(pending))
+	for i, p := range pending {
+		runIDs[i] = p.RunID
+	}
+	owners, err := s.runOwners(r.Context(), runIDs)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
 	out := make([]questionJSON, 0, len(pending))
 	for _, p := range pending {
-		out = append(out, questionJSON{ID: p.ID, StepRunID: p.StepRunID, RunID: p.RunID, Step: p.StepID, IssueKey: p.IssueKey,
+		if !sees(visibleAll, visible, owners[p.RunID].ids...) {
+			continue
+		}
+		out = append(out, questionJSON{Project: owners[p.RunID].prefix, ID: p.ID, StepRunID: p.StepRunID, RunID: p.RunID, Step: p.StepID, IssueKey: p.IssueKey,
 			IssueTitle: p.IssueTitle, Question: p.Text, CreatedAt: p.CreatedAt})
 	}
 	w.Header().Set("Content-Type", "application/json")

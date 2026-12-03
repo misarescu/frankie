@@ -27,10 +27,13 @@ var (
 
 // NewUser is the input for CreateUser, BootstrapAdmin and AcceptInvite.
 type NewUser struct {
-	Username     string
-	DisplayName  string
-	Email        string
-	Role         domain.Role
+	Username    string
+	DisplayName string
+	Email       string
+	// Admin makes the person a deployment administrator (D187).
+	Admin bool
+	// Memberships are the projects they join and their roles there.
+	Memberships  []Membership
 	PasswordHash string
 }
 
@@ -56,7 +59,10 @@ type NewAPIToken struct {
 type NewInvite struct {
 	TokenHash []byte
 	Email     string
-	Role      domain.Role
+	// Admin makes the person a deployment administrator on acceptance.
+	Admin bool
+	// Projects are the memberships the person gets on acceptance (D187).
+	Projects  []Membership
 	InvitedBy *uuid.UUID
 	ExpiresAt time.Time
 }
@@ -74,7 +80,7 @@ func (s *Store) CountUsers(ctx context.Context) (int64, error) {
 // empty (D145). It returns created=false without modifying anything once any
 // user exists, so a leftover bootstrap secret never overwrites an admin.
 func (s *Store) BootstrapAdmin(ctx context.Context, in NewUser) (domain.User, bool, error) {
-	in.Role = domain.RoleAdmin
+	in.Admin = true
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return domain.User{}, false, fmt.Errorf("store: bootstrap begin: %w", err)
@@ -103,7 +109,16 @@ func (s *Store) BootstrapAdmin(ctx context.Context, in NewUser) (domain.User, bo
 
 // CreateUser inserts a new user.
 func (s *Store) CreateUser(ctx context.Context, in NewUser) (domain.User, error) {
-	return insertUser(ctx, s.q, in)
+	var out domain.User
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		u, err := insertUser(ctx, q, in)
+		if err != nil {
+			return err
+		}
+		out = u
+		return nil
+	})
+	return out, err
 }
 
 // CreateUserWithIdentity creates a user and links an SSO identity in one
@@ -154,9 +169,6 @@ func insertUser(ctx context.Context, q *db.Queries, in NewUser) (domain.User, er
 	if err != nil {
 		return domain.User{}, fmt.Errorf("store: create user: %w", err)
 	}
-	if !domain.ValidRole(in.Role) {
-		return domain.User{}, fmt.Errorf("store: create user: invalid role %q", in.Role)
-	}
 	display := strings.TrimSpace(in.DisplayName)
 	if display == "" {
 		display = username
@@ -169,11 +181,16 @@ func insertUser(ctx context.Context, q *db.Queries, in NewUser) (domain.User, er
 		Username:     username,
 		DisplayName:  display,
 		Email:        nonEmpty(email),
-		Role:         string(in.Role),
+		Role:         legacyRole(in.Admin),
 		PasswordHash: in.PasswordHash,
 	})
 	if err != nil {
 		return domain.User{}, mapErr("create user", err)
+	}
+	for _, m := range in.Memberships {
+		if err := addMembership(ctx, q, m, row.ID, "administrator"); err != nil {
+			return domain.User{}, err
+		}
 	}
 	return userFromRow(row), nil
 }
@@ -221,18 +238,16 @@ func (s *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
 	return out, nil
 }
 
-// UpdateUserRole changes a user's role, refusing to demote the last active admin.
-func (s *Store) UpdateUserRole(ctx context.Context, id uuid.UUID, role domain.Role) (domain.User, error) {
-	if !domain.ValidRole(role) {
-		return domain.User{}, fmt.Errorf("store: update user role: invalid role %q", role)
-	}
+// SetUserAdmin makes a user a deployment administrator or not, refusing to
+// demote the last active administrator.
+func (s *Store) SetUserAdmin(ctx context.Context, id uuid.UUID, admin bool) (domain.User, error) {
 	var out domain.User
 	err := s.inTx(ctx, func(q *db.Queries) error {
 		cur, err := q.GetUser(ctx, id)
 		if err != nil {
 			return mapErr("get user", err)
 		}
-		if domain.Role(cur.Role) == domain.RoleAdmin && role != domain.RoleAdmin && cur.DisabledAt == nil {
+		if cur.Role == legacyAdmin && !admin && cur.DisabledAt == nil {
 			admins, err := q.LockActiveAdmins(ctx)
 			if err != nil {
 				return mapErr("lock admins", err)
@@ -241,7 +256,7 @@ func (s *Store) UpdateUserRole(ctx context.Context, id uuid.UUID, role domain.Ro
 				return ErrLastAdmin
 			}
 		}
-		row, err := q.UpdateUserRole(ctx, db.UpdateUserRoleParams{ID: id, Role: string(role)})
+		row, err := q.UpdateUserRole(ctx, db.UpdateUserRoleParams{ID: id, Role: legacyRole(admin)})
 		if err != nil {
 			return mapErr("update user role", err)
 		}
@@ -249,6 +264,26 @@ func (s *Store) UpdateUserRole(ctx context.Context, id uuid.UUID, role domain.Ro
 		return nil
 	})
 	return out, err
+}
+
+// legacyAdmin is the users.role (and user_invites.role) value that marks an
+// administrator. The column stays for the previous binary (D187); anyone else
+// is written as 'viewer', the least it can read.
+const legacyAdmin = "admin"
+
+func legacyRole(admin bool) string {
+	if admin {
+		return legacyAdmin
+	}
+	return "viewer"
+}
+
+// addMembership joins the user to a project with a role that must exist.
+func addMembership(ctx context.Context, q *db.Queries, m Membership, userID uuid.UUID, by string) error {
+	if err := requireRole(ctx, q, m.Role); err != nil {
+		return err
+	}
+	return mapErr("add membership", q.UpsertProjectMember(ctx, db.UpsertProjectMemberParams{ProjectID: m.ProjectID, UserID: userID, Role: m.Role, CreatedBy: by}))
 }
 
 // SetUserDisabled enables or disables a user, refusing to disable the last
@@ -260,7 +295,7 @@ func (s *Store) SetUserDisabled(ctx context.Context, id uuid.UUID, disabled bool
 		if err != nil {
 			return mapErr("get user", err)
 		}
-		if disabled && domain.Role(cur.Role) == domain.RoleAdmin && cur.DisabledAt == nil {
+		if disabled && cur.Role == legacyAdmin && cur.DisabledAt == nil {
 			admins, err := q.LockActiveAdmins(ctx)
 			if err != nil {
 				return mapErr("lock admins", err)
@@ -469,7 +504,7 @@ func (s *Store) GetSessionByHash(ctx context.Context, tokenHash []byte) (domain.
 	}
 	user := domain.User{
 		ID: row.ID, Username: row.Username, DisplayName: row.DisplayName, Email: deref(row.Email),
-		Role: domain.Role(row.Role), PasswordHash: row.PasswordHash, DisabledAt: row.DisabledAt,
+		Admin: row.Role == legacyAdmin, PasswordHash: row.PasswordHash, DisabledAt: row.DisabledAt,
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 	if time.Since(sess.LastSeenAt) > touchInterval {
@@ -531,7 +566,7 @@ func (s *Store) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (domain
 	}
 	user := domain.User{
 		ID: row.ID, Username: row.Username, DisplayName: row.DisplayName, Email: deref(row.Email),
-		Role: domain.Role(row.Role), PasswordHash: row.PasswordHash, DisabledAt: row.DisabledAt,
+		Admin: row.Role == legacyAdmin, PasswordHash: row.PasswordHash, DisabledAt: row.DisabledAt,
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 	if tok.LastUsedAt == nil || time.Since(*tok.LastUsedAt) > time.Minute {
@@ -565,30 +600,58 @@ func (s *Store) RevokeAPIToken(ctx context.Context, userID, tokenID uuid.UUID) e
 	return nil
 }
 
-// CreateInvite creates a single-use invite (D145).
+// CreateInvite creates a single-use invite and the memberships it will give
+// (D145, D187). A role that does not exist is ErrUnknownRole.
 func (s *Store) CreateInvite(ctx context.Context, in NewInvite) (domain.Invite, error) {
-	if !domain.ValidRole(in.Role) {
-		return domain.Invite{}, fmt.Errorf("store: create invite: invalid role %q", in.Role)
-	}
 	email, err := domain.NormalizeEmail(in.Email)
 	if err != nil {
 		return domain.Invite{}, fmt.Errorf("store: create invite: %w", err)
 	}
-	row, err := s.q.CreateInvite(ctx, db.CreateInviteParams{
-		ID:        domain.NewID(),
-		TokenHash: in.TokenHash,
-		Email:     email,
-		Role:      string(in.Role),
-		InvitedBy: in.InvitedBy,
-		ExpiresAt: in.ExpiresAt.UTC(),
+	var out domain.Invite
+	err = s.inTx(ctx, func(q *db.Queries) error {
+		row, err := q.CreateInvite(ctx, db.CreateInviteParams{
+			ID:        domain.NewID(),
+			TokenHash: in.TokenHash,
+			Email:     email,
+			Role:      legacyRole(in.Admin),
+			InvitedBy: in.InvitedBy,
+			ExpiresAt: in.ExpiresAt.UTC(),
+		})
+		if err != nil {
+			return mapErr("create invite", err)
+		}
+		for _, m := range in.Projects {
+			if err := requireRole(ctx, q, m.Role); err != nil {
+				return err
+			}
+			if err := q.CreateInviteProject(ctx, db.CreateInviteProjectParams{InviteID: row.ID, ProjectID: m.ProjectID, Role: m.Role}); err != nil {
+				return mapErr("create invite project", err)
+			}
+		}
+		projects, err := inviteProjects(ctx, q, row.ID)
+		if err != nil {
+			return err
+		}
+		out = domain.Invite{
+			ID: row.ID, Email: row.Email, Admin: row.Role == legacyAdmin, Projects: projects[row.ID], InvitedBy: row.InvitedBy,
+			ExpiresAt: row.ExpiresAt, AcceptedAt: row.AcceptedAt, AcceptedBy: row.AcceptedBy, CreatedAt: row.CreatedAt,
+		}
+		return nil
 	})
+	return out, err
+}
+
+// inviteProjects loads the memberships the invites give, by invite.
+func inviteProjects(ctx context.Context, q *db.Queries, ids ...uuid.UUID) (map[uuid.UUID][]domain.InviteProject, error) {
+	rows, err := q.ListInviteProjects(ctx, ids)
 	if err != nil {
-		return domain.Invite{}, mapErr("create invite", err)
+		return nil, mapErr("list invite projects", err)
 	}
-	return domain.Invite{
-		ID: row.ID, Email: row.Email, Role: domain.Role(row.Role), InvitedBy: row.InvitedBy,
-		ExpiresAt: row.ExpiresAt, AcceptedAt: row.AcceptedAt, AcceptedBy: row.AcceptedBy, CreatedAt: row.CreatedAt,
-	}, nil
+	out := map[uuid.UUID][]domain.InviteProject{}
+	for _, r := range rows {
+		out[r.InviteID] = append(out[r.InviteID], domain.InviteProject{ProjectID: r.ProjectID, Prefix: r.KeyPrefix, Role: r.Role})
+	}
+	return out, nil
 }
 
 // GetInviteByHash looks up an invite by its token hash.
@@ -597,8 +660,12 @@ func (s *Store) GetInviteByHash(ctx context.Context, tokenHash []byte) (domain.I
 	if err != nil {
 		return domain.Invite{}, mapErr("get invite", err)
 	}
+	projects, err := inviteProjects(ctx, s.q, row.ID)
+	if err != nil {
+		return domain.Invite{}, err
+	}
 	return domain.Invite{
-		ID: row.ID, Email: row.Email, Role: domain.Role(row.Role), InvitedBy: row.InvitedBy,
+		ID: row.ID, Email: row.Email, Admin: row.Role == legacyAdmin, Projects: projects[row.ID], InvitedBy: row.InvitedBy,
 		InvitedByName: row.InvitedByName, ExpiresAt: row.ExpiresAt, AcceptedAt: row.AcceptedAt,
 		AcceptedBy: row.AcceptedBy, CreatedAt: row.CreatedAt,
 	}, nil
@@ -610,10 +677,18 @@ func (s *Store) ListInvites(ctx context.Context) ([]domain.Invite, error) {
 	if err != nil {
 		return nil, mapErr("list invites", err)
 	}
+	ids := make([]uuid.UUID, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	projects, err := inviteProjects(ctx, s.q, ids...)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]domain.Invite, len(rows))
 	for i, row := range rows {
 		out[i] = domain.Invite{
-			ID: row.ID, Email: row.Email, Role: domain.Role(row.Role), InvitedBy: row.InvitedBy,
+			ID: row.ID, Email: row.Email, Admin: row.Role == legacyAdmin, Projects: projects[row.ID], InvitedBy: row.InvitedBy,
 			InvitedByName: row.InvitedByName, ExpiresAt: row.ExpiresAt, AcceptedAt: row.AcceptedAt,
 			AcceptedBy: row.AcceptedBy, CreatedAt: row.CreatedAt,
 		}
@@ -656,7 +731,14 @@ func (s *Store) AcceptInvite(ctx context.Context, tokenHash []byte, in NewUser, 
 				in.Email = email
 			}
 		}
-		in.Role = domain.Role(inv.Role)
+		in.Admin = inv.Role == legacyAdmin
+		invited, err := inviteProjects(ctx, q, inv.ID)
+		if err != nil {
+			return err
+		}
+		for _, ip := range invited[inv.ID] {
+			in.Memberships = append(in.Memberships, Membership{ProjectID: ip.ProjectID, Role: ip.Role})
+		}
 		if ident != nil && in.Username == "" {
 			base := domain.SuggestUsername(ident.Login, in.Email)
 			username := base
@@ -698,7 +780,7 @@ func (s *Store) AcceptInvite(ctx context.Context, tokenHash []byte, in NewUser, 
 func userFromRow(r db.User) domain.User {
 	return domain.User{
 		ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, Email: deref(r.Email),
-		Role: domain.Role(r.Role), PasswordHash: r.PasswordHash, DisabledAt: r.DisabledAt,
+		Admin: r.Role == legacyAdmin, PasswordHash: r.PasswordHash, DisabledAt: r.DisabledAt,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 }

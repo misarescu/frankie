@@ -71,7 +71,7 @@ type ProjectOverview struct {
 	ProjectID uuid.UUID
 	// IssuesByStatus counts the project's issues by status.
 	IssuesByStatus map[domain.IssueStatus]int
-	// MemberOverrides counts the people with a role override in the project.
+	// MemberOverrides counts the project's members (D187; the name is from D173, when only overrides were rows).
 	MemberOverrides int
 }
 

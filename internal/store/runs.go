@@ -425,6 +425,35 @@ func (s *Store) ListRecentRuns(ctx context.Context, limit int) ([]RunSummary, er
 	return out, nil
 }
 
+// ListRecentRunsIn is ListRecentRuns limited to the runs that belong to one of
+// the projects (D187); see RunProjects for what a run belongs to.
+func (s *Store) ListRecentRunsIn(ctx context.Context, projectIDs []uuid.UUID, limit int) ([]RunSummary, error) {
+	rows, err := s.q.ListRecentRunsIn(ctx, db.ListRecentRunsInParams{ProjectIds: projectIDs, MaxRuns: int32(min(max(limit, 1), 500))})
+	if err != nil {
+		return nil, mapErr("list recent runs in projects", err)
+	}
+	out := make([]RunSummary, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, runSummary(db.ListRecentRunsRow(r)))
+	}
+	return out, nil
+}
+
+// RunProjects maps each run to the projects it belongs to (D187): the project
+// of its issue, release or flag; for a preview check's run the projects that
+// link the checked repository. A run no project owns is absent.
+func (s *Store) RunProjects(ctx context.Context, runIDs ...uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	rows, err := s.q.RunProjects(ctx, runIDs)
+	if err != nil {
+		return nil, mapErr("run projects", err)
+	}
+	out := map[uuid.UUID][]uuid.UUID{}
+	for _, r := range rows {
+		out[r.RunID] = append(out[r.RunID], r.ProjectID)
+	}
+	return out, nil
+}
+
 // GetRunSummary returns one run as ListRecentRuns lists it (D143).
 func (s *Store) GetRunSummary(ctx context.Context, id uuid.UUID) (RunSummary, error) {
 	r, err := s.q.GetRunSummary(ctx, id)

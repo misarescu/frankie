@@ -21,7 +21,7 @@ func TestBootstrapAdminAndLastAdminGuards(t *testing.T) {
 	admin, created, err := st.BootstrapAdmin(ctx, NewUser{
 		Username: "admin", DisplayName: "Admin", Email: "admin@example.com", PasswordHash: "hash1",
 	})
-	if err != nil || !created || admin.Role != domain.RoleAdmin {
+	if err != nil || !created || !admin.Admin {
 		t.Fatalf("first BootstrapAdmin = %+v, created=%v, err=%v", admin, created, err)
 	}
 
@@ -32,7 +32,7 @@ func TestBootstrapAdminAndLastAdminGuards(t *testing.T) {
 	}
 
 	// Cannot demote or disable the only active admin.
-	if _, err := st.UpdateUserRole(ctx, admin.ID, domain.RoleMember); !errors.Is(err, ErrLastAdmin) {
+	if _, err := st.SetUserAdmin(ctx, admin.ID, false); !errors.Is(err, ErrLastAdmin) {
 		t.Fatalf("demote last admin err = %v, want ErrLastAdmin", err)
 	}
 	if _, err := st.SetUserDisabled(ctx, admin.ID, true); !errors.Is(err, ErrLastAdmin) {
@@ -40,7 +40,7 @@ func TestBootstrapAdminAndLastAdminGuards(t *testing.T) {
 	}
 
 	// Adding a second admin allows demoting or disabling the first.
-	admin2, err := st.CreateUser(ctx, NewUser{Username: "admin2", Role: domain.RoleAdmin, PasswordHash: "h"})
+	admin2, err := st.CreateUser(ctx, NewUser{Username: "admin2", Admin: true, PasswordHash: "h"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestBootstrapAdminAndLastAdminGuards(t *testing.T) {
 		t.Fatalf("session lookup after disable = %v, want ErrNotFound", err)
 	}
 	// Now admin2 is the last active admin.
-	if _, err := st.UpdateUserRole(ctx, admin2.ID, domain.RoleViewer); !errors.Is(err, ErrLastAdmin) {
+	if _, err := st.SetUserAdmin(ctx, admin2.ID, false); !errors.Is(err, ErrLastAdmin) {
 		t.Fatalf("demote remaining admin = %v, want ErrLastAdmin", err)
 	}
 }
@@ -67,7 +67,7 @@ func TestIdentitiesAndLastAuthMethod(t *testing.T) {
 	ctx := t.Context()
 
 	u, id1, err := st.CreateUserWithIdentity(ctx,
-		NewUser{Username: "alice", DisplayName: "Alice", Email: "alice@example.com", Role: domain.RoleMember},
+		NewUser{Username: "alice", DisplayName: "Alice", Email: "alice@example.com"},
 		NewIdentity{Provider: domain.ProviderGitHub, Subject: "gh-123", Email: "alice@example.com", Login: "alice"},
 	)
 	if err != nil {
@@ -102,7 +102,7 @@ func TestSessionsAndAPITokens(t *testing.T) {
 	st := newTestStore(t)
 	ctx := t.Context()
 
-	u, err := st.CreateUser(ctx, NewUser{Username: "bob", DisplayName: "Bob", Role: domain.RoleViewer, PasswordHash: "h"})
+	u, err := st.CreateUser(ctx, NewUser{Username: "bob", DisplayName: "Bob", PasswordHash: "h"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,22 +150,30 @@ func TestInvites(t *testing.T) {
 		t.Fatal(err)
 	}
 	invHash := sha("inv-1")
+	proj := mustProject(t, st)
 	inv, err := st.CreateInvite(ctx, NewInvite{
-		TokenHash: invHash, Email: "carol@example.com", Role: domain.RoleMember,
+		TokenHash: invHash, Email: "carol@example.com", Projects: []Membership{{ProjectID: proj.ID, Role: domain.PresetMember}},
 		InvitedBy: &admin.ID, ExpiresAt: time.Now().Add(time.Hour),
 	})
-	if err != nil || inv.Role != domain.RoleMember {
+	if err != nil || inv.Admin || len(inv.Projects) != 1 || inv.Projects[0].Role != domain.PresetMember || inv.Projects[0].Prefix != proj.KeyPrefix {
 		t.Fatalf("CreateInvite = %+v, %v", inv, err)
+	}
+	// An invite naming a role that does not exist is refused.
+	if _, err := st.CreateInvite(ctx, NewInvite{TokenHash: sha("inv-x"), Projects: []Membership{{ProjectID: proj.ID, Role: "nope"}}, ExpiresAt: time.Now().Add(time.Hour)}); !errors.Is(err, ErrUnknownRole) {
+		t.Fatalf("invite with unknown role = %v, want ErrUnknownRole", err)
 	}
 
 	// Wrong email fails.
 	if _, err := st.AcceptInvite(ctx, invHash, NewUser{Username: "carol", Email: "wrong@example.com", PasswordHash: "h"}, nil); !errors.Is(err, ErrInviteInvalid) {
 		t.Fatalf("accept invite wrong email = %v, want ErrInviteInvalid", err)
 	}
-	// Right email succeeds and grants the invite's role (ignoring caller-supplied RoleAdmin).
-	u, err := st.AcceptInvite(ctx, invHash, NewUser{Username: "carol", Email: "CAROL@example.com", Role: domain.RoleAdmin, PasswordHash: "h"}, nil)
-	if err != nil || u.Role != domain.RoleMember {
+	// Right email succeeds and grants the invite's access (ignoring caller-supplied Admin) (M15.2, D187).
+	u, err := st.AcceptInvite(ctx, invHash, NewUser{Username: "carol", Email: "CAROL@example.com", Admin: true, PasswordHash: "h"}, nil)
+	if err != nil || u.Admin {
 		t.Fatalf("AcceptInvite = %+v, %v", u, err)
+	}
+	if acc, err := st.UserAccess(ctx, u.ID); err != nil || len(acc) != 1 || acc[0].ProjectID != proj.ID || acc[0].Role != domain.PresetMember {
+		t.Fatalf("access after accepting = %+v, %v; want a member of the invited project", acc, err)
 	}
 	// Reusing the invite fails.
 	if _, err := st.AcceptInvite(ctx, invHash, NewUser{Username: "carol2", Email: "carol@example.com", PasswordHash: "h"}, nil); !errors.Is(err, ErrInviteInvalid) {

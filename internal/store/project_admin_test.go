@@ -57,7 +57,7 @@ func TestListProjectOverviews(t *testing.T) {
 	mustIssue(t, s, p.ID, domain.IssueDraft)
 	mustIssue(t, s, p.ID, domain.IssueMerged)
 	mustIssue(t, s, p.ID, domain.IssueCanceled)
-	if err := s.SetProjectMemberRole(t.Context(), p.ID, memberTestUser(t, s, "ana").ID, domain.RoleViewer, "root"); err != nil {
+	if err := s.SetProjectMemberRole(t.Context(), p.ID, memberTestUser(t, s, "ana").ID, domain.PresetViewer, "root"); err != nil {
 		t.Fatal(err)
 	}
 	empty := mustProject(t, s)
@@ -200,7 +200,7 @@ func TestDeleteProjectPurgesHistory(t *testing.T) {
 	if _, err := s.UpsertFlag(ctx, NewFlag{ProjectID: p.ID, Key: "new-ui", IssueID: merged.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetProjectMemberRole(ctx, p.ID, memberTestUser(t, s, "ana").ID, domain.RoleViewer, "root"); err != nil {
+	if err := s.SetProjectMemberRole(ctx, p.ID, memberTestUser(t, s, "ana").ID, domain.PresetViewer, "root"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.RenameProject(ctx, p.ID, "Renamed", "root"); err != nil {

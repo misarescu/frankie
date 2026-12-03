@@ -218,6 +218,66 @@ func TestListRecentRuns(t *testing.T) {
 	}
 }
 
+// M15.2, D187: a run belongs to the project of its issue or release, and a
+// preview check's run to every project that links its repository; the list
+// for a person who sees some projects holds the runs of those.
+func TestRunProjects_M15_2(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	f := newTwoRepoProject(t, s)
+	other := newProjectWithRepo(t, s, f, "acme/gateway", "gw")
+	if _, err := s.LinkRepositoryToProject(ctx, other.ID, f.primary, "root"); err != nil {
+		t.Fatal(err)
+	}
+	is := mustIssue(t, s, f.project.ID, domain.IssueRunning)
+	issueRun := mustRun(t, s, is.ID)
+	otherIssue := mustIssue(t, s, other.ID, domain.IssueRunning)
+	otherRun := mustRun(t, s, otherIssue.ID)
+	rel := mustRelease(t, s, other.ID, "m1")
+	releaseRun, err := s.CreateRun(ctx, NewRun{ReleaseID: rel.ID, WorkflowSnapshot: json.RawMessage(`{}`), WorkflowVersion: "release-agent",
+		TemporalWorkflowID: "release/" + releaseRepo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check, err := s.UpsertPreviewCheck(ctx, NewPreviewCheck{Repo: "acme/app", Number: 7, ChangeRequestURL: "u", Title: "t", Branch: "b", BaseBranch: "main", HeadSHA: "h", TemporalWorkflowID: "pc-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkRun, err := s.PreviewCheckRun(ctx, NewRun{PreviewCheckID: check.ID, WorkflowSnapshot: json.RawMessage(`{}`), WorkflowVersion: "preview", TemporalWorkflowID: "pc-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.RunProjects(ctx, issueRun.ID, otherRun.ID, releaseRun.ID, checkRun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[uuid.UUID][]uuid.UUID{
+		issueRun.ID:   {f.project.ID},
+		otherRun.ID:   {other.ID},
+		releaseRun.ID: {other.ID},
+	} {
+		if !reflect.DeepEqual(got[id], want) {
+			t.Errorf("projects of %s = %v, want %v", id, got[id], want)
+		}
+	}
+	if len(got[checkRun.ID]) != 2 {
+		t.Errorf("projects of the preview check's run = %v, want the two that link acme/app", got[checkRun.ID])
+	}
+
+	runs, err := s.ListRecentRunsIn(ctx, []uuid.UUID{f.project.ID}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[uuid.UUID]bool{}
+	for _, r := range runs {
+		ids[r.ID] = true
+	}
+	if len(ids) != 2 || !ids[issueRun.ID] || !ids[checkRun.ID] {
+		t.Errorf("runs in the first project = %v, want its issue run and the preview check's", ids)
+	}
+}
+
 // D143: one run reads as the run list lists it; an unknown one is not found.
 func TestGetRunSummary(t *testing.T) {
 	s := newTestStore(t)

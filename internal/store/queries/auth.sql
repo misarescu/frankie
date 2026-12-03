@@ -21,6 +21,8 @@ SELECT * FROM users WHERE lower(email) = lower($1) AND email IS NOT NULL AND ema
 -- name: ListUsers :many
 SELECT * FROM users ORDER BY created_at ASC, id ASC;
 
+-- The deployment administrator flag (D187): users.role stays for the
+-- previous binary, 'admin' or 'viewer'.
 -- name: UpdateUserRole :one
 UPDATE users
 SET role = $2, updated_at = now()
@@ -192,13 +194,44 @@ DELETE FROM project_members WHERE project_id = @project_id AND user_id = @user_i
 -- name: GetProjectMemberRole :one
 SELECT role FROM project_members WHERE project_id = @project_id AND user_id = @user_id;
 
+-- A project's members with who they are; a disabled person is left out.
 -- name: ListProjectMembers :many
-SELECT * FROM project_members WHERE project_id = @project_id ORDER BY created_at ASC, user_id ASC;
+SELECT m.user_id, u.username, u.display_name, m.role
+FROM project_members m
+JOIN users u ON u.id = m.user_id
+WHERE m.project_id = @project_id AND u.disabled_at IS NULL
+ORDER BY u.username ASC;
 
--- A person's overrides, with the project key prefix each applies to.
--- name: ListUserProjectRoles :many
-SELECT p.key_prefix, m.role
+-- A person's memberships with the key prefix of each project, the role and
+-- what the role permits: one read answers every access check (D187, D188).
+-- name: ListUserAccess :many
+SELECT m.project_id, p.key_prefix, m.role, r.permissions
 FROM project_members m
 JOIN projects p ON p.id = m.project_id
+JOIN roles r ON r.name = m.role
 WHERE m.user_id = @user_id
+ORDER BY p.key_prefix ASC;
+
+-- name: GetUserProjectAccess :one
+SELECT m.project_id, p.key_prefix, m.role, r.permissions
+FROM project_members m
+JOIN projects p ON p.id = m.project_id
+JOIN roles r ON r.name = m.role
+WHERE m.user_id = @user_id AND m.project_id = @project_id;
+
+-- Every membership, for the administrators' user list.
+-- name: ListAllMemberships :many
+SELECT m.user_id, p.key_prefix, m.role
+FROM project_members m
+JOIN projects p ON p.id = m.project_id
+ORDER BY p.key_prefix ASC;
+
+-- name: CreateInviteProject :exec
+INSERT INTO invite_projects (invite_id, project_id, role) VALUES (@invite_id, @project_id, @role);
+
+-- name: ListInviteProjects :many
+SELECT ip.invite_id, ip.project_id, p.key_prefix, ip.role
+FROM invite_projects ip
+JOIN projects p ON p.id = ip.project_id
+WHERE ip.invite_id = ANY(@invite_ids::uuid[])
 ORDER BY p.key_prefix ASC;

@@ -54,15 +54,10 @@ type ProviderSummary struct {
 type Allowlist struct {
 	EmailDomains []string
 	GitHubOrgs   []string
-	DefaultRole  domain.Role
-}
-
-// NormalizedRole returns the allowlist's default role (never admin; defaults to viewer).
-func (a Allowlist) NormalizedRole() domain.Role {
-	if a.DefaultRole == domain.RoleMember {
-		return domain.RoleMember
-	}
-	return domain.RoleViewer
+	// DefaultRole is still read (the chart sets it) but grants nothing: a
+	// person the allowlist provisions belongs to no project until an
+	// administrator adds them (D187).
+	DefaultRole string
 }
 
 // Matches reports whether ident satisfies the email domain or GitHub org allowlist.
@@ -136,7 +131,7 @@ func NewSSOService(configs []ProviderConfig, allowlist Allowlist, client *http.C
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
-	if allowlist.DefaultRole != "" && allowlist.DefaultRole != domain.RoleViewer && allowlist.DefaultRole != domain.RoleMember {
+	if allowlist.DefaultRole != "" && allowlist.DefaultRole != domain.PresetViewer && allowlist.DefaultRole != domain.PresetMember {
 		return nil, fmt.Errorf("auth: allowlist defaultRole %q must be viewer or member", allowlist.DefaultRole)
 	}
 	provs := make(map[domain.SSOProvider]ProviderConfig)

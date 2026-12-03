@@ -20,10 +20,12 @@ import (
 
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/connectors"
+	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/drivers"
+	"github.com/misarescu/frankie/internal/drivers/argocd"
 	"github.com/misarescu/frankie/internal/drivers/flagd"
 	"github.com/misarescu/frankie/internal/drivers/flux"
-	"github.com/misarescu/frankie/internal/drivers/githubreleases"
+	"github.com/misarescu/frankie/internal/drivers/gitreleases"
 	"github.com/misarescu/frankie/internal/drivers/registry"
 	"github.com/misarescu/frankie/internal/egress"
 	"github.com/misarescu/frankie/internal/flagcleanup"
@@ -330,12 +332,14 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	// Release drivers run in-process (D109): flux commits to a stage's GitOps
 	// repository with the provider credential (D117), flux-preview to a
 	// preview stage's ResourceSet inputs (D124, D125), and flagd to a flag
-	// file there (D160), and github-releases tags a repository's commit and
-	// publishes its GitHub Release (D185, D196), and registry copies an image
-	// by digest to a published repository (D209).
-	if acts.Drivers, err = drivers.NewRegistry(flux.New(prov, nil), flux.NewPreview(prov, nil), flagd.New(prov, nil), githubreleases.New(prov),
-		// The registry driver reads its credentials from the store once D207 wires them.
-		registry.New(drivers.StaticCredentials{}, nil)); err != nil {
+	// file there (D160), and github-releases and gitlab-releases tag a
+	// repository's commit and publish its Release (D185, D196, D210). argocd
+	// commits like flux and reads Argo CD (D208), and registry copies an image
+	// by digest to a published repository (D209); their credentials are none
+	// until the Postgres-backed ones are wired (D207).
+	rel := releaseRepo{Provider: prov}
+	if acts.Drivers, err = drivers.NewRegistry(flux.New(prov, nil), argocd.New(prov, drivers.StaticCredentials{}, nil), flux.NewPreview(prov, nil), flagd.New(prov, nil),
+		gitreleases.NewGitHub(rel), gitreleases.NewGitLab(rel), registry.New(drivers.StaticCredentials{}, nil)); err != nil {
 		return nil, nil, fmt.Errorf("controlplane: release drivers: %w", err)
 	}
 	w.RegisterActivity(acts)
@@ -446,4 +450,17 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	go sch.Run(ctx)
 	log.Info("scheduler running", "maxConcurrentIssues", sch.Limit)
 	return c, func() { w.Stop(); c.Close() }, nil
+}
+
+// releaseRepo gives the release drivers the provider of a repository's
+// connection (D210); a provider that cannot say answers with its own kind.
+type releaseRepo struct{ connectors.Provider }
+
+func (p releaseRepo) RepoProviderKind(ctx context.Context, repo string) (domain.GitProviderKind, error) {
+	if k, ok := p.Provider.(interface {
+		RepoProviderKind(context.Context, string) (domain.GitProviderKind, error)
+	}); ok {
+		return k.RepoProviderKind(ctx, repo)
+	}
+	return p.ProviderKind(), nil
 }

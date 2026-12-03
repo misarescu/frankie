@@ -33,7 +33,7 @@
 ### Control plane (Go)
 Single deployable with these internal modules:
 
-- **api**: HTTP/JSON (and SSE/WebSocket for live streams) for the UI and CLI. Auth: Postgres-backed users, sessions (cookie + `Origin` check), SSO (Google, GitLab, GitHub), roles (`admin`, `member`, `viewer`) and per-person API tokens (D144-D147, M10).
+- **api**: HTTP/JSON (and SSE/WebSocket for live streams) for the UI and CLI. Auth: Postgres-backed users, sessions (cookie + `Origin` check), SSO (Google, GitLab, GitHub), a deployment administrator flag, per-project roles that are permission sets (presets `admin`, `member`, `viewer`; a project is visible only to its members) and per-person API tokens (D144-D147, M10; D187, D188, D205, M15.2).
 - **domain/store**: entities and Postgres repositories (see `02-domain-model.md`).
 - **scheduler**: decides which ready issues start, honoring the DAG, concurrency limits, budgets and the "likely file overlap" warning.
 - **workflow**: the Temporal workflow interpreter and Activities (see `03-workflows-and-gates.md`).

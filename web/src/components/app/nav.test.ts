@@ -18,6 +18,7 @@ test("the sidebar marks the section a page belongs to", () => {
   expect(activeNav("/settings/connections")).toBe("connections");
   expect(activeNav("/settings/providers")).toBe("providers");
   expect(activeNav("/settings/users")).toBe("users");
+  expect(activeNav("/settings/roles")).toBe("roles");
   expect(activeNav("/no/such")).toBeUndefined();
 });
 

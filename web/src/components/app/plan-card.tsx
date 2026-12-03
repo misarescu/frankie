@@ -8,7 +8,7 @@ import { CheckIcon, ExternalLinkIcon, ListTreeIcon, SaveIcon, Undo2Icon } from "
 import { useState } from "react";
 import { useDecidePlan, useEditPlan } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
-import { canOperate, effectiveRole, issueProject } from "@/auth";
+import { can, issueProject } from "@/auth";
 import { AppLink } from "@/components/app/AppLink";
 import { InboxCard } from "@/components/app/approvals-cards";
 import { IssueLink } from "@/components/app/IssueLink";
@@ -30,7 +30,7 @@ const link = "inline-flex items-center gap-1 text-xs text-primary hover:underlin
 // proposal to edit, and the decision.
 export function PlanCard({ plan }: { plan: PlanInbox }) {
   const me = useQuery(meQuery());
-  const writable = canOperate(effectiveRole(me.data, issueProject(plan.key)));
+  const writable = can(me.data, issueProject(plan.key), "issues.write");
   // draft is what the person changed; null shows the proposal as saved.
   const [draft, setDraft] = useState<{ items: PlanItem[]; edges: PlanEdge[] } | null>(null);
   const [feedback, setFeedback] = useState("");

@@ -1,8 +1,6 @@
-// A person's role in one project (D173): their override there, else their
-// deployment role. The members list shows both; a deployment admin or the
-// project's admin sets or clears the override.
-
-import { effectiveRole, roleLabel, type Role, type User } from "./auth";
+// A person's role in one project (M15.2, D187, D188): a project's members each
+// hold a named role there, and a person who holds members.manage adds people,
+// changes their role or removes them.
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -10,36 +8,35 @@ export type ProjectMember = {
   user_id: string;
   username: string;
   display_name: string;
-  deployment_role: Role;
-  // The override in this project, null when the deployment role applies.
-  role: Role | null;
-  effective_role: Role;
+  role: string;
 };
 
-// canManageMembers is true for a deployment admin and for the project's admin.
-export function canManageMembers(me: Pick<User, "role" | "project_roles"> | null | undefined, project: string): boolean {
-  return me?.role === "admin" || effectiveRole(me, project) === "admin";
-}
+// A person who could be added to the project.
+export type Person = Pick<ProjectMember, "user_id" | "username" | "display_name">;
 
-// memberRoleText says which role a person holds in the project and why.
-export function memberRoleText(m: Pick<ProjectMember, "deployment_role" | "role">): string {
-  if (m.role === null) return `${roleLabel(m.deployment_role)} (deployment role)`;
-  if (m.role === m.deployment_role) return `${roleLabel(m.role)} (same as the deployment role)`;
-  return `${roleLabel(m.role)} here, ${roleLabel(m.deployment_role)} deployment-wide`;
+// The members of a project; `people` (everyone active) is sent only to a
+// person who may manage the members.
+export type ProjectMembers = { members: ProjectMember[]; people?: Person[] };
+
+// addable lists the people who are not members yet, by name.
+export function addable(m: ProjectMembers): Person[] {
+  const members = new Set(m.members.map((x) => x.user_id));
+  return (m.people ?? []).filter((p) => !members.has(p.user_id)).sort((a, b) => (a.display_name || a.username).localeCompare(b.display_name || b.username));
 }
 
 // memberChangeText words a role change in the settings history. The setting
-// is "member_role:<username>"; "none" means no override.
+// is "member_role:<username>"; "none" means no role there.
 export function memberChangeText(setting: string, from: string, to: string): string | undefined {
   const who = setting.startsWith("member_role:") ? setting.slice("member_role:".length) : undefined;
   if (who === undefined) return undefined;
-  const word = (v: string) => (v === "none" ? "the deployment role" : v);
-  return `${who}'s role changed from ${word(from)} to ${word(to)}`;
+  if (from === "none") return `${who} was added with the role ${to}`;
+  if (to === "none") return `${who} was removed (was ${from})`;
+  return `${who}'s role changed from ${from} to ${to}`;
 }
 
-// putProjectMember sets a person's role in a project (by its key prefix), or
-// with a null role clears it.
-export async function putProjectMember(fetchFn: Fetch, project: string, userID: string, role: Role | null): Promise<void> {
+// putProjectMember sets a person's role in a project (by its key prefix), which
+// adds them when they are not a member yet, or with a null role removes them.
+export async function putProjectMember(fetchFn: Fetch, project: string, userID: string, role: string | null): Promise<void> {
   const url = `/api/projects/${encodeURIComponent(project)}/members/${encodeURIComponent(userID)}`;
   const r = role === null
     ? await fetchFn(url, { method: "DELETE", credentials: "same-origin" })

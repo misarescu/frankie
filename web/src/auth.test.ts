@@ -1,20 +1,33 @@
 import { describe, expect, test } from "bun:test";
-import { canOperate, displayUserName, isAdmin, roleLabel, safeNextPath, ssoErrorMessage, withSession } from "./auth";
+import { accessSummary, accessText, can, canAnywhere, displayUserName, inviteProjectKey, issueProject, safeNextPath, ssoErrorMessage, withSession } from "./auth";
 
 describe("auth helpers (M10)", () => {
-  test("role helpers match D146 hierarchy", () => {
-    expect(canOperate("admin")).toBe(true);
-    expect(canOperate("member")).toBe(true);
-    expect(canOperate("viewer")).toBe(false);
-    expect(canOperate(undefined)).toBe(false);
+  test("D187, D188: a person holds a permission in a project through their role there", () => {
+    const dan = { admin: false, projects: { gc: { role: "member", permissions: ["project.view", "issues.run"] } } };
+    expect(can(dan, "gc", "issues.run")).toBe(true);
+    expect(can(dan, "gc", "gates.releases")).toBe(false);
+    expect(can(dan, "dum", "project.view")).toBe(false);
+    expect(can(dan, undefined, "issues.run")).toBe(false);
+    expect(can(undefined, "gc", "project.view")).toBe(false);
+    expect(can({ admin: true, projects: {} }, "dum", "gates.releases")).toBe(true);
+  });
 
-    expect(isAdmin("admin")).toBe(true);
-    expect(isAdmin("member")).toBe(false);
-    expect(isAdmin("viewer")).toBe(false);
+  test("D188: a permission held in any project counts where the project is not known", () => {
+    const dan = { admin: false, projects: { gc: { role: "member", permissions: ["project.view", "gates.releases"] } } };
+    expect(canAnywhere(dan, "gates.releases")).toBe(true);
+    expect(canAnywhere(dan, "members.manage")).toBe(false);
+    expect(canAnywhere({ admin: true, projects: {} }, "members.manage")).toBe(true);
+    expect(canAnywhere(null, "project.view")).toBe(false);
+  });
 
-    expect(roleLabel("admin")).toBe("Admin");
-    expect(roleLabel("member")).toBe("Member");
-    expect(roleLabel("viewer")).toBe("Viewer");
+  test("an issue key names its project, an invite row its key, and access reads as text", () => {
+    expect(issueProject("frk-42")).toBe("frk");
+    expect(issueProject(undefined)).toBeUndefined();
+    expect(inviteProjectKey({ project: "gc", role: "member" })).toBe("gc");
+    expect(inviteProjectKey({ prefix: "dum", role: "viewer" })).toBe("dum");
+    expect(accessText(false, { gc: "member", dum: "viewer" })).toBe("dum: viewer, gc: member");
+    expect(accessText(true, {})).toBe("administrator");
+    expect(accessText(false, {})).toBe("no projects");
   });
 
   test("displayUserName prefers display_name over username", () => {
@@ -51,5 +64,13 @@ describe("auth helpers (M10)", () => {
     await expect(f("/api/issues/start", { method: "POST" })).rejects.toThrow(/session has expired/i);
     expect(seenCreds).toBe("same-origin");
     expect(unauthCount).toBe(1);
+  });
+});
+
+describe("accessSummary (D187)", () => {
+  test("says the one project's role, or how many projects", () => {
+    expect(accessSummary({})).toBe("No projects");
+    expect(accessSummary({ gc: { role: "member", permissions: [] } })).toBe("member of gc");
+    expect(accessSummary({ gc: { role: "member", permissions: [] }, dum: { role: "viewer", permissions: [] } })).toBe("2 projects");
   });
 });

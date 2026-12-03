@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Approval } from "./approvals";
-import { emptyInbox, flagGateKey, gateTitle, inboxCounts, inboxItems, isProtected, ofKind, previewGateNumber, releaseGateSHA, releaseOf } from "./inbox";
+import { canDecideGate, emptyInbox, flagGateKey, gateTitle, inboxCounts, inboxItems, isProtected, ofKind, previewGateNumber, releaseGateSHA, releaseOf } from "./inbox";
 import type { PlanInbox } from "./plan";
 import type { Question } from "./questions";
 import type { Spec } from "./specs";
@@ -95,4 +95,22 @@ test("an empty inbox says what would appear, per kind", () => {
   expect(emptyInbox().title).toBe("Nothing waits for you");
   expect(emptyInbox("question").title).toBe("No agent waits for an answer");
   expect(emptyInbox("gate").body).toContain("release stage");
+});
+
+test("D188: an issue's gate needs gates.changes there, a release's or a rollout's gates.releases", () => {
+  const dan = { admin: false, projects: { gc: { role: "custom", permissions: ["project.view", "gates.changes"] } } };
+  const releaser = { admin: false, projects: { gc: { role: "releaser", permissions: ["project.view", "gates.releases"] } } };
+  const issueGate = { issue_key: "gc-12" };
+  const release = { issue_key: "release-abc1234" };
+  const flag = { issue_key: "flag-new-ui", flag_project: "gc" };
+  expect(canDecideGate(dan, issueGate)).toBe(true);
+  expect(canDecideGate(dan, { issue_key: "dum-3" })).toBe(false);
+  expect(canDecideGate(dan, release)).toBe(false);
+  expect(canDecideGate(dan, flag)).toBe(false);
+  expect(canDecideGate(releaser, release)).toBe(true);
+  expect(canDecideGate(releaser, flag)).toBe(true);
+  expect(canDecideGate(releaser, { issue_key: "flag-new-ui", flag_project: "dum" })).toBe(false);
+  expect(canDecideGate(releaser, issueGate)).toBe(false);
+  expect(canDecideGate({ admin: true, projects: {} }, release)).toBe(true);
+  expect(canDecideGate(undefined, issueGate)).toBe(false);
 });

@@ -5,7 +5,9 @@ import {
   useCreateInvite, useCreateUser, useDeleteInvite, useRevokeUserSessions, useUpdateUser,
 } from "@/api/mutations";
 import { invitesQuery, meQuery, usersQuery } from "@/api/queries";
-import { isAdmin, roleLabel, type Role } from "@/auth";
+import { accessRows, noAccess, type Access } from "@/access";
+import { accessText, inviteProjectKey } from "@/auth";
+import { AccessFields } from "@/components/app/access-fields";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
@@ -19,12 +21,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { toast } from "@/components/ui/toast";
 import { formatWhen } from "@/format";
 
-const ROLES: Role[] = ["viewer", "member", "admin"];
-
 export function UsersPage() {
   useCrumbs([{ label: "Settings" }, { label: "Users" }]);
   const me = useQuery(meQuery());
-  const admin = isAdmin(me.data?.role);
+  const admin = me.data?.admin ?? false;
   const users = useQuery({ ...usersQuery(), enabled: admin });
   const invites = useQuery({ ...invitesQuery(), enabled: admin });
 
@@ -38,12 +38,12 @@ export function UsersPage() {
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("member");
+  const [access, setAccess] = useState<Access>(noAccess);
   const [password, setPassword] = useState("");
 
   const [inviteDialog, setInviteDialog] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<Role>("member");
+  const [inviteAccess, setInviteAccess] = useState<Access>(noAccess);
   const [inviteHours, setInviteHours] = useState("72");
   const [createdInviteURL, setCreatedInviteURL] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -61,14 +61,14 @@ export function UsersPage() {
   const submitUser = (e: FormEvent) => {
     e.preventDefault();
     createUser.mutate(
-      { username: username.trim(), display_name: displayName.trim(), email: email.trim(), role, password },
+      { username: username.trim(), display_name: displayName.trim(), email: email.trim(), admin: access.admin, projects: accessRows(access), password },
       {
         onSuccess: (u) => {
           setUserDialog(false);
           setUsername("");
           setDisplayName("");
           setEmail("");
-          setRole("member");
+          setAccess(noAccess);
           setPassword("");
           toast(`Created user ${u.username}.`);
         },
@@ -82,13 +82,15 @@ export function UsersPage() {
     createInvite.mutate(
       {
         email: inviteEmail.trim() || undefined,
-        role: inviteRole,
+        admin: inviteAccess.admin,
+        projects: accessRows(inviteAccess),
         expires_in_hours: Number.isFinite(hours) && hours > 0 ? Math.round(hours) : 72,
       },
       {
         onSuccess: (res) => {
           setCreatedInviteURL(`${window.location.origin}${res.path}`);
           setInviteEmail("");
+          setInviteAccess(noAccess);
           setCopied(false);
           toast("Invite link created.");
         },
@@ -107,7 +109,7 @@ export function UsersPage() {
     <div className="space-y-6">
       <PageHeader
         title="Users & invites"
-        sub="Manage accounts, roles, active sessions and single-use invitations."
+        sub="Manage accounts, the projects each person can see, active sessions and single-use invitations. A person who is not a deployment administrator sees only the projects they belong to."
         actions={
           <>
             <Button variant="outline" onClick={() => { setCreatedInviteURL(null); setInviteDialog(true); }}>
@@ -140,7 +142,8 @@ export function UsersPage() {
                 <TableRow>
                   <TableHead>User</TableHead>
                   <TableHead>Sign-in</TableHead>
-                  <TableHead>Role</TableHead>
+                  <TableHead>Administrator</TableHead>
+                  <TableHead>Projects and roles</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -163,18 +166,20 @@ export function UsersPage() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <select
-                          aria-label={`Role for ${u.username}`}
-                          value={u.role}
+                        <input
+                          type="checkbox"
+                          className="accent-[var(--primary)]"
+                          aria-label={`${u.username} is a deployment administrator`}
+                          checked={u.admin}
                           disabled={updateUser.isPending}
                           onChange={(e) => updateUser.mutate(
-                            { id: u.id, role: e.target.value as Role },
-                            { onSuccess: () => toast(`Updated ${u.username} to ${roleLabel(e.target.value as Role)}.`) },
+                            { id: u.id, admin: e.target.checked },
+                            { onSuccess: () => toast(e.target.checked ? `${u.username} is now an administrator.` : `${u.username} is no longer an administrator.`) },
                           )}
-                          className="h-8 rounded-md border border-line bg-bg px-2 text-xs font-medium"
-                        >
-                          {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
-                        </select>
+                        />
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-fg">
+                        {Object.keys(u.project_roles ?? {}).length === 0 ? "No projects" : accessText(false, u.project_roles ?? {})}
                       </TableCell>
                       <TableCell>
                         {disabled ? <Badge tone="bad">Disabled</Badge> : <Badge tone="ok">Active</Badge>}
@@ -215,7 +220,7 @@ export function UsersPage() {
         <CardHeader>
           <div>
             <CardTitle>Invitations</CardTitle>
-            <CardDescription>Single-use links that let a person create a password or SSO account with a chosen role.</CardDescription>
+            <CardDescription>Single-use links that let a person create a password or SSO account with the access chosen here.</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -229,7 +234,7 @@ export function UsersPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Email</TableHead>
-                  <TableHead>Role</TableHead>
+                  <TableHead>Access</TableHead>
                   <TableHead>Invited by</TableHead>
                   <TableHead>Expires</TableHead>
                   <TableHead>Status</TableHead>
@@ -240,7 +245,7 @@ export function UsersPage() {
                 {(invites.data ?? []).map((inv) => (
                   <TableRow key={inv.id}>
                     <TableCell className="mono text-xs">{inv.email || "Any email"}</TableCell>
-                    <TableCell><Badge tone="neutral">{roleLabel(inv.role)}</Badge></TableCell>
+                    <TableCell className="text-xs"><Badge tone="neutral">{accessText(inv.admin, Object.fromEntries(inv.projects.map((p) => [inviteProjectKey(p), p.role])))}</Badge></TableCell>
                     <TableCell className="text-xs text-muted-fg">{inv.invited_by || "—"}</TableCell>
                     <TableCell className="text-xs text-muted-fg">{formatWhen(inv.expires_at)}</TableCell>
                     <TableCell>
@@ -285,17 +290,7 @@ export function UsersPage() {
               Email (optional)
               <Input type="email" value={email} disabled={createUser.isPending} onChange={(e) => setEmail(e.target.value)} placeholder="ana@example.com" />
             </label>
-            <label className="grid gap-1 text-[13px] font-medium">
-              Role
-              <select
-                value={role}
-                disabled={createUser.isPending}
-                onChange={(e) => setRole(e.target.value as Role)}
-                className="h-9 rounded-md border border-line bg-bg px-2.5 text-[13px]"
-              >
-                {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
-              </select>
-            </label>
+            <AccessFields value={access} onChange={setAccess} disabled={createUser.isPending} />
             <label className="grid gap-1 text-[13px] font-medium">
               Initial password (at least 12 characters)
               <Input type="password" autoComplete="new-password" value={password} disabled={createUser.isPending} onChange={(e) => setPassword(e.target.value)} />
@@ -338,17 +333,7 @@ export function UsersPage() {
                 Email (optional)
                 <Input autoFocus type="email" value={inviteEmail} disabled={createInvite.isPending} onChange={(e) => setInviteEmail(e.target.value)} placeholder="ana@example.com" />
               </label>
-              <label className="grid gap-1 text-[13px] font-medium">
-                Role
-                <select
-                  value={inviteRole}
-                  disabled={createInvite.isPending}
-                  onChange={(e) => setInviteRole(e.target.value as Role)}
-                  className="h-9 rounded-md border border-line bg-bg px-2.5 text-[13px]"
-                >
-                  {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
-                </select>
-              </label>
+              <AccessFields value={inviteAccess} onChange={setInviteAccess} disabled={createInvite.isPending} />
               <label className="grid gap-1 text-[13px] font-medium">
                 Expires in hours (1–720)
                 <Input type="number" min={1} max={720} value={inviteHours} disabled={createInvite.isPending} onChange={(e) => setInviteHours(e.target.value)} />

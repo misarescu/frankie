@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { approvalsQuery, meQuery, plansQuery, questionsQuery, specsQuery } from "@/api/queries";
-import { isAdmin } from "@/auth";
 import { AccountMenu } from "@/components/app/AccountMenu";
 import { AppLink } from "@/components/app/AppLink";
 import { activeNav, navItems, settingsNavItems } from "@/components/app/nav";
@@ -23,7 +22,7 @@ export function useWaiting(): number {
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { project, projects, failed, loading } = useCurrentProject();
   const me = useQuery(meQuery());
-  const admin = isAdmin(me.data?.role);
+  const admin = me.data?.admin ?? false;
   const path = useRouterState({ select: (s) => s.location.pathname });
   const active = activeNav(path);
   const waiting = useWaiting();

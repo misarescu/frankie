@@ -4,7 +4,7 @@ import { AlertTriangleIcon, CheckCheckIcon, GitForkIcon, InboxIcon, ListTreeIcon
 import { useState } from "react";
 import { approvalsQuery, issuesQuery, meQuery, plansQuery, questionsQuery, releasesQuery, runsQuery, specsQuery } from "@/api/queries";
 import { useStartIssues } from "@/api/mutations";
-import { canOperate, effectiveRole } from "@/auth";
+import { can } from "@/auth";
 import { BoardGraph } from "@/components/app/board-graph";
 import { NewIssueDialog } from "@/components/app/new-issue-dialog";
 import { PlanIdeaDialog } from "@/components/app/plan-idea-dialog";
@@ -53,7 +53,8 @@ function Board({ project }: { project: Project }) {
   const runs = useQuery(runsQuery());
   const releases = useQuery(releasesQuery(project.name));
   const me = useQuery(meQuery());
-  const writable = canOperate(effectiveRole(me.data, project.key_prefix));
+  const writable = can(me.data, project.key_prefix, "issues.write");
+  const runnable = can(me.data, project.key_prefix, "issues.run");
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [reply, setReply] = useState<StartReply | null>(null);
@@ -105,7 +106,7 @@ function Board({ project }: { project: Project }) {
               <PlanIdeaDialog project={project} open={planning} onOpenChange={setPlanning} />
             </>
           )}
-          {writable && (
+          {runnable && (
             <Button disabled={selected.size === 0 || start.isPending} onClick={startSelected}>
               <PlayIcon className="size-3.5" />
               {selected.size > 0 ? `Start ${selected.size} selected` : "Start selected"}

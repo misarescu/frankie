@@ -1,8 +1,15 @@
-// Authentication types, role helpers and session-backed fetch (M10, D144-D147).
+// Authentication types, permission helpers and session-backed fetch (M10, D144-D147; M15.2, D187, D188).
 // Browser requests carry the HttpOnly `frankie_session` cookie automatically
 // (same-origin); no token is stored in localStorage.
 
-export type Role = "admin" | "member" | "viewer";
+// A permission is a key of the closed catalogue GET /api/roles returns (D188).
+// The ones the UI checks are named here; any other key is carried as a string.
+export type Permission =
+  | "project.view" | "issues.run" | "issues.write" | "specs.edit" | "gates.changes" | "gates.releases"
+  | "agents.interact" | "workflows.edit" | "project.settings" | "members.manage";
+
+// What a person holds in one project: the name of their role and its permissions.
+export type ProjectAccess = { role: string; permissions: string[] };
 export type SSOProvider = "google" | "gitlab" | "github";
 
 export type SSOProviderInfo = { id: SSOProvider; name: string };
@@ -25,15 +32,25 @@ export type User = {
   username: string;
   display_name: string;
   email?: string;
-  role: Role;
+  // A deployment administrator sees and does everything (D187).
+  admin: boolean;
   has_password: boolean;
   disabled_at?: string;
   created_at: string;
   identities?: UserIdentity[];
-  // The roles the person holds in a project instead of their deployment role,
-  // by project key prefix (D173). Only overrides appear.
-  project_roles?: Record<string, Role>;
+  // The role the person holds in each of their projects, by key prefix. Only
+  // on the users list (admin).
+  project_roles?: Record<string, string>;
 };
+
+// Me is the signed-in person with the projects they belong to and what they
+// may do in each (GET /api/auth/me).
+export type Me = User & { projects: Record<string, ProjectAccess> };
+
+// An InviteProject names a project and the role an invited person gets there.
+// The API words the project key as `project` when writing and may use `prefix`
+// when it reads an invite back.
+export type InviteProject = { project?: string; prefix?: string; role: string };
 
 export type APIToken = {
   id: string;
@@ -48,7 +65,8 @@ export type APIToken = {
 export type Invite = {
   id: string;
   email?: string;
-  role: Role;
+  admin: boolean;
+  projects: InviteProject[];
   invited_by?: string;
   expires_at: string;
   accepted_at?: string;
@@ -57,7 +75,8 @@ export type Invite = {
 
 export type InvitePreview = {
   email?: string;
-  role: Role;
+  admin: boolean;
+  projects: InviteProject[];
   expires_at: string;
 };
 
@@ -73,15 +92,19 @@ export function notifyUnauthorized() {
   }
 }
 
-export function canOperate(role: Role | undefined): boolean {
-  return role === "member" || role === "admin";
+// can says whether the person holds a permission in a project (by its key
+// prefix). A deployment administrator holds every one in every project.
+export function can(me: Pick<Me, "admin" | "projects"> | null | undefined, project: string | undefined, perm: Permission): boolean {
+  if (!me) return false;
+  if (me.admin) return true;
+  return project !== undefined && (me.projects?.[project]?.permissions.includes(perm) ?? false);
 }
 
-// effectiveRole is the person's role in a project: their override there, else
-// their deployment role (D173). Without a project it is the deployment role.
-export function effectiveRole(me: Pick<User, "role" | "project_roles"> | null | undefined, project?: string): Role | undefined {
-  if (!me) return undefined;
-  return (project && me.project_roles?.[project]) || me.role;
+// canAnywhere says whether the person holds a permission in at least one
+// project; for an action whose project the page does not know (a release gate).
+export function canAnywhere(me: Pick<Me, "admin" | "projects"> | null | undefined, perm: Permission): boolean {
+  if (!me) return false;
+  return me.admin || Object.values(me.projects ?? {}).some((a) => a.permissions.includes(perm));
 }
 
 // issueProject is the key prefix of the project an issue key belongs to
@@ -91,16 +114,25 @@ export function issueProject(issueKey?: string): string | undefined {
   return issueKey && at > 0 ? issueKey.slice(0, at) : undefined;
 }
 
-export function isAdmin(role: Role | undefined): boolean {
-  return role === "admin";
+// inviteProjectKey is the key prefix an invite's project row names.
+export function inviteProjectKey(p: InviteProject): string {
+  return p.project ?? p.prefix ?? "";
 }
 
-export function roleLabel(role: Role): string {
-  switch (role) {
-    case "admin": return "Admin";
-    case "member": return "Member";
-    case "viewer": return "Viewer";
-  }
+// accessSummary is the short line under a person's name: their role in the
+// one project they belong to, or how many projects they belong to.
+export function accessSummary(projects: Record<string, ProjectAccess>): string {
+  const all = Object.entries(projects);
+  if (all.length === 0) return "No projects";
+  if (all.length === 1) return `${all[0]![1].role || "member"} of ${all[0]![0]}`;
+  return `${all.length} projects`;
+}
+
+// accessText words what an invite or a user gets: "administrator" and each
+// project with its role, or "no projects".
+export function accessText(admin: boolean, projects: Record<string, string>): string {
+  const parts = Object.entries(projects).sort(([a], [b]) => a.localeCompare(b)).map(([k, r]) => `${k}: ${r}`);
+  return [...(admin ? ["administrator"] : []), ...parts].join(", ") || "no projects";
 }
 
 export function displayUserName(user: Pick<User, "display_name" | "username">): string {

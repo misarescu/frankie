@@ -3,7 +3,7 @@ import { ArrowDownIcon, ArrowUpIcon, LinkIcon, UnlinkIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useLinkProjectRepository, useOrderProjectRepositories, useSetFlagCleanupDays, useUnlinkProjectRepository } from "@/api/mutations";
 import { meQuery, projectSettingsQuery, repositoriesQuery } from "@/api/queries";
-import { canOperate, effectiveRole, isAdmin } from "@/auth";
+import { can } from "@/auth";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { ProjectMembers } from "@/components/app/project-members";
@@ -32,8 +32,9 @@ export function ProjectSettingsPage() {
   const project = useProject();
   useCrumbs([projectCrumb(project), { label: "Project settings" }]);
   const me = useQuery(meQuery());
-  const writable = canOperate(effectiveRole(me.data, project.key_prefix));
-  const admin = isAdmin(me.data?.role);
+  const writable = can(me.data, project.key_prefix, "project.settings");
+  // Linking and unlinking a repository stay with the deployment administrator (D187).
+  const admin = me.data?.admin ?? false;
   const settings = useQuery(projectSettingsQuery(project.key_prefix));
   const save = useSetFlagCleanupDays();
   const [days, setDays] = useState("");
@@ -59,7 +60,7 @@ export function ProjectSettingsPage() {
     <div className="space-y-5">
       {header}
       {settings.isError && <Alert tone="warn">Could not refresh the settings: {settings.error.message}. Showing what loaded last.</Alert>}
-      <RepositoriesCard project={project.key_prefix} repositories={project.repositories ?? []} admin={admin} />
+      <RepositoriesCard project={project.key_prefix} repositories={project.repositories ?? []} admin={admin} canOrder={writable} />
 
       <Card>
         <CardHeader>
@@ -84,7 +85,7 @@ export function ProjectSettingsPage() {
             <p id="cleanup-help" className={"days" in parsed ? "text-xs text-muted-fg" : "text-xs text-bad"}>
               {"days" in parsed ? cleanupSentence(parsed.days) : parsed.error} The issue waits for someone to start it. From 0 to {MAX_CLEANUP_DAYS} days.
             </p>
-            {!writable && <p className="text-xs text-muted-fg">Only a member can change this.</p>}
+            {!writable && <p className="text-xs text-muted-fg">Your role does not include editing the project settings.</p>}
             <WriteError error={save.error} what="save the setting" />
             {writable && (
               <div>
@@ -95,7 +96,7 @@ export function ProjectSettingsPage() {
         </CardContent>
       </Card>
 
-      <ProjectMembers project={project.key_prefix} />
+      {can(me.data, project.key_prefix, "members.manage") && <ProjectMembers project={project.key_prefix} />}
 
       <Card>
         <CardHeader>
@@ -124,7 +125,7 @@ export function ProjectSettingsPage() {
 // order their changes merge in. The primary one carries the project's issues and
 // its .factory/ and stays linked; an admin links a registered repository no
 // project has, unlinks the others and moves them up or down (D172).
-function RepositoriesCard({ project, repositories, admin }: { project: string; repositories: ProjectRepo[]; admin: boolean }) {
+function RepositoriesCard({ project, repositories, admin, canOrder }: { project: string; repositories: ProjectRepo[]; admin: boolean; canOrder: boolean }) {
   const all = useQuery({ ...repositoriesQuery(), enabled: admin });
   const link = useLinkProjectRepository();
   const unlink = useUnlinkProjectRepository();
@@ -164,17 +165,17 @@ function RepositoriesCard({ project, repositories, admin }: { project: string; r
                 {alsoIn(r.also_in) && <div className="text-xs text-muted-fg" data-testid="repo-also-in">{alsoIn(r.also_in)}</div>}
               </div>
               {r.primary && <Badge tone="primary">Primary</Badge>}
-              {admin && (
+              {(admin || canOrder) && (
                 <div className="flex items-center gap-1">
-                  <Button size="sm" variant="ghost" aria-label={`Move ${r.full_name} up`} disabled={busy || i === 0}
+                  <Button size="sm" variant="ghost" aria-label={`Move ${r.full_name} up`} disabled={busy || !canOrder || i === 0}
                     onClick={() => order.mutate({ project, ids: moved(repositories, i, -1) })}>
                     <ArrowUpIcon className="size-3.5" />
                   </Button>
-                  <Button size="sm" variant="ghost" aria-label={`Move ${r.full_name} down`} disabled={busy || i === repositories.length - 1}
+                  <Button size="sm" variant="ghost" aria-label={`Move ${r.full_name} down`} disabled={busy || !canOrder || i === repositories.length - 1}
                     onClick={() => order.mutate({ project, ids: moved(repositories, i, 1) })}>
                     <ArrowDownIcon className="size-3.5" />
                   </Button>
-                  {!r.primary && (
+                  {admin && !r.primary && (
                     <Button size="sm" variant="ghost" aria-label={`Unlink ${r.full_name}`} disabled={busy}
                       onClick={() => unlink.mutate({ project, repositoryID: r.id }, { onSuccess: () => toast(`Unlinked ${r.full_name}.`) })}>
                       <UnlinkIcon className="size-3.5" />Unlink
@@ -203,7 +204,7 @@ function RepositoriesCard({ project, repositories, admin }: { project: string; r
             <Button type="submit" disabled={busy || !choice}><LinkIcon className="size-3.5" />Link</Button>
           </form>
         ) : (
-          <p className="text-xs text-muted-fg">Only an admin can change the repositories.</p>
+          <p className="text-xs text-muted-fg">Only a deployment administrator links or unlinks repositories.</p>
         )}
       </CardContent>
     </Card>

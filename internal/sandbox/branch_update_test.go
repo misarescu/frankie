@@ -75,6 +75,11 @@ func TestBranchUpdatePodRejects(t *testing.T) {
 		"no token":            func(s *BranchUpdatePodSpec) { s.Token = "" },
 		"credentials in url":  func(s *BranchUpdatePodSpec) { s.CloneURL = "http://u:p@host/git/o/r.git" },
 		"no author":           func(s *BranchUpdatePodSpec) { s.AuthorEmail = "" },
+		"short start (M16)":   func(s *BranchUpdatePodSpec) { s.Start = "abc" },
+		"bad op (M16)":        func(s *BranchUpdatePodSpec) { s.Op = "squash" },
+		"sync no expect":      func(s *BranchUpdatePodSpec) { s.Op = OpSync },
+		"reset no start":      func(s *BranchUpdatePodSpec) { s.Op = OpReset },
+		"expect on update":    func(s *BranchUpdatePodSpec) { s.Expect = s.HeadSHA },
 	} {
 		s := updateSpec()
 		mutate(&s)
@@ -96,7 +101,9 @@ func TestParseBranchUpdate(t *testing.T) {
 		{0, "uptodate " + a + " " + b, BranchUpdate{Outcome: "uptodate", HeadSHA: a, BaseSHA: b}, false},
 		{3, "moved " + a, BranchUpdate{Outcome: "moved", HeadSHA: a}, false},
 		{4, "conflict " + b + " src/a.go web/App.jsx", BranchUpdate{Outcome: "conflict", BaseSHA: b, Conflicts: []string{"src/a.go", "web/App.jsx"}}, false},
-		{0, "conflict " + b, BranchUpdate{}, true}, // the exit code and the report disagree
+		{0, "conflict " + b, BranchUpdate{}, true},                                 // the exit code and the report disagree
+		{5, "diverged " + b, BranchUpdate{Outcome: "diverged", BaseSHA: b}, false}, // M16
+		{0, "diverged " + b, BranchUpdate{}, true},
 		{1, "", BranchUpdate{}, true},
 		{0, "updated nope " + b, BranchUpdate{}, true},
 	}
@@ -163,11 +170,19 @@ func newGitRemote(t *testing.T) gitRemote {
 // runUpdate runs the update script the pod runs, against the local remote.
 func (g gitRemote) runUpdate(head string, mode BranchUpdateMode) (BranchUpdate, error) {
 	g.t.Helper()
+	return g.runUpdateOp(head, mode, "main", "", "", "")
+}
+
+// runUpdateOp is runUpdate with the M16 inputs: the base (or another agent
+// branch) to take in, the start commit, the operation and the expected commit.
+func (g gitRemote) runUpdateOp(head string, mode BranchUpdateMode, base, start string, op BranchUpdateOp, expect string) (BranchUpdate, error) {
+	g.t.Helper()
 	dir := g.t.TempDir()
 	report := filepath.Join(dir, "report")
 	cmd := exec.CommandContext(g.t.Context(), "/bin/sh", "-c", branchUpdateScript)
 	cmd.Env = append(os.Environ(), "UPDATE_DIR="+filepath.Join(dir, "repo"), "UPDATE_REPORT="+report,
-		"UPDATE_URL="+g.url, "UPDATE_BRANCH="+g.branch, "UPDATE_HEAD="+head, "UPDATE_BASE=main", "UPDATE_MODE="+string(mode),
+		"UPDATE_URL="+g.url, "UPDATE_BRANCH="+g.branch, "UPDATE_HEAD="+head, "UPDATE_BASE="+base, "UPDATE_MODE="+string(mode),
+		"UPDATE_START="+start, "UPDATE_OP="+string(op), "UPDATE_EXPECT="+expect,
 		"GIT_AUTHOR_NAME=frankie", "GIT_AUTHOR_EMAIL=f@x", "GIT_COMMITTER_NAME=frankie", "GIT_COMMITTER_EMAIL=f@x",
 		"GIT_CONFIG_NOSYSTEM=1", "HOME="+dir)
 	out, err := cmd.CombinedOutput()
@@ -247,6 +262,112 @@ func TestBranchUpdateScript(t *testing.T) {
 			}
 		})
 	}
+}
+
+// M16: the update script's start commit, reset and sync, against a real remote.
+func TestBranchUpdateScriptBatchModes(t *testing.T) {
+	t.Run("merge from a start commit after a candidate was pushed", func(t *testing.T) {
+		g := newGitRemote(t)
+		start := g.remoteHead(g.branch)
+		// A candidate was pushed on top of start; the next build starts again from start.
+		g.commit("main", "prev.txt", "prev\n")
+		g.git("checkout", "-q", g.branch)
+		g.git("merge", "-q", "--no-edit", "main")
+		pushed := g.git("rev-parse", "HEAD")
+		g.git("push", "-q", "origin", g.branch)
+		other := g.commit("main", "other.txt", "two\n")
+		u, err := g.runUpdateOp(pushed, UpdateMerge, "main", start, OpUpdate, "")
+		if err != nil || u.Outcome != "updated" || u.BaseSHA != other {
+			t.Fatalf("update = %+v, %v", u, err)
+		}
+		g.git("fetch", "-q", "origin")
+		g.git("merge-base", "--is-ancestor", start, u.HeadSHA)
+		g.git("merge-base", "--is-ancestor", other, u.HeadSHA)
+		if got := g.remoteHead(g.branch); got != u.HeadSHA {
+			t.Errorf("remote branch at %s, reported %s", got, u.HeadSHA)
+		}
+	})
+	t.Run("merge another issue's branch", func(t *testing.T) {
+		g := newGitRemote(t)
+		head := g.remoteHead(g.branch)
+		g.git("checkout", "-q", "-b", "agent/gc-2/y", "main")
+		prev := g.commit("agent/gc-2/y", "prev.txt", "prev\n")
+		u, err := g.runUpdateOp(head, UpdateMerge, "agent/gc-2/y", "", OpUpdate, "")
+		if err != nil || u.Outcome != "updated" || u.BaseSHA != prev {
+			t.Fatalf("update = %+v, %v", u, err)
+		}
+		g.git("fetch", "-q", "origin")
+		g.git("merge-base", "--is-ancestor", prev, u.HeadSHA)
+	})
+	t.Run("reset", func(t *testing.T) {
+		g := newGitRemote(t)
+		start := g.remoteHead(g.branch)
+		pushed := g.commit(g.branch, "feature.txt", "candidate\n")
+		u, err := g.runUpdateOp(pushed, UpdateMerge, "main", start, OpReset, "")
+		if err != nil || u.Outcome != "updated" || u.HeadSHA != start {
+			t.Fatalf("update = %+v, %v", u, err)
+		}
+		if got := g.remoteHead(g.branch); got != start {
+			t.Errorf("remote branch at %s, want %s", got, start)
+		}
+	})
+	t.Run("sync with equal trees", func(t *testing.T) {
+		g := newGitRemote(t)
+		head := g.remoteHead(g.branch)
+		// The base took the branch's change as a squash: same tree, other history.
+		g.git("checkout", "-q", "main")
+		g.git("merge", "-q", "--squash", g.branch)
+		g.git("commit", "-q", "-m", "squash")
+		g.git("push", "-q", "origin", "main")
+		squash := g.git("rev-parse", "HEAD")
+		u, err := g.runUpdateOp(head, UpdateMerge, "main", "", OpSync, head)
+		if err != nil || u.Outcome != "updated" || u.BaseSHA != squash {
+			t.Fatalf("update = %+v, %v", u, err)
+		}
+		g.git("fetch", "-q", "origin")
+		if tree, want := g.git("rev-parse", u.HeadSHA+"^{tree}"), g.git("rev-parse", head+"^{tree}"); tree != want {
+			t.Errorf("sync changed the tree: %s, want %s", tree, want)
+		}
+		g.git("merge-base", "--is-ancestor", squash, u.HeadSHA)
+		if got := g.remoteHead(g.branch); got != u.HeadSHA {
+			t.Errorf("remote branch at %s, reported %s", got, u.HeadSHA)
+		}
+	})
+	t.Run("sync with different trees", func(t *testing.T) {
+		g := newGitRemote(t)
+		head := g.remoteHead(g.branch)
+		g.commit("main", "other.txt", "someone else\n")
+		u, err := g.runUpdateOp(head, UpdateMerge, "main", "", OpSync, head)
+		if err != nil || u.Outcome != "diverged" || u.BaseSHA != g.remoteHead("main") {
+			t.Fatalf("update = %+v, %v", u, err)
+		}
+		if got := g.remoteHead(g.branch); got != head {
+			t.Errorf("a diverged sync pushed: %s", got)
+		}
+	})
+	t.Run("sync when the base is already in", func(t *testing.T) {
+		g := newGitRemote(t)
+		head := g.remoteHead(g.branch)
+		u, err := g.runUpdateOp(head, UpdateMerge, "main", "", OpSync, head)
+		if err != nil || u.Outcome != "uptodate" {
+			t.Fatalf("update = %+v, %v", u, err)
+		}
+	})
+	t.Run("lease moved with a start commit", func(t *testing.T) {
+		g := newGitRemote(t)
+		start := g.remoteHead(g.branch)
+		old := g.commit(g.branch, "feature.txt", "candidate\n")
+		now := g.commit(g.branch, "feature.txt", "pushed meanwhile\n")
+		for _, op := range []BranchUpdateOp{OpUpdate, OpReset} {
+			u, err := g.runUpdateOp(old, UpdateMerge, "main", start, op, "")
+			if err != nil || u.Outcome != "moved" || u.HeadSHA != now {
+				t.Fatalf("op %q: update = %+v, %v", op, u, err)
+			}
+		}
+		if got := g.remoteHead(g.branch); got != now {
+			t.Errorf("a moved branch was pushed: %s", got)
+		}
+	})
 }
 
 // D100: branch update pods run where agent pods do.

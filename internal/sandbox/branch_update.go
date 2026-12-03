@@ -27,6 +27,7 @@ const (
 	BranchUpdateExitDone     = 0 // updated and pushed, or already up to date
 	BranchUpdateExitMoved    = 3 // the branch no longer points to the expected commit
 	BranchUpdateExitConflict = 4 // the base cannot be merged or rebased cleanly
+	BranchUpdateExitDiverged = 5 // sync: the base tip's tree is not the expected one (M16)
 )
 
 // BranchUpdateMode is how the branch takes in its base's new commits.
@@ -40,6 +41,19 @@ const (
 	UpdateRebase BranchUpdateMode = "rebase"
 )
 
+// BranchUpdateOp is what the update does with the branch (M16).
+type BranchUpdateOp string
+
+// Update operations. The default takes the base in by merge or rebase per the
+// BranchUpdateMode. Reset points the branch at its start commit. Sync records
+// a base tip whose tree is the expected one as merged, keeping the branch's
+// tree (the merge queue's squash batches, M16).
+const (
+	OpUpdate BranchUpdateOp = ""
+	OpReset  BranchUpdateOp = "reset"
+	OpSync   BranchUpdateOp = "sync"
+)
+
 // branchUpdateScript brings the agent branch up to date with its base branch
 // and pushes it only if the branch still points to the commit the queue
 // expects (a lease). It runs only git, and reports through the termination
@@ -49,6 +63,12 @@ const (
 //	updated <new head> <base>
 //	moved <head>
 //	conflict <base> <file>...
+//	diverged <base>
+//
+// M16: UPDATE_START (default UPDATE_HEAD) is the commit the work builds on, an
+// ancestor of the branch head, while UPDATE_HEAD stays the lease. UPDATE_OP
+// "reset" pushes the start commit as the branch; "sync" merges the base tip
+// with the ours strategy when its tree equals UPDATE_EXPECT's.
 const branchUpdateScript = `set -eu
 dir=${UPDATE_DIR:-/workspace/repo}
 report() { printf '%s' "$1" > "${UPDATE_REPORT:-/dev/termination-log}"; }
@@ -61,9 +81,24 @@ done
 cd "$dir"
 head=$(git rev-parse HEAD)
 if [ "$head" != "$UPDATE_HEAD" ]; then report "moved $head"; exit 3; fi
+start=${UPDATE_START:-$UPDATE_HEAD}
+if [ "$start" != "$head" ]; then git checkout -q --detach "$start"; fi
 git fetch -q --no-tags origin "+refs/heads/$UPDATE_BASE:refs/remotes/origin/$UPDATE_BASE"
 base=$(git rev-parse "refs/remotes/origin/$UPDATE_BASE")
-if git merge-base --is-ancestor "$base" HEAD; then report "uptodate $head $base"; exit 0; fi
+push() {
+  git push -q --force-with-lease="refs/heads/$UPDATE_BRANCH:$UPDATE_HEAD" origin "HEAD:refs/heads/$UPDATE_BRANCH"
+  report "updated $(git rev-parse HEAD) $base"; exit 0
+}
+if [ "${UPDATE_OP:-}" = reset ]; then push; fi
+if git merge-base --is-ancestor "$base" HEAD; then
+  if [ "$start" = "$head" ]; then report "uptodate $head $base"; exit 0; fi
+  push
+fi
+if [ "${UPDATE_OP:-}" = sync ]; then
+  if [ "$(git rev-parse "$base^{tree}")" != "$(git rev-parse "$UPDATE_EXPECT^{tree}")" ]; then report "diverged $base"; exit 5; fi
+  git merge -q --no-ff -s ours --no-edit -m "Merge $UPDATE_BASE into $UPDATE_BRANCH" "$base"
+  push
+fi
 if [ "$UPDATE_MODE" = rebase ]; then
   if ! git rebase -q "$base"; then
     files=$(git diff --name-only --diff-filter=U | head -n 50 | tr '\n' ' ')
@@ -77,9 +112,7 @@ else
     report "conflict $base $files"; exit 4
   fi
 fi
-new=$(git rev-parse HEAD)
-git push -q --force-with-lease="refs/heads/$UPDATE_BRANCH:$UPDATE_HEAD" origin "HEAD:refs/heads/$UPDATE_BRANCH"
-report "updated $new $base"
+push
 `
 
 // GitPodSpec is what the pods that run only git for the merge queue share
@@ -199,6 +232,12 @@ type BranchUpdatePodSpec struct {
 	HeadSHA    string // the commit the branch must still point to
 	BaseBranch string
 	Mode       BranchUpdateMode
+	// M16: Start is the commit to build on (an ancestor of the branch head;
+	// empty: HeadSHA), Op what to do, Expect the commit whose tree a sync needs
+	// the base tip to have.
+	Start  string
+	Op     BranchUpdateOp
+	Expect string
 }
 
 func (s BranchUpdatePodSpec) validate() error {
@@ -214,6 +253,24 @@ func (s BranchUpdatePodSpec) validate() error {
 	}
 	if s.Mode != UpdateMerge && s.Mode != UpdateRebase {
 		errs = append(errs, fmt.Errorf("update mode %q is not merge or rebase", s.Mode))
+	}
+	if s.Start != "" && !shaRE.MatchString(s.Start) {
+		errs = append(errs, fmt.Errorf("start %q is not a full SHA", s.Start))
+	}
+	switch s.Op {
+	case OpUpdate, OpReset:
+		if s.Op == OpReset && s.Start == "" {
+			errs = append(errs, errors.New("reset needs a start commit"))
+		}
+		if s.Expect != "" {
+			errs = append(errs, errors.New("expect is only for sync"))
+		}
+	case OpSync:
+		if !shaRE.MatchString(s.Expect) {
+			errs = append(errs, fmt.Errorf("sync needs an expected commit, got %q", s.Expect))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("update op %q is not reset or sync", s.Op))
 	}
 	return errors.Join(errs...)
 }
@@ -233,12 +290,15 @@ func BranchUpdatePod(s BranchUpdatePodSpec) (*corev1.Pod, error) {
 		corev1.EnvVar{Name: "UPDATE_HEAD", Value: s.HeadSHA},
 		corev1.EnvVar{Name: "UPDATE_BASE", Value: s.BaseBranch},
 		corev1.EnvVar{Name: "UPDATE_MODE", Value: string(s.Mode)},
+		corev1.EnvVar{Name: "UPDATE_START", Value: s.Start},
+		corev1.EnvVar{Name: "UPDATE_OP", Value: string(s.Op)},
+		corev1.EnvVar{Name: "UPDATE_EXPECT", Value: s.Expect},
 	), nil
 }
 
 // BranchUpdate is what an update pod reported.
 type BranchUpdate struct {
-	Outcome   string // uptodate, updated, moved or conflict
+	Outcome   string // uptodate, updated, moved, conflict or diverged
 	HeadSHA   string // the branch's head after the update (or the moved head)
 	BaseSHA   string // the base commit the branch now contains
 	Conflicts []string
@@ -257,6 +317,8 @@ func ParseBranchUpdate(exitCode int32, message string) (BranchUpdate, error) {
 		return BranchUpdate{Outcome: "moved", HeadSHA: f[1]}, nil
 	case exitCode == BranchUpdateExitConflict && len(f) >= 2 && f[0] == "conflict" && shaRE.MatchString(f[1]):
 		return BranchUpdate{Outcome: "conflict", BaseSHA: f[1], Conflicts: f[2:]}, nil
+	case exitCode == BranchUpdateExitDiverged && len(f) == 2 && f[0] == "diverged" && shaRE.MatchString(f[1]):
+		return BranchUpdate{Outcome: "diverged", BaseSHA: f[1]}, nil
 	}
 	return BranchUpdate{}, bad
 }

@@ -164,7 +164,7 @@ func (s *Server) getMergeQueue(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
 		}
-		q := mergeQueueRepoJSON{Repo: repo.FullName, BaseBranch: repo.BaseBranch, Primary: repo.Primary, Entries: []queueEntryJSON{}, FillingUntil: view.FillingUntil}
+		q := mergeQueueRepoJSON{Repo: repo.FullName, BaseBranch: repo.BaseBranch, Primary: repo.Primary, Entries: []queueEntryJSON{}, FillingUntil: fillingUntil(view)}
 		for i, e := range queueEntries(view) {
 			q.Entries = append(q.Entries, s.queueEntry(ctx, repo.FullName, e, i+1, view))
 		}
@@ -223,6 +223,15 @@ func queueEntries(v workflow.QueueView) []workflow.QueueViewEntry {
 		return v.Entries()
 	}
 	return append(slices.Clone(v.Batch), v.Pending...)
+}
+
+// fillingUntil is the end of the queue's batch wait, nil when it does not wait.
+func fillingUntil(v workflow.QueueView) *time.Time {
+	if v.FillingUntil.IsZero() {
+		return nil
+	}
+	t := v.FillingUntil
+	return &t
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -326,6 +335,7 @@ const (
 	queueMergeSuffix  = "-merge"
 	queueSyncSuffix   = "-sync"
 	queueResetSuffix  = "-reset"
+	queueSyncCISuffix = "-sync-ci"
 )
 
 // queueEntry joins one queue entry with its issue, change request and step
@@ -386,6 +396,10 @@ func (s *Server) queueEntryState(ctx context.Context, repo string, e workflow.Qu
 		if e.StepID == "" || !isQueueStep(st, e.StepID) {
 			continue
 		}
+		// A batched entry's steps of an earlier pass are history.
+		if e.BatchSize > 1 && st.Attempt != batchStepAttempt(e) {
+			continue
+		}
 		if strings.HasSuffix(st.StepID, queueUpdateSuffix) {
 			out.Tries++
 		}
@@ -411,7 +425,8 @@ func (s *Server) queueEntryState(ctx context.Context, repo string, e workflow.Qu
 	case strings.HasSuffix(latest.StepID, queueCISuffix):
 		out.State = queueCI
 		out.Checks = s.queueChecks(ctx, repo, e, *latest)
-		if position > 1 && position <= batch && latest.Status == domain.ExecSucceeded {
+		// Its candidate is green and it waits for the entries before it to merge.
+		if position > 1 && position <= batch && latest.Status == domain.ExecSucceeded && !strings.HasSuffix(latest.StepID, queueSyncCISuffix) {
 			out.State = queueGreen
 		}
 	case strings.HasSuffix(latest.StepID, queueMergeSuffix):
@@ -420,6 +435,13 @@ func (s *Server) queueEntryState(ctx context.Context, repo string, e workflow.Qu
 		out.State = queueGates
 	}
 	return out
+}
+
+// batchStepAttempt is the attempt the queue records a batched entry's steps
+// under in its current pass (workflow's batchAttempt).
+func batchStepAttempt(e workflow.QueueViewEntry) int {
+	const maxBatchPasses = 10
+	return (max(e.Attempt, 1)-1)*maxBatchPasses + min(e.Passes, maxBatchPasses-1) + 1
 }
 
 // isQueueStep reports whether a step run is one the queue recorded for the

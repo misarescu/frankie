@@ -1,13 +1,18 @@
 package activities
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/converter"
+	"go.temporal.io/sdk/worker"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -513,5 +518,28 @@ func TestRunGateAcrossRepositoriesWithALongStepID(t *testing.T) {
 			names = append(names, p.Name)
 		}
 		t.Errorf("gate pods = %v, want one pod of its own for each repository", names)
+	}
+}
+
+// M16 (D206): a batch cancels the gates of the candidates behind a red one, and
+// nothing retries them, so a canceled gate deletes its pod.
+func TestRunCommandGateCanceledDeletesItsPod(t *testing.T) {
+	f := newGateFixture(t)
+	// The pod never finishes: the gate waits for it until it is canceled.
+	f.kube.PrependReactor("get", "pods", func(act k8stesting.Action) (bool, runtime.Object, error) {
+		return true, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: act.(k8stesting.GetAction).GetName()}, Status: corev1.PodStatus{Phase: corev1.PodRunning}}, nil
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	env := activityEnv(f.a)
+	env.SetWorkerOptions(worker.Options{BackgroundActivityContext: ctx})
+	var once sync.Once
+	env.SetOnActivityHeartbeatListener(func(*activity.Info, converter.EncodedValues) { once.Do(cancel) })
+	if _, err := env.ExecuteActivity(f.a.RunCommandGate, f.in, f.run, f.session); err == nil {
+		t.Fatal("the canceled gate succeeded")
+	}
+	pods, _ := f.kube.CoreV1().Pods("frankie-agents").List(t.Context(), metav1.ListOptions{})
+	if len(pods.Items) != 0 {
+		t.Errorf("%d gate pods left after the gate was canceled", len(pods.Items))
 	}
 }

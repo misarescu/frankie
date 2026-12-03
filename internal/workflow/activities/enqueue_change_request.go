@@ -54,6 +54,15 @@ type QueueEntry struct {
 	Title  string // the merge commit's
 	// CILogs bound what is read of the repo's failed CI checks' logs (D120).
 	CILogs domain.CILogLimits `json:",omitzero"`
+	// BatchSize is the project's merge.batch.maxSize at the issue's start
+	// (snapshot, M16, D206): how many change requests the queue tests together,
+	// counting this one as the first. 0 or 1: alone. The queue ignores it for a
+	// member of a change set and for a revert.
+	BatchSize int `json:",omitempty"`
+	// BatchWait is the project's merge.batch.wait (snapshot, M16, D206): how
+	// long the queue waits for more change requests when this entry would start
+	// a batch smaller than BatchSize. Zero: no wait.
+	BatchWait time.Duration `json:",omitempty"`
 	// SetID names the change set the entry belongs to (M15, D179): a member
 	// that is green holds the head of its queue, and a revert change request
 	// carries it too, so the queue view groups them. Empty: an issue of one
@@ -68,6 +77,12 @@ type QueueEntry struct {
 	// ReportTo is the workflow that gets the entry's outcome, and its ready
 	// signal, when it is not the issue's: a change set's coordinator.
 	ReportTo string `json:",omitempty"`
+	// BranchSHA is where the queue left the branch, when it pushed a candidate
+	// that did not merge (empty: at HeadSHA). The next update starts from
+	// HeadSHA and leases BranchSHA (D206).
+	BranchSHA string `json:",omitempty"`
+	// Passes counts the times the queue took the entry back to pending (D206).
+	Passes int `json:",omitempty"`
 }
 
 // OutcomeTarget is the workflow the queue signals when the entry leaves.
@@ -129,6 +144,10 @@ type QueueOutcome struct {
 	// BaseSHA is the base commit a merged entry was merged onto, which a revert
 	// of the merge needs (D179).
 	BaseSHA string `json:",omitempty"`
+	// Reset is set when the entry was tested in a batch behind other change
+	// requests and the queue put its branch back at the commit its issue's
+	// gates passed (D206): HeadSHA is that commit.
+	Reset bool `json:",omitempty"`
 }
 
 // Merged reports whether the change request reached the base branch.
@@ -158,6 +177,8 @@ type EnqueueRequest struct {
 	Gates      []QueueGate
 	Method     domain.MergeMethod
 	CILogs     domain.CILogLimits `json:",omitzero"`
+	BatchSize  int                `json:",omitempty"` // the snapshot's merge.batch.maxSize (M16)
+	BatchWait  time.Duration      `json:",omitempty"` // the snapshot's merge.batch.wait (M16)
 }
 
 // EnqueueChangeRequest moves the issue to queued and signals its repo's merge
@@ -205,7 +226,7 @@ func (a *Activities) EnqueueChangeRequest(ctx context.Context, req EnqueueReques
 	entry := QueueEntry{
 		Issue: req.Issue, RunID: req.RunID, WorkflowID: req.WorkflowID, StepID: req.StepID, Attempt: req.Attempt,
 		ChangeRequestID: cr.ID.String(), Number: cr.Number, Branch: req.Branch, HeadSHA: req.HeadSHA,
-		Gates: req.Gates, Method: req.Method, CILogs: req.CILogs,
+		Gates: req.Gates, Method: req.Method, CILogs: req.CILogs, BatchSize: req.BatchSize, BatchWait: req.BatchWait,
 		Title: fmt.Sprintf("%s: %s (#%d)", req.Issue.IssueKey, req.Issue.Title, cr.Number),
 	}
 	return a.signalQueue(ctx, entry)

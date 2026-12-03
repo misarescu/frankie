@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"go.temporal.io/sdk/client"
@@ -156,5 +157,20 @@ func TestAClosedMemberChangeRequestFailsTheRunCleanly(t *testing.T) {
 	}
 	if issue, _ := f.a.Store.GetIssue(t.Context(), uuid.MustParse(f.in.IssueID)); issue.Status != domain.IssueFailed {
 		t.Errorf("issue %s, want failed", issue.Status)
+	}
+}
+
+// M16 (D206): the snapshot's batch size reaches the queue entry; absent, the
+// entry is alone.
+func TestEnqueueChangeRequestCarriesBatchSize(t *testing.T) {
+	for _, size := range []int{0, 1, 3} {
+		f, q, req := enqueueFixture(t)
+		req.BatchSize, req.BatchWait = size, time.Duration(size)*time.Minute
+		if _, err := activityEnv(f.a).ExecuteActivity(f.a.EnqueueChangeRequest, req); err != nil {
+			t.Fatal(err)
+		}
+		if e := q.calls[0].entry; e.BatchSize != size || e.BatchWait != time.Duration(size)*time.Minute {
+			t.Errorf("BatchSize, BatchWait = %d, %s; want %d, %dm", e.BatchSize, e.BatchWait, size, size)
+		}
 	}
 }

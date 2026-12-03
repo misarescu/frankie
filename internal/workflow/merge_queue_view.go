@@ -28,6 +28,14 @@ type QueueViewEntry struct {
 	Number  int
 	Branch  string
 	HeadSHA string
+	// Candidate is the commit the entry's gates and the repo's CI run on once
+	// the queue built it for a batch: the base branch plus this change request
+	// and the ones before it in the batch (D206).
+	Candidate string `json:",omitempty"`
+	// BatchSize and Passes say which attempt the entry's queue steps are
+	// recorded under when it is batched: see batchAttempt.
+	BatchSize int `json:",omitempty"`
+	Passes    int `json:",omitempty"`
 	// SetID names the change set the entry belongs to, when it does (M15,
 	// D179): it merges only when every member is green, and a revert carries
 	// the set's ID too. Held is set while a green member holds the head of the
@@ -35,31 +43,45 @@ type QueueViewEntry struct {
 	SetID  string `json:",omitempty"`
 	Revert bool   `json:",omitempty"`
 	Held   bool   `json:",omitempty"`
-	// Candidate is the commit its gates and CI run on: its change on top of the
-	// base branch and the batch entries before it (M16, D206).
-	Candidate string `json:",omitempty"`
 }
 
 // QueueView is a repo's queue: the entry it works on and those behind it, in
 // the order they merge.
 type QueueView struct {
-	Repo    string
+	Repo string
+	// Current is the entry being worked on; of a batch, its first.
 	Current *QueueViewEntry `json:",omitempty"`
-	// Batch is every entry tested together, in merge order, when more than one;
-	// Current is the first of them (M16, D206).
+	// Batch lists every entry tested together, in merge order, when more than
+	// one (D206).
 	Batch   []QueueViewEntry `json:",omitempty"`
 	Pending []QueueViewEntry
 	// FillingUntil is set while the queue waits for more change requests to
-	// fill a batch (merge.batch.wait).
-	FillingUntil *time.Time `json:",omitempty"`
+	// fill a batch: it starts the batch at the time given, or sooner when the
+	// batch fills.
+	FillingUntil time.Time `json:",omitzero"`
 }
 
-func newQueueView(repo string, current *QueueEntry, pending []QueueEntry, held bool) QueueView {
-	v := QueueView{Repo: repo, Pending: make([]QueueViewEntry, 0, len(pending))}
-	if current != nil {
-		e := viewEntry(*current)
-		e.Held = held
-		v.Current = &e
+// queueState is what the queue's query reads: the entries being worked on, the
+// commit each batch candidate was built at, and the end of a batch wait.
+type queueState struct {
+	working      []QueueEntry
+	candidates   map[string]string // WorkflowID -> candidate commit
+	fillingUntil time.Time
+}
+
+func newQueueView(repo string, st *queueState, pending []QueueEntry, held bool) QueueView {
+	v := QueueView{Repo: repo, Pending: make([]QueueViewEntry, 0, len(pending)), FillingUntil: st.fillingUntil}
+	for i, w := range st.working {
+		e := viewEntry(w)
+		e.Candidate = st.candidates[w.WorkflowID]
+		if i == 0 {
+			e.Held = held
+			cur := e
+			v.Current = &cur
+		}
+		if len(st.working) > 1 {
+			v.Batch = append(v.Batch, e)
+		}
 	}
 	for _, p := range pending {
 		v.Pending = append(v.Pending, viewEntry(p))
@@ -69,13 +91,18 @@ func newQueueView(repo string, current *QueueEntry, pending []QueueEntry, held b
 
 func viewEntry(e QueueEntry) QueueViewEntry {
 	return QueueViewEntry{IssueKey: e.Issue.IssueKey, WorkflowID: e.WorkflowID, RunID: e.RunID, StepID: e.StepID,
-		Attempt: e.Attempt, Number: e.Number, Branch: e.Branch, HeadSHA: e.HeadSHA, SetID: e.SetID, Revert: e.Revert}
+		Attempt: e.Attempt, Number: e.Number, Branch: e.Branch, HeadSHA: e.HeadSHA, SetID: e.SetID, Revert: e.Revert,
+		BatchSize: e.BatchSize, Passes: e.Passes}
 }
 
-// Entries are the current entry first, then the pending ones.
+// Entries are the entries being worked on first (the batch, or the current
+// entry alone), then the pending ones.
 func (v QueueView) Entries() []QueueViewEntry {
 	var out []QueueViewEntry
-	if v.Current != nil {
+	switch {
+	case len(v.Batch) > 0:
+		out = append(out, v.Batch...)
+	case v.Current != nil:
 		out = append(out, *v.Current)
 	}
 	return append(out, v.Pending...)

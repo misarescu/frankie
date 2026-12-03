@@ -451,7 +451,7 @@ func TestGetMergeQueueFilling(t *testing.T) {
 	p := queueProject(t, st)
 	a, _ := queuedIssue(t, st, p.ID, "A", 1)
 	until := time.Now().Add(time.Minute).UTC().Truncate(time.Second)
-	srv := queueServer(t, st, fakeQueue{view: workflow.QueueView{Repo: queueRepo, Pending: []workflow.QueueViewEntry{a}, FillingUntil: &until}}, &fakeChecks{})
+	srv := queueServer(t, st, fakeQueue{view: workflow.QueueView{Repo: queueRepo, Pending: []workflow.QueueViewEntry{a}, FillingUntil: until}}, &fakeChecks{})
 	var got mergeQueueJSON
 	if code := getJSON(t, srv.URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK {
 		t.Fatalf("GET = %d", code)
@@ -476,5 +476,40 @@ func TestGetMergeQueueBatchResetting(t *testing.T) {
 	}
 	if g := got.Entries[1]; g.State != "resetting" || g.Step != "reset" {
 		t.Errorf("entry = %+v", g)
+	}
+}
+
+// A batched entry that went back to pending and is tried again is read by its
+// current pass: the steps of the pass before are history, so it starts over
+// instead of showing the old pass's merge (M16, D206). A synced entry's wait
+// for CI on the synced commit reads as ci.
+func TestGetMergeQueueBatchPasses(t *testing.T) {
+	st, _, _, _ := testServer(t)
+	p := queueProject(t, st)
+	a, _ := queuedIssue(t, st, p.ID, "A", 1)
+	b, _ := queuedIssue(t, st, p.ID, "B", 2)
+	c, _ := queuedIssue(t, st, p.ID, "C", 3)
+	a.BatchSize, b.BatchSize, c.BatchSize = 3, 3, 3
+	a.Passes = 1 // pass 2 is attempt 2: nothing recorded yet
+	queueStep(t, st, a, "-update", domain.StepAction, 1, true)
+	queueStep(t, st, a, "-ci", domain.StepGate, 1, true)
+	queueStep(t, st, a, "-merge", domain.StepAction, 1, true)
+	queueStep(t, st, b, "-update", domain.StepAction, 1, true)
+	queueStep(t, st, b, "-ci", domain.StepGate, 1, true)
+	queueStep(t, st, b, "-sync", domain.StepAction, 1, true)
+	queueStep(t, st, b, "-sync-ci", domain.StepGate, 1, false)
+	c.Passes = 2 // attempt 3
+	queueStep(t, st, c, "-update", domain.StepAction, 3, true)
+	queueStep(t, st, c, "-ci", domain.StepGate, 3, true)
+	view := workflow.QueueView{Repo: queueRepo, Current: &a, Batch: []workflow.QueueViewEntry{a, b, c}}
+	srv := queueServer(t, st, fakeQueue{view: view}, &fakeChecks{})
+	var got mergeQueueJSON
+	if code := getJSON(t, srv.URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK || len(got.Entries) != 3 {
+		t.Fatalf("GET = %d, %+v", code, got)
+	}
+	for i, want := range []string{"starting", "ci", "green"} {
+		if g := got.Entries[i]; g.State != want {
+			t.Errorf("entry %d state = %q, want %q (%+v)", i+1, g.State, want, g)
+		}
 	}
 }

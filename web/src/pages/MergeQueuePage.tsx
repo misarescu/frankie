@@ -23,7 +23,7 @@ export function MergeQueuePage() {
   useCrumbs([projectCrumb(project), { label: "Merge queue" }]);
   const queue = useQuery(mergeQueueQuery(project.key_prefix));
 
-  const header = <PageHeader title="Merge queue" sub="change requests merge one at a time, in the order they arrive: branch update, gates, the repo's CI, then the merge; a change set's change requests merge together" />;
+  const header = <PageHeader title="Merge queue" sub="change requests merge in the order they arrive: branch update, gates, the repo's CI, then the merge; with merge.batch.maxSize above 1 they are tested together in batches; a change set's change requests merge together" />;
   if (queue.isPending) return <div className="space-y-5">{header}<LoadingState rows={3} /></div>;
   if (queue.isError && !queue.data) {
     return <div className="space-y-5">{header}<ErrorState error={queue.error} what="the merge queue" onRetry={() => void queue.refetch()} /></div>;

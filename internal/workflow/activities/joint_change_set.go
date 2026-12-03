@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"go.temporal.io/sdk/client"
@@ -49,6 +50,8 @@ type JointPartRequest struct {
 	Gates      []QueueGate
 	Method     domain.MergeMethod
 	CILogs     domain.CILogLimits `json:",omitzero"`
+	BatchSize  int                `json:",omitempty"` // the snapshot's merge.batch.maxSize (M16)
+	BatchWait  time.Duration      `json:",omitempty"` // the snapshot's merge.batch.wait (M16)
 }
 
 // SubmitJointPart moves the issue to queued and hands the coordinator the
@@ -140,7 +143,7 @@ func (a *Activities) SubmitJointPart(ctx context.Context, req JointPartRequest) 
 		Members: []SetMember{{Repo: req.Issue.Repo, Entry: QueueEntry{
 			Issue: req.Issue, RunID: req.RunID, WorkflowID: req.WorkflowID, StepID: req.StepID, Attempt: req.Attempt,
 			ChangeRequestID: cr.ID.String(), Number: cr.Number, Branch: req.Branch, HeadSHA: req.HeadSHA,
-			Gates: req.Gates, Method: req.Method, CILogs: req.CILogs,
+			Gates: req.Gates, Method: req.Method, CILogs: req.CILogs, BatchSize: req.BatchSize, BatchWait: req.BatchWait,
 			Title: fmt.Sprintf("%s: %s (#%d)", req.Issue.IssueKey, req.Issue.Title, cr.Number),
 		}}},
 	}

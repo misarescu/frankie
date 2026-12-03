@@ -1,0 +1,49 @@
+{
+  "name": "access-member",
+  "auth": {"username": "${DAN_USER}", "password": "${DAN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "expect": [
+    {"url": "oth-1", "status": "any"}
+  ],
+  "steps": [
+    {"goto": "/projects/vfy/board", "note": "dan is a member of vfy only (D187)"},
+    {"waitFor": {"role": "navigation", "name": "Main"}},
+    {"click": {"role": "button", "name": "Switch project"}},
+    {"expectPresent": {"role": "menuitem", "name": "vfy"}},
+    {"expectAbsent": {"role": "menuitem", "name": "oth"}, "note": "the other project is not in the switcher"},
+    {"press": "Escape"},
+    {"expectPresent": {"role": "button", "name": "New issue"}},
+    {"expectPresent": {"role": "button", "name": "Start selected"}},
+    {"screenshot": "board"},
+
+    {"goto": "/projects/oth/board", "note": "its URL says no project, and does not say whether one exists"},
+    {"waitFor": {"role": "heading", "name": "No project \"oth\""}},
+    {"expectPresent": {"text": "or you are not a member of it"}},
+    {"screenshot": "other-refused"},
+
+    {"goto": "/issues/oth-1", "note": "an issue of the other project is refused by the API"},
+    {"waitFor": {"role": "heading", "name": "issue oth-1"}},
+    {"expectAbsent": {"role": "button", "name": "Start"}},
+    {"screenshot": "other-issue-refused"},
+
+    {"goto": "/settings/roles", "note": "settings that need an administrator are hidden and refused"},
+    {"waitFor": {"text": "Administrator role is required to define roles."}},
+    {"goto": "/settings/users"},
+    {"waitFor": {"text": "Administrator role is required to manage users and invites."}},
+    {"expectAbsent": {"role": "link", "name": "Users", "exact": true}},
+    {"expectAbsent": {"role": "link", "name": "Roles", "exact": true}},
+    {"expectAbsent": {"role": "link", "name": "Git connections"}},
+    {"expectPresent": {"role": "link", "name": "Account", "exact": true}},
+
+    {"goto": "/projects/vfy/settings", "note": "a member edits the settings but does not manage the members (members.manage)"},
+    {"waitFor": {"role": "heading", "name": "Project settings"}},
+    {"expectPresent": {"label": "Days a flag stays at everyone before its cleanup issue opens"}, "enabled": true},
+    {"expectAbsent": {"role": "list", "name": "Project members"}},
+
+    {"goto": "/settings/account"},
+    {"waitFor": {"role": "list", "name": "Your projects"}},
+    {"expectPresent": {"text": "vfy"}},
+    {"expectPresent": {"text": "Not an administrator"}},
+    {"screenshot": "account", "full": true}
+  ]
+}

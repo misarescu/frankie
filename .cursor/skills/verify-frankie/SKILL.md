@@ -42,7 +42,7 @@ $S/frankie-verify doctor
 
 Read-only. Checks that both processes are ours and own their ports, the Postgres container/database is running, `/version` equals the commit it was launched at, `/readyz` is 200, unauthenticated `/api/projects` returns 401 (D146), the UI's `/api` proxy reaches the control plane with the personal API token and returns at least 18 seeded issues, the personal API token is accepted on writes (a 400 on an empty start request, 401 would mean rejected) and the browser answers. Exit 0 and no `FAIL` lines means worth driving. Run it first whenever anything looks off; on a `FAIL`, `cleanup` and `launch` again rather than patching a half-dead instance. It warns (does not fail) when HEAD moved since launch: Go changes then need a relaunch, `web/` changes do not.
 
-`frankie-verify env` reprints the URLs, admin credentials, personal API token and evidence directory. `frankie-verify sql '<query>'` runs a read-only query in the instance's Postgres (use it to verify side effects).
+`frankie-verify env` reprints the URLs, admin credentials, the credentials of `dan` and `rae` (members of `vfy` only, `features/access.md`), personal API token and evidence directory. `frankie-verify sql '<query>'` runs a read-only query in the instance's Postgres (use it to verify side effects).
 
 ## Drive
 
@@ -69,10 +69,10 @@ node $S/browser.mjs fill --label "Username or email" --value "$ADMIN_USER"
 node $S/browser.mjs fill --label "Password" --value "$ADMIN_PASSWORD"
 node $S/browser.mjs click --role button --name "Sign in"
 node $S/browser.mjs expect --text "verifier"
-node $S/browser.mjs expect --text "Admin"
+node $S/browser.mjs expect --text "Administrator"
 ```
 
-After signing in, the sidebar footer menu (`Account menu`) shows `verifier` and `Admin`, with links to `Account & API tokens` (`/settings/account`), `Users & invites` (`/settings/users`, admin only) and `Sign out`.
+After signing in, the sidebar footer menu (`Account menu`) shows `verifier` and `Administrator`, with links to `Account & API tokens` (`/settings/account`), `Users & invites` and `Roles` (admin only) and `Sign out`.
 
 The feature map is in `features/README.md`: read it, then the file for the feature you are verifying. A proof that drives one entry point is incomplete when the map lists others.
 
@@ -108,6 +108,7 @@ A path entry can also slow chosen requests and check what the page says while th
 
 ```bash
 $S/run-flows.sh --workflows                       # the Workflows editor, every viewport and theme (a few minutes)
+$S/run-flows.sh --access                          # project access and roles: the administrator, dan and rae (M15.2)
 $S/run-flows.sh --viewports desktop --themes light path/to/my-flow.json    # narrow, or any flow file
 ```
 

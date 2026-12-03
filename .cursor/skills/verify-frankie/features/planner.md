@@ -15,7 +15,7 @@ A story that spans repositories is split instead (M15.1, D189, D198): the same p
 - `split-card` the inbox card of a split (`Approve the split of vfy-30`): counts (`2 sub-issues, 1 dependency`), per sub-issue a `Repository` select (the project's repositories, one sub-issue each), a title and `Edit text and contract`, `Remove <id>`, `Add a sub-issue in <repo>` for a repository left; under `Order` each dependency with a select (`merge together`, `after it is released`), `Remove: <to> waits for <from>`, and a row to add one (`This one`, `waits for`, `How`) that offers no pair already ordered and no circle; `Approve and write N sub-issues`, `Save changes`, `Send back with feedback`.
 - `split-approve` approving writes the sub-issues under the story through `issuewrite.Writer`, the one the other depends on first, each with its `Repo:` line and a `## Contract with the other parts` section, and each dependency with its mode; the story's `Issues` tab lists them and a sub-issue's page shows its repository and `merges together` or `after its release` beside what it waits for. Side effects: `curl $FAKE_GH/_control/state`, `frankie-verify sql "select issue_id, depends_on_id, mode from issue_dependencies"`.
 - `split-banners` on the story's page: `A split waits for approval` and no `Split across repositories` while it waits; the button on vfy-31 answers `planning needs Temporal`, and `Start` answers that a story naming several repositories is split first.
-- `plan-viewer` a viewer sees `Viewer role is read-only; ask a member or admin to decide this plan.`, no edit controls and no `Plan`.
+- `plan-viewer` a viewer sees `Your role here does not include writing issues; ask someone who can decide this plan.`, no edit controls and no `Plan`.
 
 ## Driving it
 

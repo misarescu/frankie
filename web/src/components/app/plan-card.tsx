@@ -100,7 +100,7 @@ export function PlanCard({ plan }: { plan: PlanInbox }) {
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-fg">
-            <span>Viewer role is read-only; ask a member or admin to decide this plan.</span>
+            <span>Your role here does not include writing issues; ask someone who can decide this plan.</span>
             <Button asChild variant="outline"><AppLink href={paths.issue(plan.key)}>Open {plan.key}</AppLink></Button>
           </div>
         )

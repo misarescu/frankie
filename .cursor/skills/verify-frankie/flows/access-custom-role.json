@@ -1,0 +1,29 @@
+{
+  "name": "access-custom-role",
+  "auth": {"username": "${RAE_USER}", "password": "${RAE_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "steps": [
+    {"goto": "/approvals?kind=gate", "note": "rae holds releaser-less in vfy: it decides change gates but not release gates (D188)"},
+    {"waitFor": {"text": "Release gate"}},
+    {"expectPresent": {"text": "Your role here does not include deciding this gate"}, "note": "the release and flag gates say so"},
+    {"expectPresent": {"role": "button", "name": "Approve", "exact": true}, "count": 1, "note": "only the issue's gate has buttons"},
+    {"screenshot": "gates", "full": true},
+
+    {"goto": "/projects/vfy/flags"},
+    {"waitFor": {"role": "heading", "name": "Flags"}},
+    {"expectAbsent": {"role": "button", "name": "Resume rollout"}, "note": "resuming a rollout is gates.releases"},
+
+    {"goto": "/projects/vfy/board", "note": "it can start issues"},
+    {"waitFor": {"role": "button", "name": "Start selected"}},
+    {"expectPresent": {"role": "button", "name": "New issue"}},
+
+    {"goto": "/projects/vfy/settings"},
+    {"waitFor": {"role": "heading", "name": "Project settings"}},
+    {"expectAbsent": {"role": "list", "name": "Project members"}},
+
+    {"goto": "/settings/account"},
+    {"waitFor": {"role": "list", "name": "Your projects"}},
+    {"expectPresent": {"text": "releaser-less"}},
+    {"screenshot": "account", "full": true}
+  ]
+}

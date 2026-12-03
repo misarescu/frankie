@@ -10,7 +10,7 @@
 - `flags-empty` `No flags yet` for a project with flags on and none introduced; `This project does not use feature flags` for one that has them off and none (`/projects/oth/flags`).
 - `settings-cleanup-days` the field `Days a flag stays at everyone before its cleanup issue opens`, with a sentence saying when the issue opens; Save is enabled once the value changed and is valid (0 to 365).
 - `settings-changes` `Changes made here`: each change with the signed-in person and when.
-- `settings-viewer` a viewer sees the value, a disabled field and `Only a member can change this.`
+- `settings-viewer` a viewer sees the value, a disabled field and `Your role here does not include editing the project settings.`
 - `issue-flag` `flag <key>` in the issue header's first line.
 
 ## How to get to it (user POV)

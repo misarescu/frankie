@@ -34,7 +34,7 @@ function UnknownProject({ prefix }: { prefix: string }) {
   useCrumbs([{ label: `No project "${prefix}"` }]);
   return (
     <EmptyState level={1} icon={<FolderXIcon className="size-6" />} title={`No project "${prefix}"`}>
-      No project has the key prefix {prefix}. Pick one in the sidebar.
+      No project has the key prefix {prefix}, or you are not a member of it. Pick one in the sidebar.
     </EmptyState>
   );
 }

@@ -223,7 +223,7 @@ function Editor({ view, project, repo, header, bar, stale }: {
       {stale && <Alert tone="warn">Could not refresh the workflows: {stale}. Showing what loaded last.</Alert>}
       {view.incomplete && <Alert tone="warn">The git host did not list every file, so a workflow of the repo may be missing here.</Alert>}
       {!writable && (
-        <p className="flex items-center gap-2 text-xs text-muted-fg"><LockIcon className="size-3" aria-hidden />Only a member can change workflows and roles.</p>
+        <p className="flex items-center gap-2 text-xs text-muted-fg"><LockIcon className="size-3" aria-hidden />Your role here does not include editing workflows and roles.</p>
       )}
       {saved && <SavedAlert saved={saved} />}
       <div className="flex flex-wrap items-center gap-2">

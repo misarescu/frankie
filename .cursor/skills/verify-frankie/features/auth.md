@@ -1,15 +1,15 @@
 # Sign-in, roles, tokens and users
 
-Every route and API endpoint requires a signed-in person (D144-D147): unauthenticated visits redirect to `/login?next=...`, users manage their profile, password, linked SSO identities and personal API tokens on `/settings/account`, and administrators manage users and single-use invites on `/settings/users`. Viewers can read everything but cannot perform operational writes or access `/settings/users`.
+Every route and API endpoint requires a signed-in person (D144-D147): unauthenticated visits redirect to `/login?next=...`, users manage their profile, password, linked SSO identities and personal API tokens on `/settings/account`, and administrators manage users and single-use invites on `/settings/users`. A person who is not an administrator sees only the projects they belong to and does what their role there allows (`access.md`).
 
 ## Sub-features
 
 - Unauthenticated gate: visiting any app path redirects to `/login?next=...`; `/api/*` reads and writes return 401.
 - Password sign-in and sign-out: `/login` authenticates with username or email + password, sets an `HttpOnly` session cookie, and returns to `next`; `Sign out` in the sidebar footer menu invalidates the session.
 - Account & API tokens (`/settings/account`): update display name and email, change password, view/link/unlink SSO providers, create personal API tokens (`frk_...`, shown once) and revoke them.
-- Users & invites (`/settings/users`, admin only): list users, create user, change role (last-admin demotion/disable returns 409), revoke sessions, disable/enable user, create and revoke single-use invite links.
-- Invite acceptance (`/invite/<token>`): create a new account from an invite link and land signed in with the invited role.
-- Viewer role enforcement: signed-in viewer sees read-only board/issue/approvals/run pages (no Start/Cancel/Approve/Steer buttons) and gets 403 on write API endpoints and `/api/users`.
+- Users & invites (`/settings/users`, admin only): list users with their projects and roles, create user (administrator checkbox and a role per project), toggle administrator (the last administrator cannot be demoted or disabled, 409), revoke sessions, disable/enable user, create and revoke single-use invite links.
+- Invite acceptance (`/invite/<token>`): create a new account from an invite link and land signed in with the invited access (the page lists `Administrator` and each project with its role).
+- Role enforcement: a person with only `project.view` (the `viewer` role) sees read-only board/issue/approvals/run pages (no Start/Cancel/Approve/Steer buttons) and gets 403 on write API endpoints and `/api/users`.
 
 ## How to get to it (user POV)
 
@@ -31,7 +31,7 @@ $B fill --label "Username or email" --value "$ADMIN_USER"
 $B fill --label "Password" --value "$ADMIN_PASSWORD"
 $B click --role button --name "Sign in"
 $B expect --text "Board"
-$B expect --text "Admin"
+$B expect --text "Administrator"
 
 # 2. Personal API token creation on /settings/account
 $B goto /settings/account
@@ -50,6 +50,7 @@ $B click --role button --name "Add user"
 $B fill --label "Username" --value "alice-viewer"
 $B fill --label "Display name" --value "Alice Viewer"
 $B fill --label "Initial password" --value "viewer secret password"
+$B check --label "demo vfy"                       # the Access group: ticking a project gives it a role select (member by default)
 $B click --role button --name "Create user"
 $B expect --text "alice-viewer"
 

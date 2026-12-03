@@ -22,6 +22,7 @@ import (
 	"github.com/misarescu/frankie/internal/connectors"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/drivers"
+	"github.com/misarescu/frankie/internal/drivers/argocd"
 	"github.com/misarescu/frankie/internal/drivers/flagd"
 	"github.com/misarescu/frankie/internal/drivers/flux"
 	"github.com/misarescu/frankie/internal/drivers/gitreleases"
@@ -331,9 +332,11 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	// repository with the provider credential (D117), flux-preview to a
 	// preview stage's ResourceSet inputs (D124, D125), and flagd to a flag
 	// file there (D160), and github-releases and gitlab-releases tag a
-	// repository's commit and publish its Release (D185, D196, D210).
+	// repository's commit and publish its Release (D185, D196, D210). argocd
+	// commits like flux and reads Argo CD (D208); its credentials are none
+	// until the Postgres-backed ones are wired (D207).
 	rel := releaseRepo{Provider: prov}
-	if acts.Drivers, err = drivers.NewRegistry(flux.New(prov, nil), flux.NewPreview(prov, nil), flagd.New(prov, nil), gitreleases.NewGitHub(rel), gitreleases.NewGitLab(rel)); err != nil {
+	if acts.Drivers, err = drivers.NewRegistry(flux.New(prov, nil), argocd.New(prov, drivers.StaticCredentials{}, nil), flux.NewPreview(prov, nil), flagd.New(prov, nil), gitreleases.NewGitHub(rel), gitreleases.NewGitLab(rel)); err != nil {
 		return nil, nil, fmt.Errorf("controlplane: release drivers: %w", err)
 	}
 	w.RegisterActivity(acts)

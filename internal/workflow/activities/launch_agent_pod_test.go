@@ -1,12 +1,17 @@
 package activities
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 var (
@@ -232,5 +237,21 @@ func TestAgentPodSpecReviewerMemory(t *testing.T) {
 	}
 	if got := pod.Spec.Containers[0].Resources.Limits.Memory(); got.Cmp(resource.MustParse("4Gi")) != 0 {
 		t.Errorf("coder memory = %s, want 4Gi", got)
+	}
+}
+
+// A step canceled while its pod starts (a person decided the gate before the
+// release agent's advice session got its pod) leaves no pod behind.
+func TestAwaitAgentPodDeletesThePodWhenCanceled(t *testing.T) {
+	pending := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "advice", Namespace: "frankie-agents"}, Status: corev1.PodStatus{Phase: corev1.PodPending}}
+	kube := fake.NewClientset(pending)
+	a := &Activities{Kube: kube, Agent: AgentConfig{Namespace: "frankie-agents"}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := a.awaitAgentPod(ctx, "advice", testRun.StepRunID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if _, err := kube.CoreV1().Pods("frankie-agents").Get(t.Context(), "advice", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("pod still there after cancel: %v", err)
 	}
 }

@@ -105,13 +105,24 @@ func (a *Activities) LaunchAgentPod(ctx context.Context, in IssueRunInput, run S
 	if _, err := pods.Create(ctx, spec, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
 		return AgentPod{}, fmt.Errorf("create agent pod: %w", err)
 	}
+	return a.awaitAgentPod(ctx, spec.Name, run.StepRunID)
+}
+
+// awaitAgentPod waits until the pod name is ready for its session. When the
+// activity is canceled or times out first, it deletes the pod: the workflow
+// never learns its name, so nothing else would.
+func (a *Activities) awaitAgentPod(ctx context.Context, name, stepRunID string) (AgentPod, error) {
+	pods := a.Kube.CoreV1().Pods(a.Agent.Namespace)
 	for {
-		p, err := pods.Get(ctx, spec.Name, metav1.GetOptions{})
+		p, err := pods.Get(ctx, name, metav1.GetOptions{})
+		if ctx.Err() != nil {
+			return AgentPod{}, a.deleteAbandonedPod(ctx, name)
+		}
 		if err != nil {
 			return AgentPod{}, fmt.Errorf("get agent pod: %w", err)
 		}
 		if p.Status.Phase == corev1.PodRunning && p.Status.PodIP != "" && podReady(p) {
-			stepID, _ := uuid.Parse(run.StepRunID)
+			stepID, _ := uuid.Parse(stepRunID)
 			if _, err := a.Store.SetStepRunPod(ctx, stepID, p.Name); err != nil {
 				return AgentPod{}, err
 			}
@@ -131,10 +142,21 @@ func (a *Activities) LaunchAgentPod(ctx context.Context, in IssueRunInput, run S
 		activity.RecordHeartbeat(ctx, p.Status.Phase)
 		select {
 		case <-ctx.Done():
-			return AgentPod{Name: p.Name}, ctx.Err()
+			return AgentPod{}, a.deleteAbandonedPod(ctx, name)
 		case <-time.After(2 * time.Second):
 		}
 	}
+}
+
+// deleteAbandonedPod deletes a pod whose activity ended before the pod was
+// ready, and returns the context's error.
+func (a *Activities) deleteAbandonedPod(ctx context.Context, name string) error {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err := a.DeleteAgentPod(cleanup, name); err != nil {
+		return errors.Join(ctx.Err(), fmt.Errorf("delete abandoned agent pod %s: %w", name, err))
+	}
+	return ctx.Err()
 }
 
 func podReady(p *corev1.Pod) bool {

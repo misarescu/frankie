@@ -387,13 +387,22 @@ func (s *Server) queueEntryState(ctx context.Context, repo string, e workflow.Qu
 	if err != nil {
 		return out
 	}
+	var enqueued time.Time
+	for _, st := range steps {
+		if e.StepID != "" && st.StepID == e.StepID && st.Attempt == e.Attempt {
+			enqueued = firstTime(st.StartedAt, st.CreatedAt) // the enqueue step: when it joined
+			joined = enqueued
+		}
+	}
 	var latest *domain.StepRun
 	for i := range steps {
 		st := steps[i]
-		if e.StepID != "" && st.StepID == e.StepID && st.Attempt == e.Attempt {
-			joined = firstTime(st.StartedAt, st.CreatedAt) // the enqueue step: when it joined
-		}
 		if e.StepID == "" || !isQueueStep(st, e.StepID) {
+			continue
+		}
+		// A step recorded before the entry joined is the run's own, such as the
+		// merge approval (`<enqueue>-approval`, D92), not one the queue ran.
+		if st.CreatedAt.Before(enqueued) {
 			continue
 		}
 		// A batched entry's steps of an earlier pass are history.

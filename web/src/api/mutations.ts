@@ -14,6 +14,7 @@ import { linkRepository, orderRepositories, unlinkRepository } from "@/project-r
 import { createIssue, type NewIssue } from "@/issue-write";
 import { decidePlan, editPlan, planIdea, startPlan, startSplit, type PlanDecision, type PlanEdge, type PlanItem } from "@/plan";
 import { cancelIssue, completeIssue, retryIssue, startIssues } from "@/issues";
+import type { DriverCredential, DriverCredentialRequest } from "@/driver-credentials";
 import type { DiscoverRequest, DiscoverResponse, LookupResponse, ProviderDelete, ProviderKind, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
 import { decideSpec, type SpecDecision } from "@/specs";
@@ -686,5 +687,35 @@ export function useDeleteProvider() {
   return useMutation({
     mutationFn: (id: string) => jsonRequest<ProviderDelete>(apiFetch, `/api/providers/${encodeURIComponent(id)}`, "DELETE"),
     onSuccess: () => refresh(qc, providersStale),
+  });
+}
+
+// ---- Driver credentials (admin only, M17, D207) ----
+// The secret goes up on create and rotate and never comes back, only its hint.
+
+const driverCredentialsStale: QueryKey[] = [keys.driverCredentials];
+
+export function useCreateDriverCredential() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: DriverCredentialRequest) => jsonRequest<DriverCredential>(apiFetch, "/api/driver-credentials", "POST", v),
+    onSuccess: () => refresh(qc, driverCredentialsStale),
+  });
+}
+
+export function useUpdateDriverCredential() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: DriverCredentialRequest & { id: string }) =>
+      jsonRequest<DriverCredential>(apiFetch, `/api/driver-credentials/${encodeURIComponent(id)}`, "PUT", body),
+    onSuccess: () => refresh(qc, driverCredentialsStale),
+  });
+}
+
+export function useDeleteDriverCredential() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => jsonRequest<{ deleted: string }>(apiFetch, `/api/driver-credentials/${encodeURIComponent(id)}`, "DELETE"),
+    onSuccess: () => refresh(qc, driverCredentialsStale),
   });
 }

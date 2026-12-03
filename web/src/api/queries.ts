@@ -6,6 +6,7 @@ import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import type { Approval } from "@/approvals";
 import { apiFetch, notifyUnauthorized, type APIToken, type AuthProviders, type Invite, type InvitePreview, type Me, type User } from "@/auth";
 import type { GitConnection, RemoteRepository, Repository, SettingsChange } from "@/connections";
+import type { DriverCredential } from "@/driver-credentials";
 import type { ModelProvider } from "@/providers";
 import type { RunEvent, RunSummary } from "@/events";
 import type { Flags, ProjectSettings } from "@/flags";
@@ -32,6 +33,7 @@ export const keys = {
   roles: ["roles"] as const,
   connections: ["connections"] as const,
   modelProviders: ["model-providers"] as const,
+  driverCredentials: ["driver-credentials"] as const,
   settingsChanges: ["connections", "changes"] as const,
   connectionRepos: (id: string) => ["connections", id, "repositories"] as const,
   repositories: ["repositories"] as const,
@@ -151,6 +153,11 @@ export const connectionRemoteReposQuery = (id: string) => queryOptions({
 export const modelProvidersQuery = () => queryOptions({
   queryKey: keys.modelProviders,
   queryFn: () => getJSON<ModelProvider[]>("/api/providers"),
+});
+
+export const driverCredentialsQuery = () => queryOptions({
+  queryKey: keys.driverCredentials,
+  queryFn: () => getJSON<DriverCredential[]>("/api/driver-credentials"),
 });
 
 export const settingsChangesQuery = () => queryOptions({

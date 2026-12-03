@@ -177,6 +177,13 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/providers/lookup", s.requireAdmin(s.lookupModel))
 	mux.HandleFunc("GET /api/models", s.requireAuth(s.listModels))
 
+	// Driver credentials (D207): anyone signed in reads (the secret is
+	// write-only), an administrator writes.
+	mux.HandleFunc("GET /api/driver-credentials", s.requireAuth(s.listDriverCredentials))
+	mux.HandleFunc("POST /api/driver-credentials", s.requireAdmin(s.createDriverCredential))
+	mux.HandleFunc("PUT /api/driver-credentials/{id}", s.requireAdmin(s.updateDriverCredential))
+	mux.HandleFunc("DELETE /api/driver-credentials/{id}", s.requireAdmin(s.deleteDriverCredential))
+
 	// Administrator git connections & repositories (M11). Linking a repository
 	// to a project exposes its code to the project's members, so it stays with
 	// the administrator (D187).

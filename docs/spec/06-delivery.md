@@ -117,6 +117,28 @@ A project with member repositories (D172) ships them together. The `Release` wor
 
 A stage with driver `github-releases` tags the commit of the repository that declares it with that repository's version and publishes a GitHub Release with the release agent's notes, through the git provider (the call the core publishes versions with, D129). It has no `config`, cannot roll back (a published release stays; the stage cannot ask for `rollback: true`) and has no health to verify, and it reports the release's other repositories as not deployed. Its capability is `versions`: a driver that has it needs the repository's version, so the project must have `release.agent` on (checked when the configuration is saved), and the release waits, before the stage, for that repository's notes session, which runs next to the earlier stages, then gives the driver `Subject.Version` and `Subject.Notes`. A repository with nothing new in the release has no version and the stage publishes nothing. The version is recorded before the driver runs, so a retry publishes the same one. The core's publishing after the last stage does not publish a repository twice: the provider returns the release that exists for the tag, and the core records its page. A later stage failing leaves the release published, since a stage that publishes cannot be undone.
 
+### The `registry` driver (D209)
+
+A stage with driver `registry` means "this image is published": it copies the release's image by digest from the repository its build pushed to, to a target repository and tags, over the OCI distribution API, and reports the digest as the stage's version.
+
+```yaml
+stages:
+  - name: published
+    driver: registry
+    config:
+      credential: ghcr                      # an oci-registry driver credential (D207): host, user, token
+      source: ghcr.io/misarescu/frankie-dummy
+      sourceTag: "sha-{short}"              # default
+      target: ghcr.io/misarescu/frankie-dummy-released
+      tags: ["{version}", "latest"]         # default ["{version}"]
+```
+
+`{version}` is the repository's vX.Y.Z, `{sha}` and `{short}` the commit. The credential serves any repository on its host; another host is read anonymously. The driver reads the source manifest by tag and keeps its exact bytes, copies every blob it references (for an index, every child manifest and its blobs; a cross-repository mount on one host, a streamed copy otherwise or when the mount is refused; blobs the target has are skipped), then puts the manifest under each tag, so the target digest equals the source digest. A repeat finds everything in place. Status is ready when every tag of the target has the digest (`<target>:<tag> at <digest>`), progressing otherwise. Its capability is `versions` (so the project needs `release.agent`): a repository with no new version in the release publishes nothing when a tag names `{version}`. A tag with a placeholder that already names another image is refused for good; a tag without one (`latest`) moves. There is no rollback: a version tag is final. A missing source, a refused login or a credential of another kind fail the stage for good; a registry error or an unreachable host is retried.
+
+### The `gitlab-releases` driver (D210)
+
+`gitlab-releases` is the `github-releases` driver for a repository whose connection is GitLab: the same implementation, capabilities, state and idempotence, publishing a GitLab Release. Each name serves its own provider only. A stage whose driver names another provider than its repository's connection refuses the release when it is prepared ("stage store: driver gitlab-releases publishes GitLab Releases, but o/app is on github") and the publish refuses it again, for good.
+
 ### Stages and versions per repository (D185, D186, D192)
 
 Each repository of a project declares the stages that deploy it, in its own `.factory/config.yaml`; a member's `stages` are read as the primary's are (a member's `workflow`, `services` and the rest of the file still have no effect, D175). The release reads each repository's configuration at the commit the release records for it and runs the stages together:
@@ -168,6 +190,22 @@ A call is scoped by the session, not by its arguments: a tool cannot name anothe
 
 `Publish` commits the release's tag (`newTag` of `image`) to `path` on `branch` with the provider credential, editing only that line, and names the deployment in the commit message; a stage that already pins the tag is left alone. `Status` is ready once `versionURL` reports the release's commit (its full SHA or a prefix of at least 7). `Rollback` commits the previous tag back, only while the stage still pins the release's tag. Capabilities: rollback and health.
 
+### The argocd driver (D208)
+
+```yaml
+- name: staging
+  driver: argocd
+  config:
+    credential: argocd-stg                                # an argocd driver credential (D207): Argo CD's URL and an API token
+    application: goodreads-stg                            # the Argo CD Application that syncs path
+    repo: misarescu/Goodreads-CD                          # the GitOps repository the Application tracks
+    path: apps/goodreads/staging/kustomization.yaml       # pins the stage's image
+    image: ghcr.io/misarescu/goodreads-clone              # the images entry a release sets
+    # branch: main, tag: "sha-{short}" (defaults)
+```
+
+`Publish` and `Rollback` change the GitOps repository exactly as `flux` does (the two share one implementation), and `Publish` then asks Argo CD to refresh the Application so the stage does not wait for its poll. `Status` reads the Application with the credential's token and is *ready* once it is `Synced` and `Healthy` and its images include `image:tag` of this release; *failed* when it is `Degraded` with that image deployed, or when Argo CD's last sync of the deployment's commit ended `Failed` or `Error`; otherwise *progressing*, with a message saying what Argo CD reports (sync, health, images). A 401, 403 or 404 from Argo CD, or a credential that is missing or not of kind `argocd`, fails the stage for good; a 5xx or an unreachable server is retried. `ValidateConfig` checks the shape only. Capabilities: rollback and health.
+
 ### The flagd driver (D160)
 
 ```yaml
@@ -214,6 +252,10 @@ For Goodreads-Clone, the M7 proving project:
 
 Frankie holds no credential for the homelab: it changes a stage only by committing the stage's image tag to the GitOps repository through the `GitProvider`, rolls back by reverting that commit, and reaches the stage's URL over Tailscale (D118). On the tailnet `tail9cf1a9.ts.net` each stage is its own device (`goodreads-stg`, `goodreads`, tagged `tag:goodreads-stage`), which the Tailscale operator on Kapsule reaches through an egress Service per stage: `http://goodreads-stg.stages.svc.cluster.local` is staging's URL there, for the control plane (the `flux` driver's `versionURL`) and for verification pods alike.
 
+### Driver credentials (D207)
+
+A driver that reaches a system other than the git provider (the `argocd` and `registry` drivers, D208, D209) logs in with a **driver credential**: a named row an administrator enters in Settings > Driver credentials (`/settings/driver-credentials`), stored in Postgres with its secret sealed by `FRANKIE_CREDENTIALS_KEY` like a git connection's credential (D148) and a model provider's key (D166). A credential has a unique lowercase `name`, a `kind`, an `endpoint`, a `username` (registries only) and a write-only secret. Kinds: `argocd` (the Argo CD server's URL, `https://argocd.example.com`, no path; the secret is an account's API token) and `oci-registry` (a registry host with an optional port, `ghcr.io`, no scheme; a username and a token or password that may push). A stage's driver config names one by `credential: <name>`; the driver asks `drivers.Lookup(ctx, credentials, name, kind)`. A missing name, or one of the wrong kind, is `ErrInvalidConfig` and so fails the stage for good (no retry); the secret is only ever in a control-plane Activity's memory, never in a stage's config, a Deployment's state, an event or a log. Deleting a credential a stage names fails that stage from then on. The API is `GET/POST /api/driver-credentials` and `PUT/DELETE /api/driver-credentials/{id}`: anyone signed in lists (name, kind, endpoint, username and a hint of the secret's last four characters), an administrator writes, a PUT without a secret keeps the stored one, and the name and kind cannot change.
+
 ### Release driver interface
 
 ```go
@@ -236,7 +278,7 @@ type Driver interface {
 ```
 
 - The contract is a **gRPC service** (`proto/driver.proto`), so a driver can be an **out-of-process plugin** (hashicorp/go-plugin, like Terraform providers) and a new target never touches the control plane. M7's built-in drivers implement the same interface in-process; the plugin host comes with the first driver built outside this repository (D109). Either way drivers run only in control-plane Activities.
-- **First drivers**: `flux`, `flux-preview`, `flagd`, `github-releases` (D196). Later candidates: Argo CD, GitLab Releases, Helm chart/OCI registries, npm/PyPI/Go module tags, update feeds.
+- **First drivers**: `flux`, `argocd` (D208), `flux-preview`, `flagd`, `github-releases` (D196), `registry` (D209), `gitlab-releases` (D210). Later candidates: Helm charts, npm/PyPI/Go module tags, update feeds.
 - **Executors**: all steps (builds, verification) run in Kubernetes pods for now, so supported projects are limited to what the cluster can build. A later `runsOn:` field can target external executors (e.g. macOS/Windows hosts for signing and notarization).
 
 ## Feature flags (optional, per project)

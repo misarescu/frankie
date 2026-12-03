@@ -22,6 +22,7 @@ import (
 	"github.com/misarescu/frankie/internal/connectors/github"
 	"github.com/misarescu/frankie/internal/connectors/router"
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/drivers"
 	"github.com/misarescu/frankie/internal/gateway"
 	"github.com/misarescu/frankie/internal/gitproxy"
 	"github.com/misarescu/frankie/internal/hints"
@@ -200,7 +201,11 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	var rollouts activities.RolloutStarter // nil without Temporal: a rollout cannot be resumed
 	var planner api.PlanStarter            // nil without Temporal: an epic cannot be planned
 	if cfg.TemporalAddress != "" {
-		c, stop, err := startWorkflows(ctx, cfg, st, signer, connRouter, hintBus, log)
+		var creds drivers.Credentials // nil without the credentials key (D207)
+		if credBox != nil {
+			creds = driverCredentials{store: st, box: credBox}
+		}
+		c, stop, err := startWorkflows(ctx, cfg, st, signer, connRouter, hintBus, creds, log)
 		if err != nil {
 			return err
 		}

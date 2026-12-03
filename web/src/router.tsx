@@ -17,6 +17,7 @@ import { InvitePage } from "@/pages/InvitePage";
 import { IssuePage } from "@/pages/IssuePage";
 import { LoginPage } from "@/pages/LoginPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
+import { DriverCredentialsPage } from "@/pages/DriverCredentialsPage";
 import { ProvidersPage } from "@/pages/ProvidersPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { ProjectSettingsPage } from "@/pages/ProjectSettingsPage";
@@ -103,6 +104,7 @@ const accountRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sett
 const projectsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/projects", component: ProjectsPage });
 const connectionsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/connections", component: ConnectionsPage });
 const providersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/providers", component: ProvidersPage });
+const driverCredentialsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/driver-credentials", component: DriverCredentialsPage });
 const usersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/users", component: UsersPage });
 const rolesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/roles", component: RolesPage });
 
@@ -119,6 +121,7 @@ const routeTree = rootRoute.addChildren([
   projectsRoute,
   connectionsRoute,
   providersRoute,
+  driverCredentialsRoute,
   usersRoute,
   rolesRoute,
 ]);

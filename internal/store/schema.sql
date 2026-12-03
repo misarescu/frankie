@@ -794,6 +794,25 @@ CREATE TABLE model_provider_models (
   PRIMARY KEY (provider_id, model_id)
 );
 
+-- Credentials for release drivers that reach a system other than the git
+-- provider (D207): an Argo CD server and its API token, an OCI registry and a
+-- user and token that may push to it. A stage's config names one. The secret is
+-- sealed with the credentials key (D148) and never returned; secret_hint is
+-- its last characters, kept so the list can tell two tokens apart.
+CREATE TABLE driver_credentials (
+  id            uuid        PRIMARY KEY,
+  name          text        NOT NULL UNIQUE CHECK (name ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'),
+  kind          text        NOT NULL CHECK (kind IN ('argocd', 'oci-registry')),
+  endpoint      text        NOT NULL,
+  username      text        NOT NULL DEFAULT '',
+  secret_sealed bytea       NOT NULL,
+  secret_hint   text        NOT NULL DEFAULT '',
+  created_by    text        NOT NULL DEFAULT '',
+  updated_by    text        NOT NULL DEFAULT '',
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+
 -- One-time startup seeds (e.g. migrating Helm controlPlane.repos once in M11).
 CREATE TABLE bootstrap_markers (
   key        text        PRIMARY KEY,

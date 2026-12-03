@@ -252,7 +252,7 @@ func withEgress(snap snapshot.Snapshot, in activities.IssueRunInput, allowed boo
 
 // startWorkflows connects to Temporal, runs the worker and the intake loop. It
 // returns the client, which the API uses to signal human gate decisions.
-func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gitproxy.Signer, prov connectors.Provider, hintBus *hints.Bus, log *slog.Logger) (client.Client, func(), error) {
+func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gitproxy.Signer, prov connectors.Provider, hintBus *hints.Bus, creds drivers.Credentials, log *slog.Logger) (client.Client, func(), error) {
 	if cfg.Kube == nil {
 		return nil, nil, errors.New("controlplane: workflows need Kubernetes access to launch agent pods")
 	}
@@ -331,6 +331,12 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	// preview stage's ResourceSet inputs (D124, D125), and flagd to a flag
 	// file there (D160), and github-releases tags a repository's commit and
 	// publishes its GitHub Release (D185, D196).
+	// creds is what the drivers that reach a system other than the git
+	// provider (argocd, registry) take to look up a stage's named credential
+	// (D207); nil when the deployment has no credentials key, which makes a
+	// stage naming one fail for good (drivers.Lookup). They register with it
+	// when they land.
+	_ = creds
 	if acts.Drivers, err = drivers.NewRegistry(flux.New(prov, nil), flux.NewPreview(prov, nil), flagd.New(prov, nil), githubreleases.New(prov)); err != nil {
 		return nil, nil, fmt.Errorf("controlplane: release drivers: %w", err)
 	}

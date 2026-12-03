@@ -15,39 +15,93 @@ import (
 	"github.com/misarescu/frankie/internal/store"
 )
 
+// projectRoleJSON is a project (by key prefix) and the role a person holds
+// there, as invites and new users name them (D187).
+type projectRoleJSON struct {
+	Project string `json:"project"`
+	Role    string `json:"role"`
+}
+
 type createUserRequest struct {
-	Username    string      `json:"username"`
-	DisplayName string      `json:"display_name"`
-	Email       string      `json:"email"`
-	Role        domain.Role `json:"role"`
-	Password    string      `json:"password"`
+	Username    string            `json:"username"`
+	DisplayName string            `json:"display_name"`
+	Email       string            `json:"email"`
+	Admin       bool              `json:"admin"`
+	Projects    []projectRoleJSON `json:"projects"`
+	Password    string            `json:"password"`
 }
 
 type updateUserRequest struct {
-	Role     *domain.Role `json:"role,omitempty"`
-	Disabled *bool        `json:"disabled,omitempty"`
+	Admin    *bool `json:"admin,omitempty"`
+	Disabled *bool `json:"disabled,omitempty"`
 }
 
 type inviteJSON struct {
-	ID            uuid.UUID   `json:"id"`
-	Email         string      `json:"email,omitempty"`
-	Role          domain.Role `json:"role"`
-	InvitedByName string      `json:"invited_by,omitempty"`
-	ExpiresAt     time.Time   `json:"expires_at"`
-	AcceptedAt    *time.Time  `json:"accepted_at,omitempty"`
-	CreatedAt     time.Time   `json:"created_at"`
+	ID            uuid.UUID         `json:"id"`
+	Email         string            `json:"email,omitempty"`
+	Admin         bool              `json:"admin"`
+	Projects      []projectRoleJSON `json:"projects"`
+	InvitedByName string            `json:"invited_by,omitempty"`
+	ExpiresAt     time.Time         `json:"expires_at"`
+	AcceptedAt    *time.Time        `json:"accepted_at,omitempty"`
+	CreatedAt     time.Time         `json:"created_at"`
 }
 
 func toInviteJSON(in domain.Invite) inviteJSON {
+	projects := make([]projectRoleJSON, len(in.Projects))
+	for i, p := range in.Projects {
+		projects[i] = projectRoleJSON{Project: p.Prefix, Role: p.Role}
+	}
 	return inviteJSON{
 		ID:            in.ID,
 		Email:         in.Email,
-		Role:          in.Role,
+		Admin:         in.Admin,
+		Projects:      projects,
 		InvitedByName: in.InvitedByName,
 		ExpiresAt:     in.ExpiresAt,
 		AcceptedAt:    in.AcceptedAt,
 		CreatedAt:     in.CreatedAt,
 	}
+}
+
+// memberships resolves the project key prefixes and role names a request
+// names. It writes the 400 and reports false when one is unknown or repeated.
+func (s *Server) memberships(w http.ResponseWriter, r *http.Request, in []projectRoleJSON) ([]store.Membership, bool) {
+	out := make([]store.Membership, 0, len(in))
+	seen := map[uuid.UUID]bool{}
+	for _, pr := range in {
+		p, ok, err := s.projectByPrefix(r.Context(), strings.TrimSpace(pr.Project))
+		if err != nil {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return nil, false
+		}
+		if !ok {
+			http.Error(w, "no such project "+pr.Project, http.StatusBadRequest)
+			return nil, false
+		}
+		if seen[p.ID] {
+			http.Error(w, "project "+pr.Project+" is named twice", http.StatusBadRequest)
+			return nil, false
+		}
+		seen[p.ID] = true
+		out = append(out, store.Membership{ProjectID: p.ID, Role: strings.TrimSpace(pr.Role)})
+	}
+	return out, true
+}
+
+// userWithRoles is the user as the administrators' pages show it: with the
+// role they hold in each project.
+func (s *Server) userWithRoles(r *http.Request, u domain.User, ids []domain.UserIdentity) (userJSON, error) {
+	out := toUserJSON(u, ids)
+	access, err := s.Store.UserAccess(r.Context(), u.ID)
+	if err != nil {
+		return out, err
+	}
+	out.ProjectRoles = make(map[string]string, len(access))
+	for _, a := range access {
+		out.ProjectRoles[a.Prefix] = a.Role
+	}
+	return out, nil
 }
 
 // listUsers returns all users and their linked SSO identities (admin only, D146).
@@ -62,9 +116,18 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
+	roles, err := s.Store.AllMemberships(r.Context())
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
 	out := make([]userJSON, len(users))
 	for i, u := range users {
 		out[i] = toUserJSON(u, identMap[u.ID])
+		out[i].ProjectRoles = roles[u.ID]
+		if out[i].ProjectRoles == nil {
+			out[i].ProjectRoles = map[string]string{}
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
@@ -76,11 +139,8 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if req.Role == "" {
-		req.Role = domain.RoleMember
-	}
-	if !domain.ValidRole(req.Role) {
-		http.Error(w, "role must be admin, member or viewer", http.StatusBadRequest)
+	members, ok := s.memberships(w, r, req.Projects)
+	if !ok {
 		return
 	}
 	hash, err := auth.HashPassword(req.Password)
@@ -92,10 +152,14 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		Username:     req.Username,
 		DisplayName:  req.DisplayName,
 		Email:        req.Email,
-		Role:         req.Role,
+		Admin:        req.Admin,
+		Memberships:  members,
 		PasswordHash: hash,
 	})
 	switch {
+	case errors.Is(err, store.ErrUnknownRole):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	case errors.Is(err, store.ErrConflict):
 		http.Error(w, "username or email already exists", http.StatusConflict)
 		return
@@ -103,13 +167,19 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	s.Log.Info("user created", "user", u.Username, "role", u.Role, "by", actorName(r))
+	s.Log.Info("user created", "user", u.Username, "admin", u.Admin, "projects", len(members), "by", actorName(r))
+	out, err := s.userWithRoles(r, u, nil)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(toUserJSON(u, nil))
+	_ = json.NewEncoder(w).Encode(out)
 }
 
-// updateUser lets an administrator change a user's role or disable/enable them.
+// updateUser lets an administrator make a user an administrator or not, or
+// disable and enable them.
 func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
@@ -120,17 +190,18 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if req.Role == nil && req.Disabled == nil {
-		http.Error(w, "role or disabled is required", http.StatusBadRequest)
+	if req.Admin == nil && req.Disabled == nil {
+		http.Error(w, "admin or disabled is required", http.StatusBadRequest)
+		return
+	}
+	actor, _ := actorFromContext(r.Context())
+	if actor.User.ID == id && ((req.Admin != nil && !*req.Admin) || (req.Disabled != nil && *req.Disabled)) {
+		http.Error(w, "you cannot remove your own administrator access or disable yourself", http.StatusConflict)
 		return
 	}
 	var u domain.User
-	if req.Role != nil {
-		if !domain.ValidRole(*req.Role) {
-			http.Error(w, "role must be admin, member or viewer", http.StatusBadRequest)
-			return
-		}
-		u, err = s.Store.UpdateUserRole(r.Context(), id, *req.Role)
+	if req.Admin != nil {
+		u, err = s.Store.SetUserAdmin(r.Context(), id, *req.Admin)
 		if handleUserUpdateErr(w, r, err) {
 			return
 		}
@@ -142,9 +213,14 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ids, _ := s.Store.ListUserIdentities(r.Context(), u.ID)
-	s.Log.Info("user updated", "user", u.Username, "role", u.Role, "disabled", !u.Active(), "by", actorName(r))
+	s.Log.Info("user updated", "user", u.Username, "admin", u.Admin, "disabled", !u.Active(), "by", actorName(r))
+	out, err := s.userWithRoles(r, u, ids)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(toUserJSON(u, ids))
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 func handleUserUpdateErr(w http.ResponseWriter, r *http.Request, err error) bool {
@@ -191,9 +267,10 @@ func (s *Server) listInvites(w http.ResponseWriter, r *http.Request) {
 }
 
 type createInviteRequest struct {
-	Email          string      `json:"email"`
-	Role           domain.Role `json:"role"`
-	ExpiresInHours int         `json:"expires_in_hours"`
+	Email          string            `json:"email"`
+	Admin          bool              `json:"admin"`
+	Projects       []projectRoleJSON `json:"projects"`
+	ExpiresInHours int               `json:"expires_in_hours"`
 }
 
 func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
@@ -202,11 +279,8 @@ func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if req.Role == "" {
-		req.Role = domain.RoleMember
-	}
-	if !domain.ValidRole(req.Role) {
-		http.Error(w, "role must be admin, member or viewer", http.StatusBadRequest)
+	members, ok := s.memberships(w, r, req.Projects)
+	if !ok {
 		return
 	}
 	hours := req.ExpiresInHours
@@ -225,7 +299,8 @@ func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
 	inv, err := s.Store.CreateInvite(r.Context(), store.NewInvite{
 		TokenHash: hash,
 		Email:     req.Email,
-		Role:      req.Role,
+		Admin:     req.Admin,
+		Projects:  members,
 		InvitedBy: &actor.User.ID,
 		ExpiresAt: time.Now().UTC().Add(time.Duration(hours) * time.Hour),
 	})
@@ -234,7 +309,7 @@ func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	inv.InvitedByName = actor.User.ActorName()
-	s.Log.Info("invite created", "invite", inv.ID, "role", inv.Role, "by", actorName(r))
+	s.Log.Info("invite created", "invite", inv.ID, "admin", inv.Admin, "projects", len(inv.Projects), "by", actorName(r))
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -284,8 +359,10 @@ func (s *Server) getInvitePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	inv.Projects = append([]domain.InviteProject{}, inv.Projects...)
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"role":       inv.Role,
+		"admin":      inv.Admin,
+		"projects":   toInviteJSON(inv).Projects,
 		"email":      inv.Email,
 		"expires_at": inv.ExpiresAt,
 	})
@@ -393,7 +470,7 @@ func (s *Server) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setSessionCookie(w, r, raw)
-	s.Log.Info("invite accepted", "user", u.Username, "role", u.Role)
+	s.Log.Info("invite accepted", "user", u.Username, "admin", u.Admin)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(map[string]any{"user": toUserJSON(u, nil)})

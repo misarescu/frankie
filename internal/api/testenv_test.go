@@ -65,7 +65,7 @@ func testServerFull(t *testing.T, sig Signaler, authCfg AuthConfig, tweak func(*
 		Username:     "test-admin",
 		DisplayName:  testActorName,
 		Email:        "admin@example.com",
-		Role:         domain.RoleAdmin,
+		Admin:        true,
 		PasswordHash: hash,
 	})
 	if err != nil {

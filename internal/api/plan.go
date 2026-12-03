@@ -108,9 +108,17 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
+	visibleAll, visible, err := s.visibleProjects(ctx)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
 	projects := map[string]domain.Project{}
 	out := make([]planInboxJSON, 0, len(epics))
 	for _, e := range epics {
+		if !sees(visibleAll, visible, e.ProjectID) {
+			continue
+		}
 		p, ok := projects[e.ProjectID.String()]
 		if !ok {
 			if p, err = s.Store.GetProject(ctx, e.ProjectID); err != nil {

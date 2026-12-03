@@ -93,7 +93,7 @@ func editorServer(t *testing.T) (*store.Store, string, *editorRepo, domain.Proje
 // harnesses, not a list of its own.
 func TestGetWorkflows(t *testing.T) {
 	st, url, _, _ := editorServer(t)
-	_, viewer := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
+	_, viewer := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
 
 	code, body := flagsDo(t, http.MethodGet, url+"/api/projects/wdg/workflows", viewer, "")
 	if code != http.StatusOK {
@@ -171,8 +171,8 @@ func roleFile(model string) configedit.File {
 // the editor's own call.
 func TestValidateWorkflows(t *testing.T) {
 	st, url, _, _ := editorServer(t)
-	_, viewer := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
-	_, member := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, viewer := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
+	_, member := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	endpoint := url + "/api/projects/wdg/workflows/validate"
 
 	var ok configedit.Result
@@ -198,8 +198,8 @@ func TestValidateWorkflows(t *testing.T) {
 // starts the issue that carries it; the person is in its Activity.
 func TestSaveWorkflows(t *testing.T) {
 	st, url, repo, project := editorServer(t)
-	_, viewer := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
-	_, member := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, viewer := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
+	_, member := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	endpoint := url + "/api/projects/wdg/workflows/save"
 
 	if code, _ := flagsDo(t, http.MethodPost, endpoint, viewer, changeBody(t, roleFile("anthropic/claude-sonnet-5-5"))); code != http.StatusForbidden {
@@ -248,7 +248,7 @@ func TestSaveWorkflows(t *testing.T) {
 
 func TestSaveWorkflowsRefusals(t *testing.T) {
 	st, url, repo, _ := editorServer(t)
-	_, member := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, member := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	endpoint := url + "/api/projects/wdg/workflows/save"
 
 	t.Run("an invalid change is 422 with its problems and writes nothing", func(t *testing.T) {
@@ -318,7 +318,7 @@ func mustProject(t *testing.T, st *store.Store, prefix string) domain.Project {
 // its issue names the member (`Repo:`) and starts, so its run gates there.
 func TestWorkflowsRepositoryParameter(t *testing.T) {
 	st, url, repo, project := editorServer(t)
-	_, member := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, member := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	repos, err := st.ListProjectRepos(t.Context(), project.ID)
 	if err != nil || len(repos) != 1 {
 		t.Fatalf("repos = %+v, %v", repos, err)

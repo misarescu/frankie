@@ -28,7 +28,7 @@ func TestLoadAuthConfigValidation(t *testing.T) {
 		if err := LoadConfigFile(p, &cfg); err != nil {
 			t.Fatalf("LoadConfigFile: %v", err)
 		}
-		if cfg.Auth.PublicURL != "https://frankie.example.com" || cfg.Auth.Allowlist.DefaultRole != domain.RoleMember || !cfg.Auth.GitHubEnabled {
+		if cfg.Auth.PublicURL != "https://frankie.example.com" || cfg.Auth.Allowlist.DefaultRole != domain.PresetMember || !cfg.Auth.GitHubEnabled {
 			t.Fatalf("unexpected auth config: %+v", cfg.Auth)
 		}
 	})
@@ -77,7 +77,7 @@ func TestRunBootstrapAdminIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(users) != 1 || users[0].Username != "admin" || users[0].Role != domain.RoleAdmin {
+	if len(users) != 1 || users[0].Username != "admin" || !users[0].Admin {
 		t.Fatalf("users = %+v, want only admin", users)
 	}
 }

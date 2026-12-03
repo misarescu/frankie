@@ -17,10 +17,11 @@ import (
 	"github.com/misarescu/frankie/internal/store/storetest"
 )
 
-// D145, D146: admin user management, last-admin protection (409), and invite
-// creation + public acceptance.
-func TestAdminUsersAndInvites(t *testing.T) {
-	_, srv, _, _ := testServer(t)
+// D145, D146, M15.2: admin user management, last-admin protection (409), and
+// invite creation + public acceptance, which gives the person the invited
+// memberships.
+func TestAdminUsersAndInvites_M15_2(t *testing.T) {
+	st, srv, _, _ := testServer(t)
 
 	do := func(method, path, authHdr, body string, out any) int {
 		t.Helper()
@@ -54,7 +55,7 @@ func TestAdminUsersAndInvites(t *testing.T) {
 	adminID := users[0].ID
 
 	// Last-admin protection: cannot demote or disable the only active admin.
-	if code := do(http.MethodPatch, "/api/users/"+adminID.String(), "Bearer "+testToken, `{"role":"member"}`, nil); code != http.StatusConflict {
+	if code := do(http.MethodPatch, "/api/users/"+adminID.String(), "Bearer "+testToken, `{"admin":false}`, nil); code != http.StatusConflict {
 		t.Fatalf("demote last admin = %d, want 409", code)
 	}
 	if code := do(http.MethodPatch, "/api/users/"+adminID.String(), "Bearer "+testToken, `{"disabled":true}`, nil); code != http.StatusConflict {
@@ -63,11 +64,19 @@ func TestAdminUsersAndInvites(t *testing.T) {
 
 	var alice userJSON
 	if code := do(http.MethodPost, "/api/users", "Bearer "+testToken,
-		`{"username":"alice","display_name":"Alice","email":"alice@example.com","role":"member","password":"alice secret password"}`, &alice); code != http.StatusCreated || alice.Username != "alice" || alice.Role != domain.RoleMember {
+		`{"username":"alice","display_name":"Alice","email":"alice@example.com","admin":false,"projects":[{"project":"gc","role":"member"}],"password":"alice secret password"}`, &alice); code != http.StatusCreated || alice.Username != "alice" || alice.Admin || alice.ProjectRoles["gc"] != domain.PresetMember {
 		t.Fatalf("create user = %d %+v", code, alice)
 	}
 
-	if code := do(http.MethodPatch, "/api/users/"+alice.ID.String(), "Bearer "+testToken, `{"role":"admin"}`, &alice); code != http.StatusOK || alice.Role != domain.RoleAdmin {
+	if code := do(http.MethodPost, "/api/users", "Bearer "+testToken,
+		`{"username":"mallory","password":"mallory secret password","projects":[{"project":"nope","role":"member"}]}`, nil); code != http.StatusBadRequest {
+		t.Fatalf("create user in a project that does not exist = %d, want 400", code)
+	}
+	if code := do(http.MethodPost, "/api/users", "Bearer "+testToken,
+		`{"username":"mallory","password":"mallory secret password","projects":[{"project":"gc","role":"nope"}]}`, nil); code != http.StatusBadRequest {
+		t.Fatalf("create user with a role that does not exist = %d, want 400", code)
+	}
+	if code := do(http.MethodPatch, "/api/users/"+alice.ID.String(), "Bearer "+testToken, `{"admin":true}`, &alice); code != http.StatusOK || !alice.Admin {
 		t.Fatalf("promote alice = %d %+v", code, alice)
 	}
 
@@ -81,20 +90,22 @@ func TestAdminUsersAndInvites(t *testing.T) {
 		Path   string     `json:"path"`
 	}
 	if code := do(http.MethodPost, "/api/invites", "Bearer "+testToken,
-		`{"email":"bob@example.com","role":"member","expires_in_hours":24}`, &inv); code != http.StatusCreated || inv.Token == "" || !strings.HasPrefix(inv.Path, "/invite/") {
+		`{"email":"bob@example.com","admin":false,"projects":[{"project":"gc","role":"viewer"}],"expires_in_hours":24}`, &inv); code != http.StatusCreated || inv.Token == "" || !strings.HasPrefix(inv.Path, "/invite/") {
 		t.Fatalf("create invite = %d %+v", code, inv)
 	}
 
 	var invites []inviteJSON
-	if code := do(http.MethodGet, "/api/invites", "Bearer "+testToken, "", &invites); code != http.StatusOK || len(invites) != 1 {
+	if code := do(http.MethodGet, "/api/invites", "Bearer "+testToken, "", &invites); code != http.StatusOK || len(invites) != 1 || len(invites[0].Projects) != 1 || invites[0].Projects[0].Project != "gc" {
 		t.Fatalf("list invites = %d %+v", code, invites)
 	}
 
 	var preview struct {
-		Email string      `json:"email"`
-		Role  domain.Role `json:"role"`
+		Email    string            `json:"email"`
+		Admin    bool              `json:"admin"`
+		Projects []projectRoleJSON `json:"projects"`
 	}
-	if code := do(http.MethodGet, "/api/auth/invites/"+inv.Token, "", "", &preview); code != http.StatusOK || preview.Email != "bob@example.com" || preview.Role != domain.RoleMember {
+	if code := do(http.MethodGet, "/api/auth/invites/"+inv.Token, "", "", &preview); code != http.StatusOK || preview.Email != "bob@example.com" || preview.Admin ||
+		len(preview.Projects) != 1 || preview.Projects[0].Project != "gc" || preview.Projects[0].Role != domain.PresetViewer {
 		t.Fatalf("preview invite = %d %+v", code, preview)
 	}
 
@@ -102,8 +113,11 @@ func TestAdminUsersAndInvites(t *testing.T) {
 		User userJSON `json:"user"`
 	}
 	if code := do(http.MethodPost, "/api/auth/invites/accept", "",
-		`{"token":"`+inv.Token+`","username":"bob","display_name":"Bob","password":"bob secret password"}`, &bob); code != http.StatusCreated || bob.User.Username != "bob" || bob.User.Role != domain.RoleMember {
+		`{"token":"`+inv.Token+`","username":"bob","display_name":"Bob","password":"bob secret password"}`, &bob); code != http.StatusCreated || bob.User.Username != "bob" || bob.User.Admin {
 		t.Fatalf("accept invite = %d %+v", code, bob)
+	}
+	if acc, err := st.UserAccess(t.Context(), bob.User.ID); err != nil || len(acc) != 1 || acc[0].Prefix != "gc" || acc[0].Role != domain.PresetViewer {
+		t.Fatalf("access after accepting the invite = %+v, %v; want a viewer in gc", acc, err)
 	}
 
 	if code := do(http.MethodPost, "/api/auth/invites/accept", "",
@@ -229,7 +243,6 @@ func TestAcceptInviteDefersPasswordHashingUntilInviteValid(t *testing.T) {
 	}
 	if _, err := st.CreateInvite(t.Context(), store.NewInvite{
 		TokenHash: expHash,
-		Role:      domain.RoleMember,
 		ExpiresAt: time.Now().UTC().Add(-time.Minute),
 	}); err != nil {
 		t.Fatal(err)
@@ -249,7 +262,6 @@ func TestAcceptInviteDefersPasswordHashingUntilInviteValid(t *testing.T) {
 	if _, err := st.CreateInvite(t.Context(), store.NewInvite{
 		TokenHash: validHash,
 		Email:     "alice@example.com",
-		Role:      domain.RoleMember,
 		ExpiresAt: time.Now().UTC().Add(time.Hour),
 	}); err != nil {
 		t.Fatal(err)

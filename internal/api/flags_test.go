@@ -90,7 +90,7 @@ func TestListFlags(t *testing.T) {
 		t.Errorf("a flag with a synced cleanup issue = %d, %+v; want key %q", code, got.Flags[0], synced.Key)
 	}
 
-	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
+	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
 	if code, _ := flagsDo(t, http.MethodGet, url, viewerTok, ""); code != http.StatusOK {
 		t.Errorf("viewer GET flags = %d, want 200", code)
 	}
@@ -106,8 +106,8 @@ func TestListFlags(t *testing.T) {
 // refused, and each change is recorded with the signed-in person.
 func TestProjectSettings(t *testing.T) {
 	st, srv, _, _ := testServer(t)
-	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	url := srv.URL + "/api/projects/gc/settings"
 
 	var got projectSettingsJSON
@@ -302,8 +302,8 @@ func TestResumeFlagRollout(t *testing.T) {
 	if _, err := st.HoldFlag(ctx, f.ID, "step test-pool: rejected by mihai"); err != nil {
 		t.Fatal(err)
 	}
-	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	url := srv.URL + "/api/projects/gc/flags/new-ui/rollout"
 
 	if code, _ := flagsDo(t, http.MethodPost, url, viewerTok, ""); code != http.StatusForbidden {

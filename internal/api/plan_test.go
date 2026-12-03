@@ -83,7 +83,7 @@ func TestStartPlan(t *testing.T) {
 	if _, err := st.SetIssueParent(t.Context(), child.ID, &epic.ID); err != nil {
 		t.Fatal(err)
 	}
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 
 	code, raw := flagsDo(t, http.MethodPost, url+"/api/issues/"+epic.Key+"/plan", memberTok, `{}`)
 	if code != http.StatusAccepted {
@@ -114,8 +114,8 @@ func TestStartPlanRefusals(t *testing.T) {
 	if _, err := st.TransitionIssue(t.Context(), canceled.ID, domain.IssueDraft, domain.IssueCanceled); err != nil {
 		t.Fatal(err)
 	}
-	viewer, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	viewer, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	post := func(tok, key string) int {
 		code, _ := flagsDo(t, http.MethodPost, url+"/api/issues/"+key+"/plan", tok, `{}`)
 		return code
@@ -138,7 +138,7 @@ func TestStartPlanRefusals(t *testing.T) {
 	}
 
 	// A member demoted to viewer in this project is refused there (D173).
-	if err := st.SetProjectMemberRole(t.Context(), p.ID, viewer.ID, domain.RoleMember, "root"); err != nil {
+	if err := st.SetProjectMemberRole(t.Context(), p.ID, viewer.ID, domain.PresetMember, "root"); err != nil {
 		t.Fatal(err)
 	}
 	if code := post(viewerTok, epic.Key); code != http.StatusAccepted {
@@ -151,7 +151,7 @@ func TestStartPlanRefusals(t *testing.T) {
 	// A planning run in flight, or a proposal waiting, blocks another.
 	st2, url2, _, planner2, p2 := planServer(t)
 	e2 := syncedIssue(t, st2, p2, 1, domain.IssueEpic)
-	_, tok2 := createUserWithToken(t, st2, "member2", "member password 2", domain.RoleMember)
+	_, tok2 := createUserWithToken(t, st2, "member2", "member password 2", domain.PresetMember)
 	r, err := st2.CreateRun(t.Context(), store.NewRun{IssueID: e2.ID, WorkflowSnapshot: []byte(`{}`), WorkflowVersion: "plan@1", TemporalWorkflowID: "plan-" + e2.Key})
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +203,7 @@ func TestPlanOnAHostWithoutRelations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 
 	for name, tt := range map[string]struct{ path, body string }{
 		"planning an epic": {"/api/issues/" + epic.Key + "/plan", `{}`},
@@ -224,7 +224,7 @@ func TestPlanOnAHostWithoutRelations(t *testing.T) {
 func TestListPlans(t *testing.T) {
 	st, url, _, _, p := planServer(t)
 	epic, other := syncedIssue(t, st, p, 1, domain.IssueEpic), syncedIssue(t, st, p, 2, domain.IssueEpic)
-	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
+	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
 	proposedPlan(t, st, epic, testBreakdown)
 	proposedPlan(t, st, other, testBreakdown)
 	if _, err := st.RejectPlan(t.Context(), other.ID, "again"); err != nil {
@@ -251,8 +251,8 @@ func TestListPlans(t *testing.T) {
 func TestEditPlan(t *testing.T) {
 	st, url, _, _, p := planServer(t)
 	epic := syncedIssue(t, st, p, 1, domain.IssueEpic)
-	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	put := func(tok, body string) (int, []byte) {
 		return flagsDo(t, http.MethodPut, url+"/api/issues/"+epic.Key+"/plan", tok, body)
 	}
@@ -291,8 +291,8 @@ func TestEditPlan(t *testing.T) {
 func TestApprovePlan(t *testing.T) {
 	st, url, host, _, p := planServer(t)
 	epic := syncedIssue(t, st, p, 1, domain.IssueEpic)
-	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	decide := func(tok, body string) (int, []byte) {
 		return flagsDo(t, http.MethodPost, url+"/api/issues/"+epic.Key+"/plan/decision", tok, body)
 	}
@@ -348,7 +348,7 @@ func TestApprovePlan(t *testing.T) {
 func TestApprovePlanContinuesAfterAStop(t *testing.T) {
 	st, url, host, _, p := planServer(t)
 	epic := syncedIssue(t, st, p, 1, domain.IssueEpic)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	proposedPlan(t, st, epic, testBreakdown)
 	decide := func() (int, []byte) {
 		return flagsDo(t, http.MethodPost, url+"/api/issues/"+epic.Key+"/plan/decision", memberTok, `{"decision":"approve"}`)
@@ -382,7 +382,7 @@ func TestApprovePlanContinuesAfterAStop(t *testing.T) {
 func TestRejectPlan(t *testing.T) {
 	st, url, _, planner, p := planServer(t)
 	epic := syncedIssue(t, st, p, 1, domain.IssueEpic)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	proposedPlan(t, st, epic, testBreakdown)
 	decide := func(body string) (int, []byte) {
 		return flagsDo(t, http.MethodPost, url+"/api/issues/"+epic.Key+"/plan/decision", memberTok, body)
@@ -422,8 +422,8 @@ func TestRejectPlan(t *testing.T) {
 // D178: a rough idea becomes an epic on the git host, then planned.
 func TestPlanIdea(t *testing.T) {
 	st, url, host, planner, _ := planServer(t)
-	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	post := func(tok, body string) (int, []byte) {
 		return flagsDo(t, http.MethodPost, url+"/api/projects/wdg/ideas", tok, body)
 	}

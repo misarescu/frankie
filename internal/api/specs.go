@@ -45,6 +45,11 @@ func (s *Server) listSpecs(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
+	visibleAll, visible, err := s.visibleProjects(ctx)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
 	plan := domain.PlanSchedule(issues, deps, max(s.MaxConcurrentIssues, 1))
 	projects := map[string]string{}
 	out := make([]specJSON, 0, len(plan.AwaitingApproval))
@@ -53,6 +58,9 @@ func (s *Server) listSpecs(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
+		}
+		if !sees(visibleAll, visible, is.ProjectID) {
+			continue
 		}
 		name, ok := projects[is.ProjectID.String()]
 		if !ok {

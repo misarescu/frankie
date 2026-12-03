@@ -160,7 +160,13 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	runs, err := s.Store.ListRecentRuns(r.Context(), limit)
+	visibleAll, visible, err := s.visibleProjects(r.Context())
+	var runs []store.RunSummary
+	if err == nil && visibleAll {
+		runs, err = s.Store.ListRecentRuns(r.Context(), limit)
+	} else if err == nil {
+		runs, err = s.Store.ListRecentRunsIn(r.Context(), idList(visible), limit)
+	}
 	if err != nil {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return

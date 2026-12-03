@@ -271,8 +271,8 @@ func TestEditSpecOfReadyIssue(t *testing.T) {
 func TestEditSpecAccessAndInput(t *testing.T) {
 	st, srv, run, fake := specEditServer(t)
 	is := syncedDraft(t, st, run, fake.updatedAt)
-	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 
 	if code, _ := putSpec(t, srv.URL, is.Key, viewerTok, baseJSON("x", fake.updatedAt)); code != http.StatusForbidden {
 		t.Errorf("viewer PUT = %d, want 403", code)

@@ -47,8 +47,8 @@ func TestListProjectsOverview(t *testing.T) {
 func TestProjectAdminAPI(t *testing.T) {
 	st, srv, _, _ := testServer(t)
 	ctx := t.Context()
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
-	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
+	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
 	body := func(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 	conn, err := st.CreateGitConnection(ctx, store.NewGitConnection{

@@ -63,7 +63,7 @@ func syncedIssue(t *testing.T, st *store.Store, p domain.Project, n int, typ dom
 func TestCreateIssue(t *testing.T) {
 	st, url, host, p := writeServer(t)
 	epic, blocker := syncedIssue(t, st, p, 1, domain.IssueEpic), syncedIssue(t, st, p, 2, domain.IssueTask)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 
 	body := fmt.Sprintf(`{"type":"story","title":" Search ","body":"Find books.","parent_key":%q,"blocked_by_keys":[%q],"labels":["frontend"," "]}`, epic.Key, blocker.Key)
 	code, raw := flagsDo(t, http.MethodPost, url+"/api/projects/wdg/issues", memberTok, body)
@@ -108,8 +108,8 @@ func TestCreateIssueRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.RoleViewer)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, viewerTok := createUserWithToken(t, st, "viewer1", "viewer password 1", domain.PresetViewer)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 
 	if code, _ := flagsDo(t, http.MethodPost, url+"/api/projects/wdg/issues", viewerTok, `{"type":"task","title":"t"}`); code != http.StatusForbidden {
 		t.Errorf("viewer POST = %d, want 403", code)
@@ -145,7 +145,10 @@ func TestCreateIssueRefusals(t *testing.T) {
 func TestCreateIssueHostErrors(t *testing.T) {
 	st, url, host, p := writeServer(t)
 	epic := syncedIssue(t, st, p, 1, domain.IssueEpic)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	if _, err := st.CreateProject(t.Context(), "no/repo", "nor"); err != nil {
+		t.Fatal(err)
+	}
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	post := func(project, body string) int {
 		code, _ := flagsDo(t, http.MethodPost, url+"/api/projects/"+project+"/issues", memberTok, body)
 		return code
@@ -161,9 +164,6 @@ func TestCreateIssueHostErrors(t *testing.T) {
 		t.Errorf("host failure = %d, want 502", code)
 	}
 	host.err = nil
-	if _, err := st.CreateProject(t.Context(), "no/repo", "nor"); err != nil {
-		t.Fatal(err)
-	}
 	if code := post("nor", `{"type":"task","title":"t"}`); code != http.StatusConflict {
 		t.Errorf("project without a repository = %d, want 409", code)
 	}
@@ -174,7 +174,7 @@ func TestCreateIssueHostErrors(t *testing.T) {
 // is made in; one for a repository the project does not link is refused.
 func TestCreateIssueForARepository(t *testing.T) {
 	st, url, host, p := writeServer(t)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	conns, err := st.ListGitConnections(t.Context())
 	if err != nil || len(conns) == 0 {
 		t.Fatalf("connections: %v", err)
@@ -209,7 +209,7 @@ func TestCreateIssueForARepository(t *testing.T) {
 		t.Errorf("list = %d %s, want the repository on the issue", code, raw)
 	}
 
-	_, adminTok := createUserWithToken(t, st, "admin1", "admin password 1", domain.RoleAdmin)
+	_, adminTok := createUserWithToken(t, st, "admin1", "admin password 1", domain.PresetAdmin)
 	if code, raw := flagsDo(t, http.MethodDelete, url+"/api/projects/wdg/repositories/"+mobile.String(), adminTok, ""); code != http.StatusConflict {
 		t.Errorf("unlinking a repository an open issue names = %d %s, want 409", code, raw)
 	}
@@ -228,7 +228,7 @@ func TestCreateIssueForARepository(t *testing.T) {
 // refused, not written to the host; one that agrees is taken.
 func TestCreateIssueRepositoryDisagreesWithTheBody(t *testing.T) {
 	st, url, host, p := writeServer(t)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
 	conns, err := st.ListGitConnections(t.Context())
 	if err != nil || len(conns) == 0 {
 		t.Fatalf("connections: %v", err)
@@ -257,8 +257,8 @@ func TestCreateIssueRepositoryDisagreesWithTheBody(t *testing.T) {
 // once the repository is unlinked from the project after the issue ended.
 func TestIssueRepositoryShowsTheSameInTheListAndOnThePage(t *testing.T) {
 	st, url, _, p := writeServer(t)
-	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.RoleMember)
-	_, adminTok := createUserWithToken(t, st, "admin1", "admin password 1", domain.RoleAdmin)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
+	_, adminTok := createUserWithToken(t, st, "admin1", "admin password 1", domain.PresetAdmin)
 	conns, err := st.ListGitConnections(t.Context())
 	if err != nil || len(conns) == 0 {
 		t.Fatalf("connections: %v", err)

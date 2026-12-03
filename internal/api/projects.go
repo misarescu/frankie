@@ -51,12 +51,25 @@ type projectRefJSON struct {
 	KeyPrefix string `json:"key_prefix"`
 }
 
-// listProjects lists every project by name (M5, enriched with primary repository in M11).
+// listProjects lists the projects the caller sees by name: every project for an
+// administrator, else the ones they belong to (M5, enriched with primary
+// repository in M11, D187).
 func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
-	projects, err := s.Store.ListProjects(r.Context())
+	all, err := s.Store.ListProjects(r.Context())
 	if err != nil {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
+	}
+	visibleAll, visible, err := s.visibleProjects(r.Context())
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	projects := all[:0:0]
+	for _, p := range all {
+		if sees(visibleAll, visible, p.ID) {
+			projects = append(projects, p)
+		}
 	}
 	byProject := map[uuid.UUID]store.ActiveProjectRepo{}
 	links := map[uuid.UUID][]projectLinkJSON{}
@@ -72,7 +85,7 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 			// The query lists each project's repositories in their order.
 			also := []projectRefJSON{}
 			for _, o := range sharedBy[a.RepositoryID] {
-				if o.ProjectID != a.ProjectID {
+				if o.ProjectID != a.ProjectID && sees(visibleAll, visible, o.ProjectID) {
 					also = append(also, projectRefJSON{Name: o.ProjectName, KeyPrefix: o.ProjectKeyPrefix})
 				}
 			}

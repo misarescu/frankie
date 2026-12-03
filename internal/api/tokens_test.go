@@ -13,7 +13,7 @@ import (
 // revoked, and users cannot revoke another user's token.
 func TestAPITokensLifecycle(t *testing.T) {
 	st, srv, _, _ := testServer(t)
-	_, memberTok := createUserWithToken(t, st, "tok-member", "member secret password", domain.RoleMember)
+	_, memberTok := createUserWithToken(t, st, "tok-member", "member secret password", domain.PresetMember)
 
 	do := func(method, path, tok, body string, out any) int {
 		t.Helper()

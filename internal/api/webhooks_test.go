@@ -77,8 +77,8 @@ func TestWebhookAdminAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, adminTok := createUserWithToken(t, st, "admin", "secret-pass-1", domain.RoleAdmin)
-	_, memberTok := createUserWithToken(t, st, "member", "secret-pass-2", domain.RoleMember)
+	_, adminTok := createUserWithToken(t, st, "admin", "secret-pass-1", domain.PresetAdmin)
+	_, memberTok := createUserWithToken(t, st, "member", "secret-pass-2", domain.PresetMember)
 
 	hooks := &fakeGitHubHooks{secrets: map[string]string{}, forbidden: map[string]bool{"acme/locked": true}}
 	ghSrv := httptest.NewServer(hooks)
@@ -257,7 +257,7 @@ func TestWebhookAdminAPI(t *testing.T) {
 func TestWebhookAdminAPIWithoutPublicURL(t *testing.T) {
 	st := storetest.New(t)
 	box, _ := secrets.NewBox([]byte("0123456789abcdef0123456789abcdef"))
-	_, adminTok := createUserWithToken(t, st, "admin", "secret-pass-1", domain.RoleAdmin)
+	_, adminTok := createUserWithToken(t, st, "admin", "secret-pass-1", domain.PresetAdmin)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	rtr := router.New(st, box, nil)
 	mux := http.NewServeMux()

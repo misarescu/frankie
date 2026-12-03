@@ -513,8 +513,8 @@ func (fc fileConfig) loadAuth(out *AuthConfig) error {
 		}
 		out.SessionTTL = d
 	}
-	role := domain.Role(strings.TrimSpace(a.Allowlist.DefaultRole))
-	if role != "" && role != domain.RoleViewer && role != domain.RoleMember {
+	role := strings.TrimSpace(a.Allowlist.DefaultRole)
+	if role != "" && role != domain.PresetViewer && role != domain.PresetMember {
 		return fmt.Errorf("controlplane: config: auth.allowlist.defaultRole %q must be viewer or member", role)
 	}
 	out.Allowlist = auth.Allowlist{

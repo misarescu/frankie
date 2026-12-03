@@ -26,6 +26,7 @@ import (
 	"github.com/misarescu/frankie/internal/drivers/flagd"
 	"github.com/misarescu/frankie/internal/drivers/flux"
 	"github.com/misarescu/frankie/internal/drivers/gitreleases"
+	"github.com/misarescu/frankie/internal/drivers/registry"
 	"github.com/misarescu/frankie/internal/egress"
 	"github.com/misarescu/frankie/internal/factorydriver"
 	"github.com/misarescu/frankie/internal/flagcleanup"
@@ -255,7 +256,7 @@ func withEgress(snap snapshot.Snapshot, in activities.IssueRunInput, allowed boo
 
 // startWorkflows connects to Temporal, runs the worker and the intake loop. It
 // returns the client, which the API uses to signal human gate decisions.
-func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gitproxy.Signer, prov connectors.Provider, hintBus *hints.Bus, log *slog.Logger) (client.Client, func(), error) {
+func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gitproxy.Signer, prov connectors.Provider, hintBus *hints.Bus, creds drivers.Credentials, log *slog.Logger) (client.Client, func(), error) {
 	if cfg.Kube == nil {
 		return nil, nil, errors.New("controlplane: workflows need Kubernetes access to launch agent pods")
 	}
@@ -334,10 +335,13 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	// preview stage's ResourceSet inputs (D124, D125), and flagd to a flag
 	// file there (D160), and github-releases and gitlab-releases tag a
 	// repository's commit and publish its Release (D185, D196, D210). argocd
-	// commits like flux and reads Argo CD (D208); its credentials are none
-	// until the Postgres-backed ones are wired (D207).
+	// commits like flux and reads Argo CD (D208), and registry copies an image
+	// by digest to a published repository (D209), each with the credential a
+	// stage names (D207); creds is nil without the credentials key, which
+	// makes a stage naming one fail for good (drivers.Lookup).
 	rel := releaseRepo{Provider: prov}
-	if acts.Drivers, err = drivers.NewRegistry(flux.New(prov, nil), argocd.New(prov, drivers.StaticCredentials{}, nil), flux.NewPreview(prov, nil), flagd.New(prov, nil), gitreleases.NewGitHub(rel), gitreleases.NewGitLab(rel)); err != nil {
+	if acts.Drivers, err = drivers.NewRegistry(flux.New(prov, nil), argocd.New(prov, creds, nil), flux.NewPreview(prov, nil), flagd.New(prov, nil),
+		gitreleases.NewGitHub(rel), gitreleases.NewGitLab(rel), registry.New(creds, nil)); err != nil {
 		return nil, nil, fmt.Errorf("controlplane: release drivers: %w", err)
 	}
 	w.RegisterActivity(acts)

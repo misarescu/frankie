@@ -8,7 +8,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// Hierarchy rules from D57: epic > story > task, bugs under an epic or a story.
+// D214: the hierarchy has no levels. Any issue sits under any other, at any depth;
+// the type names (epic, story, task) are labels, so only an unknown type is refused.
 func TestValidParent(t *testing.T) {
 	tests := []struct {
 		child, parent IssueType
@@ -19,13 +20,17 @@ func TestValidParent(t *testing.T) {
 		{IssueTask, IssueStory, true},
 		{IssueBug, IssueEpic, true},
 		{IssueBug, IssueStory, true},
-		{IssueEpic, IssueEpic, false},
-		{IssueStory, IssueStory, false},
-		{IssueStory, IssueTask, false},
-		{IssueTask, IssueTask, false},
-		{IssueTask, IssueBug, false},
-		{IssueBug, IssueTask, false},
+		{IssueGeneric, IssueGeneric, true},
+		{IssueGeneric, IssueBug, true},
+		{IssueBug, IssueGeneric, true},
+		{IssueEpic, IssueEpic, true},
+		{IssueStory, IssueStory, true},
+		{IssueStory, IssueTask, true},
+		{IssueTask, IssueTask, true},
+		{IssueTask, IssueBug, true},
+		{IssueBug, IssueTask, true},
 		{"chore", IssueEpic, false},
+		{IssueTask, "chore", false},
 	}
 	for _, tt := range tests {
 		if got := ValidParent(tt.child, tt.parent); got != tt.want {

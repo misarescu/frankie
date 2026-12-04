@@ -21,6 +21,16 @@ func TestParseIssueBreakdown(t *testing.T) {
 		t.Errorf("parsed = %+v", b)
 	}
 
+	// D214: a breakdown nests issues at any depth, and `issue` is a type.
+	deep := `{"items":[
+	  {"id":"a","type":"issue","title":"A","body":""},
+	  {"id":"b","type":"task","title":"B","body":"","parent":"a"},
+	  {"id":"c","type":"task","title":"C","body":"","parent":"b","flag":"deep"},
+	  {"id":"d","type":"story","title":"D","body":"","parent":"c"}]}`
+	if _, err := ParseIssueBreakdown([]byte(deep)); err != nil {
+		t.Errorf("a nested breakdown of generic issues was refused: %v", err)
+	}
+
 	item := func(id, typ, extra string) string {
 		return fmt.Sprintf(`{"id":%q,"type":%q,"title":"T","body":""%s}`, id, typ, extra)
 	}
@@ -40,8 +50,6 @@ func TestParseIssueBreakdown(t *testing.T) {
 		"body too long":        wrap(`{"id":"a","type":"task","title":"T","body":"` + strings.Repeat("x", MaxPlanItemBody+1) + `"}`),
 		"unknown parent":       wrap(item("a", "task", `,"parent":"zz"`)),
 		"own parent":           wrap(item("a", "task", `,"parent":"a"`)),
-		"task under task":      wrap(item("a", "task", ""), item("b", "task", `,"parent":"a"`)),
-		"story under story":    wrap(item("a", "story", ""), item("b", "story", `,"parent":"a"`)),
 		"unknown blocker":      wrap(item("a", "task", `,"blocked_by":["zz"]`)),
 		"self blocker":         wrap(item("a", "task", `,"blocked_by":["a"]`)),
 		"repeated blocker":     wrap(item("a", "task", ""), item("b", "task", `,"blocked_by":["a","a"]`)),

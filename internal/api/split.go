@@ -12,17 +12,18 @@ import (
 	"github.com/misarescu/frankie/internal/store"
 )
 
-// splitBlocker says why a story cannot be split now, or "" when it can (D198).
+// splitBlocker says why an issue cannot be split now, or "" when it can (D198,
+// D214: any leaf that is not a bug).
 // The split is a plan proposal on the story (D178): same planner, same inbox,
 // same approval; only the story and the repositories it spans differ.
 func (s *Server) splitBlocker(ctx context.Context, story domain.Issue) (reason string, status int, err error) {
 	switch {
-	case story.Type != domain.IssueStory:
-		return "only a story is split across repositories", http.StatusUnprocessableEntity, nil
+	case story.Type == domain.IssueBug:
+		return "a bug is not split across repositories", http.StatusUnprocessableEntity, nil
 	case story.Status == domain.IssueMerged || story.Status == domain.IssueReleased || story.Status == domain.IssueCanceled || story.Status == domain.IssueFailed:
-		return fmt.Sprintf("the story is %s", story.Status), http.StatusConflict, nil
+		return fmt.Sprintf("the issue is %s", story.Status), http.StatusConflict, nil
 	case story.SourceRef == "":
-		return "the story has no issue on the git host to hang the sub-issues under", http.StatusConflict, nil
+		return "the issue is not on its tracker, so there is nothing to hang the sub-issues under", http.StatusConflict, nil
 	case s.Planner == nil:
 		return "planning needs Temporal, which this control plane runs without", http.StatusServiceUnavailable, nil
 	case story.PlanProposal != nil && story.PlanProposal.State != domain.PlanRejected:
@@ -34,7 +35,7 @@ func (s *Server) splitBlocker(ctx context.Context, story domain.Issue) (reason s
 	}
 	for _, c := range children {
 		if c.Status != domain.IssueCanceled {
-			return fmt.Sprintf("the story already has issues under it (%s); only a story with none is split", c.Key), http.StatusConflict, nil
+			return fmt.Sprintf("the issue already has issues under it (%s); only an issue with none is split", c.Key), http.StatusConflict, nil
 		}
 	}
 	linked, err := s.Store.LinkedRepoNames(ctx, story.ProjectID)
@@ -47,7 +48,7 @@ func (s *Server) splitBlocker(ctx context.Context, story domain.Issue) (reason s
 	if busy, err := s.planningNow(ctx, story); err != nil {
 		return "", 0, err
 	} else if busy {
-		return "the planner is already working on this story", http.StatusConflict, nil
+		return "the planner is already working on this issue", http.StatusConflict, nil
 	}
 	return "", 0, nil
 }
@@ -62,7 +63,7 @@ func (s *Server) beginSplit(ctx context.Context, story domain.Issue) error {
 	if !relationsOK(repo.Provider) {
 		return errors.New(noRelationsMessage)
 	}
-	return s.beginPlan(ctx, story, repo, story.PlanProposal)
+	return s.beginPlan(ctx, story, repo, story.PlanProposal, true)
 }
 
 // startSplit asks the planner to split a story into one sub-issue per

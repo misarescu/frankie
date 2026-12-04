@@ -72,8 +72,8 @@ func ValidateSplit(items []PlanItem, edges []PlanEdge, linked []string) error {
 	for i, it := range items {
 		at := func(format string, args ...any) { errf("items[%d] (%s): "+format, append([]any{i, it.ID}, args...)...) }
 		switch {
-		case it.Type != IssueTask:
-			at("a sub-issue is a task, not a %s", it.Type)
+		case it.Type != IssueTask && it.Type != IssueGeneric:
+			at("a sub-issue is a task or an issue, not a %s", it.Type)
 		case it.Parent != "":
 			at("a sub-issue sits directly under the story")
 		case len(it.BlockedBy) > 0:

@@ -376,7 +376,7 @@ func ParseProject(raw []byte, maxServices int) (Project, error) {
 	}
 	for t, name := range p.Workflows {
 		if !domain.IssueType(t).Valid() {
-			errs = append(errs, fmt.Errorf("workflows: %q is not an issue type (epic, story, task or bug)", t))
+			errs = append(errs, fmt.Errorf("workflows: %q is not an issue type (issue, epic, story, task or bug)", t))
 		}
 		if !identifierRE.MatchString(name) {
 			errs = append(errs, fmt.Errorf("workflows.%s: %q is not a workflow name", t, name))

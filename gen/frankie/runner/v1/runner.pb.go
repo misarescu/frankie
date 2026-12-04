@@ -183,7 +183,7 @@ const (
 	EventType_EVENT_TYPE_QUESTION EventType = 9
 	// The agent asked to open a follow-up issue (open-issue tool) and waits for
 	// IssueOpened.
-	// payload: {"request_id": string, "type": "task"|"bug"|"story", "title": string,
+	// payload: {"request_id": string, "type": "task"|"bug"|"story"|"issue", "title": string,
 	//
 	//	"body": string}
 	EventType_EVENT_TYPE_OPEN_ISSUE EventType = 10

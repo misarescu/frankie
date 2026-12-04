@@ -41,11 +41,12 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
   const questions = (questionsRead.data ?? []).filter((q) => q.issue_key === issue.key);
   const proposal = issue.status === "refining" ? issue.spec_proposal : undefined;
   const alert = <InboxAlert reads={[approvalsRead, questionsRead]} />;
-  // The planner's breakdown of an epic (D178), or its split of a story across
+  // The planner's breakdown of an issue (D178), or its split across
   // repositories (D198): while it runs, while it waits in the inbox, and after
-  // it was sent back.
+  // it was sent back. The proposal's kind says which, not the issue's type (D214);
+  // before the first proposal there is none, and the banner says only that the planner works.
   const plan = issue.plan;
-  const split = issue.type === "story";
+  const split = plan?.kind === "split";
   const noun = split ? "split" : "plan";
   const planning = issue.planning === true;
   const planRun = issue.runs.find((r) => r.workflow.startsWith("plan@"));
@@ -79,7 +80,7 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
         </Banner>
       ))}
       {planning && (
-        <Banner icon={<ListTreeIcon className="size-4" />} title={split ? "The planner is splitting this story across repositories" : "The planner is breaking this epic down"}>
+        <Banner icon={<ListTreeIcon className="size-4" />} title={!plan ? "The planner is working on this issue" : split ? "The planner is splitting this issue across repositories" : "The planner is breaking this issue down"}>
           <p className="text-[13px] text-muted-fg">
             Its proposal waits in Approvals for you to edit and approve. Nothing is written until you do.
             {planRun && <> <AppLink href={paths.run(planRun.id)} className="text-primary underline underline-offset-2">Watch the run</AppLink>.</>}

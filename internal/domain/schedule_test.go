@@ -191,11 +191,13 @@ func TestPlanScheduleNotReady(t *testing.T) {
 }
 
 func TestRunnable(t *testing.T) {
-	if Runnable(SchedIssue{Type: IssueEpic}, false) || Runnable(SchedIssue{Type: IssueStory}, true) {
-		t.Error("epics and parents do not run")
-	}
-	if !Runnable(SchedIssue{Type: IssueStory}, false) || !Runnable(SchedIssue{Type: IssueBug}, false) {
-		t.Error("a leaf story or bug runs")
+	for _, typ := range []IssueType{IssueEpic, IssueStory, IssueTask, IssueGeneric, IssueBug} {
+		if Runnable(SchedIssue{Type: typ}, true) {
+			t.Errorf("a parent of type %s runs: parents only group their children", typ)
+		}
+		if !Runnable(SchedIssue{Type: typ}, false) {
+			t.Errorf("a leaf of type %s does not run: structure decides, not the type label (D214)", typ)
+		}
 	}
 }
 

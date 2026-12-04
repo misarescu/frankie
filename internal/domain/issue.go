@@ -21,7 +21,10 @@ type Project struct {
 	UpdatedAt       time.Time
 }
 
-// IssueType is the level of an issue in the epic > story > task hierarchy, or a bug.
+// IssueType is what an issue is called: a bug, which runs its own workflow, or
+// otherwise a label its tracker gave it (D214). Frankie orders issues by their
+// parents, not by type: an epic, a story and a task behave alike, and only a
+// bug differs. Issues from Jira and Linear are an issue or a bug.
 type IssueType string
 
 // Issue types.
@@ -30,15 +33,23 @@ const (
 	IssueStory IssueType = "story"
 	IssueTask  IssueType = "task"
 	IssueBug   IssueType = "bug"
+	// IssueGeneric is an issue its tracker gave no level (D214).
+	IssueGeneric IssueType = "issue"
 )
 
 // Valid reports whether t is a known issue type.
 func (t IssueType) Valid() bool {
 	switch t {
-	case IssueEpic, IssueStory, IssueTask, IssueBug:
+	case IssueEpic, IssueStory, IssueTask, IssueBug, IssueGeneric:
 		return true
 	}
 	return false
+}
+
+// IsLabel reports whether t is a level name a tracker gave the issue (epic,
+// story or task), which the UI shows as a badge and nothing depends on (D214).
+func (t IssueType) IsLabel() bool {
+	return t == IssueEpic || t == IssueStory || t == IssueTask
 }
 
 // IssueStatus is the lifecycle state of an issue.

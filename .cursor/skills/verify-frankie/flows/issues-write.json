@@ -9,7 +9,7 @@
     {"click": {"role": "button", "name": "Write issue"}},
     {"expectPresent": {"text": "Give the issue a title."}, "note": "an empty title is refused before anything is sent"},
     {"select": {"label": "Type"}, "value": "epic"},
-    {"expectAbsent": {"label": "Parent"}, "note": "an epic is a root: no parent to pick"},
+    {"expectPresent": {"label": "Parent"}, "note": "an epic may sit under any issue (D214): the parent is offered for every type"},
     {"fill": {"role": "textbox", "name": "Title"}, "value": "Share todos by link"},
     {"fill": {"role": "textbox", "name": "Description (markdown)"}, "value": "Someone can share a todo list with a link.\n\nTouches `internal/todo/share.go`."},
     {"screenshot": "dialog-epic"},

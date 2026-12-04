@@ -1,6 +1,6 @@
 # Backlog
 
-`/projects/<prefix>/backlog` (D225, D227) lists a project's drafts that do the work themselves (not epics or parents): key, title, labels, `spec written` or `no spec`, and age in days, sortable by key, title, spec and age (each column header is a button; `aria-sort` says the order). `Search drafts` (key, title or label) and `Spec` (`Any spec`, `No spec`, `Spec written`) narrow them; `<n> drafts · showing <m>` counts both. `New draft` opens the board's `New issue` dialog. The sidebar's `Backlog` and the board's `<n> drafts in backlog` link here; at phone width the tab bar keeps `Board` current.
+`/projects/<prefix>/backlog` (D225, D227) lists a project's drafts that do the work themselves (not parents, whatever their type label, D214): key, title, labels, `spec written` or `no spec`, and age in days, sortable by key, title, spec and age (each column header is a button; `aria-sort` says the order). `Search drafts` (key, title or label) and `Spec` (`Any spec`, `No spec`, `Spec written`) narrow them; `<n> drafts · showing <m>` counts both. `New draft` opens the board's `New issue` dialog. The sidebar's `Backlog` and the board's `<n> drafts in backlog` link here; at phone width the tab bar keeps `Board` current.
 
 ## Sub-features
 
@@ -12,7 +12,7 @@
 
 ## Driving it with browser.mjs
 
-Seed: drafts `vfy-18`, `vfy-23`, `vfy-24`, `vfy-30`, `vfy-31` (the epics `vfy-27`..`vfy-29` are not listed). `vfy-30` and `vfy-31` are the split flows' stories, so act on them only after those flows ran, or on a fresh launch. `E=$EVIDENCE_DIR/backlog`.
+Seed: drafts `vfy-18`, `vfy-23`, `vfy-24`, `vfy-27`..`vfy-31` (the epics `vfy-27`..`vfy-29` have no sub-issues, so since D214 they are listed like any leaf). `vfy-30` and `vfy-31` are the split flows' stories, so act on them only after those flows ran, or on a fresh launch. `E=$EVIDENCE_DIR/backlog`.
 
 - `$B goto /projects/vfy/backlog`; `$B expect --role heading --name Backlog`; `$B expect --role region --name "Drafts table"`.
 - Mark ready: `$B check --role checkbox --name "Select vfy-23"`; `$B click --role button --name "Mark ready (1)"`; `$B expect --text "Marked ready: vfy-23."`; `$S/frankie-verify sql "select status, spec_approved_by from issues where key='vfy-23'"` is `ready|verifier`.

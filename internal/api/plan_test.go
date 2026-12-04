@@ -103,10 +103,11 @@ func TestStartPlan(t *testing.T) {
 	}
 }
 
-// D178: only an epic that exists on the git host is planned, by a member, once at a time.
+// D178, D214: any issue that is not a bug and exists on the git host is planned,
+// by a member, once at a time.
 func TestStartPlanRefusals(t *testing.T) {
 	st, url, _, planner, p := planServer(t)
-	epic, task := syncedIssue(t, st, p, 1, domain.IssueEpic), syncedIssue(t, st, p, 2, domain.IssueTask)
+	epic, bug := syncedIssue(t, st, p, 1, domain.IssueEpic), syncedIssue(t, st, p, 2, domain.IssueBug)
 	local, err := st.CreateIssue(t.Context(), store.NewIssue{ProjectID: p.ID, Type: domain.IssueEpic, Title: "local", CreatedBy: "x"})
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +130,7 @@ func TestStartPlanRefusals(t *testing.T) {
 		"a viewer":               {viewerTok, epic.Key, http.StatusForbidden},
 		"no token":               {"", epic.Key, http.StatusUnauthorized},
 		"an unknown issue":       {memberTok, "wdg-999", http.StatusNotFound},
-		"a task":                 {memberTok, task.Key, http.StatusUnprocessableEntity},
+		"a bug":                  {memberTok, bug.Key, http.StatusUnprocessableEntity},
 		"an epic with no source": {memberTok, local.Key, http.StatusConflict},
 		"a canceled epic":        {memberTok, canceled.Key, http.StatusConflict},
 	} {
@@ -483,6 +484,22 @@ func TestIdeaTitle(t *testing.T) {
 	} {
 		if got := ideaTitle(in); got != want {
 			t.Errorf("ideaTitle(%.30q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// D214: planning does not depend on the type label: a task, a story and a
+// generic issue are planned like an epic, with the breakdown planner.
+func TestStartPlanOfAnyType(t *testing.T) {
+	st, url, _, planner, p := planServer(t)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
+	for i, typ := range []domain.IssueType{domain.IssueTask, domain.IssueStory, domain.IssueGeneric} {
+		is := syncedIssue(t, st, p, i+1, typ)
+		if code, raw := flagsDo(t, http.MethodPost, url+"/api/issues/"+is.Key+"/plan", memberTok, `{}`); code != http.StatusAccepted {
+			t.Fatalf("planning a %s = %d %s, want 202", typ, code, raw)
+		}
+		if in := planner.got[i]; in.IssueKey != is.Key || len(in.SplitRepos) != 0 || in.Type != string(typ) {
+			t.Errorf("planner input for a %s = %+v", typ, in)
 		}
 	}
 }

@@ -29,7 +29,7 @@ CREATE TABLE issues (
   key                 text        NOT NULL UNIQUE,
   -- epic > story > task/bug (D57); the store checks the types and that the parent is in the same project.
   parent_id           uuid        REFERENCES issues (id),
-  type                text        NOT NULL CHECK (type IN ('epic', 'story', 'task', 'bug')),
+  type                text        NOT NULL CHECK (type IN ('epic', 'story', 'task', 'bug', 'issue')),
   title               text        NOT NULL,
   spec                text        NOT NULL DEFAULT '',
   acceptance_criteria text[]      NOT NULL DEFAULT '{}',

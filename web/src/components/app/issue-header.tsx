@@ -129,24 +129,27 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
   // issues under a parent.
   const [closed, setClosed] = useState<CloseReply | null>(null);
   const windows = useWindows();
-  // "Add sub-issue" writes a story under an epic or a task under a story (D174).
+  // "Add sub-issue" writes an issue under this one (D174); any unfinished issue
+  // that is not running may hold one, whatever its type label (D214).
   const projects = useQuery(projectsQuery());
   const project = projects.data?.find((p) => p.name === issue.project);
   const canAddChild = writable && !!project && canWriteIssues(project) && relationsSupported(project) && !!issue.source_ref &&
-    (issue.type === "epic" || issue.type === "story") && !isFinished(issue.status);
-  // "Plan" asks the planner to break an epic into stories and tasks (D178).
+    issue.type !== "bug" && (issue.status === "draft" || issue.status === "ready");
+  // "Plan" asks the planner to break an issue down into sub-issues (D178). It is
+  // offered on an issue with none yet, and again on one that was planned.
   const plan = useStartPlan();
-  const planBlock = issue.type === "epic" && !isFinished(issue.status) ? planBlocker(issue, project) : null;
-  const canPlan = writable && issue.type === "epic" && !isFinished(issue.status) && !!project && planBlock === null;
   const planned = issue.plan?.state === "rejected" || issue.runs.some((r) => r.workflow.startsWith("plan@"));
-  const planNote = writable && issue.type === "epic" && project && !relationsSupported(project) && !isFinished(issue.status)
+  const planable = (issue.children.length === 0 || planned) && issue.type !== "bug" && !isFinished(issue.status);
+  const planBlock = planable ? planBlocker(issue, project) : null;
+  const canPlan = writable && planable && !!project && planBlock === null;
+  const planNote = writable && planable && issue.children.length > 0 && project && !relationsSupported(project) && (issue.status === "draft" || issue.status === "ready")
     ? "Planning is unavailable here: this git host cannot keep a parent or blockers on an issue, which a plan is made of."
     : null;
-  // "Split across repositories" asks the planner to split a story into one
+  // "Split across repositories" asks the planner to split an issue into one
   // sub-issue per repository of the project (D198).
   const split = useStartSplit();
-  const splitBlock = issue.type === "story" && !isFinished(issue.status) ? splitBlocker(issue, project) : null;
-  const canSplit = writable && issue.type === "story" && !isFinished(issue.status) && !!project && splitBlock === null;
+  const splitBlock = issue.type !== "bug" && !isFinished(issue.status) ? splitBlocker(issue, project) : null;
+  const canSplit = writable && issue.type !== "bug" && !isFinished(issue.status) && !!project && splitBlock === null;
   const splitAgain = issue.plan?.kind === "split" && issue.plan.state === "rejected";
   const busy = start.isPending || retry.isPending;
   return (
@@ -157,7 +160,7 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
             <TypeIcon type={issue.type} />
             <span className="mono">{issue.key}</span>
             <span aria-hidden="true">·</span>
-            <span>{issue.type}</span>
+            {issue.type !== "issue" && <span>{issue.type}</span>}
             {issue.flag && (
               <>
                 <span aria-hidden="true">·</span>
@@ -201,12 +204,12 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
           {runnable && actions.complete && <Button variant="outline" onClick={() => windows.open("complete", (close) => <CompleteDialog issue={issue} close={close} onClosed={setClosed} />)}><CheckIcon className="size-3.5" />Complete</Button>}
           {canAddChild && (
             <Button variant="outline" onClick={() => project && windows.open("new-issue", (close) => (
-              <NewIssueDialog project={project} close={close} parentKey={issue.key} defaultType={issue.type === "epic" ? "story" : "task"} />
+              <NewIssueDialog project={project} close={close} parentKey={issue.key} defaultType={issue.type === "epic" ? "story" : issue.type === "story" ? "task" : "issue"} />
             ))}><PlusIcon className="size-3.5" />Add sub-issue</Button>
           )}
           {canPlan && (
             <Button variant="outline" disabled={plan.isPending}
-              title="The planner proposes stories and tasks with their blockers; you edit and approve them in Approvals"
+              title="The planner proposes sub-issues with their blockers; you edit and approve them in Approvals"
               onClick={() => plan.mutate(issue.key, { onSuccess: () => toast(`The planner is breaking ${issue.key} down.`) })}>
               <ListTreeIcon className="size-3.5" />{planned ? "Plan again" : "Plan"}
             </Button>

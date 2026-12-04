@@ -108,9 +108,10 @@ func (e *SplitNeededError) Error() string {
 func (e *SplitNeededError) Unwrap() error { return ErrConflict }
 
 // checkSplitForStart refuses to start an issue, or an issue under it, that is a
-// story with no sub-issues whose text names several linked repositories and no
-// `Repo:` line (D198). A story already split has children and is not asked
-// again; one whose split waits in the inbox is refused until it is decided.
+// leaf (not a bug, whatever its type label, D214) whose text names several
+// linked repositories and no `Repo:` line (D198). An issue already split has
+// children and is not asked again; one whose split waits in the inbox is
+// refused until it is decided.
 func checkSplitForStart(ctx context.Context, q *db.Queries, is db.Issue) error {
 	sub, err := q.ListIssueSubtree(ctx, is.ID)
 	if err != nil {
@@ -130,7 +131,7 @@ func checkSplitForStart(ctx context.Context, q *db.Queries, is db.Issue) error {
 		default:
 			continue
 		}
-		if domain.IssueType(r.Type) != domain.IssueStory || hasChildren[r.ID] || domain.ExtractRepo(r.Spec) != "" {
+		if domain.IssueType(r.Type) == domain.IssueBug || hasChildren[r.ID] || domain.ExtractRepo(r.Spec) != "" {
 			continue
 		}
 		if linked == nil {

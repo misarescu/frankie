@@ -5,8 +5,17 @@
 
 import { isFinished, type IssueDetail, type IssueSummary, type Project } from "@/issues";
 
-export const NEW_ISSUE_TYPES = ["task", "story", "epic", "bug"] as const;
+// The types a new issue can be given (D214): a bug runs its own workflow; the rest
+// are labels. A git host keeps them as labels, a tracker with no levels has none.
+export const NEW_ISSUE_TYPES = ["issue", "task", "story", "epic", "bug"] as const;
 export type NewIssueType = (typeof NEW_ISSUE_TYPES)[number];
+
+// newIssueTypes are the types offered for a project: a git host's issues may
+// carry any of them as a label; a tracker's (Jira, Linear) are an issue or a bug.
+export function newIssueTypes(p: Pick<Project, "provider">): NewIssueType[] {
+  const gitHost = p.provider === undefined || p.provider === "github" || p.provider === "gitlab" || p.provider === "bitbucket";
+  return gitHost ? [...NEW_ISSUE_TYPES] : ["issue", "bug"];
+}
 
 export type NewIssue = {
   type: NewIssueType;
@@ -24,22 +33,12 @@ export type NewIssue = {
 export type NewIssueReply = IssueDetail & { warning?: string };
 
 export const TYPE_HELP: Record<NewIssueType, string> = {
-  task: "one change, built and merged on its own",
-  story: "a user-facing change made of tasks",
-  epic: "a goal made of stories",
-  bug: "something broken, run through the bug-fix workflow",
+  issue: "An issue is a piece of work, built and merged on its own, or made of sub-issues",
+  task: "A task is a label for one change, built and merged on its own",
+  story: "A story is a label for a user-facing change, usually made of tasks",
+  epic: "An epic is a label for a goal, usually made of stories",
+  bug: "A bug is something broken, run through the bug-fix workflow",
 };
-
-// parentTypes are the types an issue of type t may sit under (D57): an epic is
-// a root, a story sits under an epic, a task or bug under an epic or a story.
-export function parentTypes(t: NewIssueType): string[] {
-  switch (t) {
-    case "story": return ["epic"];
-    case "task":
-    case "bug": return ["epic", "story"];
-    default: return [];
-  }
-}
 
 // relationsSupported says whether the project's git host keeps a parent and
 // blockers on an issue where Frankie reads them back: GitHub does; GitLab has no
@@ -52,10 +51,9 @@ export const canWriteIssues = (p: Pick<Project, "repository">): boolean => !!p.r
 const onSource = (i: IssueSummary): boolean => !!i.source_ref && !isFinished(i.status);
 
 // parentChoices are the unfinished issues of the project that may be the parent
-// of a new issue of type t and exist on the git host.
-export function parentChoices(t: NewIssueType, issues: IssueSummary[]): IssueSummary[] {
-  const types = parentTypes(t);
-  return issues.filter((i) => types.includes(i.type) && onSource(i));
+// of a new issue and exist on the git host: any of them, whatever its type (D214).
+export function parentChoices(issues: IssueSummary[]): IssueSummary[] {
+  return issues.filter(onSource);
 }
 
 // blockerChoices are the unfinished issues that exist on the git host, matching
@@ -73,7 +71,6 @@ export const MAX_BODY_BYTES = 60000;
 export function checkNewIssue(i: Pick<NewIssue, "type" | "title" | "parent_key">): string | null {
   if (i.title.trim() === "") return "Give the issue a title.";
   if ([...i.title.trim()].length > MAX_TITLE) return `The title is longer than ${MAX_TITLE} characters.`;
-  if (i.parent_key && parentTypes(i.type).length === 0) return "An epic is a root: it has no parent.";
   return null;
 }
 

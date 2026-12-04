@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import {
-  blockerChoices, checkNewIssue, MAX_BODY_BYTES, MAX_TITLE, NEW_ISSUE_TYPES, parentChoices, parseLabels, relationsSupported, TYPE_HELP, type NewIssueType,
+  blockerChoices, checkNewIssue, MAX_BODY_BYTES, MAX_TITLE, newIssueTypes, parentChoices, parseLabels, relationsSupported, TYPE_HELP, type NewIssueType,
 } from "@/issue-write";
 import type { IssueSummary, Project } from "@/issues";
 import { paths } from "@/paths";
@@ -32,7 +32,7 @@ export function NewIssueDialog({ project, close, parentKey, defaultType }: {
   const id = useId();
   const navigate = useNavigate();
   const create = useCreateIssue(project.key_prefix);
-  const [type, setType] = useState<NewIssueType>(defaultType ?? "task");
+  const [type, setType] = useState<NewIssueType>(defaultType ?? "issue");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [parent, setParent] = useState(parentKey ?? "");
@@ -42,7 +42,7 @@ export function NewIssueDialog({ project, close, parentKey, defaultType }: {
   const [repository, setRepository] = useState("");
   const [touched, setTouched] = useState(false);
   const relations = relationsSupported(project);
-  const parents = parentChoices(type, issues);
+  const parents = parentChoices(issues);
   const blockerList = blockerChoices(issues, filter);
   const parentKeyValid = parents.some((p) => p.key === parent);
   const effectiveParent = relations && parentKeyValid ? parent : "";
@@ -88,8 +88,8 @@ export function NewIssueDialog({ project, close, parentKey, defaultType }: {
             <div className="space-y-1.5">
               <label htmlFor={`${id}-type`} className="text-[12.5px] font-medium">Type</label>
               <select id={`${id}-type`} className={selectClass} value={type} disabled={create.isPending}
-                onChange={(e) => { setType(e.target.value as NewIssueType); setParent((p) => (parentChoices(e.target.value as NewIssueType, issues).some((c) => c.key === p) ? p : "")); }}>
-                {NEW_ISSUE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                onChange={(e) => setType(e.target.value as NewIssueType)}>
+                {newIssueTypes(project).map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
             </div>
             <div className="space-y-1.5">
@@ -98,7 +98,7 @@ export function NewIssueDialog({ project, close, parentKey, defaultType }: {
                 aria-invalid={touched && problem ? true : undefined} placeholder="What should be done?" onChange={(e) => setTitle(e.target.value)} />
             </div>
           </div>
-          <p className="-mt-2 text-xs text-muted-fg">A {type} is {TYPE_HELP[type]}.</p>
+          <p className="-mt-2 text-xs text-muted-fg">{TYPE_HELP[type]}.</p>
           <div className="space-y-1.5">
             <label htmlFor={`${id}-body`} className="text-[12.5px] font-medium">Description <span className="font-normal text-muted-fg">(markdown)</span></label>
             <Textarea id={`${id}-body`} rows={7} value={body} disabled={create.isPending} aria-invalid={tooLong ? true : undefined}
@@ -108,15 +108,13 @@ export function NewIssueDialog({ project, close, parentKey, defaultType }: {
           </div>
           {relations ? (
             <>
-              {type !== "epic" && (
-                <div className="space-y-1.5">
-                  <label htmlFor={`${id}-parent`} className="text-[12.5px] font-medium">Parent</label>
-                  <select id={`${id}-parent`} className={selectClass} value={effectiveParent} disabled={create.isPending} onChange={(e) => setParent(e.target.value)}>
-                    <option value="">No parent</option>
-                    {parents.map((p) => <option key={p.key} value={p.key}>{p.key} · {p.type} · {p.title}</option>)}
-                  </select>
-                </div>
-              )}
+              <div className="space-y-1.5">
+                <label htmlFor={`${id}-parent`} className="text-[12.5px] font-medium">Parent</label>
+                <select id={`${id}-parent`} className={selectClass} value={effectiveParent} disabled={create.isPending} onChange={(e) => setParent(e.target.value)}>
+                  <option value="">No parent</option>
+                  {parents.map((p) => <option key={p.key} value={p.key}>{p.key} · {p.type === "issue" ? "" : `${p.type} · `}{p.title}</option>)}
+                </select>
+              </div>
               <fieldset className="space-y-1.5">
                 <legend className="mb-1.5 text-[12.5px] font-medium">
                   Blocked by{blockers.size > 0 && <span className="font-normal text-muted-fg"> · {blockers.size} chosen</span>}

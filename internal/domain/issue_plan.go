@@ -160,9 +160,9 @@ func ValidatePlanItems(items []PlanItem) error {
 	for i, it := range items {
 		at := func(format string, args ...any) { errf("items[%d] (%s): "+format, append([]any{i, it.ID}, args...)...) }
 		switch it.Type {
-		case IssueStory, IssueTask, IssueBug:
+		case IssueGeneric, IssueStory, IssueTask, IssueBug:
 		default:
-			at("type %q must be story, task or bug", it.Type)
+			at("type %q must be issue, story, task or bug", it.Type)
 		}
 		title := strings.TrimSpace(it.Title)
 		switch {

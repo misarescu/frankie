@@ -101,6 +101,9 @@ func TestIsSplitShaped(t *testing.T) {
 		{"same repository twice", []Issue{task(&r1), task(&r1)}, false},
 		{"no repository", []Issue{task(&r1), task(nil)}, false},
 		{"a bug", []Issue{task(&r1), {Type: IssueBug, RepositoryID: &r2}}, false},
+		// D214: the children's type is a label; only a bug is not a part of a split.
+		{"generic issues", []Issue{{Type: IssueGeneric, RepositoryID: &r1}, {Type: IssueGeneric, RepositoryID: &r2}}, true},
+		{"stories in two repositories", []Issue{{Type: IssueStory, RepositoryID: &r1}, {Type: IssueStory, RepositoryID: &r2}}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

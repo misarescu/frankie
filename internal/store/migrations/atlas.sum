@@ -1,4 +1,4 @@
-h1:3kvMkpH3U5Lpz2xv6T58/c4SLYEtOH+7kPk8uyRI+8s=
+h1:yYgf9lgQRHo4IwSIyt21bttkJ4sOXAsD+Qa26MRRX4c=
 20261112230042_init.sql h1:QPoV/BFu5WFa3vaf5OQz+7PkqH+0MpI/WMYrgk/wUhY=
 20261112235922_issue_keys.sql h1:eAjhCXQOlan3CYFzqCSx35H/EoLrC2dKG7wOtwpfsqU=
 20261113034833_change_requests.sql h1:NrYUEeW+O8KSociPamITEpJYEyF+ec93tmGhmSxW/WU=
@@ -52,3 +52,4 @@ h1:3kvMkpH3U5Lpz2xv6T58/c4SLYEtOH+7kPk8uyRI+8s=
 20261203145858_m17_driver_credentials.sql h1:3KLBiuF2tGr5mCAhsj4MMvjDvyppIlpEZ+SUfE6J2jw=
 20261203160000_m17_approval_advice.sql h1:PrERAtL3BdJ7xzCJ62v0ebD6ynepmB1fgd/AmH1F54Y=
 20261204105707_stop_issues.sql h1:CzRljytO07LhXIyM36avBZ+8p0fGecaisuRzzvslOCM=
+20261204181359_issue_type_generic.sql h1:KSbPMELBjo4MX7fCeEqoOtG9CR6f+Tl4pTaFtBGGFdc=

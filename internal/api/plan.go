@@ -164,7 +164,7 @@ const noRelationsMessage = "this project's git host cannot keep a parent or bloc
 // beginPlan starts the planner on an epic, passing it the epic's existing
 // issues and, for a plan that was sent back, the feedback and the proposal it
 // replaces (D178).
-func (s *Server) beginPlan(ctx context.Context, epic domain.Issue, repo store.ActiveProjectRepo, prev *domain.PlanProposal) error {
+func (s *Server) beginPlan(ctx context.Context, epic domain.Issue, repo store.ActiveProjectRepo, prev *domain.PlanProposal, split bool) error {
 	in := activities.IssueRunInput{
 		IssueID: epic.ID.String(), IssueKey: epic.Key, Title: epic.Title, Spec: epic.Spec, AcceptanceCriteria: epic.AcceptanceCriteria,
 		SourceURL: epic.SourceRef, Repo: repo.FullName, BaseBranch: repo.BaseBranch, Labels: epic.Labels, Type: string(epic.Type),
@@ -178,8 +178,8 @@ func (s *Server) beginPlan(ctx context.Context, epic domain.Issue, repo store.Ac
 			in.Children = append(in.Children, activities.ExistingIssue{Key: c.Key, Type: string(c.Type), Title: c.Title, Status: string(c.Status)})
 		}
 	}
-	if epic.Type == domain.IssueStory {
-		// A story is split across the project's repositories, the primary,
+	if split {
+		// The issue is split across the project's repositories, the primary,
 		// which the planner has checked out, first (D198).
 		linked, err := s.Store.LinkedRepoNames(ctx, epic.ProjectID)
 		if err != nil {
@@ -196,7 +196,8 @@ func (s *Server) beginPlan(ctx context.Context, epic domain.Issue, repo store.Ac
 	return s.Planner.StartPlan(ctx, in)
 }
 
-// startPlan asks the planner to break an epic into stories and tasks:
+// startPlan asks the planner to break an issue down into sub-issues, whatever
+// its type label unless it is a bug (D214):
 // POST /api/issues/{key}/plan. The proposal waits in the approvals inbox; a
 // plan that was sent back runs again with its feedback (D178).
 func (s *Server) startPlan(w http.ResponseWriter, r *http.Request) {
@@ -211,14 +212,17 @@ func (s *Server) startPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case epic.Type != domain.IssueEpic:
-		http.Error(w, "only an epic is planned", http.StatusUnprocessableEntity)
+	case epic.Type == domain.IssueBug:
+		http.Error(w, "a bug is not planned", http.StatusUnprocessableEntity)
+		return
+	case epic.PlanProposal != nil && epic.PlanProposal.State == domain.PlanRejected && epic.PlanProposal.Kind == domain.PlanSplit:
+		http.Error(w, "a split of the issue was sent back; split it again instead", http.StatusConflict)
 		return
 	case epic.Status == domain.IssueMerged || epic.Status == domain.IssueReleased || epic.Status == domain.IssueCanceled || epic.Status == domain.IssueFailed:
-		http.Error(w, fmt.Sprintf("the epic is %s", epic.Status), http.StatusConflict)
+		http.Error(w, fmt.Sprintf("the issue is %s", epic.Status), http.StatusConflict)
 		return
 	case epic.SourceRef == "":
-		http.Error(w, "the epic has no issue on the git host to hang the plan under", http.StatusConflict)
+		http.Error(w, "the issue is not on its tracker, so there is nothing to hang the plan under", http.StatusConflict)
 		return
 	case s.Planner == nil:
 		http.Error(w, "planning needs Temporal, which this control plane runs without", http.StatusServiceUnavailable)
@@ -231,7 +235,7 @@ func (s *Server) startPlan(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	} else if busy {
-		http.Error(w, "the planner is already working on this epic", http.StatusConflict)
+		http.Error(w, "the planner is already working on this issue", http.StatusConflict)
 		return
 	}
 	repo, err := s.Store.GetPrimaryRepoForProject(ctx, epic.ProjectID)
@@ -247,7 +251,7 @@ func (s *Server) startPlan(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, noRelationsMessage, http.StatusUnprocessableEntity)
 		return
 	}
-	if err := s.beginPlan(ctx, epic, repo, epic.PlanProposal); err != nil {
+	if err := s.beginPlan(ctx, epic, repo, epic.PlanProposal, false); err != nil {
 		s.Log.Warn("start plan", "issue", epic.Key, "error", err)
 		http.Error(w, "could not start the planner: "+err.Error(), http.StatusBadGateway)
 		return
@@ -388,7 +392,7 @@ func (s *Server) rejectPlan(w http.ResponseWriter, r *http.Request, epic domain.
 	case err != nil:
 		reply.Warning = "the plan was sent back, but the planner could not start: " + err.Error()
 	default:
-		if err := s.beginPlan(ctx, epic, repo, &rejected); err != nil {
+		if err := s.beginPlan(ctx, epic, repo, &rejected, rejected.Kind == domain.PlanSplit); err != nil {
 			s.Log.Warn("restart plan", "issue", epic.Key, "error", err)
 			reply.Warning = "the plan was sent back, but the planner could not start: " + err.Error() + "; plan the epic again to retry"
 		} else {
@@ -563,7 +567,7 @@ func (s *Server) planIdea(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	warning := res.Warning
-	if err := s.beginPlan(ctx, res.Issue, repo, nil); err != nil {
+	if err := s.beginPlan(ctx, res.Issue, repo, nil, false); err != nil {
 		s.Log.Warn("start plan of an idea", "issue", res.Issue.Key, "error", err)
 		warning = strings.TrimSpace(warning + " The epic was written, but the planner could not start: " + err.Error() + "; press Plan on it to retry.")
 	}

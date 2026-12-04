@@ -73,6 +73,7 @@ test("an edited plan is checked before it is saved", () => {
 test("a plan counts what it holds and tells an unchanged copy", () => {
   expect(planCounts(items)).toBe("1 story, 3 tasks, 2 blockers");
   expect(planCounts([item("a", { type: "bug" })])).toBe("0 stories, 0 tasks, 1 bug");
+  expect(planCounts([item("a", { type: "issue" }), item("b", { type: "issue" })])).toBe("0 stories, 0 tasks, 2 issues");
   expect(samePlan(items, items.map((i) => ({ ...i })))).toBe(true);
   expect(samePlan(items, updateItem(items, "t1", { title: "Item t1 " }))).toBe(true); // a trailing space is not an edit
   expect(samePlan(items, updateItem(items, "t1", { body: "x" }))).toBe(false);
@@ -90,12 +91,15 @@ const github: Pick<Project, "provider" | "repository"> = { provider: "github", r
 test("an epic is planned when nothing else is going on", () => {
   expect(planBlocker(epic(), github)).toBeNull();
   expect(planBlocker(epic(), { repository: "a/b" })).toBeNull(); // an older control plane sends no provider
-  expect(planBlocker(epic({ type: "story" }), github)).toBe("only an epic is planned");
-  expect(planBlocker(epic({ status: "merged" }), github)).toBe("the epic is merged");
-  expect(planBlocker(epic({ status: "failed" }), github)).toBe("the epic is failed");
+  // D214: the type is a label; any issue but a bug is planned.
+  for (const type of ["story", "task", "issue"]) expect(planBlocker(epic({ type }), github)).toBeNull();
+  expect(planBlocker(epic({ type: "bug" }), github)).toBe("a bug is not planned");
+  expect(planBlocker(epic({ status: "merged" }), github)).toBe("the issue is merged");
+  expect(planBlocker(epic({ status: "failed" }), github)).toBe("the issue is failed");
+  expect(planBlocker(epic({ status: "running" }), github)).toBe("the issue is running");
   expect(planBlocker(epic(), undefined)).toContain("no repository");
   expect(planBlocker(epic(), { provider: "gitlab", repository: "a/b" })).toContain("cannot keep a parent or blockers");
-  expect(planBlocker(epic({ source_ref: undefined }), github)).toContain("no issue on the git host");
+  expect(planBlocker(epic({ source_ref: undefined }), github)).toContain("not on its tracker");
   expect(planBlocker(epic({ planning: true }), github)).toBe("the planner is working on it");
   expect(planBlocker(epic({ plan: { kind: "breakdown", state: "proposed", items: [], edges: [], written: [] } }), github)).toBe("a plan waits for a decision");
   expect(planBlocker(epic({ plan: { kind: "breakdown", state: "rejected", items: [], edges: [], written: [] } }), github)).toBeNull(); // plan again with the feedback
@@ -109,14 +113,16 @@ const twoRepos: Pick<Project, "provider" | "repository" | "repositories"> = {
 };
 test("a story is split across repositories when the project has several", () => {
   expect(splitBlocker(story(), twoRepos)).toBeNull();
-  expect(splitBlocker(story({ type: "epic" }), twoRepos)).toBe("only a story is split across repositories");
-  expect(splitBlocker(story({ status: "merged" }), twoRepos)).toBe("the story is merged");
+  // D214: any leaf but a bug is split, whatever its type label.
+  for (const type of ["epic", "task", "issue"]) expect(splitBlocker(story({ type }), twoRepos)).toBeNull();
+  expect(splitBlocker(story({ type: "bug" }), twoRepos)).toBe("a bug is not split across repositories");
+  expect(splitBlocker(story({ status: "merged" }), twoRepos)).toBe("the issue is merged");
   expect(splitBlocker(story(), undefined)).toContain("no repository");
   expect(splitBlocker(story(), { ...twoRepos, repositories: twoRepos.repositories.slice(0, 1) })).toContain("one repository");
   expect(splitBlocker(story(), { ...twoRepos, provider: "gitlab" })).toContain("cannot keep a parent or blockers");
-  expect(splitBlocker(story({ source_ref: undefined }), twoRepos)).toContain("no issue on the git host");
+  expect(splitBlocker(story({ source_ref: undefined }), twoRepos)).toContain("not on its tracker");
   const child = { key: "gc-2", type: "task", title: "t", status: "draft" };
-  expect(splitBlocker(story({ children: [child] }), twoRepos)).toBe("the story already has issues under it");
+  expect(splitBlocker(story({ children: [child] }), twoRepos)).toBe("the issue already has issues under it");
   expect(splitBlocker(story({ children: [{ ...child, status: "canceled" }] }), twoRepos)).toBeNull();
   expect(splitBlocker(story({ planning: true }), twoRepos)).toBe("the planner is working on it");
   expect(splitBlocker(story({ plan: { kind: "split", state: "proposed", items: [], edges: [], written: [] } }), twoRepos)).toBe("a plan waits for a decision");

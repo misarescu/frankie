@@ -39,7 +39,7 @@ func openIssueSchema() map[string]any {
 			"properties": map[string]any{
 				"title": map[string]any{"type": "string", "description": "A short title that names the work."},
 				"body":  map[string]any{"type": "string", "description": "What is wrong or missing, where you saw it (files, commands), and what done looks like. Markdown."},
-				"type":  map[string]any{"type": "string", "enum": []string{"task", "bug", "story"}, "description": "task (default), bug for a defect, story for work too large for one change."},
+				"type":  map[string]any{"type": "string", "enum": []string{"task", "bug", "story", "issue"}, "description": "task (default), bug for a defect, story for work too large for one change, issue for a plain issue with no level."},
 			},
 			"required": []string{"title", "body"},
 		},

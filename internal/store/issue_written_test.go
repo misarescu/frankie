@@ -133,16 +133,20 @@ func TestRecordWrittenIssueAfterSync(t *testing.T) {
 	}
 }
 
-// D174: a parent that does not fit and a blocker that closes a cycle are refused
-// before anything is stored, and CheckNewIssue says so without writing.
+// D174, D214: a parent in another project and a blocker that closes a cycle are
+// refused before anything is stored, and CheckNewIssue says so without writing;
+// no type is refused as a parent.
 func TestRecordWrittenIssueRefusesBadRelations(t *testing.T) {
 	s := newTestStore(t)
 	p := mustProject(t, s)
 	res := mustSync(t, s, p, src("1", domain.IssueEpic, ""), src("2", domain.IssueTask, "1"))
 	epic, task := res.Issues[ghIssues+"1"], res.Issues[ghIssues+"2"]
 
-	if err := s.CheckNewIssue(t.Context(), p.ID, domain.IssueTask, &task.ID, nil); !errors.Is(err, domain.ErrInvalidParent) {
-		t.Errorf("a task under a task = %v, want ErrInvalidParent", err)
+	if err := s.CheckNewIssue(t.Context(), p.ID, domain.IssueTask, &task.ID, nil); err != nil {
+		t.Errorf("a task under a task = %v, want it allowed (D214)", err)
+	}
+	if err := s.CheckNewIssue(t.Context(), p.ID, domain.IssueTask, &uuid.UUID{}, nil); !errors.Is(err, domain.ErrInvalidParent) {
+		t.Errorf("a task under no issue at all = %v, want ErrInvalidParent", err)
 	}
 	// A task under the epic that waits for the epic itself would wait for itself.
 	if err := s.CheckNewIssue(t.Context(), p.ID, domain.IssueTask, &epic.ID, []uuid.UUID{epic.ID}); !errors.Is(err, domain.ErrDependencyCycle) {
@@ -151,7 +155,7 @@ func TestRecordWrittenIssueRefusesBadRelations(t *testing.T) {
 	if err := s.CheckNewIssue(t.Context(), p.ID, domain.IssueTask, &epic.ID, []uuid.UUID{task.ID}); err != nil {
 		t.Errorf("a task under the epic blocked by a sibling = %v", err)
 	}
-	_, _, err := s.RecordWrittenIssue(t.Context(), WrittenIssue{NewIssue: NewIssue{ProjectID: p.ID, ParentID: &task.ID, Type: domain.IssueTask,
+	_, _, err := s.RecordWrittenIssue(t.Context(), WrittenIssue{NewIssue: NewIssue{ProjectID: p.ID, ParentID: &uuid.UUID{}, Type: domain.IssueTask,
 		Title: "x", SourceRef: ghIssues + "9", CreatedBy: "Mihai"}})
 	if !errors.Is(err, domain.ErrInvalidParent) {
 		t.Fatalf("RecordWrittenIssue = %v, want ErrInvalidParent", err)

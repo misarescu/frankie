@@ -315,7 +315,7 @@ export function issueActions(
 // (D64, D66): a leaf's draft, or a refined spec waiting. A parent's spec is not
 // approved; its sub-issues' are.
 export function specDecidable(is: Pick<IssueDetail, "status" | "type" | "children" | "spec_proposal">): boolean {
-  if (is.children.length > 0 || is.type === "epic") return false;
+  if (is.children.length > 0) return false;
   return is.status === "draft" || (is.status === "refining" && !!is.spec_proposal);
 }
 

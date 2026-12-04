@@ -58,8 +58,8 @@ func TestFlagFor(t *testing.T) {
 	}
 }
 
-// D159: on a project with flags on, a story or task that runs needs a flag,
-// unless it is labelled no-flag.
+// D159, D214: on a project with flags on, a leaf that is not a bug needs a flag,
+// whatever its type label, unless it is labelled no-flag.
 func TestIssueMissingFlag(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -74,8 +74,12 @@ func TestIssueMissingFlag(t *testing.T) {
 		{"no-flag label", Issue{Type: IssueTask, Labels: []string{"factory", LabelNoFlag}}, true, false, false},
 		{"flags off", Issue{Type: IssueTask}, false, false, false},
 		{"bug", Issue{Type: IssueBug}, true, false, false},
-		{"epic", Issue{Type: IssueEpic}, true, false, false},
+		{"generic issue without a flag", Issue{Type: IssueGeneric}, true, false, true},
+		{"generic issue with a flag", Issue{Type: IssueGeneric, FlagName: "new-ui"}, true, false, false},
+		{"epic with no children is a leaf", Issue{Type: IssueEpic}, true, false, true},
 		{"story that only groups tasks", Issue{Type: IssueStory}, true, true, false},
+		{"generic issue that groups others", Issue{Type: IssueGeneric}, true, true, false},
+		{"bug that groups others", Issue{Type: IssueBug}, true, true, false},
 	}
 	for _, tt := range tests {
 		if got := tt.is.MissingFlag(tt.enabled, tt.hasChildren); got != tt.want {

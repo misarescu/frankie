@@ -20,6 +20,7 @@ func TestSourceIssueType(t *testing.T) {
 		{"source type wins over label", ExternalIssue{SourceType: "Task", Labels: []string{"epic"}}, IssueTask, true},
 		{"unknown source type falls back to labels", ExternalIssue{SourceType: "Feature", Labels: []string{"bug"}}, IssueBug, true},
 		{"none", ExternalIssue{Labels: []string{"factory", "frontend"}}, "", false},
+		{"a label named issue is not a type (D214)", ExternalIssue{Labels: []string{"issue"}}, "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -65,8 +66,8 @@ func TestIssueChangedError(t *testing.T) {
 	}
 }
 
-// D174: a written issue has a title, a known type, an epic is a root and
-// blockers are distinct; its type travels as a label intake reads back.
+// D174, D214: a written issue has a title, a known type and distinct blockers;
+// no type is a root; its type travels as a label intake reads back.
 func TestNewExternalIssue(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -76,7 +77,8 @@ func TestNewExternalIssue(t *testing.T) {
 		{"plain", NewExternalIssue{Title: "t"}, false},
 		{"no title", NewExternalIssue{Title: " "}, true},
 		{"unknown type", NewExternalIssue{Title: "t", Type: "chore"}, true},
-		{"epic with a parent", NewExternalIssue{Title: "t", Type: IssueEpic, ParentRef: "u"}, true},
+		{"epic with a parent (a label, D214)", NewExternalIssue{Title: "t", Type: IssueEpic, ParentRef: "u"}, false},
+		{"generic issue with a parent", NewExternalIssue{Title: "t", Type: IssueGeneric, ParentRef: "u"}, false},
 		{"task with a parent and blockers", NewExternalIssue{Title: "t", Type: IssueTask, ParentRef: "u", BlockedBy: []string{"a", "b"}}, false},
 		{"repeated blocker", NewExternalIssue{Title: "t", BlockedBy: []string{"a", "a"}}, true},
 	}
@@ -93,6 +95,10 @@ func TestNewExternalIssue(t *testing.T) {
 	}
 	if got := (NewExternalIssue{Title: "t", Type: IssueBug, Labels: []string{"Bug"}}).WithTypeLabel(); len(got) != 1 {
 		t.Errorf("a label already naming the type was added again: %v", got)
+	}
+	// The generic type is no label on a git host: it names nothing a person sees.
+	if got := (NewExternalIssue{Title: "t", Type: IssueGeneric}).WithTypeLabel(); len(got) != 0 {
+		t.Errorf("a generic issue is written with labels %v", got)
 	}
 	e := ExternalIssue{Labels: NewExternalIssue{Type: IssueEpic}.WithTypeLabel()}
 	if typ, ok := SourceIssueType(e); !ok || typ != IssueEpic {

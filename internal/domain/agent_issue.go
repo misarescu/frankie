@@ -35,12 +35,12 @@ func (r *AgentIssueRequest) Normalize() {
 	}
 }
 
-// Validate checks a normalized request. An agent opens tasks, bugs and stories;
-// epics are for people and the planner.
+// Validate checks a normalized request. An agent opens issues, tasks, bugs and
+// stories; epics are for people and the planner.
 func (r AgentIssueRequest) Validate() error {
 	switch {
-	case r.Type != IssueTask && r.Type != IssueBug && r.Type != IssueStory:
-		return fmt.Errorf("type %q: an agent opens a task, a bug or a story", r.Type)
+	case r.Type != IssueTask && r.Type != IssueBug && r.Type != IssueStory && r.Type != IssueGeneric:
+		return fmt.Errorf("type %q: an agent opens an issue, a task, a bug or a story", r.Type)
 	case r.Title == "":
 		return fmt.Errorf("the title is empty")
 	case utf8.RuneCountInString(r.Title) > MaxAgentIssueTitle:

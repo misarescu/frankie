@@ -1,11 +1,11 @@
-// The planner's breakdown of an epic (M15, D178): the proposal that waits in
+// The planner's breakdown of an issue (M15, D178, D214): the proposal that waits in
 // the approvals inbox, the edits a person makes to it before deciding, and the
 // writes that start, save and decide it (internal/api/plan.go).
 
 import { isFinished, type IssueDetail, type Project } from "@/issues";
 import { canWriteIssues, relationsSupported, type NewIssueReply } from "@/issue-write";
 
-export type PlanItemType = "story" | "task" | "bug";
+export type PlanItemType = "issue" | "story" | "task" | "bug";
 
 // PlanItem is one issue of a breakdown. id is the planner's own temporary name;
 // parent and blocked_by name other items, and no parent puts the item directly
@@ -80,35 +80,36 @@ export const MAX_ITEM_BODY = 20000;
 // planWaits says whether a plan waits for a person: proposed or being written.
 export const planWaits = (p: Pick<Plan, "state"> | undefined): boolean => p?.state === "proposed" || p?.state === "approving";
 
-// planBlocker says why an epic cannot be planned now, or null when it can: it
-// has to be an unfinished epic on a git host that keeps a parent and blockers,
-// with no plan waiting and no planner running (D178).
+// planBlocker says why an issue cannot be planned now, or null when it can: it
+// has to be a draft or ready issue that is not a bug, whatever its type label
+// (D214), on a git host that keeps a parent and blockers, with no plan waiting
+// and no planner running (D178).
 export function planBlocker(issue: Pick<IssueDetail, "type" | "status" | "source_ref" | "plan" | "planning">, project: Pick<Project, "provider" | "repository"> | undefined): string | null {
-  if (issue.type !== "epic") return "only an epic is planned";
-  if (isFinished(issue.status) || issue.status === "failed") return `the epic is ${issue.status}`;
+  if (issue.type === "bug") return "a bug is not planned";
+  if (issue.status !== "draft" && issue.status !== "ready") return `the issue is ${issue.status.replace("_", " ")}`;
   if (!project || !canWriteIssues(project)) return "the project has no repository to write the issues to";
   if (!relationsSupported(project)) return "this git host cannot keep a parent or blockers on an issue, which a plan is made of";
-  if (!issue.source_ref) return "the epic has no issue on the git host to hang the plan under";
+  if (!issue.source_ref) return "the issue is not on its tracker, so there is nothing to hang the plan under";
   if (issue.planning) return "the planner is working on it";
   if (planWaits(issue.plan)) return "a plan waits for a decision";
   return null;
 }
 
-// splitBlocker says why a story cannot be split across repositories now, or
-// null when it can: an unfinished story with no issues under it, on a git host
+// splitBlocker says why an issue cannot be split across repositories now, or
+// null when it can: a draft or ready issue that is not a bug, with no issues under it, on a git host
 // that keeps relations, in a project that links several repositories, with no
 // plan waiting and no planner running (D198).
 export function splitBlocker(
   issue: Pick<IssueDetail, "type" | "status" | "source_ref" | "plan" | "planning" | "children">,
   project: Pick<Project, "provider" | "repository" | "repositories"> | undefined,
 ): string | null {
-  if (issue.type !== "story") return "only a story is split across repositories";
-  if (isFinished(issue.status) || issue.status === "failed") return `the story is ${issue.status}`;
+  if (issue.type === "bug") return "a bug is not split across repositories";
+  if (issue.status !== "draft" && issue.status !== "ready") return `the issue is ${issue.status.replace("_", " ")}`;
   if (!project || !canWriteIssues(project)) return "the project has no repository to write the issues to";
   if (!relationsSupported(project)) return "this git host cannot keep a parent or blockers on an issue, which a split is made of";
   if ((project.repositories?.length ?? 0) < 2) return "the project links one repository, so there is nothing to split across";
-  if (!issue.source_ref) return "the story has no issue on the git host to hang the sub-issues under";
-  if (issue.children.some((c) => c.status !== "canceled")) return "the story already has issues under it";
+  if (!issue.source_ref) return "the issue is not on its tracker, so there is nothing to hang the sub-issues under";
+  if (issue.children.some((c) => c.status !== "canceled")) return "the issue already has issues under it";
   if (issue.planning) return "the planner is working on it";
   if (planWaits(issue.plan)) return "a plan waits for a decision";
   return null;
@@ -246,6 +247,7 @@ export function planCounts(items: PlanItem[], edges: PlanEdge[] = [], kind: Plan
   }
   const n = (t: PlanItemType) => items.filter((i) => i.type === t).length;
   const parts = [`${n("story")} ${n("story") === 1 ? "story" : "stories"}`, `${n("task")} ${n("task") === 1 ? "task" : "tasks"}`];
+  if (n("issue") > 0) parts.push(`${n("issue")} ${n("issue") === 1 ? "issue" : "issues"}`);
   if (n("bug") > 0) parts.push(`${n("bug")} ${n("bug") === 1 ? "bug" : "bugs"}`);
   const blocks = items.reduce((c, i) => c + (i.blocked_by?.length ?? 0), 0);
   if (blocks > 0) parts.push(`${blocks} ${blocks === 1 ? "blocker" : "blockers"}`);

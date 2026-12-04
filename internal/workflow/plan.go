@@ -36,7 +36,9 @@ func Plan(ctx workflow.Context, in PlanInput) (PlanResult, error) {
 	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), a.StartPlan, in.Issue, in.Snapshot).Get(ctx, &run); err != nil {
 		return PlanResult{}, err
 	}
-	outcome := activities.PlanOutcome{IssueID: in.Issue.IssueID, RunID: run.RunID}
+	// Planning to split an issue is told by its input (D198), not its type
+	// (D214); passing it on adds no command, so recorded histories replay.
+	outcome := activities.PlanOutcome{IssueID: in.Issue.IssueID, RunID: run.RunID, Split: len(in.Issue.SplitRepos) > 0}
 	switch steps := in.Snapshot.Workflow.Steps; {
 	case in.Snapshot.Error != "":
 		outcome.Reason = in.Snapshot.Error

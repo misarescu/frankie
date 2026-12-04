@@ -284,8 +284,9 @@ func TestOpenIssueWithoutParentWhenTheHostKeepsNone(t *testing.T) {
 	}
 }
 
-// A task whose parent is an epic gets a story or task beside it; a story, an
-// epic's child, cannot hold a story, so a story follow-up sits under the epic.
+// A follow-up sits beside the issue the step works on, under that issue's
+// parent, whatever either one's type label (D214); never under the issue itself,
+// which runs and would become a parent waiting for the follow-up.
 func TestAgentIssueParent(t *testing.T) {
 	f := newOpenIssueFixture(t)
 	ctx := t.Context()
@@ -303,14 +304,14 @@ func TestAgentIssueParent(t *testing.T) {
 	if p := under(f.task, domain.IssueTask); p == nil || p.ID != f.story.ID {
 		t.Errorf("a task's follow-up task: parent %+v, want its story", p)
 	}
-	if p := under(f.task, domain.IssueStory); p != nil {
-		t.Errorf("a story under a story's task: parent %+v, want none", p)
+	if p := under(f.task, domain.IssueStory); p == nil || p.ID != f.story.ID {
+		t.Errorf("a story beside a story's task: parent %+v, want that story", p)
 	}
-	if p := under(f.story, domain.IssueTask); p == nil || p.ID != f.story.ID {
-		t.Errorf("a story's follow-up task: parent %+v, want the story itself", p)
+	if p := under(f.story, domain.IssueTask); p != nil {
+		t.Errorf("a follow-up of a root story: parent %+v, want none, not the story itself", p)
 	}
-	if p := under(epic, domain.IssueStory); p == nil || p.ID != epic.ID {
-		t.Errorf("an epic's follow-up story: parent %+v, want the epic", p)
+	if p := under(epic, domain.IssueStory); p != nil {
+		t.Errorf("a follow-up of a root epic: parent %+v, want none", p)
 	}
 	orphan, err := f.a.Store.CreateIssue(ctx, store.NewIssue{ProjectID: f.task.ProjectID, Type: domain.IssueTask, Title: "Loose", CreatedBy: "test"})
 	if err != nil {

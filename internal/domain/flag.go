@@ -77,10 +77,10 @@ func FlagFor(t IssueType, flag string) string {
 }
 
 // MissingFlag reports whether an issue that runs on a project with flags on
-// lacks the flag it needs: a story or task that is a leaf (parents only group
-// their children, D62), has no flag and is not labelled no-flag.
+// lacks the flag it needs: a leaf that is not a bug (parents only group their
+// children, D62; D214), has no flag and is not labelled no-flag.
 func (i Issue) MissingFlag(flagsEnabled, hasChildren bool) bool {
-	return flagsEnabled && !hasChildren && (i.Type == IssueStory || i.Type == IssueTask) &&
+	return flagsEnabled && !hasChildren && i.Type != IssueBug &&
 		i.FlagName == "" && !slices.Contains(i.Labels, LabelNoFlag)
 }
 

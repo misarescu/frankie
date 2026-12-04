@@ -129,7 +129,7 @@ const laneOf = (status: string): LaneID | undefined => {
   return undefined; // drafts are the backlog's; canceled issues show nowhere
 };
 
-// boardLanes sorts the issues that do the work (leaves, not epics) into the
+// boardLanes sorts the issues that do the work (leaves, D214) into the
 // board's lanes: Ready, Running, In queue and Merged, the newest merged first
 // and at most MERGED_SHOWN of them; the others by priority, then number.
 // Drafts wait in the backlog. types narrows to issue types when it has any.
@@ -138,7 +138,7 @@ export function boardLanes(issues: IssueSummary[], opts: { query?: string; types
   const lanes: Record<LaneID, IssueSummary[]> = { ready: [], running: [], queue: [], merged: [] };
   for (const i of issues) {
     const lane = laneOf(i.status);
-    if (!lane || parents.has(i.key) || i.type === "epic") continue;
+    if (!lane || parents.has(i.key)) continue;
     if (opts.types?.size && !opts.types.has(i.type)) continue;
     if (!matchesQuery(i, opts.query ?? "")) continue;
     lanes[lane].push(i);

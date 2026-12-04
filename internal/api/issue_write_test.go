@@ -106,8 +106,7 @@ func TestCreateIssue(t *testing.T) {
 // D174: a viewer cannot write, an unknown project is 404, and bad input is 400
 // before anything reaches the host.
 func TestCreateIssueRefusals(t *testing.T) {
-	st, url, host, p := writeServer(t)
-	task := syncedIssue(t, st, p, 1, domain.IssueTask)
+	st, url, host, _ := writeServer(t)
 	other, err := st.CreateProject(t.Context(), "other/proj", "oth")
 	if err != nil {
 		t.Fatal(err)
@@ -132,11 +131,9 @@ func TestCreateIssueRefusals(t *testing.T) {
 		"unknown parent key":     `{"type":"task","title":"t","parent_key":"wdg-999"}`,
 		"parent of another proj": fmt.Sprintf(`{"type":"task","title":"t","parent_key":%q}`, foreign.Key),
 		"unknown blocker key":    `{"type":"task","title":"t","blocked_by_keys":["wdg-999"]}`,
-		"task under a task":      fmt.Sprintf(`{"type":"task","title":"t","parent_key":%q}`, task.Key),
 		"unknown type":           `{"type":"chore","title":"t"}`,
 		"no title":               `{"type":"task","title":"  "}`,
 		"label with a comma":     `{"type":"task","title":"t","labels":["a,b"]}`,
-		"epic with a parent":     fmt.Sprintf(`{"type":"epic","title":"t","parent_key":%q}`, task.Key),
 	}
 	for name, body := range tests {
 		if code, msg := flagsDo(t, http.MethodPost, url+"/api/projects/wdg/issues", memberTok, body); code != http.StatusBadRequest {

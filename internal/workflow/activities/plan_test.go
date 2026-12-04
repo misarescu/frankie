@@ -111,15 +111,15 @@ func storyAcrossRepos(t *testing.T) (*store.Store, IssueRunInput) {
 	return st, IssueRunInput{IssueID: story.ID.String(), IssueKey: story.Key, Title: story.Title, Repo: "acme/app", BaseBranch: "main"}
 }
 
-// D198: planning a story is the split of it across repositories: a valid split
-// waits on the story, its repositories checked against the ones the project
+// D198, D214: planning with the split input is the split of an issue across
+// repositories, whatever its type label: a valid split waits on the issue, its repositories checked against the ones the project
 // links, and the story keeps its status.
 func TestPlanSplitsAStory(t *testing.T) {
 	st, in := storyAcrossRepos(t)
 	a := &Activities{Store: st, Log: quietLog()}
 	run := startPlan(t, a, in)
 
-	if reason := finishPlan(t, a, PlanOutcome{IssueID: in.IssueID, RunID: run.RunID, Succeeded: true, Result: splitJSON}); reason != "" {
+	if reason := finishPlan(t, a, PlanOutcome{IssueID: in.IssueID, RunID: run.RunID, Succeeded: true, Split: true, Result: splitJSON}); reason != "" {
 		t.Fatalf("reason = %q", reason)
 	}
 	is, _ := st.GetIssueByKey(t.Context(), in.IssueKey)
@@ -137,8 +137,8 @@ func TestPlanSplitsAStory(t *testing.T) {
 			st, in := storyAcrossRepos(t)
 			a := &Activities{Store: st, Log: quietLog()}
 			run := startPlan(t, a, in)
-			reason := finishPlan(t, a, PlanOutcome{IssueID: in.IssueID, RunID: run.RunID, Succeeded: true, Result: result})
-			if !strings.Contains(reason, "not a split of the story") {
+			reason := finishPlan(t, a, PlanOutcome{IssueID: in.IssueID, RunID: run.RunID, Succeeded: true, Split: true, Result: result})
+			if !strings.Contains(reason, "not a split of the issue") {
 				t.Errorf("reason = %q", reason)
 			}
 			if is, _ := st.GetIssueByKey(t.Context(), in.IssueKey); is.PlanProposal != nil {
@@ -153,8 +153,8 @@ func TestStepPromptForASplit(t *testing.T) {
 	in := IssueRunInput{IssueKey: "app-1", Title: "Show it", Spec: "Add a field.", BaseBranch: "main", SplitRepos: []string{"acme/app", "acme/mobile"},
 		PlanFeedback: "Put the library first.", PlanPrevious: `{"items":[]}`}
 	p := StepPrompt(in, "agent/app-1/x", false, AgentStep{StepID: "plan", Contract: "issue-breakdown", Inputs: []string{"spec"}}, nil)
-	for _, want := range []string{"It is a story whose work spans several", "- acme/app\n- acme/mobile\n", "one sub-issue per repository", "`contract`", "\"mode\": \"together\" or \"released\"",
-		"An earlier split of this story was sent back", "Put the library first.", "The split that was sent back"} {
+	for _, want := range []string{"It is an issue whose work spans several", "- acme/app\n- acme/mobile\n", "one sub-issue per repository", "`contract`", "\"mode\": \"together\" or \"released\"",
+		"An earlier split of this issue was sent back", "Put the library first.", "The split that was sent back"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, p)
 		}
@@ -206,7 +206,7 @@ func TestStepPromptForThePlanner(t *testing.T) {
 		Children:     []ExistingIssue{{Key: "gc-2", Type: "task", Title: "Index titles", Status: "awaiting_human"}},
 		PlanFeedback: "Split the search box from the results.", PlanPrevious: `{"items":[]}`}
 	p := StepPrompt(in, "agent/gc-1/search", false, AgentStep{StepID: "plan", Contract: "issue-breakdown", Inputs: []string{"spec"}}, nil)
-	for _, want := range []string{"Let readers search.", "- gc-2 (task, awaiting human): Index titles", "An earlier breakdown of this epic was sent back",
+	for _, want := range []string{"Let readers search.", "- gc-2 (task, awaiting human): Index titles", "An earlier breakdown of this issue was sent back",
 		"Split the search box from the results.", `{"items":[]}`, "only the JSON result"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, p)
@@ -215,5 +215,23 @@ func TestStepPromptForThePlanner(t *testing.T) {
 	plain := StepPrompt(IssueRunInput{IssueKey: "gc-1", Title: "Search", BaseBranch: "main"}, "b", false, AgentStep{StepID: "plan", Contract: "issue-breakdown"}, nil)
 	if strings.Contains(plain, "already has") || strings.Contains(plain, "sent back") {
 		t.Errorf("a first plan of a new epic mentions earlier work:\n%s", plain)
+	}
+}
+
+// D214: an issue of any type label is planned into a breakdown when it is a leaf;
+// the type does not decide, so a generic issue is planned like an epic.
+func TestPlanBreakdownOfAGenericIssue(t *testing.T) {
+	st, in := draftIssue(t)
+	if _, err := st.Pool().Exec(t.Context(), `UPDATE issues SET type = 'issue' WHERE key = $1`, in.IssueKey); err != nil {
+		t.Fatal(err)
+	}
+	a := &Activities{Store: st, Log: quietLog()}
+	run := startPlan(t, a, in)
+	if reason := finishPlan(t, a, PlanOutcome{IssueID: in.IssueID, RunID: run.RunID, Succeeded: true, Result: breakdownJSON}); reason != "" {
+		t.Fatalf("reason = %q", reason)
+	}
+	is, _ := st.GetIssueByKey(t.Context(), in.IssueKey)
+	if p := is.PlanProposal; p == nil || p.Kind != domain.PlanBreakdown || p.State != domain.PlanProposed {
+		t.Fatalf("plan = %+v", p)
 	}
 }

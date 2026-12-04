@@ -58,10 +58,10 @@ type SchedulePlan struct {
 	AwaitingApproval []SchedIssue
 }
 
-// Runnable reports whether an issue runs a workflow itself: a leaf that is not an
-// epic. Parents only group their children (D62).
-func Runnable(is SchedIssue, hasChildren bool) bool {
-	return !hasChildren && is.Type != IssueEpic
+// Runnable reports whether an issue runs a workflow itself: a leaf, whatever its
+// type label (D214). Parents only group their children (D62).
+func Runnable(_ SchedIssue, hasChildren bool) bool {
+	return !hasChildren
 }
 
 // mergedDone is what a `blocks` dependency waits for of a leaf (D62): merged.

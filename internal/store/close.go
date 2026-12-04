@@ -41,12 +41,13 @@ func (s *Store) CompleteIssue(ctx context.Context, id uuid.UUID, by string) (dom
 	return out, err
 }
 
-// CompleteSplitStories completes, as by, the project's stories that Frankie
+// CompleteSplitStories completes, as by, the project's parents that Frankie
 // split across repositories and whose sub-issues are all finished (D203). A
-// story counts as split when its sub-issues are tasks in one repository each
-// (domain.IsSplitShaped) and no plan is waiting on it; domain.CheckComplete
-// still decides, so a story with an unfinished or only canceled sub-issue stays.
-// It is idempotent: a completed story is no longer a candidate.
+// parent counts as split when its sub-issues are issues in one repository each
+// (domain.IsSplitShaped) and no plan is waiting on it, whatever its type
+// (D214); domain.CheckComplete still decides, so a parent with an unfinished or
+// only canceled sub-issue stays. It is idempotent: a completed parent is no
+// longer a candidate.
 func (s *Store) CompleteSplitStories(ctx context.Context, projectID uuid.UUID, by string) ([]domain.Issue, error) {
 	if by == "" {
 		return nil, errors.New("store: complete split stories: empty closer")
@@ -57,9 +58,9 @@ func (s *Store) CompleteSplitStories(ctx context.Context, projectID uuid.UUID, b
 		if err := q.LockProject(ctx, projectID); err != nil {
 			return mapErr("lock project", err)
 		}
-		rows, err := q.ListOpenStoriesWithoutPlan(ctx, projectID)
+		rows, err := q.ListFinishedParentsWithoutPlan(ctx, projectID)
 		if err != nil {
-			return mapErr("list open stories", err)
+			return mapErr("list finished parents", err)
 		}
 		for _, row := range rows {
 			kids, err := q.ListIssueChildren(ctx, &row.ID)

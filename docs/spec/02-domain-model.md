@@ -6,6 +6,8 @@ The platform keeps its **own issue store** even when Jira or GitHub Issues is th
 
 ```
 GitConnection 1--* Repository *--* Project (project_repositories: ordered by position, one primary per project, the primary of at most one project, D148, D172, D190, D193)
+TrackerConnection 0..* -- Project (tracker_connection_id + tracker_scope + tracker_filter: none means the primary repository's git host; a connection and scope belong to one project, D213, D231, D237)
+TrackerOAuthApp 1--1 kind     (one registered OAuth app per tracker kind, D232)
 Project 1--* Issue            (self-referential: parent_id, at any depth, D214)
 Issue   *--* Issue            (depends_on: DAG)
 Issue   1--* Run              (a retry/rerun creates a new Run)
@@ -24,6 +26,9 @@ Project 1--* WorkflowDefinition (versioned)   Role (versioned)
 `id, name, key_prefix, repos[], issue_source, git_provider, workflow_ref, stages[], features{flags: bool}, flag_cleanup_days, toolchain_ref, budgets, created_at`. Per-project config lives in `.factory/config.yaml` in the repo and is synced to the DB; the repo copy is authoritative. `key_prefix` (D22) is 2-10 lowercase letters or digits starting with a letter, unique, and immutable.
 
 A repository can belong to several projects (D190, D193): the primary of at most one, whose issues and `.factory/` it carries, and a member of the others, each of which orders it for its own merges. Its queue is one. Whatever knows only a repository takes its project from an issue, a release or a change set, never from the repository.
+
+### TrackerConnection (M19, D213, D237)
+`id, name, kind (jira|linear), base_url (the Jira site; empty on Linear), auth_type (token|oauth), username (the Jira email), credential_ciphertext (API token or OAuth access token), refresh_token_ciphertext?, token_expires_at?, cloud_id, credential_hint, acts_as, needs_reauth, webhook_secret_ciphertext?, webhook_expires_at?, webhook_error, created_by`. Secrets are sealed with the credentials key like a git connection's (D148). An OAuth connection is created empty and filled when a person authorizes it (D232); a failed refresh sets `needs_reauth`. `tracker_oauth_apps (kind, client_id, client_secret_ciphertext)` holds the app an administrator registers once per kind, and `tracker_oauth_states` the pending authorizations (state, person, connection, 10 minutes). A project's `tracker_connection_id` (null: its primary repository's host, D213 (1)), `tracker_scope` (a Jira project or Linear team key) and `tracker_filter` (JQL or a Linear IssueFilter) say where its issues come from; the connection and scope are unique across projects.
 
 ### Issue
 `id, project_id, number, key, parent_id?, type (issue|epic|story|task|bug), title, spec (markdown), acceptance_criteria[], flag_name?, repository_id?, depends_on[], status, priority/order, source_ref? (e.g. GitHub issue URL), file_hints[]? (for overlap warnings), created_by, labels`.

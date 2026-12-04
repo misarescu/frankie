@@ -16,6 +16,7 @@ import { decidePlan, editPlan, planIdea, startPlan, startSplit, type PlanDecisio
 import { archiveDrafts, markReady, mergeDuplicates } from "@/backlog";
 import { cancelIssue, completeIssue, retryIssue, startIssues, stopIssues } from "@/issues";
 import type { DriverCredential, DriverCredentialRequest } from "@/driver-credentials";
+import type { ProjectTracker, TrackerConnection, TrackerKind, TrackerOAuthApp, TrackerRequest, TrackerTestResult } from "@/trackers";
 import type { DiscoverRequest, DiscoverResponse, LookupResponse, ProviderDelete, ProviderKind, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
 import { decideSpec, type SpecDecision } from "@/specs";
@@ -743,6 +744,72 @@ export function useDeleteDriverCredential() {
   return useMutation({
     mutationFn: (id: string) => jsonRequest<{ deleted: string }>(apiFetch, `/api/driver-credentials/${encodeURIComponent(id)}`, "DELETE"),
     onSuccess: () => refresh(qc, driverCredentialsStale),
+  });
+}
+
+// ---- Issue trackers (admin only, M19, D213, D232) ----
+// Tokens and OAuth client secrets go up on create and rotate and never come back.
+
+const trackersStale: QueryKey[] = [keys.trackers];
+
+export function useCreateTracker() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: TrackerRequest) => jsonRequest<TrackerConnection>(apiFetch, "/api/trackers", "POST", v),
+    onSuccess: () => refresh(qc, trackersStale),
+  });
+}
+
+export function useUpdateTracker() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; name?: string; base_url?: string; username?: string; credential?: string }) =>
+      jsonRequest<TrackerConnection>(apiFetch, `/api/trackers/${encodeURIComponent(id)}`, "PATCH", body),
+    onSuccess: () => refresh(qc, trackersStale),
+  });
+}
+
+export function useDeleteTracker() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => jsonRequest<void>(apiFetch, `/api/trackers/${encodeURIComponent(id)}`, "DELETE"),
+    onSuccess: () => refresh(qc, trackersStale),
+  });
+}
+
+// A test keeps who the connection acts as, so the list refreshes.
+export function useTestTracker() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => jsonRequest<TrackerTestResult>(apiFetch, `/api/trackers/${encodeURIComponent(id)}/test`, "POST"),
+    onSuccess: () => refresh(qc, trackersStale),
+  });
+}
+
+export function useSaveTrackerOAuthApp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ kind, ...body }: { kind: TrackerKind; client_id: string; client_secret?: string }) =>
+      jsonRequest<TrackerOAuthApp>(apiFetch, `/api/tracker-oauth-apps/${kind}`, "PUT", body),
+    onSuccess: () => refresh(qc, [keys.trackers]),
+  });
+}
+
+export function useDeleteTrackerOAuthApp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (kind: TrackerKind) => jsonRequest<void>(apiFetch, `/api/tracker-oauth-apps/${kind}`, "DELETE"),
+    onSuccess: () => refresh(qc, [keys.trackers]),
+  });
+}
+
+// A project's tracker (admin only): a null connection is its primary repository's git host.
+export function useSetProjectTracker() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ project, ...body }: { project: string; connection_id: string | null; scope: string; filter: string }) =>
+      jsonRequest<ProjectTracker>(apiFetch, `/api/projects/${encodeURIComponent(project)}/tracker`, "PUT", body),
+    onSuccess: (_, v) => refresh(qc, [keys.projectTracker(v.project), keys.projectSettings(v.project), keys.trackers]),
   });
 }
 

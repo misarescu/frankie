@@ -39,4 +39,5 @@ export const paths = {
   connections: () => `/settings/connections`,
   providers: () => `/settings/providers`,
   driverCredentials: () => `/settings/driver-credentials`,
+  trackers: () => `/settings/trackers`,
 };

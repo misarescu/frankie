@@ -7,6 +7,7 @@ import type { Approval } from "@/approvals";
 import { apiFetch, notifyUnauthorized, type APIToken, type AuthProviders, type Invite, type InvitePreview, type Me, type User } from "@/auth";
 import type { GitConnection, RemoteRepository, Repository, SettingsChange } from "@/connections";
 import type { DriverCredential } from "@/driver-credentials";
+import type { ProjectTracker, TrackerConnection, TrackerOAuthApp, TrackerScope } from "@/trackers";
 import type { ModelProvider } from "@/providers";
 import type { RunEvent, RunSummary } from "@/events";
 import type { Flags, ProjectSettings } from "@/flags";
@@ -34,6 +35,10 @@ export const keys = {
   connections: ["connections"] as const,
   modelProviders: ["model-providers"] as const,
   driverCredentials: ["driver-credentials"] as const,
+  trackers: ["trackers"] as const,
+  trackerOAuthApps: ["trackers", "oauth-apps"] as const,
+  trackerScopes: (id: string) => ["trackers", id, "scopes"] as const,
+  projectTracker: (project: string) => ["project-tracker", project] as const,
   settingsChanges: ["connections", "changes"] as const,
   connectionRepos: (id: string) => ["connections", id, "repositories"] as const,
   repositories: ["repositories"] as const,
@@ -158,6 +163,30 @@ export const modelProvidersQuery = () => queryOptions({
 export const driverCredentialsQuery = () => queryOptions({
   queryKey: keys.driverCredentials,
   queryFn: () => getJSON<DriverCredential[]>("/api/driver-credentials"),
+});
+
+export const trackersQuery = () => queryOptions({
+  queryKey: keys.trackers,
+  queryFn: () => getJSON<TrackerConnection[]>("/api/trackers"),
+});
+
+export const trackerOAuthAppsQuery = () => queryOptions({
+  queryKey: keys.trackerOAuthApps,
+  queryFn: () => getJSON<TrackerOAuthApp[]>("/api/tracker-oauth-apps"),
+});
+
+// The scopes a connection can read come from the tracker itself: no retry on a
+// refusal, which says the connection needs authorizing.
+export const trackerScopesQuery = (id: string) => queryOptions({
+  queryKey: keys.trackerScopes(id),
+  queryFn: () => getJSON<TrackerScope[]>(`/api/trackers/${enc(id)}/scopes`),
+  retry: false,
+  staleTime: 60_000,
+});
+
+export const projectTrackerQuery = (project: string) => queryOptions({
+  queryKey: keys.projectTracker(project),
+  queryFn: () => getJSON<ProjectTracker>(`/api/projects/${enc(project)}/tracker`),
 });
 
 export const settingsChangesQuery = () => queryOptions({

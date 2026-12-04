@@ -34,7 +34,7 @@ func (q *Queries) AllocateIssueNumber(ctx context.Context, id uuid.UUID) (Alloca
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (id, name, key_prefix)
 VALUES ($1, $2, $3)
-RETURNING id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days
+RETURNING id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter
 `
 
 type CreateProjectParams struct {
@@ -56,6 +56,9 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.SpecApproval,
 		&i.FlagsEnabled,
 		&i.FlagCleanupDays,
+		&i.TrackerConnectionID,
+		&i.TrackerScope,
+		&i.TrackerFilter,
 	)
 	return i, err
 }
@@ -98,7 +101,7 @@ func (q *Queries) CreateProjectSettingChange(ctx context.Context, arg CreateProj
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days FROM projects WHERE id = $1
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter FROM projects WHERE id = $1
 `
 
 func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -114,12 +117,15 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 		&i.SpecApproval,
 		&i.FlagsEnabled,
 		&i.FlagCleanupDays,
+		&i.TrackerConnectionID,
+		&i.TrackerScope,
+		&i.TrackerFilter,
 	)
 	return i, err
 }
 
 const getProjectByName = `-- name: GetProjectByName :one
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days FROM projects WHERE name = $1
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter FROM projects WHERE name = $1
 `
 
 func (q *Queries) GetProjectByName(ctx context.Context, name string) (Project, error) {
@@ -135,6 +141,9 @@ func (q *Queries) GetProjectByName(ctx context.Context, name string) (Project, e
 		&i.SpecApproval,
 		&i.FlagsEnabled,
 		&i.FlagCleanupDays,
+		&i.TrackerConnectionID,
+		&i.TrackerScope,
+		&i.TrackerFilter,
 	)
 	return i, err
 }
@@ -179,7 +188,7 @@ func (q *Queries) ListProjectSettingChanges(ctx context.Context, arg ListProject
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days FROM projects ORDER BY name
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter FROM projects ORDER BY name
 `
 
 func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
@@ -201,6 +210,9 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.SpecApproval,
 			&i.FlagsEnabled,
 			&i.FlagCleanupDays,
+			&i.TrackerConnectionID,
+			&i.TrackerScope,
+			&i.TrackerFilter,
 		); err != nil {
 			return nil, err
 		}
@@ -224,7 +236,7 @@ func (q *Queries) LockProject(ctx context.Context, id uuid.UUID) error {
 }
 
 const lockProjectRow = `-- name: LockProjectRow :one
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days FROM projects WHERE id = $1 FOR UPDATE
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter FROM projects WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockProjectRow(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -240,6 +252,9 @@ func (q *Queries) LockProjectRow(ctx context.Context, id uuid.UUID) (Project, er
 		&i.SpecApproval,
 		&i.FlagsEnabled,
 		&i.FlagCleanupDays,
+		&i.TrackerConnectionID,
+		&i.TrackerScope,
+		&i.TrackerFilter,
 	)
 	return i, err
 }

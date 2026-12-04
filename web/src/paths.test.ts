@@ -30,6 +30,7 @@ test("paths", () => {
   expect(paths.projects()).toBe("/settings/projects");
   expect(paths.roles()).toBe("/settings/roles");
   expect(paths.driverCredentials()).toBe("/settings/driver-credentials");
+  expect(paths.trackers()).toBe("/settings/trackers");
   expect(paths.approvals()).toBe("/approvals");
   expect(paths.approvals("spec")).toBe("/approvals?kind=spec");
   expect(paths.approvals("plan")).toBe("/approvals?kind=plan");

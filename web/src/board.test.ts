@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Approval } from "./approvals";
-import { boardRows, boardSummary, graphIssues, waitsFor, type Inbox } from "./board";
+import { boardLanes, boardRows, boardSummary, graphIssues, laneSelectable, MERGED_SHOWN, waitsFor, type Inbox, type Lane } from "./board";
 import type { RunSummary } from "./events";
 import type { IssueSummary, Project } from "./issues";
 import type { Question } from "./questions";
@@ -107,4 +107,45 @@ test("graphIssues keeps a finished issue only while an unfinished one waits for 
   const keys = (is: IssueSummary[]) => is.map((i) => i.key);
   expect(keys(graphIssues(issues, false))).toEqual(["gc-1", "gc-2", "gc-3", "gc-4", "gc-6"]);
   expect(keys(graphIssues(issues, true))).toHaveLength(6);
+});
+
+const laneKeys = (lanes: ReturnType<typeof boardLanes>) => Object.fromEntries(lanes.map((l) => [l.id, l.issues.map((i) => i.key)]));
+
+test("boardLanes sorts the leaves into Ready, Running, In queue and Merged; drafts, parents and canceled issues show nowhere (D225)", () => {
+  const all = [
+    issue("gc-1", { type: "epic" }),
+    issue("gc-2", { parent: "gc-1", type: "story" }),
+    issue("gc-3", { parent: "gc-2", status: "running" }),
+    issue("gc-4", { parent: "gc-2", status: "awaiting_human" }),
+    issue("gc-5", { status: "ready", priority: 1 }),
+    issue("gc-6", { status: "failed" }),
+    issue("gc-7", { status: "queued" }),
+    issue("gc-8", { status: "merged" }),
+    issue("gc-9", { status: "released" }),
+    issue("gc-10", { status: "draft" }),
+    issue("gc-11", { status: "canceled" }),
+    issue("gc-12", { status: "ready" }),
+  ];
+  const lanes = boardLanes(all);
+  expect(laneKeys(lanes)).toEqual({ ready: ["gc-5", "gc-6", "gc-12"], running: ["gc-3", "gc-4"], queue: ["gc-7"], merged: ["gc-9", "gc-8"] });
+  expect(lanes.map((l) => l.action)).toEqual(["run", "stop", undefined, undefined]);
+  const [ready, running] = lanes as [Lane, Lane];
+  expect(ready.issues.filter((i) => laneSelectable(ready, i)).map((i) => i.key)).toEqual(["gc-5", "gc-12"]);
+  expect(running.issues.filter((i) => laneSelectable(running, i)).map((i) => i.key)).toEqual(["gc-3", "gc-4"]);
+});
+
+test("boardLanes searches keys, titles and labels, narrows to types and shows the newest merged only", () => {
+  const all = [
+    issue("gc-1", { title: "Export shelves", status: "ready" }),
+    issue("gc-2", { labels: ["Shelves"], status: "running", type: "bug" }),
+    issue("gc-3", { status: "ready" }),
+    ...Array.from({ length: MERGED_SHOWN + 2 }, (_, n) => issue(`gc-${10 + n}`, { status: "merged" })),
+  ];
+  expect(laneKeys(boardLanes(all, { query: "shelves" }))).toEqual({ ready: ["gc-1"], running: ["gc-2"], queue: [], merged: [] });
+  expect(laneKeys(boardLanes(all, { query: "GC-3" })).ready).toEqual(["gc-3"]);
+  expect(laneKeys(boardLanes(all, { types: new Set(["bug"]) }))).toEqual({ ready: [], running: ["gc-2"], queue: [], merged: [] });
+  const merged = boardLanes(all)[3]!;
+  expect(merged.issues.length).toBe(MERGED_SHOWN);
+  expect(merged.issues[0]!.key).toBe(`gc-${10 + MERGED_SHOWN + 1}`);
+  expect(merged.more).toBe(2);
 });

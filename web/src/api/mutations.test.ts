@@ -3,7 +3,7 @@ import { providersStale, staleAfter } from "./mutations";
 
 // What each write invalidates: what it changed must show without a reload.
 test("starting, retrying, completing and canceling refresh the board, the issues and the runs", () => {
-  for (const w of ["start", "retry", "complete", "cancel"] as const) {
+  for (const w of ["start", "retry", "complete", "cancel", "stop", "backlog"] as const) {
     expect(staleAfter(w)).toContainEqual(["issues"]);
     expect(staleAfter(w)).toContainEqual(["issue"]);
     expect(staleAfter(w)).toContainEqual(["runs"]);

@@ -14,7 +14,7 @@
     {"expectAbsent": {"role": "menuitem", "name": "oth"}, "note": "the other project is not in the switcher"},
     {"press": "Escape"},
     {"expectPresent": {"role": "button", "name": "New issue"}},
-    {"expectPresent": {"role": "button", "name": "Start selected"}},
+    {"expectPresent": {"role": "button", "name": "Run (0)"}},
     {"screenshot": "board"},
 
     {"goto": "/projects/oth/board", "note": "its URL says no project, and does not say whether one exists"},

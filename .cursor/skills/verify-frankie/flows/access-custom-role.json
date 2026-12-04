@@ -14,7 +14,7 @@
     {"expectAbsent": {"role": "button", "name": "Resume rollout"}, "note": "resuming a rollout is gates.releases"},
 
     {"goto": "/projects/vfy/board", "note": "it can start issues"},
-    {"waitFor": {"role": "button", "name": "Start selected"}},
+    {"waitFor": {"role": "button", "name": "Run (0)"}},
     {"expectPresent": {"role": "button", "name": "New issue"}},
 
     {"goto": "/projects/vfy/settings"},

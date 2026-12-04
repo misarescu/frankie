@@ -3,7 +3,8 @@
 // router (router.tsx) declares the same paths with typed search params.
 
 export type IssueTab = "overview" | "runs" | "issues" | "activity";
-export type BoardView = "list" | "graph";
+// The board shows lanes by default (D225); the list and the graph are asked for.
+export type BoardView = "lanes" | "list" | "graph";
 export type RunsFilter = "active" | "failed";
 export type ApprovalKind = "gate" | "question" | "spec" | "plan";
 
@@ -16,7 +17,8 @@ const query = (params: Record<string, string | number | undefined>): string => {
 
 export const paths = {
   board: (project: string, s: { view?: BoardView; finished?: 1 } = {}) =>
-    `/projects/${enc(project)}/board${query({ view: s.view === "graph" ? "graph" : undefined, finished: s.finished })}`,
+    `/projects/${enc(project)}/board${query({ view: s.view === "lanes" ? undefined : s.view, finished: s.finished })}`,
+  backlog: (project: string) => `/projects/${enc(project)}/backlog`,
   runs: (project: string, status?: RunsFilter) => `/projects/${enc(project)}/runs${query({ status })}`,
   releases: (project: string) => `/projects/${enc(project)}/releases`,
   queue: (project: string) => `/projects/${enc(project)}/queue`,

@@ -86,10 +86,13 @@ export function BoardTree({ rows, issues, inbox, selected, onSelect, collapsed, 
                   <span className="mt-[3px]"><TypeIcon type={i.type} /></span>
                   <AppLink href={paths.issue(i.key)} className="line-clamp-2 min-w-0 [overflow-wrap:anywhere] hover:underline" title={i.title}>
                     <span className="mono mr-1 text-xs text-muted-fg">{i.key}</span>{" "}
-                    <span className={cn(parent && "font-medium", !finished && "text-fg")}>{i.title}</span>
+                    <span className={cn(parent && "font-medium", !finished && "text-fg", finished && "line-through decoration-[1.5px]")}>{i.title}</span>
                   </AppLink>
                   {isAgentProposed(i.labels) && i.status === "draft" && (
                     <span className="mt-px shrink-0 rounded bg-primary-soft px-1.5 text-xs2 text-primary" title="an agent proposed it while working on another issue; it waits for a person">agent-proposed</span>
+                  )}
+                  {i.stopped_at && !finished && (
+                    <span className="mt-px shrink-0 rounded bg-muted px-1.5 text-xs2 text-muted-fg" title="a person stopped it; it waits until someone starts it again">stopped</span>
                   )}
                   {i.start_requested_at && !finished && (
                     <span className="mt-px shrink-0 rounded bg-muted px-1.5 text-xs2 text-muted-fg" title="someone asked to start it">requested</span>

@@ -44,6 +44,9 @@
     {"goto": "/settings/connections", "note": "the repository stays registered, with no project; remove it so the flow runs again"},
     {"waitFor": {"role": "button", "name": "Remove acme/scratch-${SUFFIX}"}},
     {"click": {"role": "button", "name": "Remove acme/scratch-${SUFFIX}"}},
+    {"waitFor": {"role": "alertdialog", "name": "Delete acme/scratch-${SUFFIX}?"}, "note": "a removal is confirmed (D181)"},
+    {"click": {"role": "button", "name": "Delete repository"}},
+    {"expectAbsent": {"role": "alertdialog"}},
     {"expectAbsent": {"role": "button", "name": "Remove acme/scratch-${SUFFIX}"}}
   ]
 }

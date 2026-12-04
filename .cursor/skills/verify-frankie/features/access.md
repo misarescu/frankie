@@ -10,7 +10,7 @@ A project is visible only to its members and to the deployment's administrators 
 - Account (`/settings/account`): `Your projects` with the role in each and what it allows.
 - Invite page (`/invite/<token>`): shows `Administrator` and each `<project>: <role>` the invite gives.
 - Hidden projects: the project switcher, the board, runs, approvals, palette and every list show only the person's projects; `/projects/<other>/board` says `No project "<other>"` and `/issues/<other-1>` is refused by the API.
-- Hidden actions, each by its own permission: `issues.run` (Start, Retry, Complete, Cancel, Start selected), `issues.write` (New issue, Plan, Split, plan decisions), `specs.edit`, `gates.changes` (an issue's gate), `gates.releases` (a release's or a flag rollout's gate, Resume rollout), `agents.interact` (answer, steer, abort), `workflows.edit`, `project.settings`, `members.manage`.
+- Hidden actions, each by its own permission: `issues.run` (Start, Retry, Complete, Cancel, Stop, the lanes' Run and Stop, Start and Stop selected, the backlog's Merge duplicates and Archive), `issues.write` (New issue, Plan, Split, plan decisions), `specs.edit` (the backlog's Mark ready), `gates.changes` (an issue's gate), `gates.releases` (a release's or a flag rollout's gate, Resume rollout), `agents.interact` (answer, steer, abort), `workflows.edit`, `project.settings`, `members.manage`.
 
 ## How to get to it (user POV)
 

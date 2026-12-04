@@ -92,7 +92,8 @@ Each feature file starts with an H1 and one paragraph of user-visible behavior, 
 - [Git connections and repositories](./connections.md): `/settings/connections`; admin management of GitHub (PAT or GitHub App), GitLab and Bitbucket connections and tracked repositories (M11).
 - [Settings > Projects](./settings-projects.md): `/settings/projects`; an administrator sees every project with its repositories and issues, renames one and deletes one whose work is done, and is told what blocks a delete (M15, D183).
 - [Model providers](./providers.md): `/settings/providers`; an administrator adds, edits (keeping or rotating the write-only key) and deletes model providers, everyone else reads; shows the gateway sync state of each save (M14, D166).
-- [Issues board](./issues-board.md): `/projects/<prefix>/board`, the project's issues as a tree or a dependency graph, with rolled-up costs; select and start.
+- [Issues board](./issues-board.md): `/projects/<prefix>/board`, the project's issues in lanes, as a tree or a dependency graph, with rolled-up costs; select and start or stop.
+- [Backlog](./backlog.md): `/projects/<prefix>/backlog`, the project's drafts, with Mark ready, Merge duplicates and Archive (D227).
 - [Issue page](./issue-page.md): `/issues/<key>`, one issue's header and actions, what waits for a person on it, its live run, and the Overview, Runs, Issues and Activity tabs; start, cancel, retry and spec decisions.
 - [Approvals inbox](./approvals-inbox.md): `/approvals`, pending human gates (on issues and before release stages), agent questions and refined specs waiting for a person.
 - [Runs and transcripts](./runs.md): `/projects/<prefix>/runs` and `/runs/<id>`, a project's runs with filters, and a run's steps beside the selected step's live transcript, with steer, abort and gate decisions in place.

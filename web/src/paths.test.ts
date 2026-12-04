@@ -5,7 +5,9 @@ import { paths } from "./paths";
 test("paths", () => {
   expect(paths.board("gc")).toBe("/projects/gc/board");
   expect(paths.board("gc", { view: "graph", finished: 1 })).toBe("/projects/gc/board?view=graph&finished=1");
-  expect(paths.board("gc", { view: "list" })).toBe("/projects/gc/board");
+  expect(paths.board("gc", { view: "lanes" })).toBe("/projects/gc/board");
+  expect(paths.board("gc", { view: "list" })).toBe("/projects/gc/board?view=list");
+  expect(paths.backlog("gc")).toBe("/projects/gc/backlog");
   expect(paths.runs("frk")).toBe("/projects/frk/runs");
   expect(paths.runs("frk", "failed")).toBe("/projects/frk/runs?status=failed");
   expect(paths.releases("gc")).toBe("/projects/gc/releases");

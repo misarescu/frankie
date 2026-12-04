@@ -45,6 +45,12 @@ export type IssueSummary = {
   // The issue's newest change request (M5.1).
   change_request?: { number: number; url: string; status: string; count?: number }; // count: more than one across several repositories (M15)
   start_requested_at?: string;
+  // has_spec: text beyond the title (D227); created_at for the backlog's age;
+  // stopped_at while a person's stop holds the issue back (D226). A control
+  // plane older than M18 sends none of them.
+  has_spec?: boolean;
+  created_at?: string;
+  stopped_at?: string;
 };
 
 // The label of an issue an agent opened with the open-issue tool (D177).
@@ -112,6 +118,9 @@ export type IssueDetail = {
   closed_at?: string;
   closed_by?: string;
   close_reason?: string;
+  // A person stopped the issue's run (D226); it waits until someone starts it again.
+  stopped_at?: string;
+  stopped_by?: string;
   parent?: IssueRef;
   children: IssueRef[];
   depends_on: IssueRef[];
@@ -143,9 +152,9 @@ export type StartReply = {
   overlaps: Overlap[];
 };
 
-type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-async function post<T>(fetchFn: Fetch, url: string, body: unknown): Promise<T> {
+export async function post<T>(fetchFn: Fetch, url: string, body: unknown): Promise<T> {
   const r = await fetchFn(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (r.status !== 202 && r.status !== 200) throw new Error((await r.text()).trim() || `status ${r.status}`);
   return r.json() as Promise<T>;
@@ -159,6 +168,17 @@ export const startIssues = (fetchFn: Fetch, keys: string[]): Promise<StartReply>
 // retryIssue re-arms a failed issue and asks to start it.
 export const retryIssue = (fetchFn: Fetch, key: string): Promise<IssueRef> =>
   post<IssueRef>(fetchFn, `/api/issues/${encodeURIComponent(key)}/retry`, {});
+
+export type StopReply = { stopped: string[] };
+
+// stopIssues stops running issues (D226): their runs are canceled, and they go
+// back to ready until someone starts them again.
+export const stopIssues = (fetchFn: Fetch, keys: string[]): Promise<StopReply> =>
+  post<StopReply>(fetchFn, "/api/issues/stop", { keys });
+
+// canStop mirrors domain.CheckStop: a running issue, or one waiting for a
+// person, is stopped; one on the merge queue is not.
+export const canStop = (status: string): boolean => status === "running" || status === "awaiting_human";
 
 export type CloseReply = { closed: IssueRef[] };
 
@@ -226,6 +246,7 @@ export function canComplete(is: Pick<IssueDetail, "status" | "children">): boole
 export type IssueActions = {
   start?: string; // the Start button's label
   retry: boolean;
+  stop: boolean; // a running leaf, or one waiting for a person (D226)
   complete: boolean;
   cancel: boolean;
   note?: string;
@@ -237,7 +258,7 @@ export function issueActions(
     & Partial<Pick<IssueDetail, "spec_rejected_at" | "runs">>,
 ): IssueActions {
   const finished = isFinished(is.status);
-  const out: IssueActions = { retry: is.status === "failed", complete: canComplete(is), cancel: !finished };
+  const out: IssueActions = { retry: is.status === "failed", stop: canStop(is.status) && is.children.length === 0, complete: canComplete(is), cancel: !finished };
   if (finished) return out;
   const requested = is.start_requested_by
     ? `Start requested by ${is.start_requested_by}${is.start_requested_via ? ` (through ${is.start_requested_via})` : ""}`

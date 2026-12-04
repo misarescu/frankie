@@ -13,7 +13,8 @@ import { deleteProject, renameProject } from "@/projects-admin";
 import { linkRepository, orderRepositories, unlinkRepository } from "@/project-repos";
 import { createIssue, type NewIssue } from "@/issue-write";
 import { decidePlan, editPlan, planIdea, startPlan, startSplit, type PlanDecision, type PlanEdge, type PlanItem } from "@/plan";
-import { cancelIssue, completeIssue, retryIssue, startIssues } from "@/issues";
+import { archiveDrafts, markReady, mergeDuplicates } from "@/backlog";
+import { cancelIssue, completeIssue, retryIssue, startIssues, stopIssues } from "@/issues";
 import type { DriverCredential, DriverCredentialRequest } from "@/driver-credentials";
 import type { DiscoverRequest, DiscoverResponse, LookupResponse, ProviderDelete, ProviderKind, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
@@ -23,7 +24,7 @@ import { abort, steer } from "@/steps";
 import { saveChange, type ChangeFile } from "@/workflows";
 import { keys } from "./queries";
 
-export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "role" | "project-repositories" | "project-admin" | "start-plan" | "start-split" | "edit-plan" | "decide-plan" | "plan-idea";
+export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "role" | "project-repositories" | "project-admin" | "start-plan" | "start-split" | "edit-plan" | "decide-plan" | "plan-idea" | "stop" | "backlog";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -34,6 +35,8 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
     case "retry":
     case "complete":
     case "cancel":
+    case "stop":
+    case "backlog":
       return [["issues"], ["issue"], keys.runs, keys.specs];
     case "start-plan":
     case "start-split":
@@ -282,6 +285,26 @@ export function useStartIssues() {
   return useMutation({
     mutationFn: (issueKeys: string[]) => startIssues(apiFetch, issueKeys),
     onSuccess: () => refresh(qc, staleAfter("start")),
+  });
+}
+
+// useStopIssues stops running issues (D226): their runs are canceled, and
+// the run ends a moment after the reply, so the board refreshes again.
+export function useStopIssues() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (issueKeys: string[]) => stopIssues(apiFetch, issueKeys),
+    onSuccess: () => refresh(qc, staleAfter("stop"), true),
+  });
+}
+
+// useBacklogAction runs one of the backlog's bulk actions on drafts (D227).
+export function useBacklogAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { action: "ready" | "merge" | "archive"; keys: string[] }) =>
+      (v.action === "ready" ? markReady : v.action === "merge" ? mergeDuplicates : archiveDrafts)(apiFetch, v.keys),
+    onSuccess: () => refresh(qc, staleAfter("backlog")),
   });
 }
 

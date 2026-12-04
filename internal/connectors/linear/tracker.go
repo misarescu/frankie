@@ -51,6 +51,9 @@ type state struct {
 
 func (*Tracker) Kind() tracker.Kind { return tracker.KindLinear }
 
+// Scope is the team key.
+func (t *Tracker) Scope() string { return t.scope }
+
 // Capabilities: Linear keeps sub-issues, blocking relations, descriptions and
 // its own numbers, and filters by IssueFilter.
 func (*Tracker) Capabilities() tracker.Capabilities {

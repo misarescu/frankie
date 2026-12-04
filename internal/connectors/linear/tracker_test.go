@@ -48,6 +48,13 @@ func newTracker(t *testing.T, h func(c gqlCall) gqlReply, opts ...Option) (*Trac
 	return tr, calls
 }
 
+func TestTrackerKindAndScope(t *testing.T) {
+	tr, err := Connector{}.NewTracker(tokenConn(), "FL")
+	if err != nil || tr.Kind() != tracker.KindLinear || tr.Scope() != "FL" {
+		t.Fatalf("Tracker = %v, %v", tr, err)
+	}
+}
+
 func TestTrackerCapabilities(t *testing.T) {
 	want := tracker.Capabilities{SubIssues: true, Blockers: true, BodyUpdate: true, OwnKeys: true, Filter: true}
 	if got := (&Tracker{}).Capabilities(); got != want {

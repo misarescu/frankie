@@ -87,3 +87,18 @@ describe("web /api proxy (D147)", () => {
     }
   });
 });
+
+// M18: index.html is bundled when the server starts; a file it names that the
+// image leaves out makes every page an empty 200 (3d747d5's favicon.svg).
+describe("web image", () => {
+  test("ships every local file index.html references", async () => {
+    const html = await Bun.file(new URL("./index.html", import.meta.url)).text();
+    const dockerfile = await Bun.file(new URL("../deploy/images/web/Dockerfile", import.meta.url)).text();
+    const copied = dockerfile.split("\n").filter((l) => l.startsWith("COPY ")).flatMap((l) => l.split(/\s+/).slice(1, -1)).map((p) => p.replace(/^web\//, ""));
+    const refs = [...html.matchAll(/(?:href|src)="\.\/([^"]+)"/g)].map((m) => m[1]!);
+    expect(refs.length).toBeGreaterThan(0);
+    for (const ref of refs) {
+      expect(copied.some((c) => ref === c || ref.startsWith(c.replace(/\/?$/, "/")))).toBe(true);
+    }
+  });
+});

@@ -2,7 +2,7 @@
   "name": "trackers",
   "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
   "storage": {"frankie.project": "vfy"},
-  "expect": [{"url": "/api/projects/t${SUFFIX}/tracker", "status": 400}],
+  "expect": [{"url": "/api/projects/t${SUFFIX}/tracker", "status": 400}, {"url": "/api/projects/t${SUFFIX}/tracker", "status": 502}, {"url": "/scopes", "status": 502}],
   "viewports": ["desktop"],
   "themes": ["light"],
   "steps": [
@@ -87,16 +87,14 @@
     {"waitFor": {"text": "a Linear filter is a JSON object"}, "note": "the server checks the filter's shape"},
     {"fill": {"label": "IssueFilter (JSON)"}, "value": "{\"labels\": {}}"},
     {"click": {"role": "button", "name": "Save", "within": {"role": "region", "name": "Issue tracker"}}},
-    {"waitFor": {"text": "Issue tracker saved."}},
-    {"screenshot": "project-tracker"},
+    {"waitFor": {"text": "Could not save the tracker"}, "note": "the control plane now has the Linear connector, which asks Linear for the scopes; this instance's key is fake, so Linear refuses it (D241)"},
+    {"screenshot": "project-tracker-refused"},
 
-    {"goto": "/settings/trackers", "note": "the connection a project names cannot be deleted"},
+    {"goto": "/settings/trackers", "note": "no project names the connection, so it can be deleted"},
     {"waitFor": {"role": "region", "name": "Linear ${SUFFIX}"}},
     {"click": {"role": "button", "name": "Delete Linear ${SUFFIX}"}},
     {"waitFor": {"role": "alertdialog", "name": "Delete tracker connection Linear ${SUFFIX}?"}},
-    {"expectPresent": {"text": "1 project uses it"}},
-    {"expectAbsent": {"role": "button", "name": "Delete connection"}, "note": "the server refuses it, so no confirm button is offered"},
-    {"screenshot": "delete-blocked"},
+    {"expectPresent": {"text": "No project uses it."}},
     {"click": {"role": "button", "name": "Close"}},
 
     {"click": {"role": "button", "name": "Delete Jira ${SUFFIX}"}, "note": "an unused one goes after a confirmation"},
@@ -104,6 +102,7 @@
     {"expectPresent": {"text": "No project uses it."}},
     {"click": {"role": "button", "name": "Delete connection"}},
     {"expectAbsent": {"role": "region", "name": "Jira ${SUFFIX}"}},
-    {"expectPresent": {"role": "region", "name": "Linear ${SUFFIX}"}}
+    {"expectPresent": {"role": "region", "name": "Linear ${SUFFIX}"}},
+    {"expectPresent": {"role": "region", "name": "LinApp ${SUFFIX}"}}
   ]
 }

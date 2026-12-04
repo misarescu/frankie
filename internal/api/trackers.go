@@ -53,13 +53,13 @@ type trackerJSON struct {
 	// OAuthApp is whether the kind has an OAuth app registered, so Connect works.
 	OAuthApp bool `json:"oauth_app"`
 	// Connector is whether the control plane has a connector for the kind.
-	Connector        bool       `json:"connector"`
-	WebhookSecretSet bool       `json:"webhook_secret_set"`
+	Connector        bool `json:"connector"`
+	WebhookSecretSet bool `json:"webhook_secret_set"`
 	// WebhookAppManaged: the webhook is set on the tracker's OAuth app by an
 	// administrator (Linear with OAuth), not registered by Frankie (D241).
-	WebhookAppManaged bool `json:"webhook_app_managed"`
-	WebhookExpiresAt *time.Time `json:"webhook_expires_at,omitempty"`
-	WebhookError     string     `json:"webhook_error,omitempty"`
+	WebhookAppManaged bool       `json:"webhook_app_managed"`
+	WebhookExpiresAt  *time.Time `json:"webhook_expires_at,omitempty"`
+	WebhookError      string     `json:"webhook_error,omitempty"`
 	// WebhookURL is where the tracker delivers; empty until webhooks.publicURL
 	// is set, and then registering is not possible (D238).
 	WebhookURL string `json:"webhook_url,omitempty"`

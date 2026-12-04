@@ -36,6 +36,9 @@ var _ tracker.Tracker = (*Tracker)(nil)
 // Kind is tracker.KindJira.
 func (t *Tracker) Kind() tracker.Kind { return tracker.KindJira }
 
+// Scope is the project key.
+func (t *Tracker) Scope() string { return t.project }
+
 // Capabilities: Jira keeps sub-issues, blockers, body updates, its own keys
 // and JQL filters.
 func (t *Tracker) Capabilities() tracker.Capabilities {

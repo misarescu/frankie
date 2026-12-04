@@ -16,7 +16,7 @@ func TestConnectorTrackerNeedsScope(t *testing.T) {
 		t.Error("an empty project key should be refused")
 	}
 	tr, err := New(Options{}).Tracker(tracker.Connection{Auth: "token", BaseURL: "https://x", Username: "a", Token: "t"}, "FS")
-	if err != nil || tr.Kind() != tracker.KindJira {
+	if err != nil || tr.Kind() != tracker.KindJira || tr.Scope() != "FS" {
 		t.Fatalf("tracker %v, %v", tr, err)
 	}
 	if c := tr.Capabilities(); !c.SubIssues || !c.Blockers || !c.BodyUpdate || !c.OwnKeys || !c.Filter {

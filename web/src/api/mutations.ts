@@ -800,6 +800,19 @@ export function useRegisterTrackerWebhooks() {
   });
 }
 
+// The signing secret an administrator copies from Linear's OAuth app (D241).
+export function useSetTrackerWebhookSecret() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, secret }: { id: string; secret: string }) =>
+      jsonRequest<void>(apiFetch, `/api/trackers/${encodeURIComponent(id)}/webhook-secret`, "PUT", { secret }),
+    onSuccess: () => {
+      void refresh(qc, trackersStale);
+      void qc.invalidateQueries({ queryKey: keys.settingsChanges });
+    },
+  });
+}
+
 export function useSaveTrackerOAuthApp() {
   const qc = useQueryClient();
   return useMutation({

@@ -570,3 +570,93 @@ func TestTrackerWebhooksAPI(t *testing.T) { // M19, D238
 		t.Error("the list carries a webhook secret")
 	}
 }
+
+// A Linear OAuth connection's webhook is set in Linear's app settings: Frankie
+// shows the URL, keeps the pasted signing secret and does not register (D241).
+func TestTrackerAppManagedWebhookAPI(t *testing.T) { // M19, D241
+	e := newTrackerEnv(t)
+	code, out := e.do(t, testToken, "POST", "/api/trackers", `{"name":"Linear app","kind":"linear","auth":"oauth"}`)
+	var app trackerJSON
+	if code != http.StatusCreated || json.Unmarshal(out, &app) != nil {
+		t.Fatalf("create = %d %s", code, out)
+	}
+	code, out = e.do(t, testToken, "POST", "/api/trackers", `{"name":"Linear key","kind":"linear","auth":"token","credential":"lin_api_key_9876"}`)
+	var key trackerJSON
+	if code != http.StatusCreated || json.Unmarshal(out, &key) != nil {
+		t.Fatalf("create = %d %s", code, out)
+	}
+
+	path := "/api/trackers/" + app.ID.String() + "/webhook-secret"
+	if code, _ := e.do(t, e.member, "PUT", path, `{"secret":"lin_wh_abc"}`); code != http.StatusForbidden {
+		t.Errorf("a member setting the secret = %d, want 403", code)
+	}
+	if code, _ := e.do(t, testToken, "PUT", "/api/trackers/"+uuid.NewString()+"/webhook-secret", `{"secret":"lin_wh_abc"}`); code != http.StatusNotFound {
+		t.Errorf("an unknown connection = %d, want 404", code)
+	}
+	if code, _ := e.do(t, testToken, "PUT", "/api/trackers/nope/webhook-secret", `{"secret":"x"}`); code != http.StatusBadRequest {
+		t.Errorf("a bad id = %d, want 400", code)
+	}
+	for _, body := range []string{`{}`, `{"secret":"   "}`, `{"secret":"two words"}`, `{"secret":"` + strings.Repeat("a", 501) + `"}`} {
+		if code, _ := e.do(t, testToken, "PUT", path, body); code != http.StatusBadRequest {
+			t.Errorf("secret body %.30s = %d, want 400", body, code)
+		}
+	}
+	if code, _ := e.do(t, testToken, "PUT", "/api/trackers/"+key.ID.String()+"/webhook-secret", `{"secret":"lin_wh_abc"}`); code != http.StatusConflict {
+		t.Errorf("a connection Frankie registers = %d, want 409", code)
+	}
+
+	list := func() map[uuid.UUID]trackerJSON {
+		code, out := e.do(t, testToken, "GET", "/api/trackers", "")
+		var rows []trackerJSON
+		if code != http.StatusOK || json.Unmarshal(out, &rows) != nil {
+			t.Fatalf("list = %d %s", code, out)
+		}
+		if strings.Contains(string(out), "lin_wh_abc") {
+			t.Error("the list carries the signing secret")
+		}
+		m := map[uuid.UUID]trackerJSON{}
+		for _, r := range rows {
+			m[r.ID] = r
+		}
+		return m
+	}
+	wantURL := "https://frankie.example/hooks/" + app.ID.String()
+	if got := list()[app.ID]; !got.WebhookAppManaged || got.WebhookSecretSet || got.WebhookURL != wantURL {
+		t.Errorf("before: app managed %v, secret set %v, url %q", got.WebhookAppManaged, got.WebhookSecretSet, got.WebhookURL)
+	}
+	if got := list()[key.ID]; got.WebhookAppManaged {
+		t.Error("a Linear token connection is listed as app managed")
+	}
+
+	if code, out := e.do(t, testToken, "PUT", path, `{"secret":" lin_wh_abc "}`); code != http.StatusNoContent {
+		t.Fatalf("set = %d %s", code, out)
+	}
+	if got := list()[app.ID]; !got.WebhookSecretSet {
+		t.Error("the secret is not shown as set")
+	}
+	rec, err := e.st.GetTrackerConnection(t.Context(), app.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, _ := secrets.NewBox([]byte("0123456789abcdef0123456789abcdef"))
+	if plain, err := box.Decrypt(rec.SealedWebhookSecret); err != nil || string(plain) != "lin_wh_abc" {
+		t.Errorf("stored secret = %q, %v; want it trimmed and sealed", plain, err)
+	}
+
+	// Registering does not call Linear and says where the webhook is set.
+	p, err := e.st.CreateProject(t.Context(), "app project", "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.SetProjectTracker(t.Context(), p.ID, store.ProjectTracker{ConnectionID: &app.ID, Scope: "FL"}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	code, out = e.do(t, testToken, "POST", "/api/trackers/"+app.ID.String()+"/webhooks/register", "")
+	var res trackerWebhookResponse
+	if code != http.StatusOK || json.Unmarshal(out, &res) != nil || len(res.Scopes) != 1 || res.Scopes[0].Status != webhookreg.StatusAppManaged || res.DeliveryURL != wantURL {
+		t.Fatalf("register = %d %s", code, out)
+	}
+	if len(e.hooks.calls) != 0 {
+		t.Errorf("tracker calls = %v, want none", e.hooks.calls)
+	}
+}

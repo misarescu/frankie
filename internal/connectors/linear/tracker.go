@@ -35,6 +35,22 @@ func WithStatusNames(names map[domain.IssueStatus]string) Option {
 	return func(t *Tracker) { t.names = names }
 }
 
+var _ tracker.StatusNamer = (*Tracker)(nil)
+
+// WithStatusNames returns a tracker writing the named workflow states: names
+// for running, merged (also written for released) and canceled, by state name
+// (D233 (3)). A status without a name keeps the first state of its type.
+func (t *Tracker) WithStatusNames(names map[domain.IssueStatus]string) tracker.Tracker {
+	own := make(map[domain.IssueStatus]string, len(names)+1)
+	for status, name := range names {
+		own[status] = name
+	}
+	if name := own[domain.IssueMerged]; name != "" {
+		own[domain.IssueReleased] = name
+	}
+	return &Tracker{c: t.c, scope: t.scope, names: own}
+}
+
 // team is a Linear team with its workflow states, read once per tracker.
 type team struct {
 	ID     string

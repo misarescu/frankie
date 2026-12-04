@@ -30,6 +30,12 @@ export type TrackerConnection = {
   /** The control plane has a connector for the kind. */
   connector: boolean;
   webhook_secret_set: boolean;
+  /**
+   * The webhook is set on the tracker's OAuth app by an administrator, not
+   * registered by Frankie (Linear with OAuth, D241): the page shows the URL and
+   * keeps the signing secret.
+   */
+  webhook_app_managed: boolean;
   webhook_expires_at?: string;
   webhook_error?: string;
   /** Where the tracker delivers; absent until webhooks.publicURL is set. */
@@ -127,7 +133,7 @@ export function connectionStatus(c: TrackerConnection): StatusLabel {
 /** What registering a connection's webhooks did, per scope (a Jira project or Linear team). */
 export type TrackerWebhookResult = {
   delivery_url: string;
-  scopes: { scope: string; status: "registered" | "error"; expires_at?: string; message?: string }[];
+  scopes: { scope: string; status: "registered" | "error" | "app_managed"; expires_at?: string; message?: string }[];
 };
 
 /**
@@ -136,9 +142,14 @@ export type TrackerWebhookResult = {
  * costs latency only; the detail says so.
  */
 export function trackerWebhookStatus(
-  c: Pick<TrackerConnection, "webhook_secret_set" | "webhook_error" | "webhook_expires_at">,
+  c: Pick<TrackerConnection, "webhook_secret_set" | "webhook_error" | "webhook_expires_at"> & { webhook_app_managed?: boolean },
   now: number = Date.now(),
 ): StatusLabel & { detail?: string } {
+  if (c.webhook_app_managed) {
+    return c.webhook_secret_set
+      ? { label: "Set in Linear", tone: "ok", detail: "Signing secret saved; the webhook is set in the OAuth app's settings in Linear" }
+      : { label: "Set up in Linear", tone: "warn", detail: "Set the webhook URL in the OAuth app's settings in Linear, then save its signing secret here" };
+  }
   if (c.webhook_error) return { label: "Failed", tone: "bad", detail: c.webhook_error };
   if (c.webhook_expires_at) {
     const day = c.webhook_expires_at.slice(0, 10);
@@ -151,10 +162,20 @@ export function trackerWebhookStatus(
 
 /** Why Register webhooks cannot run for a connection, or empty. */
 export function registerWebhooksBlocker(c: TrackerConnection): string {
+  if (c.webhook_app_managed) return "This connection's webhook is set in the OAuth app's settings in Linear, not registered by Frankie.";
   if (!c.connector) return `This control plane has no ${kindLabel(c.kind)} connector yet.`;
   if (!c.webhook_url) return "Set webhooks.publicURL to register webhooks.";
   if (c.auth === "oauth" && !c.authorized) return "Connect the tracker first.";
   if (c.project_count === 0) return "No project uses this connection yet.";
+  return "";
+}
+
+/** Why a pasted signing secret cannot be saved, or empty; the server checks the same. */
+export function webhookSecretProblem(secret: string): string {
+  const v = secret.trim();
+  if (!v) return "Paste the signing secret Linear shows for the webhook.";
+  if (/\s/.test(v)) return "A signing secret has no spaces.";
+  if (v.length > 500) return "That is too long to be a signing secret.";
   return "";
 }
 

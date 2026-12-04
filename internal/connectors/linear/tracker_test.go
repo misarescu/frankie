@@ -434,3 +434,56 @@ func TestTrackerUpdateIssueBody(t *testing.T) {
 		}
 	})
 }
+
+func TestTrackerWithStatusNames(t *testing.T) { // M19, D233 (3), D241
+	base, calls := newTracker(t, func(c gqlCall) gqlReply {
+		if strings.Contains(c.Query, "teams(") {
+			return gqlReply{Data: teamReply}
+		}
+		return gqlReply{Data: map[string]any{"issueUpdate": map[string]any{"success": true, "issue": issueData("u1", "FL-1", 1, "started")}}}
+	})
+	var namer tracker.StatusNamer = base
+	named := namer.WithStatusNames(map[domain.IssueStatus]string{
+		domain.IssueRunning: "In Review", domain.IssueMerged: "shipped", domain.IssueCanceled: "Duplicate"})
+	if named.Kind() != tracker.KindLinear || named.Scope() != "FL" {
+		t.Errorf("named tracker = %s %s", named.Kind(), named.Scope())
+	}
+	want := map[domain.IssueStatus]string{
+		domain.IssueRunning: "s-review", domain.IssueMerged: "s-ship", domain.IssueReleased: "s-ship", domain.IssueCanceled: "s-dup"}
+	for status, state := range want {
+		*calls = nil
+		if err := named.UpdateStatus(t.Context(), "linear:u1", status); err != nil {
+			t.Fatalf("%s: %v", status, err)
+		}
+		var got any
+		for _, c := range *calls {
+			if in, ok := c.Vars["input"].(map[string]any); ok {
+				got = in["stateId"]
+			}
+		}
+		if got != state {
+			t.Errorf("%s wrote state %v, want %s", status, got, state)
+		}
+	}
+	// The original keeps choosing by type: naming returns a new tracker.
+	*calls = nil
+	if err := base.UpdateStatus(t.Context(), "linear:u1", domain.IssueMerged); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range *calls {
+		if in, ok := c.Vars["input"].(map[string]any); ok && in["stateId"] != "s-done" {
+			t.Errorf("the unnamed tracker wrote %v, want s-done", in["stateId"])
+		}
+	}
+	// A status without a name keeps the type's first state.
+	partial := namer.WithStatusNames(map[domain.IssueStatus]string{domain.IssueRunning: "In Review"})
+	*calls = nil
+	if err := partial.UpdateStatus(t.Context(), "linear:u1", domain.IssueCanceled); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range *calls {
+		if in, ok := c.Vars["input"].(map[string]any); ok && in["stateId"] != "s-cancel" {
+			t.Errorf("an unnamed cancel wrote %v, want s-cancel", in["stateId"])
+		}
+	}
+}

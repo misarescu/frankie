@@ -352,6 +352,7 @@ func TestCreateIssueTypes(t *testing.T) {
 		wantPar  string
 	}{
 		{"task by default", projectTypes, domain.NewExternalIssue{Title: "t", Body: "b"}, "", "3", nil, ""},
+		{"the generic type writes no label (frk M19)", projectTypes, domain.NewExternalIssue{Title: "t", Type: domain.IssueGeneric, Labels: []string{"factory"}}, "", "3", []string{"factory"}, ""},
 		{"bug", projectTypes, domain.NewExternalIssue{Title: "t", Type: domain.IssueBug}, "", "4", []string{"bug"}, ""},
 		{"epic", projectTypes, domain.NewExternalIssue{Title: "t", Type: domain.IssueEpic, Labels: []string{"two words"}}, "", "1", []string{"two-words", "epic"}, ""},
 		{"story is a task, labelled", projectTypes, domain.NewExternalIssue{Title: "t", Type: domain.IssueStory}, "", "3", []string{"story"}, ""},

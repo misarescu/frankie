@@ -1,0 +1,52 @@
+# M18 acceptance (2026-12-04)
+
+These are the checks behind M18's "Done when" (`docs/spec/10-roadmap.md`): the Franky theme (D223) on every page in light and dark at desktop and phone width with WCAG AA contrast, a rollback after a failed deployment opening a bug issue (D224), and Argo CD's ApplicationSet controller stopped on the homelab.
+
+- **Frankie version.** `0f58ef5` on Kapsule (frankie-cd#73): the theme (#280), the bug issue (#279) and the web image fix (#281).
+- **Design.** Validated by Mihai on the mock on 2026-12-04 (`docs/notes/m18-theme-mockup/index.html`); the port changed only what the real pages' checks required (D223).
+
+## Every page in the theme, light and dark, desktop and phone
+
+On a seeded control plane (`.cursor/skills/verify-frankie`, launched at `0f58ef5`), the 25 pages of `features/m18-pages.json` (sign-in, board and its graph, runs, merge queue, releases, flags, workflows, project settings, a running, a waiting, a parent and a merged issue, a live and a failed run, a rolled-back and a waiting release, approvals, and the seven Settings pages) loaded in light and dark at 1440x900 and at 390x844 as a touch device: 100 loads.
+
+- `walk.mjs`: 100 of 100 pass, with full-page screenshots and no console, page or `/api` errors.
+- `theme-check.mjs` (new; the mock's checks on real pages): 100 of 100 pass.
+
+| Check | Result |
+|---|---|
+| Text contrast (WCAG 1.4.3 AA), against each text's actual background and the blueprint grid line | 7,048 texts; lowest 4.96:1 in light, 4.82:1 in dark |
+| Text size (house rule) | smallest 11px, only uppercase mono labels below 12px |
+| Control edges (1.4.11): inputs, selects, framed buttons, rail fill and head | 472 edges, all at 3:1 or more (a finished rail's `--ok` and `--ok-hi` both measured) |
+| Focus (2.4.7, 2.4.11) | 2,804 focusable elements, each with a ring of 2px at 3:1 or more |
+| axe-core 4.10.2, WCAG 2.0 to 2.2 A and AA | 0 violations |
+| Blinking | the heartbeat only on the approvals count (48 loads; at phone width it is inside the closed drawer) and `waiting for you` badges (16) |
+| Motion | `hb`, `breathe`, `rail-cur`, `rail-cur2`, `rail-crackle`, `rail-rest`, `step-spin` and `step-scan` move only opacity or transform; the heartbeat's 770ms period is 1.3 flashes a second |
+| Reduced motion (2.3.3) | 0 animations left on every page |
+| Reflow (1.4.10) at 390px | no page scrolls sideways |
+
+What the checks changed on the way, beyond the mock (D223): the dark `--edge` went from `#5d6bab` to `#7483c2` (inputs on tinted panels were at 2.4:1 to 2.6:1); not-started and skipped steps use muted text instead of 60% opacity (2.6:1); native selects use the edge colour; small links got 24px targets and links inside sentences an underline (axe `target-size`, `link-in-text-block`); the Approvals filter no longer pushes the page sideways at 390px.
+
+The live factory serves it too: `https://frankie.xmischu.org/login` in a browser loads Russo One, Geist and Geist Mono from the bundle, the favicon, and the parchment (`rgb(246, 240, 220)`) and navy (`rgb(17, 24, 56)`) backgrounds.
+
+### The web image incident
+
+frankie-cd#71 put `3d747d5` on Kapsule, and every page answered an empty 200: `index.html` named the new `./favicon.svg`, which `deploy/images/web/Dockerfile` did not copy, so Bun's production bundle failed. The verify instance serves the checkout, so it could not see this. frankie-cd#72 took Kapsule back to `d880587` a few minutes later (#71 merged at 03:54 UTC, #72 at 03:57, rolled out by 03:59); #281 copies the file and adds a test that every local file `index.html` names is copied by the Dockerfile (it fails on the old Dockerfile), and the image built from it serves the page. `0f58ef5` (frankie-cd#73) then went live.
+
+## A rolled-back deployment opens a bug issue
+
+dum's `main` still holds dum-36's move of `GET /version` to `GET /api/version`, which the staging readiness probe cannot read (M17), so its next release could not become ready. dum-37 (frankie-dummy#193, add `GET /api/ping`, $0.62) was started from the API at 04:21 UTC and merged through the queue as frankie-dummy#194. Release `01a23f64` of `f10d4f3`:
+
+| Time (UTC) | What |
+|---|---|
+| 04:51:53 | The `argocd` driver committed `de6fba5` "Release f10d4f3 to staging" to `misarescu/Goodreads-CD`. |
+| 04:53:59 | Argo CD reported `dummy-stg` `Synced` and `Degraded`; the driver committed `64d17c6` "Roll back staging to sha-93f7a4a". |
+| 04:54:04 | The release ended `rolled_back`. |
+| 04:54:32 | Frankie opened frankie-dummy#195 "Release f10d4f3 failed to deploy to staging", labelled `factory` and `bug`; intake synced it as dum-38, a draft bug that waits for someone to start it. The release's `bug_issue_ref` points at it. |
+
+The issue quotes the driver's error, says the release was rolled back, lists the release's issues (dum-36, dum-37) as suspects, and carries the release agent's analysis ($0.06): dum-36 high ("removed GET /version ... while the stage's readiness probe still reads /version"), dum-37 low. Argo CD went back to `Synced`, `Healthy` with `sha-93f7a4a` only. Before D224 (M17's release `e3ffac0`, same failure) no issue was opened.
+
+dum-38 is left for Mihai: the fix is the probe path in Goodreads-CD (`apps/dummy/base/deployment.yaml`), outside frankie-dummy.
+
+## Argo CD's ApplicationSet controller stops
+
+The chart (argo-cd 10.18.2) has no `applicationSet.enabled`, so `enabled: false` was ignored and the controller kept running (`argo-cd-argocd-applicationset-controller` 1/1 on 2026-12-04). Goodreads-CD#9 sets `applicationSet.replicas: 0`. After Flux applied it, the Deployment is 0/0, no pod of it runs, and `dummy-stg` stayed `Synced` and `Healthy`. Nothing on the homelab uses ApplicationSets (`argocd/` holds a project and one Application).

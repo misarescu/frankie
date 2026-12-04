@@ -13,6 +13,7 @@
     {"path": "/issues/vfy-11", "name": "issue-running"},
     {"path": "/issues/vfy-6", "name": "issue-waiting"},
     {"path": "/issues/vfy-8?tab=issues", "name": "issue-parent"},
+    {"path": "/issues/vfy-15", "name": "issue-merged"},
     {"path": "/runs/00000000-0000-7000-8000-000000002111", "name": "run-live"},
     {"path": "/runs/00000000-0000-7000-8000-000000002113", "name": "run-failed"},
     {"path": "/releases/00000000-0000-7000-8000-000000000603", "name": "release-rolled-back"},

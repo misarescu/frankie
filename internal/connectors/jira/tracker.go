@@ -468,14 +468,12 @@ func (t *Tracker) CreateIssue(ctx context.Context, in domain.NewExternalIssue) (
 	if !ok {
 		return domain.ExternalIssue{}, fmt.Errorf("jira: project %s has no issue type to create an issue with", t.project)
 	}
-	labels := make([]string, 0, len(in.Labels)+1)
-	for _, l := range in.Labels {
+	// The generic type writes no label, as on the other trackers (D234).
+	var labels []string
+	for _, l := range in.WithTypeLabel() {
 		if l = jiraLabel(l); l != "" && !hasLabel(labels, l) {
 			labels = append(labels, l)
 		}
-	}
-	if in.Type != "" && !hasLabel(labels, string(in.Type)) {
-		labels = append(labels, string(in.Type))
 	}
 	fields := map[string]any{
 		"project":   map[string]string{"key": t.project},

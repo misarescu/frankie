@@ -158,8 +158,8 @@ func TestWriteUnderAnyType(t *testing.T) {
 	st, p := testStore(t)
 	task := synced(t, st, p, 1, domain.IssueTask)
 	for _, typ := range []domain.IssueType{domain.IssueTask, domain.IssueEpic, domain.IssueGeneric} {
-		src := &fakeSource{}
-		res, err := (&Writer{Source: src, Store: st}).Write(t.Context(), Request{ProjectID: p.ID, Repo: "o/r", Type: typ, Title: "t", Parent: &task, CreatedBy: "Mihai"})
+		src := newSource()
+		res, err := (&Writer{Trackers: trackertest.Resolver{Tracker: src}, Store: st}).Write(t.Context(), Request{ProjectID: p.ID, Type: typ, Title: "t", Parent: &task, CreatedBy: "Mihai"})
 		if err != nil || res.Issue.ParentID == nil || *res.Issue.ParentID != task.ID {
 			t.Errorf("a %s under a task: %+v, %v", typ, res.Issue, err)
 		}

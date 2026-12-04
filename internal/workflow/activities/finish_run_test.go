@@ -217,3 +217,63 @@ func TestFinishRunOfAnIssueMergedByHand(t *testing.T) {
 		})
 	}
 }
+
+// D226: a run a person stopped ends canceled, its step too, and its issue goes
+// back to ready, whether it was running or waiting for a person; the
+// transcript says who stopped it.
+func TestFinishRunOfAStoppedRun(t *testing.T) {
+	for _, waiting := range []bool{false, true} {
+		t.Run(map[bool]string{false: "running", true: "awaiting_human"}[waiting], func(t *testing.T) {
+			st, in := readyIssue(t)
+			a := &Activities{Store: st, Log: quietLog()}
+			env := activityEnv(a)
+			var run StartRunResult
+			v, err := env.ExecuteActivity(a.StartRun, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = v.Get(&run)
+			stepID := uuid.MustParse(run.StepRunID)
+			if _, err := st.TransitionStepRun(t.Context(), stepID, domain.ExecPending, domain.ExecRunning); err != nil {
+				t.Fatal(err)
+			}
+			issueID := uuid.MustParse(in.IssueID)
+			if waiting {
+				if _, err := st.TransitionIssue(t.Context(), issueID, domain.IssueRunning, domain.IssueAwaitingHuman); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := st.StopIssues(t.Context(), []uuid.UUID{issueID}, "bo"); err != nil {
+				t.Fatal(err)
+			}
+
+			finish := FinishInput{IssueID: in.IssueID, RunID: run.RunID, StepRunID: run.StepRunID, Reason: "canceled"}
+			for range 2 { // a retry finds it done
+				if _, err := env.ExecuteActivity(a.FinishRun, finish); err != nil {
+					t.Fatalf("FinishRun: %v", err)
+				}
+			}
+			issue, _ := st.GetIssueByKey(t.Context(), in.IssueKey)
+			r, _ := st.GetRun(t.Context(), uuid.MustParse(run.RunID))
+			step, _ := st.GetStepRun(t.Context(), stepID)
+			if issue.Status != domain.IssueReady || r.Status != domain.ExecCanceled || step.Status != domain.ExecCanceled {
+				t.Errorf("issue %s run %s step %s; want ready/canceled/canceled", issue.Status, r.Status, step.Status)
+			}
+			events, _ := st.ListRunEvents(t.Context(), r.ID, 0, 100)
+			var stops []domain.Intervention
+			for _, e := range events {
+				if e.Type == domain.EventError {
+					t.Errorf("a stopped run recorded an error: %s", e.Payload)
+				}
+				if e.Type == domain.EventIntervention {
+					var p domain.Intervention
+					_ = json.Unmarshal(e.Payload, &p)
+					stops = append(stops, p)
+				}
+			}
+			if len(stops) != 1 || stops[0].Action != domain.InterventionStop || stops[0].By != "bo" {
+				t.Errorf("interventions = %+v, want a stop by bo", stops)
+			}
+		})
+	}
+}

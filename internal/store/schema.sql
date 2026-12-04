@@ -85,6 +85,10 @@ CREATE TABLE issues (
   -- waits for its release (issue_dependencies.mode released) takes its merge as
   -- its release.
   release_not_needed_at timestamptz,
+  -- A person stopped the issue's run (D226): it went back to ready and the
+  -- scheduler leaves it there until someone asks to start it again.
+  stopped_at          timestamptz,
+  stopped_by          text,
   created_at          timestamptz NOT NULL DEFAULT now(),
   updated_at          timestamptz NOT NULL DEFAULT now(),
   -- An external issue (e.g. a GitHub issue URL) syncs into at most one Issue per project.
@@ -147,6 +151,10 @@ CREATE TABLE runs (
   status               text        NOT NULL DEFAULT 'pending' CHECK (status IN (
                          'pending', 'running', 'succeeded', 'failed', 'canceled')),
   loop_counts          jsonb       NOT NULL DEFAULT '{}',
+  -- A person asked to stop the run (D226): its workflow was canceled, and
+  -- finishing it records canceled rather than failed.
+  stop_requested_at    timestamptz,
+  stop_requested_by    text,
   started_at           timestamptz,
   finished_at          timestamptz,
   created_at           timestamptz NOT NULL DEFAULT now(),

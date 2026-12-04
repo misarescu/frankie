@@ -47,7 +47,7 @@ func (q *Queries) CountAgentIssues(ctx context.Context, stepRunID uuid.UUID) (in
 }
 
 const getAgentIssue = `-- name: GetAgentIssue :one
-SELECT i.id, i.project_id, i.type, i.title, i.spec, i.acceptance_criteria, i.status, i.priority, i.source_ref, i.labels, i.created_by, i.created_at, i.updated_at, i.number, i.key, i.parent_id, i.start_requested_at, i.start_requested_by, i.scheduled_at, i.file_hints, i.changed_paths, i.spec_approved_at, i.spec_approved_by, i.spec_rejected_at, i.spec_feedback, i.spec_proposal, i.closed_at, i.closed_by, i.close_reason, i.source_closed_at, i.source_updated_at, i.flag_name, i.plan_proposal, i.repository_id, i.release_not_needed_at FROM issues i JOIN agent_issues a ON a.issue_id = i.id
+SELECT i.id, i.project_id, i.type, i.title, i.spec, i.acceptance_criteria, i.status, i.priority, i.source_ref, i.labels, i.created_by, i.created_at, i.updated_at, i.number, i.key, i.parent_id, i.start_requested_at, i.start_requested_by, i.scheduled_at, i.file_hints, i.changed_paths, i.spec_approved_at, i.spec_approved_by, i.spec_rejected_at, i.spec_feedback, i.spec_proposal, i.closed_at, i.closed_by, i.close_reason, i.source_closed_at, i.source_updated_at, i.flag_name, i.plan_proposal, i.repository_id, i.release_not_needed_at, i.stopped_at, i.stopped_by FROM issues i JOIN agent_issues a ON a.issue_id = i.id
 WHERE a.step_run_id = $1 AND a.request_id = $2
 `
 
@@ -96,6 +96,8 @@ func (q *Queries) GetAgentIssue(ctx context.Context, arg GetAgentIssueParams) (I
 		&i.PlanProposal,
 		&i.RepositoryID,
 		&i.ReleaseNotNeededAt,
+		&i.StoppedAt,
+		&i.StoppedBy,
 	)
 	return i, err
 }

@@ -362,6 +362,8 @@ func runFromRow(r db.Run) (domain.Run, error) {
 		TemporalRunID:      deref(r.TemporalRunID),
 		Status:             domain.ExecStatus(r.Status),
 		LoopCounts:         loops,
+		StopRequestedAt:    r.StopRequestedAt,
+		StopRequestedBy:    deref(r.StopRequestedBy),
 		StartedAt:          r.StartedAt,
 		FinishedAt:         r.FinishedAt,
 		CreatedAt:          r.CreatedAt,

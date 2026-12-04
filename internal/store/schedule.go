@@ -23,7 +23,8 @@ func (s *Store) SchedulingState(ctx context.Context) ([]domain.SchedIssue, []dom
 	for i, r := range rows {
 		issues[i] = domain.SchedIssue{ID: r.ID, Key: r.Key, Type: domain.IssueType(r.Type), ParentID: r.ParentID,
 			Status: domain.IssueStatus(r.Status), Priority: int(r.Priority), Number: int(r.Number), Requested: r.Requested, Busy: r.Busy,
-			NeedsApproval: r.NeedsApproval, SpecRejected: r.SpecRejected, HasProposal: r.HasProposal, ReleaseNotNeeded: r.ReleaseNotNeeded}
+			NeedsApproval: r.NeedsApproval, SpecRejected: r.SpecRejected, HasProposal: r.HasProposal, ReleaseNotNeeded: r.ReleaseNotNeeded,
+			Stopped: r.Stopped}
 	}
 	depRows, err := s.q.ListAllDependencies(ctx)
 	if err != nil {
@@ -60,7 +61,8 @@ func (s *Store) StartRequester(ctx context.Context, is domain.Issue) (by, via st
 // RequestIssueStart asks to start each issue, and so everything under it (D62).
 // Asking again keeps the first request. A terminal issue (released or canceled)
 // cannot be started, and neither can one that needs a flag and has none (D159) or
-// names a repository its project does not link (D189).
+// names a repository its project does not link (D189). It lifts a stop (D226)
+// on the issue and everything under it.
 func (s *Store) RequestIssueStart(ctx context.Context, ids []uuid.UUID, by string) ([]domain.Issue, error) {
 	if by == "" {
 		return nil, errors.New("store: request start: empty requester")
@@ -83,6 +85,10 @@ func (s *Store) RequestIssueStart(ctx context.Context, ids []uuid.UUID, by strin
 			}
 			if err := checkSplitForStart(ctx, q, is); err != nil {
 				return err
+			}
+			// Starting again lifts a stop on it and everything under it (D226).
+			if err := q.ClearStoppedUnder(ctx, id); err != nil {
+				return mapErr("clear stopped", err)
 			}
 			row, err := q.RequestIssueStart(ctx, db.RequestIssueStartParams{ID: id, RequestedBy: by})
 			if err != nil {

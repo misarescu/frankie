@@ -94,37 +94,45 @@ func (s *Store) CancelIssue(ctx context.Context, id uuid.UUID, by, reason string
 	reason = strings.TrimSpace(reason)
 	var out []domain.Issue
 	err := s.inTx(ctx, func(q *db.Queries) error {
-		row, err := s.lockIssueProject(ctx, q, id)
-		if err != nil {
-			return err
-		}
-		root := issueFromRow(row)
-		if err := domain.CheckCancel(root, reason); err != nil {
-			return err
-		}
-		live, err := q.ListActiveRunsUnder(ctx, id)
-		if err != nil {
-			return mapErr("list active runs", err)
-		}
-		if len(live) > 0 {
-			return fmt.Errorf("%w: %s has a run in progress (run %s); abort its step or decide its gate first",
-				domain.ErrCannotClose, live[0].IssueKey, live[0].ID)
-		}
-		rows, err := q.ListIssueSubtree(ctx, id)
-		subtree, err := issuesFromRows("list subtree", rows, err)
-		if err != nil {
-			return err
-		}
-		for _, is := range domain.ToCancel(subtree) {
-			closed, err := closeIssue(ctx, q, is, domain.IssueCanceled, by, reason)
-			if err != nil {
-				return err
-			}
-			out = append(out, closed)
-		}
-		return nil
+		var err error
+		out, err = s.cancelIssueTx(ctx, q, id, by, reason)
+		return err
 	})
 	return out, err
+}
+
+// cancelIssueTx is CancelIssue inside the caller's transaction.
+func (s *Store) cancelIssueTx(ctx context.Context, q *db.Queries, id uuid.UUID, by, reason string) ([]domain.Issue, error) {
+	row, err := s.lockIssueProject(ctx, q, id)
+	if err != nil {
+		return nil, err
+	}
+	root := issueFromRow(row)
+	if err := domain.CheckCancel(root, reason); err != nil {
+		return nil, err
+	}
+	live, err := q.ListActiveRunsUnder(ctx, id)
+	if err != nil {
+		return nil, mapErr("list active runs", err)
+	}
+	if len(live) > 0 {
+		return nil, fmt.Errorf("%w: %s has a run in progress (run %s); abort its step or decide its gate first",
+			domain.ErrCannotClose, live[0].IssueKey, live[0].ID)
+	}
+	rows, err := q.ListIssueSubtree(ctx, id)
+	subtree, err := issuesFromRows("list subtree", rows, err)
+	if err != nil {
+		return nil, err
+	}
+	var out []domain.Issue
+	for _, is := range domain.ToCancel(subtree) {
+		closed, err := closeIssue(ctx, q, is, domain.IssueCanceled, by, reason)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, closed)
+	}
+	return out, nil
 }
 
 // closeIssue moves one issue from its current status, recording the closer, with

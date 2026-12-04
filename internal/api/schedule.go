@@ -89,18 +89,9 @@ func (s *Server) startIssues(w http.ResponseWriter, r *http.Request) {
 	}
 	by := actorName(r)
 	ctx := r.Context()
-	ids := make([]uuid.UUID, 0, len(req.Keys))
-	for _, key := range req.Keys {
-		is, err := s.Store.GetIssueByKey(ctx, key)
-		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "no such issue: "+key, http.StatusNotFound)
-			return
-		}
-		if err != nil {
-			http.Error(w, "store error", http.StatusInternalServerError)
-			return
-		}
-		ids = append(ids, is.ID)
+	ids, ok := s.issueIDs(w, r, req.Keys)
+	if !ok {
+		return
 	}
 	requested, err := s.Store.RequestIssueStart(ctx, ids, by)
 	var needSplit *store.SplitNeededError

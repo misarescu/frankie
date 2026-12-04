@@ -61,6 +61,9 @@ type Server struct {
 	// Signaler delivers human gate decisions, steers and aborts to
 	// workflows; nil when the control plane runs without Temporal.
 	Signaler Signaler
+	// Canceler cancels the run of an issue a person stops (D226); nil
+	// without Temporal.
+	Canceler Canceler
 	// Queries reads the merge queue workflows for the merge queue view
 	// (D156); nil without Temporal, which reads the queue from Postgres.
 	Queries workflow.QueueQuerier
@@ -246,6 +249,10 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/projects/{project}/flags/{key}/rollout", s.requireProject(domain.PermDecideReleases, locateByPrefix, s.resumeFlagRollout))
 	mux.HandleFunc("POST /api/projects/{project}/issues", s.requireProject(domain.PermWriteIssues, locateByPrefix, s.createIssue))
 	mux.HandleFunc("POST /api/issues/start", s.requireProject(domain.PermRunIssues, locateByBodyKeys, s.startIssues))
+	mux.HandleFunc("POST /api/issues/stop", s.requireProject(domain.PermRunIssues, locateByBodyKeys, s.stopIssues))
+	mux.HandleFunc("POST /api/issues/ready", s.requireProject(domain.PermEditSpecs, locateByBodyKeys, s.markReady))
+	mux.HandleFunc("POST /api/issues/archive", s.requireProject(domain.PermRunIssues, locateByBodyKeys, s.archiveDrafts))
+	mux.HandleFunc("POST /api/issues/merge-duplicates", s.requireProject(domain.PermRunIssues, locateByBodyKeys, s.mergeDuplicates))
 	mux.HandleFunc("POST /api/issues/{key}/retry", s.requireProject(domain.PermRunIssues, locateByIssueKey, s.retryIssue))
 	mux.HandleFunc("POST /api/issues/{key}/complete", s.requireProject(domain.PermRunIssues, locateByIssueKey, s.completeIssue))
 	mux.HandleFunc("POST /api/issues/{key}/cancel", s.requireProject(domain.PermRunIssues, locateByIssueKey, s.cancelIssue))

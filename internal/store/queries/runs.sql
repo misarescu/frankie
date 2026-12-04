@@ -167,3 +167,12 @@ JOIN LATERAL (SELECT e.payload FROM events e
               WHERE e.run_id = @run_id AND e.step_run_id = s.id AND e.type = 'image_build'
               ORDER BY e.seq DESC LIMIT 1) b ON true
 WHERE s.run_id = @run_id AND s.status IN ('pending', 'running') AND b.payload->>'status' = 'building';
+
+-- A person asked to stop the run (D226); the first request is kept.
+-- name: RequestRunStop :one
+UPDATE runs
+SET stop_requested_at = coalesce(stop_requested_at, now()),
+    stop_requested_by = coalesce(stop_requested_by, @requested_by::text),
+    updated_at = now()
+WHERE id = @id AND status IN ('pending', 'running')
+RETURNING *;

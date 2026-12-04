@@ -20,6 +20,9 @@ type SchedIssue struct {
 	// Requested is set when someone asked to start this issue; a request on a
 	// parent covers everything under it.
 	Requested bool
+	// Stopped is set while a person's stop holds the issue (D226): it does not
+	// start, even under a requested parent, until someone starts it again.
+	Stopped bool
 	// Busy is set while the issue holds a slot: it has an active run, or the
 	// scheduler started it moments ago and its run does not exist yet.
 	Busy bool
@@ -149,6 +152,8 @@ func PlanSchedule(issues []SchedIssue, deps []Dependency, limit int) SchedulePla
 			continue // already under way
 		case is.Status == IssueMerged || is.Status == IssueReleased || is.Status == IssueCanceled:
 			continue // finished
+		case is.Stopped:
+			reason = "stopped; start it to run again"
 		case is.Status == IssueFailed:
 			reason = "failed; retry it to run again"
 		case is.Status == IssueDraft && !is.NeedsApproval:

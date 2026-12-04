@@ -434,7 +434,7 @@ func (s *Server) runScope(ctx context.Context, runID uuid.UUID, perm domain.Perm
 }
 
 // locateByBodyKeys finds the projects of the issue keys in the body's "keys",
-// as POST /api/issues/start takes them: every project must allow the caller.
+// as POST /api/issues/start and stop take them: every project must allow the caller.
 // The body is put back for the handler to read, and read here the way
 // decodeJSON reads it, so the handler acts on the keys checked; a body that
 // cannot be read is refused.

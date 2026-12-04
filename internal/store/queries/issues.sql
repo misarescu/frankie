@@ -172,7 +172,8 @@ SELECT i.id, i.key, i.type, i.parent_id, i.status, i.priority, i.number,
              ELSE p.spec_approval END)::boolean AS needs_approval,
        (i.spec_rejected_at IS NOT NULL)::boolean AS spec_rejected,
        (i.spec_proposal IS NOT NULL)::boolean AS has_proposal,
-       (i.release_not_needed_at IS NOT NULL)::boolean AS release_not_needed
+       (i.release_not_needed_at IS NOT NULL)::boolean AS release_not_needed,
+       (i.stopped_at IS NOT NULL)::boolean AS stopped
 FROM issues i JOIN projects p ON p.id = i.project_id;
 
 -- name: ListAllDependencies :many
@@ -379,3 +380,23 @@ SELECT count(*) FROM issues
 WHERE repository_id = @repository_id
   AND (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id')::uuid)
   AND (NOT @open_only::bool OR status NOT IN ('merged', 'released', 'canceled'));
+
+-- A person stopped the issue (D226): the scheduler leaves it until someone asks
+-- to start it again, so its own start request goes.
+-- name: MarkIssueStopped :one
+UPDATE issues
+SET stopped_at = now(), stopped_by = @stopped_by::text,
+    start_requested_at = NULL, start_requested_by = NULL, scheduled_at = NULL,
+    updated_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- Asking to start an issue again lifts a stop on it and on everything under it (D226).
+-- name: ClearStoppedUnder :exec
+WITH RECURSIVE sub AS (
+  SELECT s.id FROM issues s WHERE s.id = @id::uuid
+  UNION ALL
+  SELECT i.id FROM issues i JOIN sub ON i.parent_id = sub.id
+)
+UPDATE issues u SET stopped_at = NULL, stopped_by = NULL, updated_at = now()
+WHERE u.id IN (SELECT sub.id FROM sub) AND u.stopped_at IS NOT NULL;

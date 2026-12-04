@@ -2,18 +2,20 @@ import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
+// Blueprint badges (D223): square, mono uppercase, with a 3px bar on the left
+// in the badge's colour.
 export const badgeVariants = cva(
-  "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs2 font-medium whitespace-nowrap [&_svg]:shrink-0",
+  "mono inline-flex items-center gap-1.5 border-l-[3px] border-current py-0.5 pr-2 pl-1.5 text-[11px] leading-4 font-semibold tracking-[0.03em] whitespace-nowrap uppercase [&_svg]:shrink-0",
   {
     variants: {
       tone: {
         neutral: "bg-muted text-muted-fg",
-        outline: "border border-line text-muted-fg",
+        outline: "border-l-edge bg-transparent text-muted-fg",
         primary: "bg-primary-soft text-primary",
         warn: "bg-warn-soft text-warn",
         ok: "bg-ok-soft text-ok",
         bad: "bg-bad-soft text-bad",
-        solid: "bg-warn text-bg font-semibold",
+        solid: "border-l-warn bg-warn text-bg",
       },
     },
     defaultVariants: { tone: "neutral" },

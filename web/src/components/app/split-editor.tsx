@@ -17,7 +17,7 @@ import {
   type EdgeMode, type PlanEdge, type PlanItem,
 } from "@/plan";
 
-const selectClass = "h-9 w-full min-w-0 rounded-md border border-line bg-card px-2.5 text-[13px] disabled:opacity-60";
+const selectClass = "h-9 w-full min-w-0 border border-edge bg-card px-2.5 text-[13px] disabled:opacity-60";
 
 type Ctx = {
   items: PlanItem[];

@@ -22,7 +22,7 @@ import { providerLabel } from "@/connections";
 import { alsoIn, linkable, moved, type ProjectRepo } from "@/project-repos";
 
 const selectClass =
-  "flex h-9 w-full rounded-md border border-line bg-bg px-3 py-1 text-sm text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+  "flex h-9 w-full border border-edge bg-bg px-3 py-1 text-sm text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 // ProjectSettingsPage is what a project's people change about it in the UI: its
 // repositories and their order, which an admin sets (M15, D172), and how many

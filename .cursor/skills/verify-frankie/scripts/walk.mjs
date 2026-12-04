@@ -82,6 +82,7 @@ import { join } from "node:path";
 const PW_DIR = process.env.FRANKIE_VERIFY_PLAYWRIGHT ?? join(homedir(), ".cache", "frankie-verify", "playwright");
 const EVIDENCE_ROOT = process.env.FRANKIE_VERIFY_EVIDENCE ?? join(homedir(), ".frankie-verify", "evidence");
 const VIEWPORTS = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } };
+const TOUCH = { phone: { hasTouch: true, isMobile: true } };
 const LOAD_TIMEOUT = Number(process.env.FRANKIE_VERIFY_TIMEOUT_MS ?? 15000);
 const IDLE_MS = 500;
 // A page asks for a URL once, again when its first answers or an event stream's
@@ -192,7 +193,7 @@ async function authCookies(browser, base, auth) {
 }
 
 async function context(browser, viewport, theme, storage, base, auth) {
-  const ctx = await browser.newContext({ viewport: VIEWPORTS[viewport] ?? die("unknown viewport " + viewport), colorScheme: theme === "dark" ? "dark" : "light" });
+  const ctx = await browser.newContext({ ...TOUCH[viewport], viewport: VIEWPORTS[viewport] ?? die("unknown viewport " + viewport), colorScheme: theme === "dark" ? "dark" : "light" });
   await ctx.addInitScript(({ theme, storage }) => {
     try {
       localStorage.setItem("frankie.theme", theme);

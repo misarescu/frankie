@@ -25,7 +25,7 @@ const theme = EditorView.theme({
   ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--primary) 6%, transparent)" },
   ".cm-activeLineGutter": { backgroundColor: "var(--hover)", color: "var(--fg)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "color-mix(in srgb, var(--primary) 22%, transparent)" },
-  ".cm-tooltip": { backgroundColor: "var(--card)", color: "var(--fg)", border: "1px solid var(--border)", borderRadius: "8px", boxShadow: "0 8px 24px rgb(0 0 0 / 0.18)" },
+  ".cm-tooltip": { backgroundColor: "var(--card)", color: "var(--fg)", border: "1px solid var(--border)", borderRadius: "0", boxShadow: "0 8px 24px rgb(0 0 0 / 0.18)" },
   ".cm-tooltip-autocomplete > ul": { fontFamily: "var(--font-mono)", maxHeight: "14em" },
   ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "var(--primary-soft)", color: "var(--fg)" },
   ".cm-completionDetail": { color: "var(--muted-fg)", fontStyle: "normal", marginLeft: "1em" },

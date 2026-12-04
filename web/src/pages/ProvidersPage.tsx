@@ -23,7 +23,7 @@ import {
 } from "@/providers";
 
 const selectClass =
-  "flex h-9 w-full rounded-md border border-border bg-bg px-3 py-1 text-sm text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+  "flex h-9 w-full border border-edge bg-bg px-3 py-1 text-sm text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 // The gateway's state after the last save or delete, kept until the next one.
 type SyncNote = { what: string; synced: boolean; error?: string };

@@ -83,7 +83,7 @@ export function IssueChildren({ issue }: { issue: IssueDetail }) {
                   </TableCell>
                   <TableCell className="text-xs whitespace-nowrap">
                     {c.change_request
-                      ? <a href={c.change_request.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">#{c.change_request.number} <span className="text-muted-fg">{c.change_request.status}</span></a>
+                      ? <a href={c.change_request.url} target="_blank" rel="noreferrer" className="inline-flex min-h-6 items-center gap-1 text-primary hover:underline">#{c.change_request.number} <span className="text-muted-fg">{c.change_request.status}</span></a>
                       : <span className="text-muted-fg">-</span>}
                   </TableCell>
                   <TableCell>

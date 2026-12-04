@@ -114,6 +114,19 @@ $S/run-flows.sh --viewports desktop --themes light path/to/my-flow.json    # nar
 
 Flows that change the fake GitHub start with a `setup` request to `POST $FAKE_GH/_control/reset`, so each viewport and theme begins from the seed commit. A save adds an issue (`vfy-27`, `vfy-28`, ...) every time. Write a flow when a journey needs typing or choosing and a check after it; a journey that needs only page loads belongs in the path walk. The scripts in this folder have no unit tests, so the flow runner has none: the negative check is to break an expectation in a flow and see the run fail.
 
+## Theme checks
+
+`scripts/theme-check.mjs` runs the checks of the M18 theme (D223) on real pages, for each viewport and theme: text contrast against the actual background and the blueprint grid line (WCAG AA), the text floor (nothing under 11px, 11px only for uppercase mono labels), input, framed-button and rail edges at 3:1, a focus ring on each focusable element, axe-core's WCAG 2.2 AA rules, that only the approvals count and a `waiting for you` badge blink, that animations move only opacity and transform and stop under reduced motion, and that the phone viewport never scrolls sideways. It takes the same paths file as the walk (credentials may be written `$ADMIN_USER` and `$ADMIN_PASSWORD`; the walk needs them substituted) and installs axe-core next to Playwright on first use. `features/m18-pages.json` lists every page.
+
+```bash
+set -a; eval "$($S/frankie-verify env)"; set +a
+node $S/theme-check.mjs "$UI" .cursor/skills/verify-frankie/features/m18-pages.json --out "$EVIDENCE_DIR/theme"   # exit 1 on a failure; theme-check.json
+python3 -c 'import os,sys;print(os.path.expandvars(open(sys.argv[1]).read()))' .cursor/skills/verify-frankie/features/m18-pages.json > /tmp/m18-pages.json
+node $S/walk.mjs "$UI" /tmp/m18-pages.json --out "$EVIDENCE_DIR/theme-walk"                                         # screenshots of the same pages
+```
+
+The phone viewport of both scripts is a touch device (`hasTouch`, `isMobile`), so `pointer-coarse:` styles apply there.
+
 ## API down
 
 ```bash
@@ -152,6 +165,7 @@ Copies logs into `EVIDENCE_DIR/logs`, stops the browser, kills the web and contr
 | `node scripts/walk.mjs [--history] <base-url> <file.json> [--out dir] [--budget n]` | every page in both viewports and themes, with slowed requests, text that must stay absent or appear, and a request budget; or a back/forward/reload walk; `report.json` or `history.json` |
 | `node scripts/walk.mjs --flow <base-url> <flow.json>[,...] [--out dir]`, `scripts/run-flows.sh [--workflows] [flow.json ...]` | scripted flows: click, fill, select, assert, per viewport and theme; `flows.json`. The shell script also prepares the env and a model provider (Scripted flows) |
 | `node scripts/browser.mjs start \| status \| stop \| goto \| click \| fill \| check \| expect \| text \| snapshot \| screenshot` | browser driver, shown above (`start`/`stop` are called by launch/cleanup) |
+| `node scripts/theme-check.mjs <base-url> <paths.json> [--out dir] [--viewports ...] [--themes ...]` | the theme's accessibility and motion checks on every page, shown above; `theme-check.json` |
 | `scripts/seed.sql` | rows for both demo projects, applied by launch |
 
 Environment overrides: `FRANKIE_VERIFY_STATE`, `FRANKIE_VERIFY_EVIDENCE`, `FRANKIE_VERIFY_RUN`, `FRANKIE_VERIFY_PLAYWRIGHT`, `FRANKIE_VERIFY_TIMEOUT_MS`.

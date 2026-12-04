@@ -1,6 +1,7 @@
 import { BotIcon, GitMergeIcon, PlayIcon, RepeatIcon, ShieldCheckIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppLink } from "@/components/app/AppLink";
+import { RunningMark } from "@/components/app/RunningMark";
 import { StatusBadge } from "@/components/app/StatusBadge";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { duration } from "@/live";
@@ -24,7 +25,10 @@ export function useNow(active: boolean): Date {
 
 const toneText: Record<string, string> = { ok: "text-ok", bad: "text-bad", primary: "text-primary", warn: "text-warn" };
 
+// StepIcon is a step's kind in its status's tone; the running step gets the
+// turning diamond instead (D223).
 export function StepIcon({ step, className }: { step: Pick<Step, "kind" | "status">; className?: string }) {
+  if (step.status === "running") return <RunningMark className={className} />;
   const Icon = step.kind === "agent" ? BotIcon : step.kind === "gate" ? ShieldCheckIcon : GitMergeIcon;
   return <Icon aria-hidden="true" className={cn("size-4 shrink-0", toneText[statusTone(step.status)] ?? "text-muted-fg", className)} />;
 }
@@ -86,8 +90,8 @@ export function StepList({ runID, timeline, selected, runEvents }: { runID: stri
         {timeline.map((s, i) => (
           <li key={s.id}>
             <AppLink href={paths.run(runID, s.id)} aria-current={s.id === selected ? "true" : undefined}
-              className={cn("flex w-full items-start gap-3 px-4 py-2 text-left hover:bg-hover", s.id === selected && "bg-primary-soft",
-                (s.status === "not started" || s.status === "skipped") && s.id !== selected && "opacity-60")}>
+              className={cn("flex w-full items-start gap-3 px-4 py-2 text-left hover:bg-hover", s.id === selected && "bg-primary-soft", s.status === "running" && "step-scan",
+                (s.status === "not started" || s.status === "skipped") && s.id !== selected && "text-muted-fg")}>
               <StepIcon step={s} className="mt-0.5" />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2">
@@ -129,11 +133,10 @@ export function StepPills({ runID, timeline, selected, runEvents }: { runID: str
         const st = shownStatus(s);
         return (
           <AppLink key={s.id} href={paths.run(runID, s.id)} aria-current={s.id === selected ? "true" : undefined}
-            className={cn(pill, ring[statusTone(st)] ?? "border-line", s.status === "skipped" && "border-dashed opacity-60",
-              s.status === "not started" && "opacity-60", s.id === selected && "opacity-100 ring-2 ring-ring")}>
+            className={cn(pill, ring[statusTone(st)] ?? "border-line", st === "running" && "step-scan", s.status === "skipped" && "border-dashed text-muted-fg",
+              s.status === "not started" && "text-muted-fg", s.id === selected && "ring-2 ring-ring")}>
             <StepIcon step={s} className="size-3.5" />
             <span className="mono">{s.step_id}{s.attempt > 1 && <span className="text-muted-fg"> #{s.attempt}</span>}</span>
-            {st === "running" && <span aria-hidden="true" className="pulse-dot size-1.5 rounded-full bg-primary" />}
           </AppLink>
         );
       })}

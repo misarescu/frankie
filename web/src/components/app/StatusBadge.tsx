@@ -1,13 +1,13 @@
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { isActive, statusLabel, statusTone } from "@/status";
+import { statusLabel, statusTone } from "@/status";
 
-// StatusBadge is a status chip in the mockup's tones and words.
+// StatusBadge is a status chip in the theme's tones and words. Only a status
+// that waits for a person carries a dot, and it blinks with the heartbeat (D223).
 export function StatusBadge({ status, label, className }: { status: string; label?: string; className?: string }) {
-  const tone = statusTone(status);
   return (
-    <Badge tone={tone} className={cn(status === "canceled" && "line-through", className)}>
-      <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full bg-current", isActive(status) && "pulse-dot", tone === "outline" && "opacity-60")} />
+    <Badge tone={statusTone(status)} className={cn(status === "canceled" && "line-through", className)}>
+      {status === "awaiting_human" && <span aria-hidden="true" className="heartbeat size-[7px] shrink-0 rounded-full bg-current shadow-[0_0_6px_currentColor]" />}
       {label ?? statusLabel(status)}
     </Badge>
   );

@@ -113,7 +113,7 @@ export function Shell() {
               <Sidebar onNavigate={() => setDrawer(false)} />
             </SheetContent>
           </Sheet>
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="blueprint flex min-w-0 flex-1 flex-col">
             <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-line bg-bg/95 backdrop-blur" style={pad}>
               <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setDrawer(true)} aria-label="Open menu">
                 <MenuIcon className="size-4" />
@@ -121,7 +121,7 @@ export function Shell() {
               <Breadcrumbs />
               <button
                 onClick={() => setPalette(true)}
-                className="hidden h-8 cursor-pointer items-center gap-2 rounded-md border border-line bg-muted px-2.5 text-[13px] text-muted-fg hover:text-fg sm:flex"
+                className="hidden h-8 cursor-pointer items-center gap-2 border border-edge bg-card px-2.5 text-[13px] text-muted-fg hover:text-fg sm:flex"
               >
                 <SearchIcon className="size-3.5" />
                 Search

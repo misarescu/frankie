@@ -1,24 +1,34 @@
-/* Frankie's UI theme (M9, D141): the palette and type scale of the approved
-   mockup (docs/notes/m9-ui-mockup), as CSS variables for light and dark. Dark
-   is the .dark class on <html>, set before first paint by main.tsx. */
+/* Frankie's UI theme (M18, D223): the "Shipwright" palette and "Blueprint"
+   shapes of the approved mockup (docs/notes/m18-theme-mockup/index.html), as
+   CSS variables for light and dark. Dark is the .dark class on <html>, set
+   before first paint by main.tsx. Colours are taken from the mock's tokens;
+   --muted, --hover, --sidebar and --code are surfaces the mock does not
+   define, chosen so muted text on them passes WCAG AA. */
 @import "tailwindcss";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
+@import "@fontsource/russo-one/400.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg: #ffffff; --fg: #18171c; --card: #ffffff; --muted: #f4f3f7; --muted-fg: #6b6879; --border: #e6e4ec; --hover: #efeef4;
-  --primary: #5b4bdb; --primary-fg: #ffffff; --primary-soft: #eeebfd;
-  --ok: #1d7f49; --ok-soft: #e5f4eb; --warn: #a15c07; --warn-soft: #fdf1dc; --bad: #c4314b; --bad-soft: #fbe8eb;
-  --sidebar: #faf9fc; --ring: #8f84ec; --code: #f7f6fa;
+  --bg: #f6f0dc; --fg: #1b2350; --card: #fffaf0; --muted: #ece2c2; --muted-fg: #645e48; --border: #d9cca1; --hover: #f0e8cf;
+  --edge: #8a7f5c;
+  --primary: #1a5fad; --primary-fg: #ffffff; --primary-soft: #dde9f7;
+  --accent: #b8185a; --accent-fg: #ffffff;
+  --ok: #3f6b0e; --ok-soft: #e6efcf; --warn: #855409; --warn-soft: #f6e7c2; --bad: #a82c17; --bad-soft: #f8ddd5;
+  --gold: #9c7414; --hi: #cfe8ff; --ok-hi: #5a8a1c; --grid: rgba(26, 95, 173, 0.08);
+  --sidebar: #fffaf0; --ring: #b8185a; --code: #f9f2df;
   color-scheme: light;
 }
 .dark {
-  --bg: #111015; --fg: #ecebf2; --card: #17161c; --muted: #1f1e26; --muted-fg: #9a97a8; --border: #2a2932; --hover: #222129;
-  --primary: #a99cff; --primary-fg: #15121f; --primary-soft: #2a2546;
-  --ok: #5fcf8f; --ok-soft: #173325; --warn: #f0b45a; --warn-soft: #3a2a12; --bad: #ff7a8f; --bad-soft: #3d1a22;
-  --sidebar: #141319; --ring: #a99cff; --code: #1a1920;
+  --bg: #111838; --fg: #edf1ff; --card: #172048; --muted: #1d2754; --muted-fg: #98a2c8; --border: #2b3567; --hover: #202a5a;
+  --edge: #7483c2; /* the mock's #5d6bab, lifted to keep 3:1 on tinted panels */
+  --primary: #4ea9f2; --primary-fg: #0a1330; --primary-soft: #1b3463;
+  --accent: #ff5a9e; --accent-fg: #22071a;
+  --ok: #bcdc4f; --ok-soft: #26341a; --warn: #f2c14e; --warn-soft: #3b3016; --bad: #ff7a5c; --bad-soft: #3e1f22;
+  --gold: #e2b33c; --hi: #f2faff; --ok-hi: #e4f59a; --grid: rgba(78, 169, 242, 0.07);
+  --sidebar: #172048; --ring: #ff5a9e; --code: #141c42;
   color-scheme: dark;
 }
 
@@ -29,23 +39,37 @@
   --color-muted: var(--muted);
   --color-muted-fg: var(--muted-fg);
   --color-line: var(--border);
+  --color-edge: var(--edge);
   --color-hover: var(--hover);
   --color-primary: var(--primary);
   --color-primary-fg: var(--primary-fg);
   --color-primary-soft: var(--primary-soft);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
   --color-ok: var(--ok);
   --color-ok-soft: var(--ok-soft);
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
   --color-bad: var(--bad);
   --color-bad-soft: var(--bad-soft);
+  --color-gold: var(--gold);
   --color-sidebar: var(--sidebar);
   --color-code: var(--code);
   --color-ring: var(--ring);
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --text-xs2: 11px;
+  --font-display: "Russo One", "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --text-xs2: 12px; /* the readability floor (D223): only uppercase mono labels go below 12px */
   --text-xs2--line-height: 16px;
+  /* Blueprint: square corners everywhere; rounded-full (avatars, dots) stays round. */
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --radius-3xl: 0px;
+  --radius-4xl: 0px;
 }
 
 @layer base {
@@ -57,12 +81,115 @@
 }
 
 @utility mono { font-family: var(--font-mono); }
+@utility display { font-family: var(--font-display); font-weight: 400; }
 @utility tnum { font-variant-numeric: tabular-nums; }
 @utility scroll-thin {
   &::-webkit-scrollbar { width: 8px; height: 8px; }
-  &::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
+  &::-webkit-scrollbar-thumb { background: var(--border); }
 }
 
-@keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-@utility pulse-dot { animation: pulse-dot 1.4s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .pulse-dot { animation: none; } }
+/* The faint 16px blueprint grid behind the main content. */
+@utility blueprint {
+  background:
+    linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 16px 16px,
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 16px 16px,
+    var(--bg);
+}
+
+/* A plate: corner brackets in the primary colour, drawn over the card on a
+   pointer-events-none layer so rows with their own background never hide them. */
+@utility plate {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    --b: var(--primary);
+    --s: 10px;
+    background:
+      linear-gradient(var(--b), var(--b)) top left / var(--s) 2px no-repeat,
+      linear-gradient(var(--b), var(--b)) top left / 2px var(--s) no-repeat,
+      linear-gradient(var(--b), var(--b)) top right / var(--s) 2px no-repeat,
+      linear-gradient(var(--b), var(--b)) top right / 2px var(--s) no-repeat,
+      linear-gradient(var(--b), var(--b)) bottom left / var(--s) 2px no-repeat,
+      linear-gradient(var(--b), var(--b)) bottom left / 2px var(--s) no-repeat,
+      linear-gradient(var(--b), var(--b)) bottom right / var(--s) 2px no-repeat,
+      linear-gradient(var(--b), var(--b)) bottom right / 2px var(--s) no-repeat;
+  }
+}
+
+/* Buttons with a frame read as [ LABEL ]. */
+@utility bracketed {
+  &::before { content: "[\00a0"; opacity: 0.6; }
+  &::after { content: "\00a0]"; opacity: 0.6; }
+}
+
+/* The tick rail: a 1.5px line with a tick every 20px. */
+@utility ticks {
+  -webkit-mask: linear-gradient(#000, #000) left center / 100% 1.5px no-repeat, linear-gradient(90deg, #000 1.5px, #0000 1.5px) left center / 20px 8px repeat-x;
+  mask: linear-gradient(#000, #000) left center / 100% 1.5px no-repeat, linear-gradient(90deg, #000 1.5px, #0000 1.5px) left center / 20px 8px repeat-x;
+}
+
+/* Motion (D223). Only opacity and transform move, nothing flashes more than
+   three times a second, and everything stops under reduced motion. */
+
+/* The heartbeat: a turn signal's blink, 770ms. Only the approvals count and
+   the "waiting for you" badge's dot use it. */
+@keyframes hb {
+  0% { opacity: 0.25; transform: scale(1); }
+  3.25% { opacity: 1; transform: scale(1.15); }
+  25.97% { opacity: 1; transform: scale(1.15); }
+  31.17% { opacity: 0.81; transform: scale(1.11); }
+  42.86% { opacity: 0.61; transform: scale(1.07); }
+  57.14% { opacity: 0.57; transform: scale(1.06); }
+  62.34% { opacity: 0.52; transform: scale(1.05); }
+  64.29%, 100% { opacity: 0.25; transform: scale(1); }
+}
+@utility heartbeat { animation: hb 770ms linear infinite; }
+
+/* The breathing divider's centre line. */
+@keyframes breathe { from { opacity: 0.12; } to { opacity: 0.6; } }
+
+/* The progress rail: current through a running fill, a glow crackle, and the
+   slow green breath of a finished one. */
+@keyframes rail-cur { to { transform: translateX(110px); } }
+@keyframes rail-cur2 { to { transform: translateX(70px); } }
+@keyframes rail-crackle { 0% { opacity: 0; } 23% { opacity: 0.7; } 26% { opacity: 0; } 71% { opacity: 0.5; } 73% { opacity: 0; } }
+@keyframes rail-rest { from { opacity: 0.05; } to { opacity: 0.75; } }
+
+/* The running step: its diamond turns a quarter while a light band scans its row. */
+@keyframes step-spin { 0%, 4% { transform: rotate(45deg); } 28%, 100% { transform: rotate(135deg); } }
+@keyframes step-scan { 0% { transform: translateX(-100%); } 60%, 100% { transform: translateX(250%); } }
+
+.rail { position: relative; height: 16px; }
+.rail > .rail-track { position: absolute; inset: 0; background: var(--primary); opacity: 0.4; }
+.rail > .rail-fill { position: absolute; left: 0; top: 6.5px; height: 3px; width: var(--d); background: var(--primary); box-shadow: 0 0 4px var(--primary); overflow: hidden; }
+.rail > .rail-glow { position: absolute; left: 0; top: 6.5px; height: 3px; width: var(--d); opacity: 0; }
+.rail > .rail-head { position: absolute; top: 4px; left: calc(var(--d) - 4px); width: 8px; height: 8px; background: var(--gold); transform: rotate(45deg); }
+.rail-cur, .rail-cur2 { position: absolute; top: 0; bottom: 0; right: 0; }
+.rail-cur { left: -110px; background: repeating-linear-gradient(90deg, transparent 0 40px, var(--hi) 55px, transparent 70px 110px); animation: rail-cur 5s linear infinite; }
+.rail-cur2 { left: -70px; background: repeating-linear-gradient(90deg, transparent 0 28px, color-mix(in srgb, var(--hi) 60%, transparent) 35px, transparent 42px 70px); animation: rail-cur2 4.2s linear infinite; }
+.rail[data-state="running"] > .rail-glow { box-shadow: 0 0 9px 2px var(--primary); animation: rail-crackle 4.2s steps(1) infinite; }
+.rail[data-state="done"] > .rail-fill { background: linear-gradient(90deg, var(--ok), var(--ok-hi) 50%, var(--ok)); box-shadow: none; }
+.rail[data-state="done"] > .rail-glow { box-shadow: 0 0 12px 3px var(--ok); animation: rail-rest 3.6s ease-in-out infinite alternate; }
+.rail[data-state="done"] > .rail-head { background: var(--ok); }
+.rail[data-state="failed"] > .rail-fill { background: var(--bad); box-shadow: none; }
+.rail[data-state="failed"] > .rail-head { background: var(--bad); }
+.rail[data-state="idle"] > .rail-fill { box-shadow: none; }
+.rail[data-state="idle"] > .rail-head { background: var(--edge); }
+
+.divider { position: relative; height: 12px; }
+.divider::before, .divider::after { content: ""; position: absolute; inset: 0; }
+.divider::before { background: var(--primary); opacity: 0.5; -webkit-mask: linear-gradient(#000, #000) left center / 100% 1.5px no-repeat, linear-gradient(90deg, #000 1.5px, #0000 1.5px) left center / 20px 8px repeat-x; mask: linear-gradient(#000, #000) left center / 100% 1.5px no-repeat, linear-gradient(90deg, #000 1.5px, #0000 1.5px) left center / 20px 8px repeat-x; }
+.divider::after { top: 5px; bottom: 5px; left: 6%; right: 6%; background: var(--primary); box-shadow: 0 0 5px var(--primary); animation: breathe 5s ease-in-out infinite alternate; }
+
+.step-mark { position: relative; display: block; width: 13px; height: 13px; outline: 2px solid var(--primary); outline-offset: -2px; transform: rotate(45deg); animation: step-spin 3.4s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+.step-mark::after { content: ""; position: absolute; inset: 4px; background: var(--gold); }
+.step-scan { position: relative; overflow: hidden; }
+.step-scan::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--primary) 16%, transparent), transparent); transform: translateX(-100%); animation: step-scan 3.4s ease-in-out infinite; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+}

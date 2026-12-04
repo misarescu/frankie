@@ -155,7 +155,7 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
               </>
             )}
           </div>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">
+          <h1 className="display mt-1 text-[21px] leading-tight sm:text-2xl [overflow-wrap:anywhere]">
             {issue.title} <StatusBadge status={issue.status} className="ml-1 align-middle" />
           </h1>
         </div>

@@ -1,0 +1,45 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  .light { --bg:#f6f0dc; --card:#fffaf0; --fg:#1b2350; --muted:#6d6750; --border:#d9cca1; --primary:#1d68bd; --gold:#c99a22; --ok:#4a7a12; --grid: rgba(29,104,189,.08); }
+  .dark  { --bg:#111838; --card:#172048; --fg:#edf1ff; --muted:#98a2c8; --border:#2b3567; --primary:#4ea9f2; --gold:#e2b33c; --ok:#bcdc4f; --grid: rgba(78,169,242,.07); }
+  h2 { margin: 14px 0 2px; font-size: 14px; } p.note { margin: 0 0 8px; font-size: 12px; color: var(--muted-foreground); max-width: 690px; }
+  .pair { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 600px) { .pair { grid-template-columns: 1fr; } }
+  .plate { color: var(--fg); padding: 12px; outline: 1px solid var(--border); outline-offset: -1px; display:grid; gap: 6px; background:
+      linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 16px 16px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 16px 16px, var(--bg); }
+  .st { position: relative; overflow: hidden; display:flex; align-items:center; gap: 10px; padding: 7px 10px; background: var(--card); outline: 1px solid var(--border); outline-offset:-1px; font: 500 12px "Geist", sans-serif; }
+  .st.run { outline-color: var(--primary); }
+  .st .c { margin-left:auto; font: 500 10.5px "Geist Mono", monospace; color: var(--muted); }
+  .ic { width: 19px; height: 19px; display:grid; place-items:center; flex: none; }
+  .ic i { display:block; width: var(--d, 10px); height: var(--d, 10px); background: var(--col, var(--primary)); rotate: 45deg; }
+  .done .ic i { --col: var(--ok); }
+  /* Bigger running diamond: an outlined plate with a core, so the turn reads */
+  .run .ic i { --d: 13px; background: transparent; outline: 2px solid var(--primary); outline-offset: -2px; position: relative; }
+  .run .ic i::after { content:""; position:absolute; inset: 4px; background: var(--gold); }
+  .spin .run .ic i { animation: spin 2.4s cubic-bezier(.6,0,.3,1) infinite; }
+  @keyframes spin { 0% { transform: rotate(0); } 35%, 100% { transform: rotate(90deg); } }
+  .scan .run::after { content:""; position:absolute; top:0; bottom:0; width: 40%; left: -40%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--primary) 16%, transparent), transparent); animation: scan 3.4s ease-in-out infinite; }
+  @keyframes scan { 0% { left: -40%; } 60%, 100% { left: 100%; } }
+  /* Together: the scan's pass is timed so the diamond turns as the light reaches it */
+  .both .run .ic i { animation: spin2 3.4s cubic-bezier(.6,0,.3,1) infinite; }
+  @keyframes spin2 { 0%, 4% { transform: rotate(0); } 28%, 100% { transform: rotate(90deg); } }
+  @media (prefers-reduced-motion: reduce) { .st::after, .ic i { animation: none !important; } }
+</style></head>
+<body>
+<div id="root"></div>
+<script>
+const steps = `<div class="st done"><span class="ic"><i></i></span>implement<span class="c">4m 12s · $0.31</span></div>
+  <div class="st done"><span class="ic"><i></i></span>checks · backend:unit<span class="c">1m 50s</span></div>
+  <div class="st run"><span class="ic"><i></i></span>review<span class="c">running · 2m 04s</span></div>
+  <div class="st"><span class="ic"><i style="--col:var(--border)"></i></span>merge<span class="c">waiting</span></div>`;
+const V = [
+  ['spin', 'Spin', 'The running diamond is bigger (13 px against 10 px for the others), an outlined plate with a gold core, so the quarter turn is easy to see. It turns, rests, turns.'],
+  ['scan', 'Scan', 'A soft band of light passes across the running row every 3.4 s. The bigger diamond stays still.'],
+  ['both', 'Spin and scan', 'Both at once, in step: the diamond turns as the band of light reaches it, then both rest.'],
+];
+document.getElementById('root').innerHTML = V.map(([c, n, note]) =>
+  `<h2>${n}</h2><p class="note">${note}</p><div class="pair"><div class="light"><div class="plate ${c}">${steps}</div></div><div class="dark"><div class="plate ${c}">${steps}</div></div></div>`).join('');
+</script>
+</body></html>

@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { toast } from "@/components/ui/toast";
 import { addable, type ProjectMember } from "@/members";
 
-const selectClass = "h-8 rounded-md border border-line bg-bg px-2 text-xs font-medium disabled:opacity-50";
+const selectClass = "h-8 border border-edge bg-bg px-2 text-xs font-medium disabled:opacity-50";
 
 // ProjectMembers lists who belongs to this project with the role each holds
 // there (D187, D188). A person with members.manage changes a role, adds
@@ -92,7 +92,7 @@ export function ProjectMembers({ project }: { project: string }) {
                 <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); add(); }}>
                   <label className="grid min-w-0 flex-1 basis-48 gap-1 text-[13px] font-medium">
                     Add a person
-                    <select className="h-9 rounded-md border border-line bg-bg px-2.5 text-[13px]" value={person} disabled={set.isPending || people.length === 0}
+                    <select className="h-9 border border-edge bg-card px-2.5 text-[13px]" value={person} disabled={set.isPending || people.length === 0}
                       onChange={(e) => setPerson(e.target.value)}>
                       <option value="">{people.length === 0 ? "Everyone with an account is a member" : "Choose a person…"}</option>
                       {people.map((p) => <option key={p.user_id} value={p.user_id}>{displayUserName(p)} ({p.username})</option>)}
@@ -100,7 +100,7 @@ export function ProjectMembers({ project }: { project: string }) {
                   </label>
                   <label className="grid gap-1 text-[13px] font-medium">
                     Role
-                    <select aria-label="Role of the person to add" className="h-9 rounded-md border border-line bg-bg px-2.5 text-[13px]" value={chosenRole}
+                    <select aria-label="Role of the person to add" className="h-9 border border-edge bg-card px-2.5 text-[13px]" value={chosenRole}
                       disabled={set.isPending} onChange={(e) => setRole(e.target.value)}>
                       {givable.map((r) => <option key={r} value={r}>{r}</option>)}
                     </select>

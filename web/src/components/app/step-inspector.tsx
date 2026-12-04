@@ -9,7 +9,7 @@ import { setStepIn, type StepOutline } from "@/workflow-yaml";
 import type { Harness, ModelCatalog } from "@/workflows";
 
 const selectClass =
-  "h-9 w-full min-w-0 rounded-md border border-line bg-card px-2.5 text-[13px] disabled:cursor-not-allowed disabled:opacity-50";
+  "h-9 w-full min-w-0 border border-edge bg-card px-2.5 text-[13px] disabled:cursor-not-allowed disabled:opacity-50";
 
 // The inputs an agent step may be given (internal/config's stepInputs); a step
 // that names none gets them all.

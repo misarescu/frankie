@@ -41,7 +41,7 @@ export function Breadcrumbs() {
   useEffect(() => { document.title = pageTitle(crumbs); }, [crumbs]);
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
-      <ol className="flex min-w-0 items-center gap-1 overflow-hidden text-[13px]">
+      <ol className="mono flex min-w-0 items-center gap-1 overflow-hidden text-[11.5px] font-medium tracking-[0.05em] uppercase">
         {crumbs.map((c, n) => {
           const last = n === crumbs.length - 1;
           return (
@@ -49,7 +49,7 @@ export function Breadcrumbs() {
               {n > 0 && <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-fg", n === crumbs.length - 2 && "hidden sm:block")} aria-hidden="true" />}
               {c.href && !last
                 ? <AppLink href={c.href} className="truncate text-muted-fg hover:text-fg" title={c.label}>{c.label}</AppLink>
-                : <span className="truncate font-medium" aria-current={last ? "page" : undefined} title={c.label}>{c.label}</span>}
+                : <span className="truncate font-semibold" aria-current={last ? "page" : undefined} title={c.label}>{c.label}</span>}
             </li>
           );
         })}

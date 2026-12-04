@@ -94,7 +94,7 @@ function Release({ rel, project, stale }: { rel: ReleaseDetail; project: Project
             {rel.bug_issue_ref && (
               <p className="flex flex-wrap items-baseline gap-x-1.5">
                 Bug issue{bugIssue ? <IssueLink issueKey={bugIssue.key} title={bugIssue.title} /> : null}
-                <a href={rel.bug_issue_ref} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+                <a href={rel.bug_issue_ref} target="_blank" rel="noreferrer" className="inline-flex min-h-6 items-center gap-1 text-primary hover:underline">
                   {bugIssue ? "on the provider" : rel.bug_issue_ref}<ExternalLinkIcon className="size-3" />
                 </a>
               </p>
@@ -107,7 +107,7 @@ function Release({ rel, project, stale }: { rel: ReleaseDetail; project: Project
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-5">
           <section aria-label="Stages" className="space-y-3">
-            <h2 className="text-[13px] font-semibold">Stages</h2>
+            <h2 className="display text-[14px]">Stages</h2>
             {rel.deployments.length === 0 && (
               <Card className="px-4 py-3 text-[13px] text-muted-fg">
                 {gates.length > 0 ? "No stage deployed yet; the first one waits for you." : isLive(rel.status) ? "No stage deployed yet." : "No stage was deployed."}
@@ -207,7 +207,7 @@ function Release({ rel, project, stale }: { rel: ReleaseDetail; project: Project
 
 function ProviderLink({ url }: { url: string }) {
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="ml-1.5 inline-flex items-center gap-1 text-primary hover:underline">
+    <a href={url} target="_blank" rel="noreferrer" className="ml-1.5 inline-flex min-h-6 items-center gap-1 text-primary hover:underline">
       provider release<ExternalLinkIcon className="size-3" />
     </a>
   );
@@ -250,7 +250,7 @@ function GateBanner({ gate }: { gate: Approval }) {
       <div className="flex items-start gap-3 px-4 py-3 text-[13px]">
         <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-warn" />
         <div className="min-w-0">
-          <h2 className="font-semibold">{gate.step.charAt(0).toUpperCase() + gate.step.slice(1)} waits for you</h2>
+          <h2 className="display text-[15px]">{gate.step.charAt(0).toUpperCase() + gate.step.slice(1)} waits for you</h2>
           <p className="text-muted-fg [overflow-wrap:anywhere]">{gate.reason}</p>
           <p className="mt-1 text-xs text-muted-fg">
             {expiry === "expired" ? "The gate has expired." : `The gate expires in ${expiry}.`}

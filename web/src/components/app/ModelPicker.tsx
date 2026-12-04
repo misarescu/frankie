@@ -12,7 +12,7 @@ import {
 } from "@/providers";
 
 const selectClass =
-  "flex h-8 w-full rounded-md border border-border bg-bg px-2 py-1 text-xs text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+  "flex h-8 w-full border border-edge bg-bg px-2 py-1 text-xs text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 // The price of a model as the checklist shows it: "$3 / $15", or a warning.
 function PriceChip({ m }: { m: DiscoveredModel }) {

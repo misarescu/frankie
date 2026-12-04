@@ -3,7 +3,7 @@ import { Input } from "@/components/ui/input";
 import { modelsFor, roleSetting, setRoleSetting, type Harness, type ModelCatalog, type RoleSetting } from "@/workflows";
 
 const selectClass =
-  "h-8 w-full min-w-0 rounded-md border border-line bg-card px-2 text-[13px] disabled:cursor-not-allowed disabled:opacity-50";
+  "h-8 w-full min-w-0 border border-edge bg-card px-2 text-[13px] disabled:cursor-not-allowed disabled:opacity-50";
 
 // RoleFields are a role's harness, model and budget as form fields (D169). The
 // role's YAML is the one source: each field shows what the YAML says and a

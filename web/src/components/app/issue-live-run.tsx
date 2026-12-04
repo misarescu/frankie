@@ -5,7 +5,9 @@ import { runPlanQuery, runStepsQuery } from "@/api/queries";
 import { useRunEvents } from "@/api/stream";
 import { AppLink } from "@/components/app/AppLink";
 import { IssueLink } from "@/components/app/IssueLink";
+import { RunningMark } from "@/components/app/RunningMark";
 import { StatusBadge } from "@/components/app/StatusBadge";
+import { Rail } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { label, summary, type RunEvent } from "@/events";
@@ -13,7 +15,7 @@ import { formatWhen, shortID } from "@/format";
 import { cn } from "@/lib/utils";
 import { clip, duration, keepLatest, LATEST, type LiveRunRef } from "@/live";
 import { paths } from "@/paths";
-import { isActive, statusLabel, statusTone } from "@/status";
+import { isActive, rail, statusLabel, statusTone } from "@/status";
 import { shownStatus, stepName, timeline, totals, usd, waitNote, who, type Step } from "@/steps";
 
 const ring: Record<string, string> = { ok: "border-ok", bad: "border-bad", primary: "border-primary", warn: "border-warn" };
@@ -23,19 +25,19 @@ const ring: Record<string, string> = { ok: "border-ok", bad: "border-bad", prima
 function StepPill({ step, runID, now }: { step: Step; runID: string; now: Date }) {
   const status = shownStatus(step);
   const unrun = step.status === "not started" || step.status === "skipped";
+  const running = step.status === "running";
   const Icon = step.kind === "agent" ? BotIcon : step.kind === "gate" ? ShieldCheckIcon : ListOrderedIcon;
   const title = [stepName(step), statusLabel(status), who(step), duration(step.started_at, step.finished_at, now), step.skipped_because]
     .filter(Boolean).join(" · ");
   const body = (
     <>
-      <Icon className="size-3.5 text-muted-fg" aria-hidden="true" />
+      {running ? <RunningMark className="size-3.5" /> : <Icon className="size-3.5 text-muted-fg" aria-hidden="true" />}
       <span className="mono">{step.step_id}{step.attempt > 1 ? ` #${step.attempt}` : ""}</span>
-      {isActive(status) && <span aria-hidden="true" className="pulse-dot size-1.5 rounded-full bg-primary" />}
       <span className="sr-only">{statusLabel(status)}</span>
     </>
   );
-  const cls = cn("relative flex shrink-0 items-center gap-1.5 rounded-md border bg-card px-2 py-1 text-xs", ring[statusTone(status)] ?? "border-line",
-    step.status === "skipped" && "border-dashed opacity-60", (step.status === "not started" || step.status === "pending") && "opacity-60");
+  const cls = cn("relative flex shrink-0 items-center gap-1.5 rounded-md border bg-card px-2 py-1 text-xs", ring[statusTone(status)] ?? "border-line", running && "step-scan",
+    step.status === "skipped" && "border-dashed text-muted-fg", (step.status === "not started" || step.status === "pending") && "text-muted-fg");
   if (unrun) return <span className={cls} title={title}>{body}</span>;
   return <AppLink href={paths.run(runID, step.id)} className={cn(cls, "hover:bg-hover")} title={title}>{body}</AppLink>;
 }
@@ -67,11 +69,15 @@ export function LiveRunCard({ run, showIssue }: { run: LiveRunRef; showIssue: bo
   const wait = current && waitNote(current, paths.run(run.id, current.id));
   const first = ran.find((s) => s.started_at)?.started_at ?? run.created_at;
   const last = ended ? ran.map((s) => s.finished_at).filter(Boolean).sort().at(-1) : undefined;
+  // The rail moves with the run, not its steps: a gate that failed and looped
+  // back leaves the run running.
+  const progress = { value: rail(shown.map(shownStatus)).value, state: rail([status]).state };
+  const finished = shown.filter((s) => s.status === "succeeded" || s.status === "skipped").length;
   return (
     <Card className="overflow-hidden" aria-label={`Run ${shortID(run.id)}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
-          {!ended && <span aria-hidden="true" className="pulse-dot size-2 shrink-0 rounded-full bg-primary" />}
+          {!ended && <RunningMark />}
           <span className="font-semibold">Run <span className="mono">{shortID(run.id)}</span> {ended ? "" : "is live"}</span>
           {ended && <StatusBadge status={status} />}
           {showIssue && <IssueLink issueKey={run.issue_key} title={run.issue_title} className="[overflow-wrap:anywhere]" />}
@@ -83,6 +89,9 @@ export function LiveRunCard({ run, showIssue }: { run: LiveRunRef; showIssue: bo
           <AppLink href={paths.run(run.id)}>Open run<ArrowRightIcon className="size-3.5" /></AppLink>
         </Button>
       </div>
+      {shown.length > 0 && (
+        <Rail value={progress.value} state={progress.state} label={`${finished} of ${shown.length} steps finished`} className="mx-4 mt-2 w-auto" />
+      )}
       <div className="scroll-thin flex items-center gap-1.5 overflow-x-auto px-4 py-3">
         {shown.length === 0 && (
           <span className="text-[13px] text-muted-fg">
@@ -102,7 +111,7 @@ export function LiveRunCard({ run, showIssue }: { run: LiveRunRef; showIssue: bo
           {wait && (
             <span>
               {" · "}
-              {wait.href ? <AppLink href={wait.href} className="text-primary hover:underline">{wait.text}</AppLink> : wait.text}
+              {wait.href ? <AppLink href={wait.href} className="text-primary underline underline-offset-2">{wait.text}</AppLink> : wait.text}
             </span>
           )}
         </div>

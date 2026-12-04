@@ -1,0 +1,146 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  .light { --bg:#f6f0dc; --card:#fffaf0; --fg:#1b2350; --muted:#6d6750; --border:#d9cca1; --primary:#1d68bd; --hi:#bfe3ff; --gold:#c99a22; --warn:#9a6512; --warnsoft:#f6e7c2; --accent:#b8185a; --afg:#fff; --ok:#4a7a12; --okhi:#8fc24a; --grid: rgba(29,104,189,.08); }
+  .dark  { --bg:#111838; --card:#172048; --fg:#edf1ff; --muted:#98a2c8; --border:#2b3567; --primary:#4ea9f2; --hi:#f2faff; --gold:#e2b33c; --warn:#f2c14e; --warnsoft:#3b3016; --accent:#ff5a9e; --afg:#22071a; --ok:#bcdc4f; --okhi:#e4f59a; --grid: rgba(78,169,242,.07); }
+  h2 { margin: 0 0 2px; font-size: 15px; } p.note { margin: 0 0 10px; font-size: 12px; color: var(--muted-foreground); max-width: 690px; }
+  section { margin: 0 0 24px; }
+  .pair { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 600px) { .pair { grid-template-columns: 1fr; } }
+  .plate { color: var(--fg); padding: 14px; outline: 1px solid var(--border); outline-offset: -1px; font: 500 10.5px "Geist Mono", monospace; background:
+      linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 16px 16px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 16px 16px, var(--bg); }
+  .cap { display:flex; justify-content:space-between; gap: 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  .cap b { color: var(--fg); font-weight: 600; }
+  .ttl { font: 500 12.5px "Geist", sans-serif; color: var(--fg); text-transform: none; letter-spacing: 0; }
+  .sec { margin-top: 14px; }
+
+  /* Breathe divider */
+  .breathe { position: relative; height: 12px; margin: 10px 0; }
+  .breathe::before, .breathe::after { content:""; position:absolute; inset:0; }
+  .breathe::before { background: var(--primary); opacity: .5; -webkit-mask: linear-gradient(#000,#000) left center / 100% 1.5px no-repeat, linear-gradient(90deg, #000 1.5px, #0000 1.5px) left center / 20px 8px repeat-x; }
+  .breathe::after { background: linear-gradient(90deg, transparent, var(--primary) 20%, var(--primary) 80%, transparent); -webkit-mask: linear-gradient(#000,#000) left center / 100% 2px no-repeat; filter: drop-shadow(0 0 3px var(--primary)); animation: breathe 5s ease-in-out infinite alternate; }
+  @keyframes breathe { from { opacity: .12; } to { opacity: .6; } }
+
+  /* Progress rail */
+  .prail { position: relative; height: 16px; margin: 10px 0; }
+  .prail .track, .prail .fill, .prail .halo, .prail .head { position:absolute; top:0; bottom:0; }
+  .prail .track { inset: 0; background: var(--primary); opacity: .4; -webkit-mask: linear-gradient(#000,#000) left center / 100% 1.5px no-repeat, linear-gradient(90deg, #000 1.5px, #0000 1.5px) left center / 20px 8px repeat-x; }
+  .prail .fill, .prail .halo { left: 0; width: var(--done); transition: width .8s cubic-bezier(.3,.7,.2,1); }
+  .prail .fill { -webkit-mask: linear-gradient(#000,#000) left center / 100% 3px no-repeat; }
+  .prail .head { --c: var(--gold); left: calc(var(--done) - 8px); width: 16px; transition: left .8s cubic-bezier(.3,.7,.2,1); display:grid; place-items:center; }
+  .prail .head .beat { width: 8px; height: 8px; background: var(--gold); transform-origin: center; rotate: 45deg; }
+
+  /* In progress: slower current */
+  .prail.live .fill {
+    background:
+      linear-gradient(90deg, transparent 0 40%, var(--hi) 50%, transparent 60%) 0 0 / 110px 100% repeat-x,
+      linear-gradient(90deg, transparent 0 44%, color-mix(in srgb, var(--hi) 60%, transparent) 50%, transparent 56%) 0 0 / 70px 100% repeat-x,
+      var(--primary);
+    filter: drop-shadow(0 0 3px var(--primary));
+    animation: current 5s linear infinite, crackle 4.2s steps(1) infinite; }
+  @keyframes current { from { background-position: 0 0, 0 0, 0 0; } to { background-position: 220px 0, 140px 0, 0 0; } }
+  @keyframes crackle { 0% { filter: drop-shadow(0 0 3px var(--primary)); } 23% { filter: drop-shadow(0 0 6px var(--primary)) brightness(1.15); } 26% { filter: drop-shadow(0 0 3px var(--primary)); } 71% { filter: drop-shadow(0 0 5px var(--primary)) brightness(1.1); } 73% { filter: drop-shadow(0 0 3px var(--primary)); } }
+
+  /* Completed: green with an obvious breathing glow and halo */
+  .prail.done .fill { background: linear-gradient(90deg, var(--ok), var(--okhi) 50%, var(--ok)); animation: rest 3.6s ease-in-out infinite alternate; }
+  .prail.done .halo { background: radial-gradient(ellipse 50% 50% at 50% 50%, var(--ok), transparent 70%); filter: blur(5px); animation: halo 3.6s ease-in-out infinite alternate; }
+  @keyframes rest { from { opacity: .55; filter: drop-shadow(0 0 0 var(--ok)); } to { opacity: 1; filter: drop-shadow(0 0 6px var(--ok)) drop-shadow(0 0 2px var(--okhi)) brightness(1.15); } }
+  @keyframes halo { from { opacity: 0; } to { opacity: .55; } }
+  .prail.done .head .beat { background: var(--ok); animation: none !important; }
+
+  /* Blink gallery */
+  .row { display:grid; grid-template-columns: 1fr; gap: 9px; }
+  .item { display:flex; align-items:center; gap: 10px; }
+  .item .lab { width: 92px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; font-size: 9.5px; }
+  .step { flex:1; display:flex; align-items:center; gap: 8px; padding: 6px 9px; background: var(--card); outline: 1px solid var(--border); outline-offset:-1px; font: 500 12px "Geist", sans-serif; }
+  .step .c { margin-left:auto; font: 500 10.5px "Geist Mono", monospace; color: var(--muted); }
+  .dia { --c: var(--primary); width: 7px; height: 7px; background: var(--primary); rotate: 45deg; }
+  .badge { --c: var(--warn); display:inline-flex; align-items:center; gap:5px; font: 600 10px "Geist Mono", monospace; text-transform: uppercase; padding: 2px 8px 2px 6px; background: var(--warnsoft); color: var(--warn); border-left: 3px solid currentColor; }
+  .badge .beat { width: 7px; height: 7px; background: currentColor; border-radius: 50%; }
+  .nav { display:flex; align-items:center; gap: 7px; font: 500 12px "Geist", sans-serif; }
+  .nav .cnt { --c: var(--accent); position: relative; display:grid; place-items:center; min-width: 18px; height: 16px; padding: 0 4px; background: var(--accent); color: var(--afg); font: 600 10px "Geist Mono", monospace; }
+  .nav .cnt .beat { position:absolute; inset: -3px; outline: 2px solid var(--accent); outline-offset: 0; }
+  svg.curve { width: 100%; height: 34px; display:block; margin-top: 4px; }
+  svg.curve circle { fill: var(--gold); }
+  svg.curve path { fill: none; stroke: var(--primary); stroke-width: 1.6; }
+  svg.curve line { stroke: var(--border); stroke-width: 1; }
+
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style></head>
+<body>
+<section>
+  <h2>Progress rail, revised</h2>
+  <p class="note">The current now runs about three times slower and the crackle comes less often. A merged rail now breathes visibly, glowing green with a soft halo behind it. The gold head stays still.</p>
+  <div class="pair"><div class="light rails"></div><div class="dark rails"></div></div>
+</section>
+<section>
+  <h2>What still blinks</h2>
+  <p class="note">Only what waits on a person: the approvals count and an "awaiting you" badge, on Mazda's measured beat (770 ms, resting at a quarter brightness between beats).</p>
+  <div id="att"></div>
+  <h2 style="margin-top:22px">Running step</h2>
+  <p class="note">Four calm options for a step that is working. None of them flashes; each is slow and continuous.</p>
+  <div id="gal"></div>
+</section>
+<script>
+const rails = `<div class="plate">
+  <div class="cap"><span>divider</span><b>breathe</b></div><div class="breathe"></div>
+  <div class="sec cap"><span class="ttl">gc-112 · Add reading streaks</span><b class="lbl">implement · 1/5</b></div>
+  <div class="prail live" style="--done:20%"><div class="track"></div><div class="fill"></div><div class="head"><span class="beat"></span></div></div>
+  <div class="sec cap"><span class="ttl">gc-109 · Search by ISBN</span><b>merged</b></div>
+  <div class="prail done" style="--done:100%"><div class="track"></div><div class="halo"></div><div class="fill"></div><div class="head"><span class="beat"></span></div></div>
+</div>`;
+document.querySelectorAll('.rails').forEach(el => el.innerHTML = rails);
+
+// Measured beat (ms from lamp on, brightness 0..1), from the recording
+const BEAT = [[0,0],[25,1],[200,1],[240,.75],[330,.48],[440,.43],[480,.36],[495,0]];
+const MEASURED = [[0,.29],[33,.96],[67,.96],[100,1],[133,.96],[167,.96],[200,.86],[233,.71],[267,.64],[300,.57],[333,.46],[367,.46],[400,.46],[433,.43],[467,.36],[500,0],[533,0],[567,0],[600,0],[633,0],[667,0],[700,0],[733,0],[767,.96]];
+const RHY = [['hb-1', 770]];
+let css = '';
+for (const [k, P] of RHY) {
+  const pts = [...BEAT, [P, 0]];
+  css += `@keyframes ${k} {` + pts.map(([ms, v]) => `${(ms / P * 100).toFixed(2)}% { opacity: ${(.25 + .75 * v).toFixed(3)}; transform: scale(${(1 + .15 * v).toFixed(3)}); filter: drop-shadow(0 0 ${(7 * v).toFixed(1)}px var(--c)); }`).join(' ') + `}\n.${k} .beat { animation: ${k} ${P}ms linear infinite; }\n`;
+}
+css += `
+.run { flex:1; position: relative; overflow: hidden; display:flex; align-items:center; gap: 9px; padding: 7px 10px; background: var(--card); outline: 1px solid var(--primary); outline-offset:-1px; font: 500 12px "Geist", sans-serif; }
+.run .c { margin-left:auto; font: 500 10.5px "Geist Mono", monospace; color: var(--muted); }
+.run .ic { position: relative; width: 12px; height: 12px; display:grid; place-items:center; flex: none; }
+.run .ic i { width: 7px; height: 7px; background: var(--primary); rotate: 45deg; }
+/* Spin: the diamond turns slowly, like a gear */
+.s-spin .ic i { animation: spin 2.4s cubic-bezier(.6,0,.3,1) infinite; }
+@keyframes spin { 0% { transform: rotate(0); } 35% { transform: rotate(90deg); } 100% { transform: rotate(90deg); } }
+/* Ripple: rings spread from the diamond and fade, like sonar */
+.s-ripple .ic::before, .s-ripple .ic::after { content:""; position:absolute; inset: 2px; outline: 1.5px solid var(--primary); rotate: 45deg; animation: ripple 2.8s ease-out infinite; }
+.s-ripple .ic::after { animation-delay: 1.4s; }
+@keyframes ripple { from { transform: scale(.6); opacity: .8; } to { transform: scale(2.6); opacity: 0; } }
+/* Scan: a soft band of light passes across the row */
+.s-scan::after { content:""; position:absolute; top:0; bottom:0; width: 40%; left: -40%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--primary) 16%, transparent), transparent); animation: scan 3.4s ease-in-out infinite; }
+@keyframes scan { 0% { left: -40%; } 60%, 100% { left: 100%; } }
+/* Orbit: a small gold spark circles the diamond */
+.s-orbit .ic::after { content:""; position:absolute; width: 3px; height: 3px; border-radius: 50%; background: var(--gold); top: 50%; left: 50%; margin: -1.5px; box-shadow: 0 0 4px var(--gold); animation: orbit 2.6s linear infinite; }
+@keyframes orbit { from { transform: rotate(0) translateX(9px); } to { transform: rotate(360deg) translateX(9px); } }
+@media (prefers-reduced-motion: reduce) { .run::after, .run .ic::before, .run .ic::after, .run .ic i { animation: none !important; } }
+`;
+document.head.insertAdjacentHTML('beforeend', `<style>${css}</style>`);
+const att = `<div class="plate hb-1"><div class="row">
+  <div class="item"><span class="lab">inbox count</span><span class="nav">Approvals <span class="cnt">3<span class="beat"></span></span></span></div>
+  <div class="item"><span class="lab">waiting badge</span><span class="badge"><span class="beat"></span>awaiting you</span></div>
+</div></div>`;
+document.getElementById('att').innerHTML = `<div class="pair"><div class="light">${att}</div><div class="dark">${att}</div></div>`;
+const OPTS = [['s-spin','spin','the diamond turns a quarter, rests, turns again, like a gear'],['s-ripple','ripple','rings spread from the diamond and fade'],['s-scan','scan','a soft band of light passes across the row'],['s-orbit','orbit','a small gold spark circles the diamond']];
+const runs = OPTS.map(([c,l]) => `<div class="item"><span class="lab">${l}</span><div class="run ${c}"><span class="ic"><i></i></span>review<span class="c">running · 2m 04s</span></div></div>`).join('');
+const plateRuns = `<div class="plate"><div class="row">${runs}</div></div>`;
+document.getElementById('gal').innerHTML = `<div class="pair"><div class="light">${plateRuns}</div><div class="dark">${plateRuns}</div></div>`;
+
+const STEPS = ['implement', 'checks', 'review', 'change request', 'merge'];
+let i = 0;
+setInterval(() => {
+  i = (i + 1) % (STEPS.length + 1);
+  document.querySelectorAll('.rails .plate').forEach(pl => {
+    const r = pl.querySelectorAll('.prail')[0], lbl = pl.querySelector('.lbl');
+    if (i === STEPS.length) { r.classList.replace('live', 'done'); if (!r.querySelector('.halo')) r.insertAdjacentHTML('afterbegin','<div class="halo"></div>'); r.style.setProperty('--done', '100%'); lbl.textContent = 'merged'; }
+    else { r.classList.replace('done', 'live'); r.style.setProperty('--done', `${(i + 1) * 20}%`); lbl.textContent = `${STEPS[i]} · ${i + 1}/5`; }
+  });
+}, 3500);
+</script>
+</body></html>

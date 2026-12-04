@@ -10,6 +10,7 @@ import { GateDecision } from "@/components/app/decisions";
 import { IssueLink } from "@/components/app/IssueLink";
 import { PageHeader } from "@/components/app/PageHeader";
 import { useRunSummary } from "@/components/app/project";
+import { RunningMark } from "@/components/app/RunningMark";
 import { Intervene } from "@/components/app/run-intervene";
 import { StepIcon, StepList, StepNotes, StepPills, stepFacts, useNow } from "@/components/app/run-steps";
 import { Transcript } from "@/components/app/run-transcript";
@@ -91,7 +92,7 @@ const connText: Record<Connection, string> = { connecting: "Connecting", live: "
 function ConnectionChip({ state }: { state: Connection }) {
   return (
     <span role="status" className={cn("flex items-center gap-1.5 text-xs font-medium", state === "live" ? "text-primary" : state === "reconnecting" ? "text-warn" : "text-muted-fg")}>
-      <span aria-hidden="true" className={cn("size-2 rounded-full bg-current", state !== "finished" && "pulse-dot")} />
+      {state === "live" ? <RunningMark /> : <span aria-hidden="true" className="size-2 rounded-full bg-current" />}
       {connText[state]}
     </span>
   );
@@ -195,7 +196,7 @@ function SelectedHead({ step, timeline, index, now }: { step?: Step; timeline: S
   if (!step) {
     return (
       <div className="border-b border-line px-4 py-2.5">
-        <h2 className="text-[13px] font-semibold">Run</h2>
+        <h2 className="display text-[14px]">Run</h2>
         <p className="text-xs text-muted-fg">events of the run and its issue, not of a step</p>
       </div>
     );

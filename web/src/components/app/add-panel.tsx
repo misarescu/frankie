@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { NewStep } from "@/workflow-yaml";
 
-const selectClass = "h-9 w-full min-w-0 rounded-md border border-line bg-card px-2.5 text-[13px]";
+const selectClass = "h-9 w-full min-w-0 border border-edge bg-card px-2.5 text-[13px]";
 
 type Kind = "agent" | "command-gate" | "human-gate";
 
@@ -26,7 +26,7 @@ export function AddStepPanel({ roles, defaultRole, loopTo, onAdd, onCancel }: {
   );
   return (
     <section aria-label="Add a step" className="min-w-0 space-y-4">
-      <h2 className="text-[17px] font-semibold">Add a step</h2>
+      <h2 className="display text-[17px]">Add a step</h2>
       <fieldset className="space-y-1.5">
         <legend className="sr-only">Kind of step</legend>
         {choice("agent", "Agent step", "a role does the work on the branch")}
@@ -64,7 +64,7 @@ export function AddBranchPanel({ group, roles, defaultRole, onAdd, onCancel }: {
   const [role, setRole] = useState(roles.includes(defaultRole) ? defaultRole : roles[0] ?? "");
   return (
     <section aria-label="Add a reviewer" className="min-w-0 space-y-4">
-      <div><p className="text-xs text-muted-fg">Parallel group <span className="mono">{group}</span></p><h2 className="text-[17px] font-semibold">Add a reviewer</h2></div>
+      <div><p className="text-xs text-muted-fg">Parallel group <span className="mono">{group}</span></p><h2 className="display text-[17px]">Add a reviewer</h2></div>
       <div className="space-y-1.5">
         <label htmlFor={`${id}-role`} className="block text-[12.5px] font-medium">Role</label>
         <select id={`${id}-role`} className={selectClass} value={role} onChange={(e) => setRole(e.target.value)}>

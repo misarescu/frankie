@@ -10,7 +10,7 @@ import type { StageStatus } from "@/releases";
 export function Pipeline({ stages, big = false, checking = false, className }: {
   stages: StageStatus[]; big?: boolean; checking?: boolean; className?: string;
 }) {
-  const hint = checking && <span role="status" className="animate-pulse text-xs text-muted-fg">checking for a gate</span>;
+  const hint = checking && <span role="status" className="text-xs text-muted-fg">checking for a gate</span>;
   if (stages.length === 0) return hint || <span className={cn("text-xs text-muted-fg", className)}>no stage started</span>;
   return (
     <div className={cn("flex min-w-0 flex-wrap items-center gap-1.5", className)} aria-label="Stages">

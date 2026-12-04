@@ -29,5 +29,5 @@ export function TabsContent({ className, ...props }: ComponentProps<typeof TabsP
 
 // TabCount is the count a tab shows beside its label.
 export function TabCount({ className, ...props }: ComponentProps<"span">) {
-  return <span className={cn("tnum rounded-full bg-muted px-1.5 text-xs2 text-muted-fg", className)} {...props} />;
+  return <span className={cn("tnum mono bg-muted px-1.5 text-xs text-muted-fg", className)} {...props} />;
 }

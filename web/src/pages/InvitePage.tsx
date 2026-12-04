@@ -6,6 +6,7 @@ import { useAcceptInvite } from "@/api/mutations";
 import { invitePreviewQuery, providersQuery } from "@/api/queries";
 import { inviteProjectKey } from "@/auth";
 import { AppLink } from "@/components/app/AppLink";
+import { StarMark } from "@/components/app/StarMark";
 import { WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -47,11 +48,11 @@ export function InvitePage() {
   const lockedEmail = Boolean(preview.data?.email);
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-bg px-4 py-10">
+    <div className="blueprint flex min-h-dvh items-center justify-center px-4 py-10">
       <div className="w-full max-w-sm space-y-5">
         <div className="flex items-center justify-center gap-2.5">
-          <span className="grid size-8 place-items-center rounded-md bg-primary text-sm font-bold text-primary-fg">F</span>
-          <span className="text-lg font-semibold tracking-tight">Frankie</span>
+          <StarMark className="size-8" />
+          <span className="display text-2xl leading-none">Frankie</span>
         </div>
 
         <Card>

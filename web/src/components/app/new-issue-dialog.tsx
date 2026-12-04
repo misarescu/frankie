@@ -16,7 +16,7 @@ import {
 import type { IssueSummary, Project } from "@/issues";
 import { paths } from "@/paths";
 
-const selectClass = "h-9 w-full min-w-0 rounded-md border border-line bg-card px-2.5 text-[13px]";
+const selectClass = "h-9 w-full min-w-0 border border-edge bg-card px-2.5 text-[13px]";
 
 // NewIssueDialog writes an issue (task, story, epic or bug) with its parent and
 // blockers to the project's git host (D174) and opens it. It is a draft: nothing

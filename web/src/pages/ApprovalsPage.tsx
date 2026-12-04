@@ -73,7 +73,7 @@ export function ApprovalsPage() {
           onValueChange={(v) => void navigate({ search: { kind: v === "all" ? undefined : v } })}
           options={options.map((o) => ({
             value: o.value,
-            label: <>{o.label}{loaded && <span className="tnum rounded-full bg-muted px-1.5 text-xs2 text-muted-fg">{counts[o.value]}</span>}</>,
+            label: <>{o.label}{loaded && <span className="tnum mono bg-muted px-1.5 text-xs text-muted-fg">{counts[o.value]}</span>}</>,
           }))}
         />
       }

@@ -19,7 +19,7 @@ function Banner({ icon, title, children }: { icon: ReactNode; title: string; chi
       <div className="flex min-w-0 items-start gap-3">
         <span className="mt-0.5 shrink-0 text-warn">{icon}</span>
         <div className="min-w-0 flex-1 space-y-1">
-          <h2 className="text-[13px] font-semibold [overflow-wrap:anywhere]">{title}</h2>
+          <h2 className="display text-[14px] [overflow-wrap:anywhere]">{title}</h2>
           {children}
         </div>
       </div>
@@ -59,7 +59,7 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
           <p className="text-[13px] text-muted-fg [overflow-wrap:anywhere]">{a.reason}</p>
           <p className="flex flex-wrap gap-x-3 text-xs text-muted-fg">
             {a.commit_sha && <span>at <span className="mono">{shortSHA(a.commit_sha)}</span></span>}
-            <AppLink href={paths.run(a.run_id, a.step_run_id)} className="text-primary hover:underline">its run</AppLink>
+            <AppLink href={paths.run(a.run_id, a.step_run_id)} className="text-primary underline underline-offset-2">its run</AppLink>
             {a.change_request_url && (
               <a href={a.change_request_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
                 change request<ExternalLinkIcon className="size-3" aria-hidden="true" />
@@ -73,7 +73,7 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
         <Banner key={q.id} icon={<MessageCircleQuestionIcon className="size-4" />} title={`The agent of ${q.step} asks`}>
           <p className="text-[13.5px] whitespace-pre-wrap [overflow-wrap:anywhere]">{q.question}</p>
           <p className="text-xs text-muted-fg">
-            asked {formatWhen(q.created_at)} · <AppLink href={paths.run(q.run_id, q.step_run_id)} className="text-primary hover:underline">its run</AppLink>
+            asked {formatWhen(q.created_at)} · <AppLink href={paths.run(q.run_id, q.step_run_id)} className="text-primary underline underline-offset-2">its run</AppLink>
           </p>
           <div className="pt-1"><QuestionAnswer question={q}>{openInbox("question")}</QuestionAnswer></div>
         </Banner>
@@ -82,7 +82,7 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
         <Banner icon={<ListTreeIcon className="size-4" />} title={split ? "The planner is splitting this story across repositories" : "The planner is breaking this epic down"}>
           <p className="text-[13px] text-muted-fg">
             Its proposal waits in Approvals for you to edit and approve. Nothing is written until you do.
-            {planRun && <> <AppLink href={paths.run(planRun.id)} className="text-primary hover:underline">Watch the run</AppLink>.</>}
+            {planRun && <> <AppLink href={paths.run(planRun.id)} className="text-primary underline underline-offset-2">Watch the run</AppLink>.</>}
           </p>
         </Banner>
       )}

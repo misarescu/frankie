@@ -1,0 +1,81 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@500;600&family=Russo+One&display=swap" rel="stylesheet">
+<style>
+  .light { --bg:#f6f0dc; --card:#fffaf0; --fg:#1b2350; --muted:#6d6750; --border:#d9cca1; --primary:#1d68bd; --hi:#bfe3ff; --gold:#c99a22; --ok:#4a7a12; --okhi:#8fc24a; --grid: rgba(29,104,189,.08); }
+  .dark  { --bg:#111838; --card:#172048; --fg:#edf1ff; --muted:#98a2c8; --border:#2b3567; --primary:#4ea9f2; --hi:#f2faff; --gold:#e2b33c; --ok:#bcdc4f; --okhi:#e4f59a; --grid: rgba(78,169,242,.07); }
+  p.note { margin: 0 0 10px; font-size: 12px; color: var(--muted-foreground); max-width: 690px; }
+  .pair { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 600px) { .pair { grid-template-columns: 1fr; } }
+  .plate { color: var(--fg); padding: 14px; outline: 1px solid var(--border); outline-offset: -1px; font: 500 10.5px "Geist Mono", monospace; background:
+      linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 16px 16px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 16px 16px, var(--bg); }
+  .cap { display:flex; justify-content:space-between; gap: 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  .cap b { color: var(--fg); font-weight: 600; }
+  .ttl { font: 500 12.5px "Geist", sans-serif; color: var(--fg); text-transform: none; letter-spacing: 0; }
+  .sec { margin-top: 14px; }
+
+  /* Basic divider: breathe, unchanged */
+  .breathe { position: relative; height: 12px; margin: 10px 0; }
+  .breathe::before, .breathe::after { content:""; position:absolute; inset:0; }
+  .breathe::before { background: var(--primary); opacity: .5; -webkit-mask: linear-gradient(#000,#000) left center / 100% 1.5px no-repeat, linear-gradient(90deg, #000 1.5px, #0000 1.5px) left center / 20px 8px repeat-x; }
+  .breathe::after { background: linear-gradient(90deg, transparent, var(--primary) 20%, var(--primary) 80%, transparent); -webkit-mask: linear-gradient(#000,#000) left center / 100% 2px no-repeat; filter: drop-shadow(0 0 3px var(--primary)); animation: breathe 5s ease-in-out infinite alternate; }
+  @keyframes breathe { from { opacity: .12; } to { opacity: .6; } }
+
+  /* Progress rail */
+  .prail { position: relative; height: 14px; margin: 10px 0; }
+  .prail .track, .prail .fill, .prail .head { position:absolute; top:0; bottom:0; }
+  .prail .track { inset: 0; background: var(--primary); opacity: .4; -webkit-mask: linear-gradient(#000,#000) left center / 100% 1.5px no-repeat, linear-gradient(90deg, #000 1.5px, #0000 1.5px) left center / 20px 8px repeat-x; }
+  .prail .fill { left: 0; width: var(--done); transition: width .8s cubic-bezier(.3,.7,.2,1); -webkit-mask: linear-gradient(#000,#000) left center / 100% 3px no-repeat; }
+  .prail .head { left: calc(var(--done) - 7px); width: 14px; transition: left .8s cubic-bezier(.3,.7,.2,1); }
+  .prail .head::before, .prail .head::after { content:""; position:absolute; inset:0; }
+  .prail .head::before { background: var(--gold); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Crect x='3.5' y='3.5' width='7' height='7' transform='rotate(45 7 7)'/%3E%3C/svg%3E") center / 14px 14px no-repeat; }
+
+  /* In progress: charging, current running through the cable toward the head */
+  .prail.live .fill {
+    background:
+      linear-gradient(90deg, transparent 0 42%, var(--hi) 50%, transparent 58%) 0 0 / 90px 100% repeat-x,
+      linear-gradient(90deg, transparent 0 44%, color-mix(in srgb, var(--hi) 70%, transparent) 50%, transparent 56%) 0 0 / 53px 100% repeat-x,
+      var(--primary);
+    animation: current 1.8s linear infinite, crackle 1.9s steps(1) infinite; }
+  @keyframes current { from { background-position: 0 0, 0 0, 0 0; } to { background-position: 180px 0, 159px 0, 0 0; } }
+  @keyframes crackle {
+    0%   { filter: drop-shadow(0 0 3px var(--primary)); }
+    11%  { filter: drop-shadow(0 0 6px var(--primary)) brightness(1.15); }
+    14%  { filter: drop-shadow(0 0 2px var(--primary)); }
+    47%  { filter: drop-shadow(0 0 4px var(--primary)); }
+    63%  { filter: drop-shadow(0 0 7px var(--primary)) brightness(1.2); }
+    66%  { filter: drop-shadow(0 0 3px var(--primary)); } }
+  .prail.live .head::after { inset: -4px; background: radial-gradient(circle, color-mix(in srgb, var(--gold) 70%, transparent) 0, transparent 60%); animation: spark 1.3s ease-in-out infinite; }
+  @keyframes spark { 0%, 100% { opacity: .2; transform: scale(.8); } 40% { opacity: .9; transform: scale(1.15); } 45% { opacity: .4; } 60% { opacity: .8; } }
+
+  /* Completed: green, breathing slowly */
+  .prail.done .fill { background: linear-gradient(90deg, var(--ok), var(--okhi) 50%, var(--ok)); animation: rest 4.5s ease-in-out infinite alternate; }
+  @keyframes rest { from { opacity: .7; filter: drop-shadow(0 0 0 var(--ok)); } to { opacity: 1; filter: drop-shadow(0 0 5px var(--ok)); } }
+  .prail.done .head::before { background: var(--ok); }
+
+  @media (prefers-reduced-motion: reduce) { .breathe::after, .prail .fill, .prail .head::after { animation: none !important; } .prail .fill, .prail .head { transition: none; } .breathe::after { opacity: .35; } .prail.live .fill { filter: drop-shadow(0 0 3px var(--primary)); } }
+</style></head>
+<body>
+<p class="note">Basic divider stays Breathe. A running issue's rail charges: current runs through the filled part toward a sparking gold head, with a slight crackle in its glow, and the fill grows as steps finish (here a step every 2.5 seconds). A merged issue's rail is green and breathes slowly. Under reduced motion all three stand still.</p>
+<div class="pair"><div class="light" id="l"></div><div class="dark" id="d"></div></div>
+<script>
+const plate = `<div class="plate">
+  <div class="cap"><span>divider</span><b>breathe</b></div><div class="breathe"></div>
+  <div class="sec cap"><span class="ttl">gc-112 · Add reading streaks</span><b class="lbl">implement · 1/5</b></div>
+  <div class="prail live" style="--done:20%"><div class="track"></div><div class="fill"></div><div class="head"></div></div>
+  <div class="sec cap"><span class="ttl">gc-109 · Search by ISBN</span><b>merged</b></div>
+  <div class="prail done" style="--done:100%"><div class="track"></div><div class="fill"></div><div class="head"></div></div>
+</div>`;
+document.getElementById('l').innerHTML = plate; document.getElementById('d').innerHTML = plate;
+const STEPS = ['implement', 'checks', 'review', 'change request', 'merge'];
+let i = 0;
+setInterval(() => {
+  i = (i + 1) % (STEPS.length + 1);
+  document.querySelectorAll('.plate').forEach(pl => {
+    const r = pl.querySelectorAll('.prail')[0], lbl = pl.querySelector('.lbl');
+    if (i === STEPS.length) { r.classList.replace('live', 'done'); r.style.setProperty('--done', '100%'); lbl.textContent = 'merged'; }
+    else { r.classList.replace('done', 'live'); r.style.setProperty('--done', `${(i + 1) * 20}%`); lbl.textContent = `${STEPS[i]} · ${i + 1}/5`; }
+  });
+}, 2500);
+</script>
+</body></html>

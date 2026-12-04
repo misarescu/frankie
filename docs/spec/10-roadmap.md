@@ -284,8 +284,8 @@ The drivers are `flux`, `flux-preview` and `flagd` (`06-delivery.md`); the relea
 
 The UI uses shadcn/ui's neutral tokens (D141). The theme takes its colors from Franky, the One Piece shipwright whose name Frankie's echoes, and takes inspiration only: no character art or artwork from the series.
 
-- **Palette.** Dark mode on a navy base, a star-tattoo blue primary, a hibiscus magenta accent, gold and lime for highlights and states; light mode on parchment with a sky-blue primary. Two or three variants are mocked as HTML pages and Mihai picks one before `web/` changes.
-- **Type and details.** A bold display font for headings and a clean sans for text, bundled as files in `web/` (no font CDN, since deployments may be offline); an original star mark beside the "Frankie" wordmark, also the favicon; a few signature details (star-shaped status badges, a chain-link divider). Layout stays.
+- **Palette.** "Shipwright" (D223): dark mode on a navy base with a star blue primary, a hibiscus magenta accent and gold; light mode on parchment with a darker blue primary. Chosen from HTML mocks (`docs/notes/m18-theme-mockup`) before `web/` changed.
+- **Type and details.** Russo One for headings, Geist and Geist Mono for text and labels, bundled as files in `web/` (no font CDN, since deployments may be offline); an original star mark beside the "Frankie" wordmark, also the favicon; "Blueprint" shapes: square plates with corner brackets on a faint grid, bracketed mono buttons, badges with a bar on the left, a breathing tick-rail divider, and progress rails in place of progress bars. Only the approvals count and a "waiting for you" badge blink. Layout stays.
 - **Loose ends from M17.** A rollback after a failed deployment opens a bug issue, as a failed verification does; Argo CD's ApplicationSet controller stops running on the homelab when the chart disables it.
 - **Done when:** every page renders in the new theme in light and dark at desktop and phone width (`verify-frankie` walk), contrast passes WCAG AA for text and status colors, and both loose ends are fixed and shown.
 

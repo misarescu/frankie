@@ -88,7 +88,7 @@ function Rollout({ flag, project }: { flag: Flag; project: string }) {
       {flag.gate && (
         <div className="text-xs">
           <span className="text-warn">Waiting for a person to approve the rollout to {flagStepWords(flag.gate.step)}. </span>
-          <AppLink href={paths.approvals("gate")} className="text-primary hover:underline">Approve in the inbox</AppLink>
+          <AppLink href={paths.approvals("gate")} className="text-primary underline underline-offset-2">Approve in the inbox</AppLink>
         </div>
       )}
       {status === "running" && <div className="text-xs text-muted-fg">The rollout is moving the flag.</div>}

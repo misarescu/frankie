@@ -4,7 +4,7 @@ import { projectsQuery, rolesQuery } from "@/api/queries";
 import { defaultRole, accessNote, setProjectRole, toggleProject, type Access } from "@/access";
 import { projectTitle } from "@/crumbs";
 
-const selectClass = "h-8 rounded-md border border-line bg-bg px-2 text-xs font-medium disabled:opacity-50";
+const selectClass = "h-8 border border-edge bg-bg px-2 text-xs font-medium disabled:opacity-50";
 
 // AccessFields is what a new person or an invite gets (D187, D188): whether
 // they administer the deployment, and a role in each project they may see.

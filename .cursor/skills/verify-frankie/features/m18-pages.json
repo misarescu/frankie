@@ -1,0 +1,29 @@
+{
+  "auth": {"username": "$ADMIN_USER", "password": "$ADMIN_PASSWORD"},
+  "paths": [
+    {"path": "/login", "name": "login", "auth": null, "expect": [{"url": "/api/auth/me", "status": 401}]},
+    {"path": "/projects/vfy/board", "name": "board"},
+    {"path": "/projects/vfy/board?view=graph", "name": "board-graph"},
+    {"path": "/projects/vfy/runs", "name": "runs"},
+    {"path": "/projects/vfy/queue", "name": "queue"},
+    {"path": "/projects/vfy/releases", "name": "releases"},
+    {"path": "/projects/vfy/flags", "name": "flags"},
+    {"path": "/projects/vfy/workflows", "name": "workflows"},
+    {"path": "/projects/vfy/settings", "name": "project-settings"},
+    {"path": "/issues/vfy-11", "name": "issue-running"},
+    {"path": "/issues/vfy-6", "name": "issue-waiting"},
+    {"path": "/issues/vfy-8?tab=issues", "name": "issue-parent"},
+    {"path": "/runs/00000000-0000-7000-8000-000000002111", "name": "run-live"},
+    {"path": "/runs/00000000-0000-7000-8000-000000002113", "name": "run-failed"},
+    {"path": "/releases/00000000-0000-7000-8000-000000000603", "name": "release-rolled-back"},
+    {"path": "/releases/00000000-0000-7000-8000-000000000602", "name": "release-waiting"},
+    {"path": "/approvals", "name": "approvals"},
+    {"path": "/settings/account", "name": "account"},
+    {"path": "/settings/projects", "name": "settings-projects"},
+    {"path": "/settings/connections", "name": "connections"},
+    {"path": "/settings/providers", "name": "providers"},
+    {"path": "/settings/driver-credentials", "name": "driver-credentials"},
+    {"path": "/settings/users", "name": "users"},
+    {"path": "/settings/roles", "name": "roles"}
+  ]
+}

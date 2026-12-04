@@ -55,7 +55,7 @@ export function FlowCanvas({ outline, selected, onSelect, labels, onAddStep, onA
 }) {
   const card = (s: StepOutline, children?: ReactNode, wide = false) => (
     <button type="button" aria-pressed={selected === s.id} aria-label={`${s.kind} step ${s.id}`} onClick={() => onSelect(s.id)}
-      className={cn("flex cursor-pointer flex-col items-start gap-1 rounded-[10px] border bg-card px-3.5 py-3 text-left text-[13px] shadow-xs hover:bg-muted/60",
+      className={cn("flex cursor-pointer flex-col items-start gap-1 border bg-card px-3.5 py-3 text-left text-[13px] shadow-xs hover:bg-muted/60",
         wide ? "w-72 max-w-full" : "w-full sm:w-52", selected === s.id ? "border-2 border-primary ring-4 ring-primary-soft" : "border-line")}>
       <span className="flex items-center gap-2">
         <Pill kind={s.kind} />
@@ -82,7 +82,7 @@ export function FlowCanvas({ outline, selected, onSelect, labels, onAddStep, onA
                   {writable && (
                     <li className="w-full sm:w-auto">
                       <button type="button" aria-label="Add a reviewer" title="Add a reviewer" onClick={() => onAddBranch(s)}
-                        className="flex h-full min-h-14 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-muted-fg/40 bg-card px-3 text-xs text-muted-fg hover:bg-muted sm:w-11 sm:px-0">
+                        className="flex h-full min-h-14 w-full cursor-pointer items-center justify-center gap-1.5 border border-dashed border-muted-fg/40 bg-card px-3 text-xs text-muted-fg hover:bg-muted sm:w-11 sm:px-0">
                         <PlusIcon className="size-3.5" aria-hidden /><span className="sm:hidden">Add a reviewer</span>
                       </button>
                     </li>

@@ -80,7 +80,7 @@ export function GateCard({ approval: a, release, findingRelease = false }: {
             ? release?.id
               ? <AppLink href={paths.release(release.id)} className="text-primary hover:underline">{a.issue_title}</AppLink>
               : findingRelease
-                ? <span className="text-muted-fg">{a.issue_title} <span role="status" className="animate-pulse text-xs">finding the release</span></span>
+                ? <span className="text-muted-fg">{a.issue_title} <span role="status" className="text-xs">finding the release</span></span>
                 : <span>{a.issue_title}</span>
             : check
               ? <span className="[overflow-wrap:anywhere]">{a.issue_title}</span>

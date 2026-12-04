@@ -56,7 +56,7 @@ export function BoardGraph({ issues }: { issues: IssueSummary[] }) {
               <a key={n.key} href={paths.issue(n.key)} onClick={open(n.key)} aria-label={`${n.key} ${n.title}, ${statusLabel(n.status)}`} className="cursor-pointer [&:hover_rect]:fill-[var(--hover)]">
                 <title>{`${n.key} ${n.title} (${statusLabel(n.status)})`}</title>
                 <rect x={p.x} y={p.y} width={W} height={H} rx="8" fill="var(--card)" stroke={stroke[statusTone(n.status)] ?? "var(--border)"} strokeWidth="1.5" />
-                <text x={p.x + 12} y={p.y + 18} fill="var(--muted-fg)" fontFamily="var(--font-mono)" fontSize="11">{clip(`${n.key} · ${statusLabel(n.status)}`, 30)}</text>
+                <text x={p.x + 12} y={p.y + 18} fill="var(--muted-fg)" fontFamily="var(--font-mono)" fontSize="12">{clip(`${n.key} · ${statusLabel(n.status)}`, 30)}</text>
                 <text x={p.x + 12} y={p.y + 34} fill="var(--fg)" fontSize="12.5">{clip(n.title, 28)}</text>
               </a>
             );

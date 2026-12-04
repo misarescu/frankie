@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isActive, statusLabel, statusTone } from "./status";
+import { isActive, rail, statusLabel, statusTone } from "./status";
 
 test("status tones and labels follow the mockup", () => {
   expect(statusTone("awaiting_human")).toBe("warn");
@@ -18,4 +18,23 @@ test("only statuses that move on by themselves pulse", () => {
   expect(isActive("refining")).toBe(true);
   expect(isActive("awaiting_human")).toBe(false);
   expect(isActive("merged")).toBe(false);
+});
+
+// M18 (D223): progress rails.
+test("rail: current flows while parts run or wait for a person", () => {
+  expect(rail(["merged", "running", "ready"])).toEqual({ value: 100 / 3, state: "running" });
+  expect(rail(["succeeded", "awaiting_human", "not started"]).state).toBe("running");
+});
+
+test("rail: green once every part finished, red when one failed", () => {
+  expect(rail(["merged", "released", "canceled"])).toEqual({ value: 100, state: "done" });
+  expect(rail(["succeeded", "skipped"]).state).toBe("done");
+  expect(rail(["merged", "failed", "running"]).state).toBe("failed");
+  expect(rail(["succeeded", "rolled_back"]).state).toBe("failed");
+});
+
+test("rail: still when nothing moves, nothing is there, or every part was dropped", () => {
+  expect(rail(["ready", "draft"])).toEqual({ value: 0, state: "idle" });
+  expect(rail([])).toEqual({ value: 0, state: "idle" });
+  expect(rail(["canceled", "canceled"])).toEqual({ value: 100, state: "idle" });
 });

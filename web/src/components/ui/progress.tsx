@@ -1,12 +1,37 @@
-import { Progress as ProgressPrimitive } from "radix-ui";
-import type { ComponentProps } from "react";
+import type { ComponentProps, CSSProperties } from "react";
 import { cn } from "@/lib/utils";
+import type { RailState } from "@/status";
 
-export function ProgressBar({ className, value, ...props }: ComponentProps<typeof ProgressPrimitive.Root>) {
-  const pct = Math.max(0, Math.min(100, value ?? 0));
+// Rail is a progress rail (D223), in place of a progress bar: a tick track
+// with a fill and a diamond head. Current flows through a running fill, a
+// finished one is green and breathes, a failed one is red, and one that has
+// not moved has an idle head. The head itself never blinks.
+export function Rail({ value, state, label, className, ...props }: Omit<ComponentProps<"div">, "children"> & { value: number; state: RailState; label: string }) {
+  const pct = Math.max(0, Math.min(100, Math.round(value)));
   return (
-    <ProgressPrimitive.Root data-slot="progress" value={pct} className={cn("relative h-1.5 w-16 overflow-hidden rounded-full bg-muted", className)} {...props}>
-      <ProgressPrimitive.Indicator className="h-full rounded-full bg-ok transition-transform" style={{ transform: `translateX(-${100 - pct}%)` }} />
-    </ProgressPrimitive.Root>
+    <div
+      data-slot="rail"
+      data-state={state}
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={pct}
+      className={cn("rail w-16 shrink-0", className)}
+      style={{ "--d": `${pct}%` } as CSSProperties}
+      {...props}
+    >
+      <div className="rail-track ticks" />
+      <div className="rail-glow" />
+      <div className="rail-fill">
+        {state === "running" && (
+          <>
+            <div className="rail-cur" />
+            <div className="rail-cur2" />
+          </>
+        )}
+      </div>
+      <div className="rail-head" />
+    </div>
   );
 }

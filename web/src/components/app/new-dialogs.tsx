@@ -23,7 +23,7 @@ function Choice({ name, value, checked, onChange, title, what }: { name: string;
   );
 }
 
-const selectClass = "h-9 w-full min-w-0 rounded-md border border-line bg-card px-2.5 text-[13px]";
+const selectClass = "h-9 w-full min-w-0 border border-edge bg-card px-2.5 text-[13px]";
 
 // NewWorkflowDialog names a workflow and picks what it starts from. Nothing
 // reaches the repository until the change request merges.

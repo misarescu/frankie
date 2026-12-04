@@ -5,10 +5,12 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useLogin } from "@/api/mutations";
 import { meQuery, providersQuery } from "@/api/queries";
 import { safeNextPath, ssoErrorMessage } from "@/auth";
+import { StarMark } from "@/components/app/StarMark";
 import { WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Divider } from "@/components/ui/divider";
 import { Input } from "@/components/ui/input";
 
 const route = getRouteApi("/login");
@@ -41,11 +43,11 @@ export function LoginPage() {
   const ssoList = providers.data?.sso ?? [];
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-bg px-4 py-10">
+    <div className="blueprint flex min-h-dvh items-center justify-center px-4 py-10">
       <div className="w-full max-w-sm space-y-5">
         <div className="flex items-center justify-center gap-2.5">
-          <span className="grid size-8 place-items-center rounded-md bg-primary text-sm font-bold text-primary-fg">F</span>
-          <span className="text-lg font-semibold tracking-tight">Frankie</span>
+          <StarMark className="size-8" />
+          <span className="display text-2xl leading-none">Frankie</span>
         </div>
 
         <Card>
@@ -88,9 +90,9 @@ export function LoginPage() {
             {ssoList.length > 0 && (
               <>
                 <div className="relative flex items-center py-1">
-                  <div className="flex-1 border-t border-line" />
+                  <Divider className="my-0 flex-1" />
                   <span className="px-2.5 text-xs text-muted-fg">or continue with</span>
-                  <div className="flex-1 border-t border-line" />
+                  <Divider className="my-0 flex-1" />
                 </div>
                 <div className="grid gap-2">
                   {ssoList.map((p) => (

@@ -603,7 +603,7 @@ function SavedAlert({ saved }: { saved: Saved }) {
       <p className="text-xs text-muted-fg">
         <a href={saved.change_request_url} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline [overflow-wrap:anywhere]">{saved.change_request_url}</a>
         {" "}on branch <span className="mono">{saved.branch}</span>. Issue <IssueLink issueKey={saved.issue_key} /> runs the checks on it, then waits for a person in the{" "}
-        <AppLink href={paths.approvals("gate")} className="text-primary hover:underline">approvals inbox</AppLink>; the merge queue of <span className="mono">{saved.repository}</span> merges it after.
+        <AppLink href={paths.approvals("gate")} className="text-primary underline underline-offset-2">approvals inbox</AppLink>; the merge queue of <span className="mono">{saved.repository}</span> merges it after.
       </p>
     </Alert>
   );

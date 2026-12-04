@@ -114,12 +114,12 @@ func TestAuthorizerGitUser(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req := httptest.NewRequest(http.MethodGet, "https://bitbucket.org/ws/repo.git/info/refs", nil)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://bitbucket.org/ws/repo.git/info/refs", nil)
 			auth(req)
 			if u, p, _ := req.BasicAuth(); u != tt.wantGit || p != "secret" {
 				t.Errorf("git auth = %q/%q, want %q/secret", u, p, tt.wantGit)
 			}
-			rest := httptest.NewRequest(http.MethodGet, "https://api.bitbucket.org/2.0/user", nil)
+			rest := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://api.bitbucket.org/2.0/user", nil)
 			c.setAuth(rest)
 			u, _, ok := rest.BasicAuth()
 			if tt.wantREST == "" {

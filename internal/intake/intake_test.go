@@ -12,32 +12,52 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/store/storetest"
+	"github.com/misarescu/frankie/internal/tracker"
+	"github.com/misarescu/frankie/internal/tracker/trackertest"
 )
 
-// fakeSource serves labeled issues, sub-issues and blockers by issue number.
+// fakeSource is a tracker of scope "O/R" serving labeled issues, sub-issues and
+// blockers by issue number. Get answers from getter when it is set, else every
+// issue is open.
 type fakeSource struct {
+	trackertest.Base
 	issues    []domain.ExternalIssue
 	subs      map[int][]domain.ExternalIssue
 	blockedBy map[int][]domain.ExternalIssue
 	err       error
 	relErr    error
+	getter    *fakeWriter
 }
 
-func (f *fakeSource) ListLabeledIssues(context.Context, string, string) ([]domain.ExternalIssue, error) {
+func (f *fakeSource) Scope() string { return "O/R" } // compared without case (D60)
+
+func (f *fakeSource) List(context.Context, tracker.Query) ([]domain.ExternalIssue, error) {
 	return f.issues, f.err
 }
 
-func (f *fakeSource) SubIssues(_ context.Context, _ string, n int) ([]domain.ExternalIssue, error) {
-	return f.subs[n], f.relErr
+func (f *fakeSource) Children(_ context.Context, parent domain.ExternalIssue) ([]domain.ExternalIssue, error) {
+	return f.subs[parent.Number], f.relErr
 }
 
-func (f *fakeSource) BlockedBy(_ context.Context, _ string, n int) ([]domain.ExternalIssue, error) {
-	return f.blockedBy[n], f.relErr
+func (f *fakeSource) BlockedBy(_ context.Context, issue domain.ExternalIssue) ([]domain.ExternalIssue, error) {
+	return f.blockedBy[issue.Number], f.relErr
 }
+
+func (f *fakeSource) Get(ctx context.Context, ref string) (domain.ExternalIssue, error) {
+	if f.getter != nil {
+		return f.getter.Get(ctx, ref)
+	}
+	return domain.ExternalIssue{Ref: ref, Open: true}, nil
+}
+
+// resolver gives every project the fake source.
+func (f *fakeSource) resolver() tracker.Resolver { return trackertest.Resolver{Tracker: f} }
 
 func TestPollTakesInLabeledIssuesOnce(t *testing.T) {
 	s := storetest.New(t)
@@ -47,7 +67,7 @@ func TestPollTakesInLabeledIssuesOnce(t *testing.T) {
 	}
 	src := &fakeSource{issues: []domain.ExternalIssue{{Number: 3, Title: "Add search", Body: "Users can search from `web/src/Search.tsx`.", Open: true,
 		Ref: "https://github.com/misarescu/Goodreads-Clone/issues/3", Scope: "misarescu/Goodreads-Clone", Author: "mi", Labels: []string{"factory"}}}}
-	in := &Intake{Store: s, Source: src, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	in := &Intake{Store: s, Trackers: src.resolver(), Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Projects: []Project{{ID: p.ID, Repo: "misarescu/Goodreads-Clone", BaseBranch: "main"}}}
 
 	if err := in.Poll(t.Context()); err != nil {
@@ -78,7 +98,7 @@ func TestPollTakesInLabeledIssuesOnce(t *testing.T) {
 func TestPollReportsSourceErrors(t *testing.T) {
 	s := storetest.New(t)
 	p, _ := s.CreateProject(t.Context(), "o/r", "or")
-	in := &Intake{Store: s, Source: &fakeSource{err: errors.New("401 bad credentials")},
+	in := &Intake{Store: s, Trackers: (&fakeSource{err: errors.New("401 bad credentials")}).resolver(),
 		Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Projects: []Project{{ID: p.ID, Repo: "o/r"}}}
 	if err := in.Poll(t.Context()); err == nil || !strings.Contains(err.Error(), "bad credentials") {
 		t.Errorf("err = %v", err)
@@ -106,7 +126,7 @@ func TestPollSyncsTree(t *testing.T) {
 	solo.UpdatedAt = time.Date(2026, 11, 29, 9, 30, 0, 0, time.UTC)
 	src := &fakeSource{issues: []domain.ExternalIssue{epic, solo},
 		subs: map[int][]domain.ExternalIssue{1: {api, ui}}, blockedBy: map[int][]domain.ExternalIssue{3: {api}}}
-	in := &Intake{Store: s, Source: src, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	in := &Intake{Store: s, Trackers: src.resolver(), Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Projects: []Project{{ID: p.ID, Repo: "o/r", BaseBranch: "main"}}}
 	if err := in.Poll(t.Context()); err != nil {
 		t.Fatal(err)
@@ -148,7 +168,7 @@ func TestPollStopsOnRelationErrors(t *testing.T) {
 	p, _ := s.CreateProject(t.Context(), "o/r", "or")
 	epic := ext(1, "factory", "epic")
 	epic.SubIssues = 1
-	in := &Intake{Store: s, Source: &fakeSource{issues: []domain.ExternalIssue{epic}, relErr: errors.New("502")},
+	in := &Intake{Store: s, Trackers: (&fakeSource{issues: []domain.ExternalIssue{epic}, relErr: errors.New("502")}).resolver(),
 		Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Projects: []Project{{ID: p.ID, Repo: "o/r"}}}
 	if err := in.Poll(t.Context()); err == nil || !strings.Contains(err.Error(), "502") {
 		t.Fatalf("err = %v", err)
@@ -177,7 +197,7 @@ func TestPollSyncsProjectConfig(t *testing.T) {
 	s := storetest.New(t)
 	p, _ := s.CreateProject(t.Context(), "o/r", "or")
 	cfg := &fakeConfig{raw: "specApproval: required\n", found: true}
-	in := &Intake{Store: s, Source: &fakeSource{}, Config: cfg, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	in := &Intake{Store: s, Trackers: (&fakeSource{}).resolver(), Config: cfg, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Projects: []Project{{ID: p.ID, Repo: "o/r", BaseBranch: "trunk"}}}
 	required := func() bool {
 		t.Helper()
@@ -215,6 +235,7 @@ func TestPollSyncsProjectConfig(t *testing.T) {
 type repoSource struct {
 	mu     sync.Mutex
 	issues map[string][]domain.ExternalIssue
+	repos  map[uuid.UUID]string
 }
 
 func (r *repoSource) add(repo string, n int) {
@@ -224,18 +245,33 @@ func (r *repoSource) add(repo string, n int) {
 		Ref: "https://github.com/" + repo + "/issues/" + strconv.Itoa(n), Scope: repo, Labels: []string{"factory"}})
 }
 
-func (r *repoSource) ListLabeledIssues(_ context.Context, repo, _ string) ([]domain.ExternalIssue, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return slices.Clone(r.issues[repo]), nil
+// repoSource is also the resolver: each project's tracker is the repo it was
+// registered with.
+func newRepoSource(projects ...domain.Project) *repoSource {
+	r := &repoSource{issues: map[string][]domain.ExternalIssue{}, repos: map[uuid.UUID]string{}}
+	for _, p := range projects {
+		r.repos[p.ID] = p.Name
+	}
+	return r
 }
 
-func (r *repoSource) SubIssues(context.Context, string, int) ([]domain.ExternalIssue, error) {
-	return nil, nil
+func (r *repoSource) ForProject(_ context.Context, id uuid.UUID) (tracker.Tracker, error) {
+	return &repoTracker{Base: trackertest.Base{ScopeName: r.repos[id]}, src: r}, nil
 }
 
-func (r *repoSource) BlockedBy(context.Context, string, int) ([]domain.ExternalIssue, error) {
-	return nil, nil
+type repoTracker struct {
+	trackertest.Base
+	src *repoSource
+}
+
+func (t *repoTracker) List(context.Context, tracker.Query) ([]domain.ExternalIssue, error) {
+	t.src.mu.Lock()
+	defer t.src.mu.Unlock()
+	return slices.Clone(t.src.issues[t.ScopeName]), nil
+}
+
+func (t *repoTracker) Get(_ context.Context, ref string) (domain.ExternalIssue, error) {
+	return domain.ExternalIssue{Ref: ref, Open: true}, nil
 }
 
 // hasIssue reports whether the project has taken in the issue with the number.
@@ -268,11 +304,11 @@ func TestRunSyncsTheHintedProjectBeforeTheInterval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := &repoSource{issues: map[string][]domain.ExternalIssue{}}
+	src := newRepoSource(a, b)
 	src.add("acme/a", 1)
 	src.add("acme/b", 1)
 	bus := hints.NewBus()
-	in := &Intake{Store: s, Source: src, Label: "factory", Interval: time.Hour, Hints: bus, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	in := &Intake{Store: s, Trackers: src, Label: "factory", Interval: time.Hour, Hints: bus, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Projects: []Project{{ID: a.ID, Repo: "acme/a", BaseBranch: "main"}, {ID: b.ID, Repo: "acme/b", BaseBranch: "main"}}}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -306,10 +342,10 @@ func TestRunSyncsAgainAfterAHintWhenTheListLags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := &repoSource{issues: map[string][]domain.ExternalIssue{}}
+	src := newRepoSource(a)
 	src.add("acme/a", 1)
 	bus := hints.NewBus()
-	in := &Intake{Store: s, Source: src, Label: "factory", Interval: time.Hour, HintRecheck: 300 * time.Millisecond, Hints: bus,
+	in := &Intake{Store: s, Trackers: src, Label: "factory", Interval: time.Hour, HintRecheck: 300 * time.Millisecond, Hints: bus,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Projects: []Project{{ID: a.ID, Repo: "acme/a", BaseBranch: "main"}}}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -329,9 +365,9 @@ func TestRunPollsWithoutHints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := &repoSource{issues: map[string][]domain.ExternalIssue{}}
+	src := newRepoSource(p)
 	src.add("acme/a", 1)
-	in := &Intake{Store: s, Source: src, Label: "factory", Interval: 50 * time.Millisecond, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	in := &Intake{Store: s, Trackers: src, Label: "factory", Interval: 50 * time.Millisecond, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Projects: []Project{{ID: p.ID, Repo: "acme/a", BaseBranch: "main"}}}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -352,7 +388,7 @@ func TestPollSyncsFlags(t *testing.T) {
 	}
 	src := &fakeSource{issues: []domain.ExternalIssue{issue(1, "Flag: new-ui\n\nRedesign."), issue(2, "No flag here.")}}
 	cfg := &fakeConfig{raw: "flags:\n  enabled: true\n", found: true}
-	in := &Intake{Store: s, Source: src, Config: cfg, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	in := &Intake{Store: s, Trackers: src.resolver(), Config: cfg, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Projects: []Project{{ID: p.ID, Repo: "o/r", BaseBranch: "main"}}}
 	if err := in.Poll(t.Context()); err != nil {
 		t.Fatal(err)

@@ -19,12 +19,14 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/issuewrite"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker/trackertest"
 )
 
 const repoIssues = "https://github.com/misarescu/Goodreads-Clone/issues/"
 
 // issueHost is a git host: it numbers the issues it is given from 100.
 type issueHost struct {
+	trackertest.Base
 	mu   sync.Mutex
 	got  []domain.NewExternalIssue
 	fail error
@@ -32,7 +34,7 @@ type issueHost struct {
 	noRelations bool
 }
 
-func (h *issueHost) CreateIssue(_ context.Context, repo string, in domain.NewExternalIssue) (domain.ExternalIssue, error) {
+func (h *issueHost) CreateIssue(_ context.Context, in domain.NewExternalIssue) (domain.ExternalIssue, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.fail != nil {
@@ -43,7 +45,12 @@ func (h *issueHost) CreateIssue(_ context.Context, repo string, in domain.NewExt
 	}
 	h.got = append(h.got, in)
 	n := 99 + len(h.got)
-	return domain.ExternalIssue{Ref: fmt.Sprintf("%s%d", repoIssues, n), Scope: repo, Number: n, Title: in.Title, Body: in.Body, Open: true, Labels: in.WithTypeLabel()}, nil
+	return domain.ExternalIssue{Ref: fmt.Sprintf("%s%d", repoIssues, n), Scope: h.ScopeName, Number: n, Title: in.Title, Body: in.Body, Open: true, Labels: in.WithTypeLabel()}, nil
+}
+
+// Get reads an issue of the host, which is in its scope.
+func (h *issueHost) Get(_ context.Context, ref string) (domain.ExternalIssue, error) {
+	return domain.ExternalIssue{Ref: ref, Scope: h.ScopeName, Open: true}, nil
 }
 
 func (h *issueHost) written() []domain.NewExternalIssue {
@@ -116,9 +123,9 @@ func newOpenIssueFixture(t *testing.T) *openIssueFixture {
 	in := base
 	in.IssueID, in.IssueKey = task.ID.String(), task.Key
 
-	host := &issueHost{}
+	host := &issueHost{Base: trackertest.Base{ScopeName: "misarescu/Goodreads-Clone"}}
 	a := &Activities{Store: st, Log: quietLog(), PublicURL: "https://frankie.example/",
-		IssueWriter: &issuewrite.Writer{Source: host, Store: st, Label: "factory"}}
+		IssueWriter: &issuewrite.Writer{Trackers: trackertest.Resolver{Tracker: host}, Store: st, Label: "factory"}}
 	run := startedRun(t, a, in)
 	run.Step = &AgentStep{StepID: "implement", Role: "coder", OpenIssue: true}
 	step := uuid.MustParse(runningAgentStep(t, a, run))

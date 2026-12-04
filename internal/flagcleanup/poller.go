@@ -16,6 +16,7 @@ import (
 
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
 )
 
 // labelTask types the issue for intake (D60): a task, started from the board.
@@ -31,14 +32,7 @@ type Store interface {
 	GetIssueBySourceRef(ctx context.Context, projectID uuid.UUID, sourceRef string) (domain.Issue, error)
 }
 
-// Source is the project's issue source, the same one that opens release bug
-// issues (D115).
-type Source interface {
-	ListLabeledIssues(ctx context.Context, repo, label string) ([]domain.ExternalIssue, error)
-	CreateIssue(ctx context.Context, repo string, in domain.NewExternalIssue) (domain.ExternalIssue, error)
-}
-
-// Project is a project and the repository its issues live in.
+// Project is a project whose issues the poller reads and writes.
 type Project struct {
 	ID   uuid.UUID
 	Repo string
@@ -48,8 +42,8 @@ type Project struct {
 // project's cleanup days, and links the issues intake synced back to their
 // flags.
 type Poller struct {
-	Store  Store
-	Source Source
+	Store    Store
+	Trackers tracker.Resolver
 	// Label is the deployment's intake label, which makes intake sync the issue.
 	Label        string
 	ListProjects func(ctx context.Context) ([]Project, error)
@@ -103,12 +97,16 @@ func (p *Poller) pollProject(ctx context.Context, pr Project) error {
 		return errors.Join(errs...)
 	}
 	// What an earlier pass opened but could not record, found by its marker.
-	open, err := p.Source.ListLabeledIssues(ctx, pr.Repo, domain.LabelFlagCleanup)
+	tr, err := p.Trackers.ForProject(ctx, pr.ID)
+	if err != nil {
+		return errors.Join(append(errs, fmt.Errorf("find the project's tracker: %w", err))...)
+	}
+	open, err := tr.List(ctx, tracker.Query{Label: domain.LabelFlagCleanup})
 	if err != nil {
 		return errors.Join(append(errs, fmt.Errorf("list the %s issues: %w", domain.LabelFlagCleanup, err))...)
 	}
 	for _, f := range due {
-		if err := p.open(ctx, pr, f, open, now); err != nil {
+		if err := p.open(ctx, tr, pr, f, open, now); err != nil {
 			errs = append(errs, fmt.Errorf("flag %s: %w", f.Key, err))
 		}
 	}
@@ -119,7 +117,7 @@ func (p *Poller) pollProject(ctx context.Context, pr Project) error {
 // opened, and records its reference on the flag. A crash between opening and
 // recording leaves an issue carrying the flag's marker, which the next pass
 // finds instead of opening a second one.
-func (p *Poller) open(ctx context.Context, pr Project, f domain.Flag, open []domain.ExternalIssue, now time.Time) error {
+func (p *Poller) open(ctx context.Context, tr tracker.Tracker, pr Project, f domain.Flag, open []domain.ExternalIssue, now time.Time) error {
 	marker := Marker(f.ID)
 	for _, is := range open {
 		if strings.Contains(is.Body, marker) {
@@ -135,7 +133,7 @@ func (p *Poller) open(ctx context.Context, pr Project, f domain.Flag, open []dom
 	if p.Label != "" {
 		labels = append([]string{p.Label}, labels...)
 	}
-	created, err := p.Source.CreateIssue(ctx, pr.Repo, domain.NewExternalIssue{
+	created, err := tr.CreateIssue(ctx, domain.NewExternalIssue{
 		Title: Title(f.Key), Body: Body(f, origin, now) + "\n" + marker + "\n", Labels: labels,
 	})
 	if err != nil {

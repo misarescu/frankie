@@ -28,6 +28,11 @@ import (
 var (
 	_ connectors.Provider = (*Router)(nil)
 	_ gitproxy.Resolver   = (*Router)(nil)
+
+	// The clients BuildProvider returns are what IssueHostForRepo asserts.
+	_ connectors.IssueHost = (*github.Client)(nil)
+	_ connectors.IssueHost = (*gitlab.Client)(nil)
+	_ connectors.IssueHost = (*bitbucket.Client)(nil)
 )
 
 type cachedProvider struct {
@@ -144,15 +149,19 @@ func (r *Router) ProviderForRepo(ctx context.Context, repo string) (connectors.P
 	return nil, fmt.Errorf("router: no git connection registered for repository %q", repo)
 }
 
-func (r *Router) providerForRef(ctx context.Context, ref string) (connectors.Provider, error) {
-	repo, _, ok := connectors.ParseIssueRef(ref)
-	if !ok {
-		if r.fallback != nil {
-			return r.fallback, nil
-		}
-		return nil, fmt.Errorf("router: cannot determine repository from issue ref %q", ref)
+// IssueHostForRepo resolves the issue methods of the connection owning repo
+// (D230): the git host tracker of a project wraps them for its primary
+// repository.
+func (r *Router) IssueHostForRepo(ctx context.Context, repo string) (connectors.IssueHost, error) {
+	p, err := r.ProviderForRepo(ctx, repo)
+	if err != nil {
+		return nil, err
 	}
-	return r.ProviderForRepo(ctx, repo)
+	h, ok := p.(connectors.IssueHost)
+	if !ok {
+		return nil, fmt.Errorf("router: the %s connection of %s does not read issues", p.ProviderKind(), repo)
+	}
+	return h, nil
 }
 
 // Upstream implements gitproxy.Resolver for sandbox git-over-HTTPS traffic.
@@ -385,68 +394,4 @@ func (r *Router) CreateRelease(ctx context.Context, repo string, in domain.NewPr
 		return "", err
 	}
 	return p.CreateRelease(ctx, repo, in)
-}
-
-func (r *Router) ListLabeledIssues(ctx context.Context, repo, label string) ([]domain.ExternalIssue, error) {
-	p, err := r.ProviderForRepo(ctx, repo)
-	if err != nil {
-		return nil, err
-	}
-	return p.ListLabeledIssues(ctx, repo, label)
-}
-
-func (r *Router) SubIssues(ctx context.Context, repo string, number int) ([]domain.ExternalIssue, error) {
-	p, err := r.ProviderForRepo(ctx, repo)
-	if err != nil {
-		return nil, err
-	}
-	return p.SubIssues(ctx, repo, number)
-}
-
-func (r *Router) BlockedBy(ctx context.Context, repo string, number int) ([]domain.ExternalIssue, error) {
-	p, err := r.ProviderForRepo(ctx, repo)
-	if err != nil {
-		return nil, err
-	}
-	return p.BlockedBy(ctx, repo, number)
-}
-
-func (r *Router) Get(ctx context.Context, ref string) (domain.ExternalIssue, error) {
-	p, err := r.providerForRef(ctx, ref)
-	if err != nil {
-		return domain.ExternalIssue{}, err
-	}
-	return p.Get(ctx, ref)
-}
-
-func (r *Router) UpdateStatus(ctx context.Context, ref string, status domain.IssueStatus) error {
-	p, err := r.providerForRef(ctx, ref)
-	if err != nil {
-		return err
-	}
-	return p.UpdateStatus(ctx, ref, status)
-}
-
-func (r *Router) CreateIssue(ctx context.Context, repo string, in domain.NewExternalIssue) (domain.ExternalIssue, error) {
-	p, err := r.ProviderForRepo(ctx, repo)
-	if err != nil {
-		return domain.ExternalIssue{}, err
-	}
-	return p.CreateIssue(ctx, repo, in)
-}
-
-func (r *Router) UpdateIssueBody(ctx context.Context, ref, body string, ifUpdatedAt time.Time) (domain.ExternalIssue, error) {
-	p, err := r.providerForRef(ctx, ref)
-	if err != nil {
-		return domain.ExternalIssue{}, err
-	}
-	return p.UpdateIssueBody(ctx, ref, body, ifUpdatedAt)
-}
-
-func (r *Router) Comment(ctx context.Context, ref, body string) error {
-	p, err := r.providerForRef(ctx, ref)
-	if err != nil {
-		return err
-	}
-	return p.Comment(ctx, ref, body)
 }

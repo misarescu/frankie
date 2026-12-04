@@ -13,6 +13,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/misarescu/frankie/internal/connectors/github"
+	trk "github.com/misarescu/frankie/internal/tracker"
+	"github.com/misarescu/frankie/internal/tracker/trackertest"
 )
 
 // issueTracker is a GitHub that lists issues labeled bug and records the ones opened.
@@ -45,6 +47,15 @@ func (it *issueTracker) client(t *testing.T) *github.Client {
 	return github.NewClient("pat", srv.URL)
 }
 
+// useIssues makes the fake GitHub the git host and the issue tracker of the
+// release's project.
+func (f *releaseFixture) useIssues(t *testing.T, it *issueTracker) {
+	t.Helper()
+	c := it.client(t)
+	f.a.GitHub = c
+	f.a.Trackers = trackertest.Resolver{Tracker: trk.NewGitHost(c, relRepo)}
+}
+
 func (f *releaseFixture) report(t *testing.T, req ReleaseFailureReport) string {
 	t.Helper()
 	v, err := activityEnv(f.a).ExecuteActivity(f.a.ReportReleaseFailure, req)
@@ -62,7 +73,8 @@ func TestReportReleaseFailureOfADeployment(t *testing.T) {
 	f := newReleaseFixture(t, stagesOK)
 	plan := f.prepare(t)
 	tracker := &issueTracker{}
-	f.a.GitHub, f.a.IntakeLabel = tracker.client(t), "factory"
+	f.useIssues(t, tracker)
+	f.a.IntakeLabel = "factory"
 	req := ReleaseFailureReport{ReleaseID: plan.ReleaseID, Repo: relRepo, SHA: relSHA, Stage: "staging", URL: "https://goodreads-stg.example.ts.net",
 		RolledBack: true, Deployment: "staging: the Application is Degraded"}
 
@@ -103,7 +115,8 @@ func TestReportReleaseFailure(t *testing.T) {
 	f := newReleaseFixture(t, stagesOK)
 	plan := f.prepare(t)
 	tracker := &issueTracker{}
-	f.a.GitHub, f.a.IntakeLabel = tracker.client(t), "factory"
+	f.useIssues(t, tracker)
+	f.a.IntakeLabel = "factory"
 	req := ReleaseFailureReport{ReleaseID: plan.ReleaseID, Repo: relRepo, SHA: relSHA, Stage: "staging", URL: "https://goodreads-stg.example.ts.net",
 		RolledBack: true, Verification: Verification{Summary: "1 of 12 tests failed", Failures: []TestFailure{
 			{Test: "Books/search", IssueKeys: []string{f.issue.Key, "gc-12"}, Message: "expected 200 | got 500"}}}}
@@ -158,7 +171,7 @@ func TestReportReleaseFailureFindsItsIssue(t *testing.T) {
 		{"number": 139, "html_url": "https://github.com/" + relRepo + "/issues/139", "body": "another bug", "state": "open"},
 		{"number": 140, "html_url": ref, "body": "...\n" + releaseBugMarker(uuid.MustParse(plan.ReleaseID)) + "\n", "state": "open"},
 	}}
-	f.a.GitHub = tracker.client(t)
+	f.useIssues(t, tracker)
 	got := f.report(t, ReleaseFailureReport{ReleaseID: plan.ReleaseID, Repo: relRepo, SHA: relSHA, Stage: "staging"})
 	if got != ref || len(tracker.created) != 0 {
 		t.Errorf("ref = %q, created %d; want the marked issue and none created", got, len(tracker.created))

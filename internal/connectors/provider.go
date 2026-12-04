@@ -20,8 +20,9 @@ type HTTPStatusError interface {
 	StatusCode() int
 }
 
-// Provider is the unified git host and issue-source interface implemented by
-// the GitHub, GitLab, and Bitbucket connectors as well as Router.
+// Provider is the unified git host interface implemented by the GitHub,
+// GitLab, and Bitbucket connectors as well as Router. Their issues are read
+// and written through IssueHost, which a project's tracker wraps (D230).
 type Provider interface {
 	ProviderKind() domain.GitProviderKind
 	Authorizer(ctx context.Context) (func(*http.Request), error)
@@ -54,7 +55,13 @@ type Provider interface {
 	Compare(ctx context.Context, repo, base, head string) (files []domain.ChangedFile, complete bool, err error)
 	ListFiles(ctx context.Context, repo, sha string) (paths []string, complete bool, err error)
 	CreateRelease(ctx context.Context, repo string, in domain.NewProviderRelease) (string, error)
+}
 
+// IssueHost is the issue half of a git host's connector: the GitHub, GitLab and
+// Bitbucket clients implement it beside Provider, and the git host tracker
+// (internal/tracker) wraps it for one repository.
+type IssueHost interface {
+	ProviderKind() domain.GitProviderKind
 	ListLabeledIssues(ctx context.Context, repo, label string) ([]domain.ExternalIssue, error)
 	SubIssues(ctx context.Context, repo string, number int) ([]domain.ExternalIssue, error)
 	BlockedBy(ctx context.Context, repo string, number int) ([]domain.ExternalIssue, error)

@@ -110,8 +110,12 @@ func TestRouterDispatchesAcrossProvidersAndFallbackRepo(t *testing.T) {
 		t.Fatalf("ResolveRef(fallback cd) = %q, %v", sha, err)
 	}
 
-	// Issue ref routing to GitLab.
-	iss, err := r.Get(ctx, "https://gitlab.example.com/grp/svc/-/issues/9")
+	// The issue methods of the connection owning a repository (D230).
+	host, err := r.IssueHostForRepo(ctx, "grp/svc")
+	if err != nil {
+		t.Fatalf("IssueHostForRepo(gl) = %v", err)
+	}
+	iss, err := host.Get(ctx, "https://gitlab.example.com/grp/svc/-/issues/9")
 	if err != nil || iss.Number != 9 {
 		t.Fatalf("Get(gitlab issue) = %+v, %v", iss, err)
 	}

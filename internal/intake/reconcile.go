@@ -7,13 +7,8 @@ import (
 	"slices"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/tracker"
 )
-
-// IssueGetter reads one provider issue by ref; domain.ErrExternalIssueGone when
-// the source no longer has it.
-type IssueGetter interface {
-	Get(ctx context.Context, ref string) (domain.ExternalIssue, error)
-}
 
 // closedBy is who a cancel made by intake is recorded as.
 const closedBy = "frankie-intake"
@@ -25,7 +20,7 @@ const closedBy = "frankie-intake"
 // stopped so open drafts that lost their label never starve the rest. An open
 // issue is left as it is (D60). Only drafts are touched: any later status has a
 // run or a person behind it. A failed Get is logged and retried next pass.
-func (in *Intake) cancelClosedDrafts(ctx context.Context, p Project, reported []string) {
+func (in *Intake) cancelClosedDrafts(ctx context.Context, tr tracker.Tracker, p Project, reported []string) {
 	cands, err := in.Store.ListDraftsOutsideSource(ctx, p.ID, reported)
 	if err != nil {
 		in.Log.Warn("list drafts outside the source", "project", p.Repo, "error", err)
@@ -44,7 +39,7 @@ func (in *Intake) cancelClosedDrafts(ctx context.Context, p Project, reported []
 	cands = cands[:min(len(cands), closeBatch)]
 
 	for _, is := range cands {
-		reason, err := in.closedReason(ctx, p, is)
+		reason, err := closedReason(ctx, tr, p, is)
 		if err != nil {
 			in.Log.Warn("read source issue of a draft", "issue", is.Key, "ref", is.SourceRef, "error", err)
 			continue
@@ -68,8 +63,8 @@ func (in *Intake) cancelClosedDrafts(ctx context.Context, p Project, reported []
 
 // closedReason is why the draft's provider issue counts as closed, or empty
 // while it is open.
-func (in *Intake) closedReason(ctx context.Context, p Project, is domain.Issue) (string, error) {
-	ext, err := in.Getter.Get(ctx, is.SourceRef)
+func closedReason(ctx context.Context, tr tracker.Tracker, p Project, is domain.Issue) (string, error) {
+	ext, err := tr.Get(ctx, is.SourceRef)
 	switch {
 	case errors.Is(err, domain.ErrExternalIssueGone):
 		return fmt.Sprintf("deleted on %s", providerName(p)), nil

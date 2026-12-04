@@ -13,10 +13,12 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/store/storetest"
+	"github.com/misarescu/frankie/internal/tracker/trackertest"
 )
 
 // fakeWriter is a source whose issues are open unless listed; it records calls.
 type fakeWriter struct {
+	trackertest.Base
 	closed map[string]bool
 	gone   map[string]bool
 	fail   map[string]bool // UpdateStatus fails for these refs
@@ -83,7 +85,7 @@ func TestCloserPoll(t *testing.T) {
 	}
 
 	src := &fakeWriter{closed: map[string]bool{ref(4): true}, gone: map[string]bool{ref(5): true}, fail: map[string]bool{ref(3): true}}
-	c := &Closer{Store: s, Source: src, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	c := &Closer{Store: s, Trackers: trackertest.Resolver{Tracker: src}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	err := c.Poll(ctx)
 	if err == nil || !strings.Contains(err.Error(), stuck.Key) {
 		t.Fatalf("Poll = %v, want the failure for %s", err, stuck.Key)
@@ -154,7 +156,7 @@ func TestCloserClosesIssueMergedInMemberRepository(t *testing.T) {
 	}
 
 	src := &fakeWriter{closed: map[string]bool{}}
-	c := &Closer{Store: s, Source: src, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	c := &Closer{Store: s, Trackers: trackertest.Resolver{Tracker: src}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	for range 2 {
 		if err := c.Poll(ctx); err != nil {
 			t.Fatal(err)

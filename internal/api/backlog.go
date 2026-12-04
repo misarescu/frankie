@@ -100,9 +100,10 @@ func (s *Server) commentDuplicates(ctx context.Context, kept domain.Issue, dups 
 	if kept.SourceRef == "" {
 		return ""
 	}
-	src := s.textSource()
-	if src == nil {
-		return "the kept issue was not told: no git connection is configured"
+	src, err := s.trackerOf(ctx, kept.ProjectID)
+	if err != nil {
+		s.Log.Warn("find the tracker of a kept issue", "issue", kept.Key, "error", err)
+		return "the kept issue was not told: no tracker is available"
 	}
 	if err := src.Comment(ctx, kept.SourceRef, domain.DuplicatesComment(dups)); err != nil {
 		s.Log.Warn("comment merged duplicates", "issue", kept.Key, "error", err)

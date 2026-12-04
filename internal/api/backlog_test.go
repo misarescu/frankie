@@ -9,6 +9,7 @@ import (
 
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker/trackertest"
 )
 
 // backlogDrafts adds drafts to the test server's project gc, with a source.
@@ -81,7 +82,7 @@ func TestArchiveDrafts(t *testing.T) {
 // warning, not a failure.
 func TestMergeDuplicates(t *testing.T) {
 	fake := &fakeIssueText{}
-	st, srv, run, _ := testServerFull(t, nil, AuthConfig{}, func(s *Server) { s.IssueText = fake })
+	st, srv, run, _ := testServerFull(t, nil, AuthConfig{}, func(s *Server) { s.Trackers = trackertest.Resolver{Tracker: fake} })
 	d := backlogDrafts(t, st, run, "export", "export again", "csv")
 
 	var got backlogResponse

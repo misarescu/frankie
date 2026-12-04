@@ -1,4 +1,4 @@
-// Package intake syncs issues from an IssueSource into the factory's store (D27).
+// Package intake syncs issues from a project's tracker into the factory's store (D27).
 // It polls, and a provider hint (D152, D155) syncs the one project it names
 // before the next poll, which stays the reconciler. Since D60 it syncs whole
 // trees: the labeled issues, their sub-issues and the issues they are blocked
@@ -24,6 +24,7 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
 )
 
 // Project is a repo the factory takes issues from.
@@ -42,11 +43,9 @@ type ConfigReader interface {
 
 // Intake polls the issue source.
 type Intake struct {
-	Store  *store.Store
-	Source IssueSource
-	// Getter, when set, lets a sync cancel the drafts whose provider issue
-	// closed (D176).
-	Getter IssueGetter
+	Store *store.Store
+	// Trackers finds each project's tracker (D230).
+	Trackers tracker.Resolver
 	// Config, when set, syncs each project's settings from its repo (D64).
 	Config   ConfigReader
 	Projects []Project
@@ -166,7 +165,11 @@ func (in *Intake) syncProject(ctx context.Context, p Project) error {
 	if in.Config != nil {
 		in.syncConfig(ctx, p)
 	}
-	t, err := collectTree(ctx, in.Source, p.Repo, in.Label)
+	tr, err := in.Trackers.ForProject(ctx, p.ID)
+	if err != nil {
+		return fmt.Errorf("tracker of %s: %w", p.Repo, err)
+	}
+	t, err := collectTree(ctx, tr, in.Label)
 	if err != nil {
 		return err
 	}
@@ -192,9 +195,7 @@ func (in *Intake) syncProject(ctx context.Context, p Project) error {
 	for _, w := range res.Warnings {
 		in.Log.Warn("issue sync", "project", p.Repo, "problem", w)
 	}
-	if in.Getter != nil {
-		in.cancelClosedDrafts(ctx, p, t.order)
-	}
+	in.cancelClosedDrafts(ctx, tr, p, t.order)
 	in.completeSplitStories(ctx, p)
 	return nil
 }

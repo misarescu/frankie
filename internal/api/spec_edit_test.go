@@ -15,17 +15,33 @@ import (
 
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
+	"github.com/misarescu/frankie/internal/tracker/trackertest"
 )
 
 // fakeIssueText is a provider issue: UpdateIssueBody is conditional on its
 // updated_at like the real connectors', and comments are recorded.
 type fakeIssueText struct {
+	trackertest.Base
 	mu          sync.Mutex
 	body        string
 	updatedAt   time.Time
 	comments    []string
 	commentErr  error
 	unsupported bool
+}
+
+// Capabilities and Kind say what the fake's provider can do: a git host that
+// updates bodies, or Bitbucket when unsupported is set.
+func (f *fakeIssueText) Capabilities() tracker.Capabilities {
+	return tracker.Capabilities{BodyUpdate: !f.unsupported}
+}
+
+func (f *fakeIssueText) Kind() tracker.Kind {
+	if f.unsupported {
+		return tracker.KindBitbucket
+	}
+	return tracker.KindGitHub
 }
 
 func (f *fakeIssueText) UpdateIssueBody(_ context.Context, ref, body string, ifUpdatedAt time.Time) (domain.ExternalIssue, error) {
@@ -75,7 +91,7 @@ func putSpec(t *testing.T, srvURL, key, token, body string) (int, string) {
 func specEditServer(t *testing.T) (*store.Store, *httptest.Server, domain.Run, *fakeIssueText) {
 	t.Helper()
 	fake := &fakeIssueText{body: "Original body", updatedAt: time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)}
-	st, srv, run, _ := testServerFull(t, nil, AuthConfig{}, func(s *Server) { s.IssueText = fake })
+	st, srv, run, _ := testServerFull(t, nil, AuthConfig{}, func(s *Server) { s.Trackers = trackertest.Resolver{Tracker: fake} })
 	return st, srv, run, fake
 }
 
@@ -161,14 +177,15 @@ func TestEditSpecOfDraft(t *testing.T) {
 	}
 }
 
-// D153: Bitbucket has no body update; the page says so and the API answers clearly.
+// D153: Bitbucket has no body update; the tracker says so, the page locks the
+// spec with the reason, and the API answers with it.
 func TestEditSpecOfDraftOnUnsupportedSource(t *testing.T) {
 	st, srv, run, fake := specEditServer(t)
 	fake.unsupported = true
 	is := syncedDraft(t, st, run, fake.updatedAt)
 	code, body := putSpec(t, srv.URL, is.Key, testToken, baseJSON("x", fake.updatedAt))
-	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Bitbucket") {
-		t.Errorf("PUT = %d %q, want 422 saying Bitbucket cannot be edited", code, body)
+	if code != http.StatusConflict || !strings.Contains(body, "Bitbucket") {
+		t.Errorf("PUT = %d %q, want 409 saying Bitbucket cannot be edited", code, body)
 	}
 }
 

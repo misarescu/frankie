@@ -23,6 +23,7 @@ import (
 	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/images"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
 )
 
 // IssueRunInput is everything the run needs, snapshotted at start (invariant 4).
@@ -476,6 +477,9 @@ type Activities struct {
 	Signer  *gitproxy.Signer
 	// GitHub is the git host provider (GitHub, GitLab, or Bitbucket via connectors/router).
 	GitHub connectors.Provider
+	// Trackers finds each project's issue tracker (D230): where release bug
+	// issues are opened.
+	Trackers tracker.Resolver
 	// Egress signs the egress tokens that give a run's pods its project's
 	// hosts (D80); nil leaves pods on the platform's list.
 	Egress *egress.Signer

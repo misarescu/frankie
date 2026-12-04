@@ -15,6 +15,8 @@ import (
 
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
+	"github.com/misarescu/frankie/internal/tracker/trackertest"
 )
 
 // fakeStore holds flags and issues in memory and applies the due rule of the
@@ -91,29 +93,31 @@ func (s *fakeStore) GetIssueBySourceRef(_ context.Context, _ uuid.UUID, ref stri
 
 // fakeSource keeps the issues opened on the provider.
 type fakeSource struct {
+	trackertest.Base
 	issues  []domain.ExternalIssue
 	created []domain.NewExternalIssue
 	listed  int
 	err     error
 }
 
-func (s *fakeSource) ListLabeledIssues(_ context.Context, _, label string) ([]domain.ExternalIssue, error) {
+func (s *fakeSource) List(_ context.Context, q tracker.Query) ([]domain.ExternalIssue, error) {
 	s.listed++
 	var out []domain.ExternalIssue
 	for _, is := range s.issues {
-		if slices.Contains(is.Labels, label) {
+		if slices.Contains(is.Labels, q.Label) {
 			out = append(out, is)
 		}
 	}
 	return out, s.err
 }
 
-func (s *fakeSource) CreateIssue(_ context.Context, repo string, in domain.NewExternalIssue) (domain.ExternalIssue, error) {
+func (s *fakeSource) CreateIssue(_ context.Context, in domain.NewExternalIssue) (domain.ExternalIssue, error) {
 	if s.err != nil {
 		return domain.ExternalIssue{}, s.err
 	}
 	s.created = append(s.created, in)
 	n := len(s.issues) + 1
+	repo := s.ScopeName
 	is := domain.ExternalIssue{Ref: fmt.Sprintf("https://github.com/%s/issues/%d", repo, n), Scope: repo, Number: n,
 		Title: in.Title, Body: in.Body, Labels: in.Labels, Open: true}
 	s.issues = append(s.issues, is)
@@ -138,8 +142,8 @@ func newFixture(t *testing.T) *fixture {
 	flag := &domain.Flag{ID: domain.NewID(), Key: "new-ui", IssueID: origin.ID, State: domain.RolloutFull, AtFullSince: &since}
 	f := &fixture{t: t, now: now, flag: flag, origin: origin,
 		st:  &fakeStore{days: 14, flags: []*domain.Flag{flag}, issues: map[uuid.UUID]domain.Issue{origin.ID: origin}},
-		src: &fakeSource{}}
-	f.p = &Poller{Store: f.st, Source: f.src, Label: "factory", Interval: time.Hour, Now: func() time.Time { return f.now },
+		src: &fakeSource{Base: trackertest.Base{ScopeName: "acme/app"}}}
+	f.p = &Poller{Store: f.st, Trackers: trackertest.Resolver{Tracker: f.src}, Label: "factory", Interval: time.Hour, Now: func() time.Time { return f.now },
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		ListProjects: func(context.Context) ([]Project, error) {
 			return []Project{{ID: uuid.New(), Repo: "acme/app"}}, nil

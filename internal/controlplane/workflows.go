@@ -20,6 +20,7 @@ import (
 
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/connectors"
+	"github.com/misarescu/frankie/internal/connectors/router"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/drivers"
 	"github.com/misarescu/frankie/internal/drivers/argocd"
@@ -41,6 +42,7 @@ import (
 	"github.com/misarescu/frankie/internal/scheduler"
 	"github.com/misarescu/frankie/internal/snapshot"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
 	"github.com/misarescu/frankie/internal/workflow"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
@@ -256,7 +258,7 @@ func withEgress(snap snapshot.Snapshot, in activities.IssueRunInput, allowed boo
 
 // startWorkflows connects to Temporal, runs the worker and the intake loop. It
 // returns the client, which the API uses to signal human gate decisions.
-func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gitproxy.Signer, prov connectors.Provider, hintBus *hints.Bus, creds drivers.Credentials, log *slog.Logger) (client.Client, func(), error) {
+func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gitproxy.Signer, prov *router.Router, hintBus *hints.Bus, creds drivers.Credentials, log *slog.Logger) (client.Client, func(), error) {
 	if cfg.Kube == nil {
 		return nil, nil, errors.New("controlplane: workflows need Kubernetes access to launch agent pods")
 	}
@@ -326,9 +328,12 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 			return nil, nil, fmt.Errorf("controlplane: egress key: %w", err)
 		}
 	}
-	acts := &activities.Activities{Store: st, Kube: cfg.Kube, Gateway: gw, Signer: signer, GitHub: prov, Toolchain: toolchain, Agent: cfg.Agent, Gate: cfg.Gate, Services: cfg.Services, Providers: cfg.Models.Providers,
+	// Each project's issues come through its tracker: the git host of its
+	// primary repository (D230).
+	trackers := &tracker.HostResolver{Repos: st, Hosts: prov}
+	acts := &activities.Activities{Store: st, Kube: cfg.Kube, Gateway: gw, Signer: signer, GitHub: prov, Trackers: trackers, Toolchain: toolchain, Agent: cfg.Agent, Gate: cfg.Gate, Services: cfg.Services, Providers: cfg.Models.Providers,
 		Egress: egressSigner, Queue: c, Rollouts: flagRolloutStarter{c: c}, TaskQueue: workflow.TaskQueue, IntakeLabel: cfg.IntakeLabel,
-		IssueWriter: &issuewrite.Writer{Source: prov, Store: st, Label: cfg.IntakeLabel}, FactoryDriver: &factorydriver.Driver{Store: st}, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
+		IssueWriter: &issuewrite.Writer{Trackers: trackers, Store: st, Label: cfg.IntakeLabel}, FactoryDriver: &factorydriver.Driver{Store: st}, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
 	// Stages that verify with e2e-suite run the project's suite in a gate pod (D116).
 	acts.Verifier = activities.SuiteVerifier{A: acts}
 	// Release drivers run in-process (D109): flux commits to a stage's GitOps
@@ -366,15 +371,14 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 			return previewRepos(linked), nil
 		}}
 	go pc.Run(ctx)
-	closer := &intake.Closer{Store: st, Source: prov, Interval: max(cfg.PollInterval, 10*time.Second),
+	closer := &intake.Closer{Store: st, Trackers: trackers, Interval: max(cfg.PollInterval, 10*time.Second),
 		Log: log.With("component", "closer")}
 	go closer.Run(ctx)
 
 	if cfg.IntakeLabel != "" {
 		in := &intake.Intake{
 			Store:    st,
-			Source:   prov,
-			Getter:   prov,
+			Trackers: trackers,
 			Config:   prov,
 			Label:    cfg.IntakeLabel,
 			Interval: max(cfg.PollInterval, 10*time.Second),
@@ -402,7 +406,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 
 		// A flag at full for its project's cleanup days gets the issue that
 		// removes it, which intake syncs like any other (D154, D163).
-		fc := &flagcleanup.Poller{Store: st, Source: prov, Label: cfg.IntakeLabel, Interval: max(cfg.PollInterval, 5*time.Minute),
+		fc := &flagcleanup.Poller{Store: st, Trackers: trackers, Label: cfg.IntakeLabel, Interval: max(cfg.PollInterval, 5*time.Minute),
 			Log: log.With("component", "flagcleanup"),
 			ListProjects: func(ctx context.Context) ([]flagcleanup.Project, error) {
 				active, err := st.ListPrimaryProjectRepos(ctx)

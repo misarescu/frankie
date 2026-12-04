@@ -10,21 +10,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/misarescu/frankie/internal/connectors"
+	"github.com/google/uuid"
+
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
 )
 
 // maxSpecEditBody bounds an edit request: the spec, JSON escaped.
 const maxSpecEditBody = 512 << 10
-
-// issueTextSource is what editing a spec in the page needs from the issue's
-// source (D153): the body update, and the comment that tells the source about an
-// edit of Frankie's own copy. The connection router satisfies it.
-type issueTextSource interface {
-	UpdateIssueBody(ctx context.Context, ref, body string, ifUpdatedAt time.Time) (domain.ExternalIssue, error)
-	Comment(ctx context.Context, ref, body string) error
-}
 
 // Spec edit modes: whose text an edit would change (D153).
 const (
@@ -60,8 +54,8 @@ func (s *Server) specEditState(ctx context.Context, is domain.Issue, activeRuns 
 		if is.SourceUpdatedAt == nil {
 			return specEditJSON{Mode: specEditLocked, Reason: "Waiting for the next sync to read the source issue; edit it there meanwhile."}
 		}
-		if s.sourceKind(ctx, is.SourceRef) == domain.GitProviderBitbucket {
-			return specEditJSON{Mode: specEditLocked, Reason: "Bitbucket issues cannot be edited from Frankie; edit the issue on Bitbucket."}
+		if tr, err := s.trackerOf(ctx, is.ProjectID); err == nil && !tr.Capabilities().BodyUpdate {
+			return specEditJSON{Mode: specEditLocked, Reason: fmt.Sprintf("%s issues cannot be edited from Frankie; edit the issue on %s.", kindName(tr.Kind()), kindName(tr.Kind()))}
 		}
 		return specEditJSON{Mode: specEditSource}
 	case activeRuns > 0 || is.Status == domain.IssueRunning || is.Status == domain.IssueAwaitingHuman:
@@ -70,31 +64,36 @@ func (s *Server) specEditState(ctx context.Context, is domain.Issue, activeRuns 
 	return specEditJSON{Mode: specEditCopy}
 }
 
-// sourceKind is the kind of provider holding a source issue, or "" when it cannot be told.
-func (s *Server) sourceKind(ctx context.Context, ref string) domain.GitProviderKind {
-	if s.Router == nil {
-		return ""
+// trackerOf is the tracker of a project's issues (D230): the configured
+// resolver, else the git host of the project's primary repository.
+func (s *Server) trackerOf(ctx context.Context, projectID uuid.UUID) (tracker.Tracker, error) {
+	switch {
+	case s.Trackers != nil:
+		return s.Trackers.ForProject(ctx, projectID)
+	case s.Router != nil:
+		return (&tracker.HostResolver{Repos: s.Store, Hosts: s.Router}).ForProject(ctx, projectID)
 	}
-	repo, _, ok := connectors.ParseIssueRef(ref)
-	if !ok {
-		return ""
-	}
-	p, err := s.Router.ProviderForRepo(ctx, repo)
-	if err != nil {
-		return ""
-	}
-	return p.ProviderKind()
+	return nil, errNoTracker
 }
 
-// textSource is where body updates and comments go: the configured source, else the connection router.
-func (s *Server) textSource() issueTextSource {
-	if s.IssueText != nil {
-		return s.IssueText
+// errNoTracker is the answer of a control plane that has no git connections.
+var errNoTracker = errors.New("no git connection is configured")
+
+// kindName is how a tracker kind reads in a message.
+func kindName(k tracker.Kind) string {
+	switch k {
+	case tracker.KindGitHub:
+		return "GitHub"
+	case tracker.KindGitLab:
+		return "GitLab"
+	case tracker.KindBitbucket:
+		return "Bitbucket"
+	case tracker.KindJira:
+		return "Jira"
+	case tracker.KindLinear:
+		return "Linear"
 	}
-	if s.Router != nil {
-		return s.Router
-	}
-	return nil
+	return string(k)
 }
 
 // specEditRequest is the body of PUT /api/issues/{key}/spec.
@@ -206,9 +205,10 @@ var errReplied = errors.New("replied")
 // editSourceSpec writes a draft's new text to its provider issue, then keeps
 // what the provider returned, so intake reads the same text back (D153 (1)).
 func (s *Server) editSourceSpec(ctx context.Context, w http.ResponseWriter, is domain.Issue, req specEditRequest, by string) (specEditReply, error) {
-	src := s.textSource()
-	if src == nil {
-		specEditError(w, http.StatusServiceUnavailable, "no git connection is configured to write the source issue")
+	src, err := s.trackerOf(ctx, is.ProjectID)
+	if err != nil {
+		s.Log.Warn("find the tracker of an issue", "issue", is.Key, "error", err)
+		specEditError(w, http.StatusServiceUnavailable, "no tracker is available to write the source issue")
 		return specEditReply{}, errReplied
 	}
 	if req.BaseUpdatedAt == nil || req.BaseUpdatedAt.IsZero() {
@@ -262,9 +262,9 @@ func (s *Server) editCopySpec(ctx context.Context, is domain.Issue, spec, by str
 	if is.SourceRef == "" {
 		return reply, nil
 	}
-	src := s.textSource()
-	if src == nil {
-		reply.Warning = "the source issue was not told: no git connection is configured"
+	if src, err := s.trackerOf(ctx, is.ProjectID); err != nil {
+		s.Log.Warn("find the tracker of an issue", "issue", is.Key, "error", err)
+		reply.Warning = "the source issue was not told: no tracker is available"
 	} else if err := src.Comment(ctx, is.SourceRef, specEditComment(is.Key, by, spec)); err != nil {
 		s.Log.Warn("comment spec edit on source issue", "issue", is.Key, "error", err)
 		reply.Warning = "the edit is saved, but commenting on the source issue failed: " + err.Error()

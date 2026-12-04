@@ -39,8 +39,8 @@ func TestPollCancelsDraftsWhoseSourceClosed(t *testing.T) {
 	labelled := mk(6, domain.IssueDraft)
 
 	w := &fakeWriter{closed: map[string]bool{ref(1): true, ref(4): true, ref(5): true}, gone: map[string]bool{ref(2): true}}
-	src := &fakeSource{issues: []domain.ExternalIssue{{Number: 6, Title: "t", Open: true, Ref: ref(6), Scope: "o/r", Author: "mi", Labels: []string{"factory"}}}}
-	in := &Intake{Store: s, Source: src, Getter: w, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	src := &fakeSource{getter: w, issues: []domain.ExternalIssue{{Number: 6, Title: "t", Open: true, Ref: ref(6), Scope: "o/r", Author: "mi", Labels: []string{"factory"}}}}
+	in := &Intake{Store: s, Trackers: src.resolver(), Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Projects: []Project{{ID: p.ID, Repo: "o/r", BaseBranch: "main", Provider: domain.GitProviderGitHub}}}
 
 	for range 2 {
@@ -99,7 +99,7 @@ func TestPollBoundsClosedDraftChecks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	in := &Intake{Store: s, Source: &fakeSource{}, Getter: w, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	in := &Intake{Store: s, Trackers: (&fakeSource{getter: w}).resolver(), Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Projects: []Project{{ID: p.ID, Repo: "o/r", BaseBranch: "main"}}}
 	if err := in.Poll(ctx); err != nil {
 		t.Fatal(err)
@@ -168,7 +168,7 @@ func TestPollCompletesASplitStory(t *testing.T) {
 	st := e(1, true)
 	st.SubIssues = 2
 	src := &fakeSource{issues: []domain.ExternalIssue{st}, subs: map[int][]domain.ExternalIssue{1: {e(2, false), e(3, false)}}}
-	in := &Intake{Store: s, Source: src, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	in := &Intake{Store: s, Trackers: src.resolver(), Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Projects: []Project{{ID: p.ID, Repo: "o/r", BaseBranch: "main"}}}
 	for range 2 { // the second poll changes nothing
 		if err := in.Poll(ctx); err != nil {

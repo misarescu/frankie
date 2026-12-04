@@ -55,6 +55,9 @@ type Capabilities struct {
 type Tracker interface {
 	Kind() Kind
 	Capabilities() Capabilities
+	// Scope is the repository, Jira project key or Linear team key the tracker
+	// is bound to; an issue of another scope has a different Scope.
+	Scope() string
 	// List returns the scope's open issues matching q.
 	List(ctx context.Context, q Query) ([]domain.ExternalIssue, error)
 	// Children returns parent's children, open or closed. It is called only

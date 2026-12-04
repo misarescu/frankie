@@ -22,6 +22,7 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
 	"github.com/misarescu/frankie/internal/webhookreg"
 	"github.com/misarescu/frankie/internal/workflow"
 	"github.com/misarescu/frankie/internal/workflow/activities"
@@ -79,9 +80,10 @@ type Server struct {
 	MaxConcurrentIssues int
 	// Router resolves git connections and repositories (M11).
 	Router *router.Router
-	// IssueText overrides Router as where an edited spec is written and
-	// commented (D153); tests set it.
-	IssueText issueTextSource
+	// Trackers overrides the git host of each project's primary repository
+	// as where its issues are read, written and commented (D153, D230); tests
+	// set it.
+	Trackers tracker.Resolver
 	// IssueWriter overrides the writer over Router for POST
 	// /api/projects/{project}/issues (D174); tests set it.
 	IssueWriter issueWriter

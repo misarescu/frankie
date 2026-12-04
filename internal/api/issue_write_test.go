@@ -33,7 +33,7 @@ func (f *fakeHost) CreateIssue(_ context.Context, repo string, in domain.NewExte
 	}
 	f.repos, f.got = append(f.repos, repo), append(f.got, in)
 	f.next++
-	return domain.ExternalIssue{Ref: fmt.Sprintf("https://github.com/%s/issues/%d", repo, 40+f.next), Repo: repo, Number: 40 + f.next,
+	return domain.ExternalIssue{Ref: fmt.Sprintf("https://github.com/%s/issues/%d", repo, 40+f.next), Scope: repo, Number: 40 + f.next,
 		Title: in.Title, Body: in.Body, Labels: in.WithTypeLabel(), Open: true}, nil
 }
 

@@ -75,7 +75,7 @@ func collectTree(ctx context.Context, src IssueSource, repo, label string) (*tre
 				return nil, fmt.Errorf("sub-issues of %s: %w", n.issue.Ref, err)
 			}
 			for _, sub := range subs {
-				if !sameRepo(sub.Repo, repo) {
+				if !sameRepo(sub.Scope, repo) {
 					continue
 				}
 				if !sub.Open {
@@ -97,7 +97,7 @@ func collectTree(ctx context.Context, src IssueSource, repo, label string) (*tre
 			}
 			for _, b := range blockers {
 				// A closed blocker is done; one in another repo is not this project's.
-				if !b.Open || !sameRepo(b.Repo, repo) {
+				if !b.Open || !sameRepo(b.Scope, repo) {
 					continue
 				}
 				ref, err := add(b)

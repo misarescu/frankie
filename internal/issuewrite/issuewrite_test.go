@@ -25,7 +25,7 @@ type fakeSource struct {
 func (f *fakeSource) CreateIssue(_ context.Context, repo string, in domain.NewExternalIssue) (domain.ExternalIssue, error) {
 	f.got = append(f.got, in)
 	f.next++
-	out := domain.ExternalIssue{Ref: fmt.Sprintf("%s%d", gh, 100+f.next), Repo: repo, Number: 100 + f.next, Title: in.Title, Body: in.Body, Open: true,
+	out := domain.ExternalIssue{Ref: fmt.Sprintf("%s%d", gh, 100+f.next), Scope: repo, Number: 100 + f.next, Title: in.Title, Body: in.Body, Open: true,
 		Labels: in.WithTypeLabel()}
 	if f.fail != nil {
 		return out, &domain.PartialIssueError{Issue: out, Err: f.fail}

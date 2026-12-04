@@ -128,7 +128,7 @@ func TestWorkItemRefs(t *testing.T) {
 
 	c := NewClient("tok", "https://gitlab.com", srv.URL)
 	issues, err := c.ListLabeledIssues(t.Context(), "mischu-group/mischu-project", "factory")
-	if err != nil || len(issues) != 1 || issues[0].Repo != "mischu-group/mischu-project" || issues[0].Number != 1 {
+	if err != nil || len(issues) != 1 || issues[0].Scope != "mischu-group/mischu-project" || issues[0].Number != 1 {
 		t.Fatalf("ListLabeledIssues = %+v, %v", issues, err)
 	}
 	ref := issues[0].Ref

@@ -117,15 +117,16 @@ type GitProvider interface {
     CommitStatus(ctx context.Context, repo RepoRef, sha string) (CommitStatus, error)
 }
 
-type IssueSource interface {
-    List(ctx context.Context, project ProjectRef, since time.Time) ([]ExternalIssue, error)
+type Tracker interface { // internal/tracker, one project's scope (D230)
+    List(ctx context.Context, q Query) ([]ExternalIssue, error) // label, or JQL / Linear filter (D213 (5))
+    Children(ctx context.Context, parent ExternalIssue) ([]ExternalIssue, error)
+    BlockedBy(ctx context.Context, issue ExternalIssue) ([]ExternalIssue, error)
     Get(ctx context.Context, ref string) (ExternalIssue, error)
-    UpdateStatus(ctx context.Context, ref string, status IssueStatus) error
+    UpdateStatus(ctx context.Context, ref string, status IssueStatus) error // start, completion, cancel (D233)
     Comment(ctx context.Context, ref string, body string) error
+    CreateIssue(ctx context.Context, in NewExternalIssue) (ExternalIssue, error)
     // UpdateIssueBody writes the issue body (D153, D157). The save is conditional on the provider's updated_at; a changed issue is refused with *IssueChangedError carrying the newer issue.
     UpdateIssueBody(ctx context.Context, ref string, body string, ifUpdatedAt time.Time) (ExternalIssue, error)
-    // Webhook is the early sketch. D152's receiver does not apply the payload as the new state.
-    Webhook(ctx context.Context, r *http.Request) ([]SourceEvent, error)
 }
 ```
 

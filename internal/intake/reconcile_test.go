@@ -39,7 +39,7 @@ func TestPollCancelsDraftsWhoseSourceClosed(t *testing.T) {
 	labelled := mk(6, domain.IssueDraft)
 
 	w := &fakeWriter{closed: map[string]bool{ref(1): true, ref(4): true, ref(5): true}, gone: map[string]bool{ref(2): true}}
-	src := &fakeSource{issues: []domain.ExternalIssue{{Number: 6, Title: "t", Open: true, Ref: ref(6), Repo: "o/r", Author: "mi", Labels: []string{"factory"}}}}
+	src := &fakeSource{issues: []domain.ExternalIssue{{Number: 6, Title: "t", Open: true, Ref: ref(6), Scope: "o/r", Author: "mi", Labels: []string{"factory"}}}}
 	in := &Intake{Store: s, Source: src, Getter: w, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Projects: []Project{{ID: p.ID, Repo: "o/r", BaseBranch: "main", Provider: domain.GitProviderGitHub}}}
 

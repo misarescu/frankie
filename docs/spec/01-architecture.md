@@ -38,6 +38,7 @@ Single deployable with these internal modules:
 - **scheduler**: decides which ready issues start, honoring the DAG, concurrency limits, budgets and the "likely file overlap" warning.
 - **workflow**: the Temporal workflow interpreter and Activities (see `03-workflows-and-gates.md`).
 - **mergequeue**: one long-running Temporal workflow per repo (see `06-delivery.md`).
+- **tracker**: the `Tracker` a project takes its issues from (D230): its primary repository's git host, Jira or Linear (`connectors/jira`, `connectors/linear`).
 - **connectors**: `GitProvider`, `IssueSource` implementations (`github/`, `gitlab/`, `bitbucket/`) and the Postgres-backed `router/` that dispatches by repository (D149).
 - **drivers**: the `ReleaseDriver` implementations the release workflow's Activities call. M7's `flux` and `flux-preview` run in-process; a host that loads out-of-process plugins over the same gRPC contract (hashicorp/go-plugin) comes with the first driver built outside this repository (D109).
 - **events**: normalized event stream ingestion, persistence and fan-out.

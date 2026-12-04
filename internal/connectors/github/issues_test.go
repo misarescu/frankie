@@ -35,7 +35,7 @@ func TestListLabeledIssues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := domain.ExternalIssue{Ref: "https://github.com/o/r/issues/1", Repo: "o/r", Number: 1, Title: "Search", Body: "spec",
+	want := domain.ExternalIssue{Ref: "https://github.com/o/r/issues/1", Scope: "o/r", Number: 1, Title: "Search", Body: "spec",
 		Author: "mi", Labels: []string{"factory", "epic"}, SourceType: "Feature", Open: true, SubIssues: 3, OpenBlockers: 2}
 	if len(issues) != 1 || !equalExternal(issues[0], want) {
 		t.Fatalf("issues = %+v, want only %+v (pull requests skipped)", issues, want)
@@ -64,7 +64,7 @@ func TestIssueRelations(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if len(got) != 2 || got[0].Open || got[0].Repo != "o/r" || !got[1].Open || got[1].Repo != "x/y" || got[1].Number != 7 {
+		if len(got) != 2 || got[0].Open || got[0].Scope != "o/r" || !got[1].Open || got[1].Scope != "x/y" || got[1].Number != 7 {
 			t.Errorf("%s = %+v", name, got)
 		}
 	}
@@ -134,7 +134,7 @@ func TestIssueWriteBack(t *testing.T) {
 	ref := "https://github.com/o/r/issues/7"
 
 	got, err := c.Get(ctx, ref)
-	if err != nil || !got.Open || got.Number != 7 || got.Repo != "o/r" {
+	if err != nil || !got.Open || got.Number != 7 || got.Scope != "o/r" {
 		t.Fatalf("Get = %+v, %v", got, err)
 	}
 	if err := c.Comment(ctx, ref, "Canceled in Frankie"); err != nil {
@@ -191,7 +191,7 @@ func TestCreateIssue(t *testing.T) {
 		!reflect.DeepEqual(got.body["labels"], []any{"factory", "bug"}) {
 		t.Errorf("request = %+v", got)
 	}
-	if is.Number != 131 || is.Ref != "https://github.com/o/r/issues/131" || is.Repo != "o/r" || !slices.Equal(is.Labels, []string{"factory", "bug"}) {
+	if is.Number != 131 || is.Ref != "https://github.com/o/r/issues/131" || is.Scope != "o/r" || !slices.Equal(is.Labels, []string{"factory", "bug"}) {
 		t.Errorf("issue = %+v", is)
 	}
 	if _, err := c.CreateIssue(t.Context(), "o/r", domain.NewExternalIssue{Title: " "}); err == nil {

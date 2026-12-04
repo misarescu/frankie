@@ -114,7 +114,7 @@ func (s *fakeSource) CreateIssue(_ context.Context, repo string, in domain.NewEx
 	}
 	s.created = append(s.created, in)
 	n := len(s.issues) + 1
-	is := domain.ExternalIssue{Ref: fmt.Sprintf("https://github.com/%s/issues/%d", repo, n), Repo: repo, Number: n,
+	is := domain.ExternalIssue{Ref: fmt.Sprintf("https://github.com/%s/issues/%d", repo, n), Scope: repo, Number: n,
 		Title: in.Title, Body: in.Body, Labels: in.Labels, Open: true}
 	s.issues = append(s.issues, is)
 	return is, nil

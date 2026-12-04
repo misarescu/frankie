@@ -31,12 +31,24 @@ func (e *IssueChangedError) Error() string {
 // Is makes errors.Is(err, ErrIssueChanged) true.
 func (e *IssueChangedError) Is(target error) bool { return target == ErrIssueChanged }
 
-// ExternalIssue is an issue as an issue source reports it (docs/spec/02,
-// IssueSource), free of provider types (invariant 7).
+// ExternalIssue is an issue as its tracker reports it (docs/spec/02, D230),
+// free of provider types (invariant 7).
 type ExternalIssue struct {
-	Ref    string // the source's stable reference, e.g. a GitHub issue URL; becomes source_ref
-	Repo   string // repository the issue lives in, "owner/name"
+	// Ref is the tracker's stable reference and becomes source_ref: a git
+	// host's issue URL, or "<kind>:<id>" on Jira and Linear, whose keys change
+	// when an issue moves (D230).
+	Ref string
+	// Scope is where the issue lives on its tracker: the repository full name
+	// ("owner/name") on a git host, the project key on Jira, the team key on
+	// Linear (D213).
+	Scope string
+	// Number is the tracker's number of the issue: the git host's issue number,
+	// or the numeric part of a Jira or Linear key ("FL-12" is 12).
 	Number int
+	// Key is the tracker's own key ("FL-12"); empty on git hosts.
+	Key string
+	// URL is the issue's page for people; empty means Ref is that page.
+	URL    string
 	Title  string
 	Body   string
 	Author string
@@ -83,10 +95,10 @@ type NewExternalIssue struct {
 	// writes none.
 	Type IssueType
 	// ParentRef is the source ref of the issue this one is a sub-issue of, in
-	// the same repository; empty for a root.
+	// the same scope; empty for a root.
 	ParentRef string
 	// BlockedBy are the source refs of the issues this one waits for, in the
-	// same repository.
+	// same scope.
 	BlockedBy []string
 }
 

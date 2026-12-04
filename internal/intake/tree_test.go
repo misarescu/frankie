@@ -21,7 +21,7 @@ func TestCollectTree(t *testing.T) {
 	done.Open = false
 	blocker := ext(6)
 	elsewhere := ext(7)
-	elsewhere.Repo = "x/y"
+	elsewhere.Scope = "x/y"
 	src := &fakeSource{
 		issues: []domain.ExternalIssue{epic},
 		subs: map[int][]domain.ExternalIssue{

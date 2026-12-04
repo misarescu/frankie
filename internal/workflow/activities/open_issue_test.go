@@ -43,7 +43,7 @@ func (h *issueHost) CreateIssue(_ context.Context, repo string, in domain.NewExt
 	}
 	h.got = append(h.got, in)
 	n := 99 + len(h.got)
-	return domain.ExternalIssue{Ref: fmt.Sprintf("%s%d", repoIssues, n), Repo: repo, Number: n, Title: in.Title, Body: in.Body, Open: true, Labels: in.WithTypeLabel()}, nil
+	return domain.ExternalIssue{Ref: fmt.Sprintf("%s%d", repoIssues, n), Scope: repo, Number: n, Title: in.Title, Body: in.Body, Open: true, Labels: in.WithTypeLabel()}, nil
 }
 
 func (h *issueHost) written() []domain.NewExternalIssue {

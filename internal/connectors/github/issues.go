@@ -43,7 +43,7 @@ type rawIssue struct {
 }
 
 func (r rawIssue) external() domain.ExternalIssue {
-	e := domain.ExternalIssue{Ref: r.HTMLURL, Repo: repoFromURL(r.RepositoryURL), Number: r.Number, Title: r.Title,
+	e := domain.ExternalIssue{Ref: r.HTMLURL, Scope: repoFromURL(r.RepositoryURL), Number: r.Number, Title: r.Title,
 		Body: r.Body, Author: r.User.Login, Open: r.State == "open", UpdatedAt: r.UpdatedAt}
 	for _, l := range r.Labels {
 		e.Labels = append(e.Labels, l.Name)

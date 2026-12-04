@@ -35,7 +35,7 @@ func (r rawIssue) external(fallbackRepo string) domain.ExternalIssue {
 	}
 	return domain.ExternalIssue{
 		Ref:        r.WebURL,
-		Repo:       repo,
+		Scope:      repo,
 		Number:     r.IID,
 		Title:      r.Title,
 		Body:       r.Description,

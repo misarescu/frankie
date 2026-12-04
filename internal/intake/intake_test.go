@@ -46,7 +46,7 @@ func TestPollTakesInLabeledIssuesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := &fakeSource{issues: []domain.ExternalIssue{{Number: 3, Title: "Add search", Body: "Users can search from `web/src/Search.tsx`.", Open: true,
-		Ref: "https://github.com/misarescu/Goodreads-Clone/issues/3", Repo: "misarescu/Goodreads-Clone", Author: "mi", Labels: []string{"factory"}}}}
+		Ref: "https://github.com/misarescu/Goodreads-Clone/issues/3", Scope: "misarescu/Goodreads-Clone", Author: "mi", Labels: []string{"factory"}}}}
 	in := &Intake{Store: s, Source: src, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Projects: []Project{{ID: p.ID, Repo: "misarescu/Goodreads-Clone", BaseBranch: "main"}}}
 
@@ -86,7 +86,7 @@ func TestPollReportsSourceErrors(t *testing.T) {
 }
 
 func ext(n int, labels ...string) domain.ExternalIssue {
-	return domain.ExternalIssue{Ref: "https://github.com/o/r/issues/" + strconv.Itoa(n), Repo: "o/r", Number: n,
+	return domain.ExternalIssue{Ref: "https://github.com/o/r/issues/" + strconv.Itoa(n), Scope: "o/r", Number: n,
 		Title: "issue " + strconv.Itoa(n), Author: "mi", Labels: labels, Open: true}
 }
 
@@ -221,7 +221,7 @@ func (r *repoSource) add(repo string, n int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.issues[repo] = append(r.issues[repo], domain.ExternalIssue{Number: n, Title: "issue " + strconv.Itoa(n), Open: true, Author: "mi",
-		Ref: "https://github.com/" + repo + "/issues/" + strconv.Itoa(n), Repo: repo, Labels: []string{"factory"}})
+		Ref: "https://github.com/" + repo + "/issues/" + strconv.Itoa(n), Scope: repo, Labels: []string{"factory"}})
 }
 
 func (r *repoSource) ListLabeledIssues(_ context.Context, repo, _ string) ([]domain.ExternalIssue, error) {
@@ -348,7 +348,7 @@ func TestPollSyncsFlags(t *testing.T) {
 	p, _ := s.CreateProject(t.Context(), "o/r", "or")
 	issue := func(n int, body string) domain.ExternalIssue {
 		return domain.ExternalIssue{Number: n, Title: "issue " + strconv.Itoa(n), Body: body, Open: true, Author: "mi",
-			Ref: "https://github.com/o/r/issues/" + strconv.Itoa(n), Repo: "o/r", Labels: []string{"factory"}}
+			Ref: "https://github.com/o/r/issues/" + strconv.Itoa(n), Scope: "o/r", Labels: []string{"factory"}}
 	}
 	src := &fakeSource{issues: []domain.ExternalIssue{issue(1, "Flag: new-ui\n\nRedesign."), issue(2, "No flag here.")}}
 	cfg := &fakeConfig{raw: "flags:\n  enabled: true\n", found: true}

@@ -57,7 +57,7 @@ func (r rawIssue) external(fallbackRepo string) domain.ExternalIssue {
 	open := r.State == "new" || r.State == "open" || r.State == "on hold"
 	return domain.ExternalIssue{
 		Ref:        r.Links.HTML.Href,
-		Repo:       repo,
+		Scope:      repo,
 		Number:     r.ID,
 		Title:      r.Title,
 		Body:       r.Content.Raw,

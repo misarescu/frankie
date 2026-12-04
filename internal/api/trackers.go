@@ -15,6 +15,7 @@ import (
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/tracker"
 	"github.com/misarescu/frankie/internal/trackerconn"
+	"github.com/misarescu/frankie/internal/webhookreg"
 )
 
 // Issue tracker connections, their OAuth apps and a project's tracker (M19,
@@ -56,9 +57,15 @@ type trackerJSON struct {
 	WebhookSecretSet bool       `json:"webhook_secret_set"`
 	WebhookExpiresAt *time.Time `json:"webhook_expires_at,omitempty"`
 	WebhookError     string     `json:"webhook_error,omitempty"`
-	CreatedBy        string     `json:"created_by,omitempty"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	// WebhookURL is where the tracker delivers; empty until webhooks.publicURL
+	// is set, and then registering is not possible (D238).
+	WebhookURL string `json:"webhook_url,omitempty"`
+	// WebhookLastDeliveryAt is when a delivery that reported something Frankie
+	// uses was last accepted, within the last 7 days.
+	WebhookLastDeliveryAt *time.Time `json:"webhook_last_delivery_at,omitempty"`
+	CreatedBy             string     `json:"created_by,omitempty"`
+	CreatedAt             time.Time  `json:"created_at"`
+	UpdatedAt             time.Time  `json:"updated_at"`
 }
 
 func (s *Server) trackerView(r store.TrackerConnectionRecord, apps map[string]bool) trackerJSON {
@@ -107,9 +114,20 @@ func (s *Server) listTrackers(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
+	last, err := s.Store.LastTrackerWebhookDeliveries(r.Context())
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
 	out := make([]trackerJSON, len(rows))
 	for i, c := range rows {
 		out[i] = s.trackerView(c, apps)
+		if s.TrackerWebhooks != nil {
+			out[i].WebhookURL = s.TrackerWebhooks.DeliveryURL(c.ID)
+		}
+		if t, ok := last[c.ID]; ok {
+			out[i].WebhookLastDeliveryAt = &t
+		}
 	}
 	writeJSON(w, out)
 }
@@ -364,6 +382,57 @@ func (s *Server) testTracker(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, map[string]any{"ok": true, "summary": who, "error": ""})
 	}
+}
+
+// trackerWebhookResponse is what registering a tracker connection's webhooks
+// answers (D238): where the tracker delivers and what each scope did.
+type trackerWebhookResponse struct {
+	DeliveryURL string                          `json:"delivery_url"`
+	Scopes      []webhookreg.TrackerScopeResult `json:"scopes"`
+}
+
+// POST /api/trackers/{id}/webhooks/register creates or updates the webhook of
+// each scope the connection's projects take issues from, with the connection's
+// own credential. A scope the tracker refuses is that scope's result; the
+// connection's webhook state (expiry, error) is updated either way.
+func (s *Server) registerTrackerWebhooks(w http.ResponseWriter, r *http.Request) {
+	if !s.trackersReady(w) {
+		return
+	}
+	id, ok := trackerID(w, r)
+	if !ok {
+		return
+	}
+	if s.TrackerWebhooks == nil {
+		http.Error(w, "webhook registration is not configured on this control plane", http.StatusServiceUnavailable)
+		return
+	}
+	rec, err := s.Store.GetTrackerConnection(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "tracker connection not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	res, err := s.TrackerWebhooks.Register(ctx, rec)
+	switch {
+	case errors.Is(err, webhookreg.ErrNoPublicURL):
+		http.Error(w, "webhooks.publicURL is not configured, so there is no URL to register", http.StatusConflict)
+		return
+	case err != nil:
+		http.Error(w, trackerErrorText(err), http.StatusBadGateway)
+		return
+	}
+	s.recordChange(r, "tracker_webhooks.registered", rec.Name, nil)
+	if res == nil {
+		res = []webhookreg.TrackerScopeResult{}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, trackerWebhookResponse{DeliveryURL: s.TrackerWebhooks.DeliveryURL(rec.ID), Scopes: res})
 }
 
 // trackerErrorText is what a person reads of a failed call to a tracker.

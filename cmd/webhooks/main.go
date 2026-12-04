@@ -26,6 +26,7 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
 	"github.com/misarescu/frankie/internal/webhooks"
 )
 
@@ -67,6 +68,10 @@ func run(args []string) error {
 			domain.GitProviderGitHub: github.DecodeWebhook,
 			domain.GitProviderGitLab: gitlab.DecodeWebhook,
 		},
+		// Issue trackers (M19, D238): one line per kind as its connector lands,
+		// e.g. tracker.KindLinear: linear.DecodeWebhook. A kind with no decoder
+		// has no endpoint.
+		TrackerDecoders: map[tracker.Kind]tracker.Decoder{},
 	}
 	go rec.Prune(ctx)
 

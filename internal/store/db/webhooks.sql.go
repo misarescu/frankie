@@ -46,6 +46,25 @@ func (q *Queries) GetGitConnectionWebhookSecret(ctx context.Context, id uuid.UUI
 	return i, err
 }
 
+const getTrackerConnectionWebhookSecret = `-- name: GetTrackerConnectionWebhookSecret :one
+
+SELECT kind, auth_type, webhook_secret_ciphertext FROM tracker_connections WHERE id = $1
+`
+
+type GetTrackerConnectionWebhookSecretRow struct {
+	Kind                    string
+	AuthType                string
+	WebhookSecretCiphertext []byte
+}
+
+// Tracker webhooks (M19, D238).
+func (q *Queries) GetTrackerConnectionWebhookSecret(ctx context.Context, id uuid.UUID) (GetTrackerConnectionWebhookSecretRow, error) {
+	row := q.db.QueryRow(ctx, getTrackerConnectionWebhookSecret, id)
+	var i GetTrackerConnectionWebhookSecretRow
+	err := row.Scan(&i.Kind, &i.AuthType, &i.WebhookSecretCiphertext)
+	return i, err
+}
+
 const insertProviderHint = `-- name: InsertProviderHint :one
 INSERT INTO provider_hints (connection_id, repo, kind, number, sha)
 VALUES ($1, $2, $3, $4, $5)
@@ -53,7 +72,7 @@ RETURNING id, received_at
 `
 
 type InsertProviderHintParams struct {
-	ConnectionID uuid.UUID
+	ConnectionID *uuid.UUID
 	Repo         string
 	Kind         string
 	Number       *int32
@@ -78,6 +97,50 @@ func (q *Queries) InsertProviderHint(ctx context.Context, arg InsertProviderHint
 	return i, err
 }
 
+const insertTrackerProviderHint = `-- name: InsertTrackerProviderHint :one
+INSERT INTO provider_hints (tracker_connection_id, scope, kind)
+VALUES ($1, $2, $3)
+RETURNING id, received_at
+`
+
+type InsertTrackerProviderHintParams struct {
+	TrackerConnectionID *uuid.UUID
+	Scope               string
+	Kind                string
+}
+
+type InsertTrackerProviderHintRow struct {
+	ID         int64
+	ReceivedAt time.Time
+}
+
+func (q *Queries) InsertTrackerProviderHint(ctx context.Context, arg InsertTrackerProviderHintParams) (InsertTrackerProviderHintRow, error) {
+	row := q.db.QueryRow(ctx, insertTrackerProviderHint, arg.TrackerConnectionID, arg.Scope, arg.Kind)
+	var i InsertTrackerProviderHintRow
+	err := row.Scan(&i.ID, &i.ReceivedAt)
+	return i, err
+}
+
+const insertTrackerWebhookDelivery = `-- name: InsertTrackerWebhookDelivery :execrows
+INSERT INTO webhook_deliveries (provider, delivery_id, tracker_connection_id)
+VALUES ($1, $2, $3)
+ON CONFLICT (provider, delivery_id) DO NOTHING
+`
+
+type InsertTrackerWebhookDeliveryParams struct {
+	Provider            string
+	DeliveryID          string
+	TrackerConnectionID *uuid.UUID
+}
+
+func (q *Queries) InsertTrackerWebhookDelivery(ctx context.Context, arg InsertTrackerWebhookDeliveryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertTrackerWebhookDelivery, arg.Provider, arg.DeliveryID, arg.TrackerConnectionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertWebhookDelivery = `-- name: InsertWebhookDelivery :execrows
 INSERT INTO webhook_deliveries (provider, delivery_id, connection_id)
 VALUES ($1, $2, $3)
@@ -87,7 +150,7 @@ ON CONFLICT (provider, delivery_id) DO NOTHING
 type InsertWebhookDeliveryParams struct {
 	Provider     string
 	DeliveryID   string
-	ConnectionID uuid.UUID
+	ConnectionID *uuid.UUID
 }
 
 func (q *Queries) InsertWebhookDelivery(ctx context.Context, arg InsertWebhookDeliveryParams) (int64, error) {
@@ -100,11 +163,11 @@ func (q *Queries) InsertWebhookDelivery(ctx context.Context, arg InsertWebhookDe
 
 const lastWebhookDeliveryPerConnection = `-- name: LastWebhookDeliveryPerConnection :many
 SELECT connection_id, max(received_at)::timestamptz AS last_at
-FROM webhook_deliveries GROUP BY connection_id
+FROM webhook_deliveries WHERE connection_id IS NOT NULL GROUP BY connection_id
 `
 
 type LastWebhookDeliveryPerConnectionRow struct {
-	ConnectionID uuid.UUID
+	ConnectionID *uuid.UUID
 	LastAt       time.Time
 }
 
@@ -163,6 +226,36 @@ func (q *Queries) LastWebhookDeliveryPerRepository(ctx context.Context) ([]LastW
 	return items, nil
 }
 
+const lastWebhookDeliveryPerTrackerConnection = `-- name: LastWebhookDeliveryPerTrackerConnection :many
+SELECT tracker_connection_id, max(received_at)::timestamptz AS last_at
+FROM webhook_deliveries WHERE tracker_connection_id IS NOT NULL GROUP BY tracker_connection_id
+`
+
+type LastWebhookDeliveryPerTrackerConnectionRow struct {
+	TrackerConnectionID *uuid.UUID
+	LastAt              time.Time
+}
+
+func (q *Queries) LastWebhookDeliveryPerTrackerConnection(ctx context.Context) ([]LastWebhookDeliveryPerTrackerConnectionRow, error) {
+	rows, err := q.db.Query(ctx, lastWebhookDeliveryPerTrackerConnection)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LastWebhookDeliveryPerTrackerConnectionRow
+	for rows.Next() {
+		var i LastWebhookDeliveryPerTrackerConnectionRow
+		if err := rows.Scan(&i.TrackerConnectionID, &i.LastAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConnectionRepositories = `-- name: ListConnectionRepositories :many
 SELECT id, connection_id, full_name, clone_url, base_branch, created_at, updated_at FROM repositories WHERE connection_id = $1 ORDER BY full_name
 `
@@ -196,10 +289,10 @@ func (q *Queries) ListConnectionRepositories(ctx context.Context, connectionID u
 }
 
 const listProviderHints = `-- name: ListProviderHints :many
-SELECT id, connection_id, repo, kind, number, sha, received_at FROM provider_hints WHERE connection_id = $1 ORDER BY id
+SELECT id, connection_id, repo, kind, number, sha, received_at, tracker_connection_id, scope FROM provider_hints WHERE connection_id = $1 ORDER BY id
 `
 
-func (q *Queries) ListProviderHints(ctx context.Context, connectionID uuid.UUID) ([]ProviderHint, error) {
+func (q *Queries) ListProviderHints(ctx context.Context, connectionID *uuid.UUID) ([]ProviderHint, error) {
 	rows, err := q.db.Query(ctx, listProviderHints, connectionID)
 	if err != nil {
 		return nil, err
@@ -216,6 +309,8 @@ func (q *Queries) ListProviderHints(ctx context.Context, connectionID uuid.UUID)
 			&i.Number,
 			&i.Sha,
 			&i.ReceivedAt,
+			&i.TrackerConnectionID,
+			&i.Scope,
 		); err != nil {
 			return nil, err
 		}
@@ -246,6 +341,67 @@ func (q *Queries) ListRepositoryWebhooks(ctx context.Context) ([]RepositoryWebho
 			&i.HookID,
 			&i.Message,
 			&i.CheckedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrackerConnectionScopes = `-- name: ListTrackerConnectionScopes :many
+SELECT DISTINCT tracker_scope FROM projects
+WHERE tracker_connection_id = $1 AND tracker_scope <> ''
+ORDER BY tracker_scope
+`
+
+// The scopes projects take issues from on a connection.
+func (q *Queries) ListTrackerConnectionScopes(ctx context.Context, trackerConnectionID *uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listTrackerConnectionScopes, trackerConnectionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var tracker_scope string
+		if err := rows.Scan(&tracker_scope); err != nil {
+			return nil, err
+		}
+		items = append(items, tracker_scope)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrackerProviderHints = `-- name: ListTrackerProviderHints :many
+SELECT id, connection_id, repo, kind, number, sha, received_at, tracker_connection_id, scope FROM provider_hints WHERE tracker_connection_id = $1 ORDER BY id
+`
+
+func (q *Queries) ListTrackerProviderHints(ctx context.Context, trackerConnectionID *uuid.UUID) ([]ProviderHint, error) {
+	rows, err := q.db.Query(ctx, listTrackerProviderHints, trackerConnectionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProviderHint
+	for rows.Next() {
+		var i ProviderHint
+		if err := rows.Scan(
+			&i.ID,
+			&i.ConnectionID,
+			&i.Repo,
+			&i.Kind,
+			&i.Number,
+			&i.Sha,
+			&i.ReceivedAt,
+			&i.TrackerConnectionID,
+			&i.Scope,
 		); err != nil {
 			return nil, err
 		}
@@ -308,6 +464,41 @@ func (q *Queries) SetGitConnectionWebhookSecret(ctx context.Context, arg SetGitC
 	return result.RowsAffected(), nil
 }
 
+const setTrackerConnectionWebhookResult = `-- name: SetTrackerConnectionWebhookResult :execrows
+UPDATE tracker_connections SET webhook_expires_at = $2, webhook_error = $3 WHERE id = $1
+`
+
+type SetTrackerConnectionWebhookResultParams struct {
+	ID               uuid.UUID
+	WebhookExpiresAt *time.Time
+	WebhookError     string
+}
+
+func (q *Queries) SetTrackerConnectionWebhookResult(ctx context.Context, arg SetTrackerConnectionWebhookResultParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setTrackerConnectionWebhookResult, arg.ID, arg.WebhookExpiresAt, arg.WebhookError)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setTrackerConnectionWebhookSecret = `-- name: SetTrackerConnectionWebhookSecret :execrows
+UPDATE tracker_connections SET webhook_secret_ciphertext = $2 WHERE id = $1
+`
+
+type SetTrackerConnectionWebhookSecretParams struct {
+	ID                      uuid.UUID
+	WebhookSecretCiphertext []byte
+}
+
+func (q *Queries) SetTrackerConnectionWebhookSecret(ctx context.Context, arg SetTrackerConnectionWebhookSecretParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setTrackerConnectionWebhookSecret, arg.ID, arg.WebhookSecretCiphertext)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setWebhookDeliveryRepo = `-- name: SetWebhookDeliveryRepo :exec
 UPDATE webhook_deliveries SET repo = $3 WHERE provider = $1 AND delivery_id = $2
 `
@@ -321,6 +512,26 @@ type SetWebhookDeliveryRepoParams struct {
 func (q *Queries) SetWebhookDeliveryRepo(ctx context.Context, arg SetWebhookDeliveryRepoParams) error {
 	_, err := q.db.Exec(ctx, setWebhookDeliveryRepo, arg.Provider, arg.DeliveryID, arg.Repo)
 	return err
+}
+
+const trackerScopeInUse = `-- name: TrackerScopeInUse :one
+SELECT EXISTS (
+  SELECT 1 FROM projects WHERE tracker_connection_id = $1 AND lower(tracker_scope) = lower($2)
+)
+`
+
+type TrackerScopeInUseParams struct {
+	TrackerConnectionID *uuid.UUID
+	Lower               string
+}
+
+// Whether a project takes its issues from the connection's scope; a Jira key
+// or a Linear team key is compared without regard to case.
+func (q *Queries) TrackerScopeInUse(ctx context.Context, arg TrackerScopeInUseParams) (bool, error) {
+	row := q.db.QueryRow(ctx, trackerScopeInUse, arg.TrackerConnectionID, arg.Lower)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const upsertRepositoryWebhook = `-- name: UpsertRepositoryWebhook :exec

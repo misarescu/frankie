@@ -95,7 +95,7 @@ internal/
   intake/           issue intake: polls the IssueSource, starts runs (D27)
   hints/            provider hints from the receiver to the polling loops (D155)
   webhooks/         the receiver: checks signatures, drops replays, records hints (D155)
-  webhookreg/       per-connection webhook secrets and registering webhooks on the provider (D155)
+  webhookreg/       per-connection webhook secrets and registering webhooks on the provider, for git connections and tracker connections (D155, D238)
   snapshot/         resolves a run's workflow definition and roles from the base branch (D41)
   configedit/       the workflow and role editor: effective view, validation through the snapshot, save as a change request (D169)
   mergequeue/

@@ -888,6 +888,18 @@ ALTER TABLE projects ADD COLUMN tracker_scope text NOT NULL DEFAULT '';
 ALTER TABLE projects ADD COLUMN tracker_filter text NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX projects_tracker_scope_idx ON projects (tracker_connection_id, tracker_scope) WHERE tracker_connection_id IS NOT NULL;
 
+-- Tracker webhooks (M19, D238): a delivery or a hint belongs to a git
+-- connection or to a tracker connection, exactly one. A hint of a tracker names
+-- the Jira project or Linear team in scope and has no repository.
+ALTER TABLE webhook_deliveries ALTER COLUMN connection_id DROP NOT NULL;
+ALTER TABLE webhook_deliveries ADD COLUMN tracker_connection_id uuid REFERENCES tracker_connections (id) ON DELETE CASCADE;
+ALTER TABLE webhook_deliveries ADD CONSTRAINT webhook_deliveries_one_connection CHECK ((connection_id IS NULL) <> (tracker_connection_id IS NULL));
+ALTER TABLE provider_hints ALTER COLUMN connection_id DROP NOT NULL;
+ALTER TABLE provider_hints ADD COLUMN tracker_connection_id uuid REFERENCES tracker_connections (id) ON DELETE CASCADE;
+ALTER TABLE provider_hints ADD COLUMN scope text NOT NULL DEFAULT '';
+ALTER TABLE provider_hints ALTER COLUMN repo SET DEFAULT '';
+ALTER TABLE provider_hints ADD CONSTRAINT provider_hints_one_connection CHECK ((connection_id IS NULL) <> (tracker_connection_id IS NULL));
+
 -- One-time startup seeds (e.g. migrating Helm controlPlane.repos once in M11).
 CREATE TABLE bootstrap_markers (
   key        text        PRIMARY KEY,

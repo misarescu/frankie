@@ -102,6 +102,9 @@ type Server struct {
 	// Webhooks keeps connections' webhook secrets and registers their
 	// repositories' webhooks (M12, D155); nil without a credentials key.
 	Webhooks *webhookreg.Registrar
+	// TrackerWebhooks registers tracker connections' webhooks (M19, D238); nil
+	// without a credentials key.
+	TrackerWebhooks *webhookreg.TrackerRegistrar
 	// Rollouts starts a flag's rollout when a member resumes it (D161); nil
 	// without Temporal.
 	Rollouts activities.RolloutStarter
@@ -219,6 +222,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/trackers/{id}", s.requireAdmin(s.updateTracker))
 	mux.HandleFunc("DELETE /api/trackers/{id}", s.requireAdmin(s.deleteTracker))
 	mux.HandleFunc("POST /api/trackers/{id}/test", s.requireAdmin(s.testTracker))
+	mux.HandleFunc("POST /api/trackers/{id}/webhooks/register", s.requireAdmin(s.registerTrackerWebhooks))
 	mux.HandleFunc("GET /api/trackers/{id}/scopes", s.requireAdmin(s.listTrackerScopes))
 	mux.HandleFunc("GET /api/trackers/{id}/oauth/start", s.requireAdmin(s.startTrackerOAuth))
 	mux.HandleFunc("GET /api/trackers/oauth/callback", s.trackerOAuthCallback)

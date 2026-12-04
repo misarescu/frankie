@@ -3,7 +3,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { CheckCircle2Icon, CheckIcon, CopyIcon, ListChecksIcon, PencilIcon, PlusIcon, Trash2Icon, XCircleIcon } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import {
-  useCreateTracker, useDeleteTracker, useDeleteTrackerOAuthApp, useSaveTrackerOAuthApp, useTestTracker, useUpdateTracker,
+  useCreateTracker, useDeleteTracker, useDeleteTrackerOAuthApp, useRegisterTrackerWebhooks, useSaveTrackerOAuthApp, useTestTracker, useUpdateTracker,
 } from "@/api/mutations";
 import { meQuery, trackerOAuthAppsQuery, trackersQuery } from "@/api/queries";
 import { useConfirm } from "@/components/app/ConfirmDestructive";
@@ -21,8 +21,8 @@ import { toast } from "@/components/ui/toast";
 import { ago } from "@/format";
 import {
   authLabel, blankTrackerForm, connectBlocker, connectionStatus, credentialLabel, deleteOAuthAppConfirmation, deleteTrackerConfirmation,
-  kindLabel, oauthNotice, oauthStartHref, requestOf, trackerKinds, trackerWebhookStatus,
-  type TrackerAuth, type TrackerConnection, type TrackerForm, type TrackerKind, type TrackerOAuthApp, type TrackerTestResult,
+  kindLabel, oauthNotice, oauthStartHref, registerWebhooksBlocker, requestOf, trackerKinds, trackerWebhookStatus,
+  type TrackerAuth, type TrackerConnection, type TrackerForm, type TrackerKind, type TrackerOAuthApp, type TrackerTestResult, type TrackerWebhookResult,
 } from "@/trackers";
 
 const route = getRouteApi("/settings/trackers");
@@ -44,7 +44,9 @@ export function TrackersPage() {
   const confirm = useConfirm();
   const deleteTracker = useDeleteTracker();
   const testTracker = useTestTracker();
+  const registerHooks = useRegisterTrackerWebhooks();
   const [results, setResults] = useState<Record<string, TrackerTestResult>>({});
+  const [hookResults, setHookResults] = useState<Record<string, TrackerWebhookResult>>({});
 
   if (me.isPending) return <LoadingState rows={4} />;
   if (!admin) {
@@ -65,6 +67,9 @@ export function TrackersPage() {
       onSuccess: (r) => setResults((m) => ({ ...m, [c.id]: r })),
       onError: (e) => setResults((m) => ({ ...m, [c.id]: { ok: false, summary: "", error: e.message } })),
     });
+
+  const runRegister = (c: TrackerConnection) =>
+    registerHooks.mutate(c.id, { onSuccess: (r) => setHookResults((m) => ({ ...m, [c.id]: r })) });
 
   return (
     <div className="space-y-6">
@@ -92,6 +97,8 @@ export function TrackersPage() {
             const hooks = trackerWebhookStatus(c);
             const blocker = connectBlocker(c);
             const result = results[c.id];
+            const hookResult = hookResults[c.id];
+            const hookBlocker = registerWebhooksBlocker(c);
             return (
               <Card key={c.id} role="region" aria-label={c.name}>
                 <CardHeader>
@@ -116,6 +123,10 @@ export function TrackersPage() {
                       <Button size="sm" variant="outline" disabled={testTracker.isPending || !c.connector} onClick={() => runTest(c)}
                         title={c.connector ? "Check the credential and say who it acts as" : "This control plane has no connector for the kind yet"}>
                         Test
+                      </Button>
+                      <Button size="sm" variant="outline" disabled={registerHooks.isPending || hookBlocker !== ""} onClick={() => runRegister(c)}
+                        title={hookBlocker || "Create or refresh the tracker's webhooks so changes reach Frankie at once"}>
+                        Register webhooks
                       </Button>
                       <Button size="sm" variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => openEdit(c)}><PencilIcon className="size-3.5" /></Button>
                       <Button size="sm" variant="ghost" aria-label={`Delete ${c.name}`} disabled={deleteTracker.isPending}
@@ -142,8 +153,20 @@ export function TrackersPage() {
                       <Badge tone={hooks.tone}>{hooks.label}</Badge>
                       {hooks.detail && <span className="ml-2 [overflow-wrap:anywhere]">{hooks.detail}</span>}
                     </dd>
+                    {c.webhook_last_delivery_at && (<><dt>Last delivery</dt><dd>{ago(c.webhook_last_delivery_at)}</dd></>)}
                     <dt>Projects</dt><dd>{c.project_count}</dd>
                   </dl>
+                  {registerHooks.isError && registerHooks.variables === c.id && <WriteError error={registerHooks.error} what="register webhooks" />}
+                  {hookResult && (
+                    <ul aria-label="Webhook registration" className="space-y-0.5">
+                      {hookResult.scopes.map((sc) => (
+                        <li key={sc.scope} className={sc.status === "registered" ? "text-ok" : "text-bad"}>
+                          <span className="mono">{sc.scope}</span>: {sc.status === "registered" ? "registered" : sc.message}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <p>Issues are also polled, so a webhook only makes changes arrive sooner.</p>
                   <p>{c.created_by ? `Added by ${c.created_by}, ` : "Added "}{ago(c.created_at)}</p>
                 </CardContent>
               </Card>

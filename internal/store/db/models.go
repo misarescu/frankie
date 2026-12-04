@@ -322,13 +322,15 @@ type ProjectSettingChange struct {
 }
 
 type ProviderHint struct {
-	ID           int64
-	ConnectionID uuid.UUID
-	Repo         string
-	Kind         string
-	Number       *int32
-	Sha          *string
-	ReceivedAt   time.Time
+	ID                  int64
+	ConnectionID        *uuid.UUID
+	Repo                string
+	Kind                string
+	Number              *int32
+	Sha                 *string
+	ReceivedAt          time.Time
+	TrackerConnectionID *uuid.UUID
+	Scope               string
 }
 
 type Question struct {
@@ -558,9 +560,10 @@ type UserInvite struct {
 }
 
 type WebhookDelivery struct {
-	Provider     string
-	DeliveryID   string
-	ConnectionID uuid.UUID
-	ReceivedAt   time.Time
-	Repo         *string
+	Provider            string
+	DeliveryID          string
+	ConnectionID        *uuid.UUID
+	ReceivedAt          time.Time
+	Repo                *string
+	TrackerConnectionID *uuid.UUID
 }

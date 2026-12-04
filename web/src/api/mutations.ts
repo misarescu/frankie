@@ -16,7 +16,7 @@ import { decidePlan, editPlan, planIdea, startPlan, startSplit, type PlanDecisio
 import { archiveDrafts, markReady, mergeDuplicates } from "@/backlog";
 import { cancelIssue, completeIssue, retryIssue, startIssues, stopIssues } from "@/issues";
 import type { DriverCredential, DriverCredentialRequest } from "@/driver-credentials";
-import type { ProjectTracker, TrackerConnection, TrackerKind, TrackerOAuthApp, TrackerRequest, TrackerTestResult } from "@/trackers";
+import type { ProjectTracker, TrackerConnection, TrackerKind, TrackerOAuthApp, TrackerRequest, TrackerTestResult, TrackerWebhookResult } from "@/trackers";
 import type { DiscoverRequest, DiscoverResponse, LookupResponse, ProviderDelete, ProviderKind, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
 import { decideSpec, type SpecDecision } from "@/specs";
@@ -783,6 +783,20 @@ export function useTestTracker() {
   return useMutation({
     mutationFn: (id: string) => jsonRequest<TrackerTestResult>(apiFetch, `/api/trackers/${encodeURIComponent(id)}/test`, "POST"),
     onSuccess: () => refresh(qc, trackersStale),
+  });
+}
+
+// Registering a connection's webhooks (D238) answers per scope and updates the
+// connection's webhook error and expiry, so the list refreshes either way.
+export function useRegisterTrackerWebhooks() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      jsonRequest<TrackerWebhookResult>(apiFetch, `/api/trackers/${encodeURIComponent(id)}/webhooks/register`, "POST"),
+    onSettled: () => {
+      void refresh(qc, trackersStale);
+      void qc.invalidateQueries({ queryKey: keys.settingsChanges });
+    },
   });
 }
 

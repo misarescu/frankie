@@ -10,7 +10,7 @@
     {"goto": "/settings/connections", "note": "link verify/other (the primary of oth) to vfy as a member (D190)"},
     {"click": {"role": "button", "name": "Add repository"}},
     {"fill": {"label": "Repository path"}, "value": "verify/other"},
-    {"select": {"css": "#repo-project"}, "value": "Add to verify/demo (vfy)"},
+    {"select": {"label": "Project", "exact": true, "within": {"role": "dialog", "name": "Add repository"}}, "value": "Add to verify/demo (vfy)"},
     {"click": {"role": "button", "name": "Link to project", "within": {"role": "dialog", "name": "Add repository"}}},
     {"waitFor": {"text": "Linked verify/other to project vfy."}},
 

@@ -7,6 +7,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { useWindows } from "@/components/app/windows";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,14 +22,14 @@ const MAX_REVERT_REASON = 2000;
 // opens a change request taking it back out. One that cannot be reverted from
 // Frankie says why.
 export function QueueMerged({ merged, base, canRevert }: { merged: MergedChange[]; base?: string; canRevert: boolean }) {
-  const [reverting, setReverting] = useState<MergedChange | null>(null);
+  const windows = useWindows();
   const [done, setDone] = useState<string | null>(null);
   if (merged.length === 0) return null;
   const action = (m: MergedChange) => {
     if (!canRevert || m.status !== "merged") return null;
     if (m.revert_refusal) return <span className="text-xs text-muted-fg">{m.revert_refusal}</span>;
     return (
-      <Button size="sm" variant="destructive" onClick={() => { setDone(null); setReverting(m); }} aria-label={`Revert ${m.issue_key}`}>
+      <Button size="sm" variant="destructive" onClick={() => { setDone(null); windows.open("revert", (close) => <RevertDialog change={m} base={base} onClose={close} onDone={(text) => { close(); setDone(text); }} />); }} aria-label={`Revert ${m.issue_key}`}>
         <Undo2Icon className="size-3" />Revert
       </Button>
     );
@@ -85,14 +86,6 @@ export function QueueMerged({ merged, base, canRevert }: { merged: MergedChange[
           );
         })}
       </ul>
-      {reverting && (
-        <RevertDialog
-          change={reverting}
-          base={base}
-          onClose={() => setReverting(null)}
-          onDone={(text) => { setReverting(null); setDone(text); }}
-        />
-      )}
     </section>
   );
 }

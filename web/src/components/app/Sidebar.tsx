@@ -29,11 +29,13 @@ function WaitingCount({ n }: { n: number }) {
   );
 }
 
-// SearchButton opens the search palette (Cmd-K).
+// SearchButton opens and closes the search dropdown below it (Cmd-K too).
 function SearchButton({ onSearch, className }: { onSearch: () => void; className?: string }) {
   return (
     <button
       type="button"
+      data-search
+      aria-haspopup="true"
       onClick={onSearch}
       className={cn("flex min-h-[34px] w-full cursor-pointer items-center gap-2.5 border border-edge bg-bg px-2.5 py-1.5 text-[13px] font-medium text-muted-fg hover:text-fg", className)}
     >

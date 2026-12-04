@@ -9,7 +9,7 @@
     {"expectPresent": {"text": "verify/other is registered already"}, "note": "it is registered already: nothing new is created"},
     {"expectAbsent": {"label": "Key prefix"}},
     {"expectPresent": {"role": "button", "name": "Link to project", "within": {"role": "dialog", "name": "Add repository"}}, "enabled": false, "note": "a project must be chosen first"},
-    {"select": {"css": "#repo-project"}, "value": "Add to verify/demo (vfy)"},
+    {"select": {"label": "Project", "exact": true, "within": {"role": "dialog", "name": "Add repository"}}, "value": "Add to verify/demo (vfy)"},
     {"screenshot": "add-registered"},
     {"click": {"role": "button", "name": "Link to project", "within": {"role": "dialog", "name": "Add repository"}}},
     {"waitFor": {"text": "Linked verify/other to project vfy."}},

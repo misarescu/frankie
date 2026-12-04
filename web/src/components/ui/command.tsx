@@ -1,32 +1,44 @@
 import { Command as CommandPrimitive } from "cmdk";
 import { SearchIcon } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
-import { Dialog as DialogPrimitive } from "radix-ui";
-import { Dialog, DialogDescription, DialogOverlay, DialogPortal, DialogTitle, useReturnFocus } from "@/components/ui/dialog";
+import { useMemo, useRef, type ComponentProps, type ReactNode } from "react";
+import { Popover as PopoverPrimitive } from "radix-ui";
 import { cn } from "@/lib/utils";
 
 export function Command({ className, ...props }: ComponentProps<typeof CommandPrimitive>) {
   return <CommandPrimitive data-slot="command" className={cn("flex size-full flex-col overflow-hidden bg-card text-fg", className)} {...props} />;
 }
 
-export function CommandDialog({ title, description, children, open, onOpenChange }: {
-  title: string; description: string; children: ReactNode; open: boolean; onOpenChange: (open: boolean) => void;
+// CommandPopover is the search (D229, the mock): a dropdown under the Search
+// button that does not block the page. It closes on Escape, a click outside
+// or a choice; a click on a Search button toggles it.
+export function CommandPopover({ label, open, onOpenChange, anchor, children }: {
+  label: string; open: boolean; onOpenChange: (open: boolean) => void; anchor: () => Element | null; children: ReactNode;
 }) {
-  const focus = useReturnFocus({});
+  const opener = useRef<Element | null>(null);
+  const virtual = useMemo(() => ({ current: { getBoundingClientRect: () => anchor()?.getBoundingClientRect() ?? new DOMRect() } }), [anchor]);
   return (
-    <Dialog modal open={open} onOpenChange={onOpenChange}>
-      <DialogPortal>
-        <DialogOverlay className="bg-black/25" />
-        <DialogPrimitive.Content
-          {...focus}
-          className="fixed top-[12vh] left-1/2 z-50 flex max-h-[76dvh] w-[min(540px,calc(100%-24px))] -translate-x-1/2 flex-col overflow-hidden bg-card text-fg shadow-[0_14px_36px_rgba(0,0,0,0.24)] outline-1 -outline-offset-1 outline-edge"
+    <PopoverPrimitive.Root open={open} onOpenChange={onOpenChange} modal={false}>
+      <PopoverPrimitive.Anchor virtualRef={virtual} />
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          role="search"
+          aria-label={label}
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          onOpenAutoFocus={() => { opener.current = document.activeElement; }}
+          onCloseAutoFocus={(e) => {
+            const el = opener.current;
+            if (el instanceof HTMLElement && el.isConnected && el !== document.body) { e.preventDefault(); el.focus(); }
+          }}
+          onInteractOutside={(e) => { if (e.target instanceof Element && e.target.closest("[data-search]")) e.preventDefault(); }}
+          className="z-[9999] flex max-h-[min(70dvh,520px)] w-[380px] max-w-[calc(100vw-16px)] flex-col overflow-hidden bg-card text-fg shadow-[0_10px_28px_rgba(0,0,0,0.22)] outline-1 -outline-offset-1 outline-edge"
         >
-          <DialogTitle className="sr-only">{title}</DialogTitle>
-          <DialogDescription className="sr-only">{description}</DialogDescription>
           {children}
-        </DialogPrimitive.Content>
-      </DialogPortal>
-    </Dialog>
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
   );
 }
 

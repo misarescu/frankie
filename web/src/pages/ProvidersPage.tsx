@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { CpuIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { useCreateProvider, useDeleteProvider, useDiscoverModels, useUpdateProvider } from "@/api/mutations";
 import { meQuery, modelProvidersQuery } from "@/api/queries";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { EmptyState, ErrorState, LoadingState, WriteError } from "@/components/app/states";
+import { useWindows } from "@/components/app/windows";
 import { Alert } from "@/components/ui/alert";
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -33,90 +34,15 @@ export function ProvidersPage() {
   const me = useQuery(meQuery());
   const admin = me.data?.admin ?? false;
   const providers = useQuery(modelProvidersQuery());
-  const create = useCreateProvider();
-  const update = useUpdateProvider();
-  const remove = useDeleteProvider();
-  const discovery = useDiscoverModels();
+  const windows = useWindows();
 
-  const [dialog, setDialog] = useState(false);
-  const [editing, setEditing] = useState<ModelProvider | null>(null);
-  const [kind, setKind] = useState<ProviderKind>("anthropic");
-  const [form, setForm] = useState<ProviderForm>(blankForm());
-  const [formError, setFormError] = useState("");
-  const [deleting, setDeleting] = useState<ModelProvider | null>(null);
   const [note, setNote] = useState<SyncNote | null>(null);
 
   if (me.isPending) return <LoadingState rows={4} />;
 
-  const patch = (p: Partial<ProviderForm>) => setForm((f) => ({ ...f, ...p }));
-  // The provider's own list, read with the key typed here or, editing, the stored one.
-  const canLoad = !!form.apiKey.trim() || !!editing?.has_key;
-  const load = () => {
-    setFormError("");
-    if (editing) discovery.mutate({ provider_id: editing.id, api_base: form.apiBase.trim() || undefined, api_key: form.apiKey.trim() || undefined });
-    else discovery.mutate({ kind, api_base: form.apiBase.trim() || undefined, api_key: form.apiKey.trim() });
-  };
 
-  const openNew = () => {
-    setEditing(null);
-    setKind("anthropic");
-    setForm(blankForm());
-    setFormError("");
-    create.reset();
-    update.reset();
-    discovery.reset();
-    setDialog(true);
-  };
-
-  const openEdit = (p: ModelProvider) => {
-    setEditing(p);
-    setKind(p.kind);
-    setForm(formOf(p));
-    setFormError("");
-    create.reset();
-    update.reset();
-    discovery.reset();
-    setDialog(true);
-    // Editing lists the provider's models with the key it already holds.
-    if (p.has_key) discovery.mutate({ provider_id: p.id });
-  };
-
-  const saved = (p: ProviderWrite, verb: string) => {
-    setDialog(false);
-    setNote({ what: `${verb} ${p.name}`, synced: p.gateway_synced, error: p.gateway_error });
-    toast(`${verb} provider ${p.name}.`);
-  };
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const r = requestOf(form, editing ? { create: false } : { create: true, kind });
-    if (!r.ok) {
-      setFormError(r.error);
-      return;
-    }
-    const listed = new Map<string, DiscoveredModel>((discovery.data?.models ?? []).map((m) => [m.id, m]));
-    const unpriced = unpricedVariants(form, listed, storedByUpstream(editing));
-    if (unpriced.length > 0) {
-      setFormError(`No catalog has a price for ${unpriced.join(", ")}. A model without a price cannot be saved, because budgets could not cap it. Remove it.`);
-      return;
-    }
-    setFormError("");
-    if (editing) update.mutate({ id: editing.id, ...r.request }, { onSuccess: (p) => saved(p, "Updated") });
-    else create.mutate(r.request, { onSuccess: (p) => saved(p, "Added") });
-  };
-
-  const confirmDelete = () => {
-    if (!deleting) return;
-    const p = deleting;
-    remove.mutate(p.id, {
-      onSuccess: (res) => {
-        setDeleting(null);
-        setNote({ what: `Deleted ${p.name}`, synced: res.gateway_synced, error: res.gateway_error });
-        toast(`Deleted provider ${p.name}.`);
-      },
-    });
-  };
-
+  const openNew = () => windows.open("provider", (close) => <ProviderDialog editing={null} close={close} onNote={setNote} />);
+  const openEdit = (p: ModelProvider) => windows.open(`provider ${p.id}`, (close) => <ProviderDialog editing={p} close={close} onNote={setNote} />);
   const list = providers.data ?? [];
   const sync = note ? syncLabel({ gateway_synced: note.synced, gateway_error: note.error }) : null;
 
@@ -176,7 +102,7 @@ export function ProvidersPage() {
                             <PencilIcon className="size-3.5" />
                           </Button>
                           <Button size="sm" variant="ghost" aria-label={`Delete ${p.name}`}
-                            onClick={() => { remove.reset(); setDeleting(p); }}>
+                            onClick={() => windows.open(`delete ${p.id}`, (close) => <DeleteProviderDialog provider={p} close={close} onNote={setNote} />)}>
                             <Trash2Icon className="size-3.5" />
                           </Button>
                         </>
@@ -213,80 +139,150 @@ export function ProvidersPage() {
         </div>
       )}
 
-      <Dialog open={dialog} onOpenChange={(o) => { if (!create.isPending && !update.isPending) setDialog(o); }}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader>
-            <DialogTitle>{editing ? `Edit ${editing.name}` : "Add provider"}</DialogTitle>
-            <DialogDescription>
-              {editing
-                ? "Change the name, API base or models. Leave the key empty to keep the stored one."
-                : "Agents reach the provider through the gateway, which holds the key; agents never see it."}
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={submit} className="space-y-3">
-            <WriteError error={create.error || update.error} />
-            {formError && <p role="alert" className="text-xs text-bad">{formError}</p>}
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor="prov-kind">Kind</label>
-                <select id="prov-kind" className={selectClass} value={kind} disabled={!!editing}
-                  onChange={(e) => setKind(e.target.value as ProviderKind)}>
-                  {providerKinds.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor="prov-name">Name</label>
-                <Input id="prov-name" required value={form.name} onChange={(e) => patch({ name: e.target.value })} placeholder="e.g. Anthropic" />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor="prov-base">API base (optional)</label>
-              <Input id="prov-base" value={form.apiBase} onChange={(e) => patch({ apiBase: e.target.value })} placeholder="The provider's default" />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor="prov-key">API key</label>
-              <Input id="prov-key" type="password" autoComplete="new-password" value={form.apiKey}
-                onChange={(e) => patch({ apiKey: e.target.value })}
-                placeholder={editing ? (editing.has_key ? "Key set, leave empty to keep" : "No key set") : "Paste the API key"} />
-              <p className="text-xs text-muted-fg">
-                {editing ? "Type a new key to rotate it. The stored key is never shown." : "Stored encrypted. It cannot be read back."}
-              </p>
-            </div>
-
-            <ModelPicker kind={kind} form={form} setForm={(f) => setForm(f)} discovered={discovery.data?.models ?? null}
-              loading={discovery.isPending} loadError={discovery.error?.message ?? ""} canLoad={canLoad} onLoad={load}
-              stored={storedByUpstream(editing)} />
-
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDialog(false)}>Cancel</Button>
-              <Button type="submit" disabled={create.isPending || update.isPending}>
-                {editing ? "Save changes" : "Add provider"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <AlertDialog open={!!deleting} onOpenChange={(o) => { if (!o && !remove.isPending) setDeleting(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Its API key is removed and its models stop being served. Roles that name them stop working until they use another model.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <WriteError error={remove.error} />
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={remove.isPending}>Keep it</AlertDialogCancel>
-            <Button variant="destructive" disabled={remove.isPending} onClick={confirmDelete}>
-              <Trash2Icon className="size-3.5" />Delete provider
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
+  );
+}
+
+// ProviderDialog adds a provider or edits one, with the models picked from the
+// provider's own list (a window, D229).
+function ProviderDialog({ editing, close, onNote }: { editing: ModelProvider | null; close: () => void; onNote: (n: SyncNote) => void }) {
+  const id = useId();
+  const create = useCreateProvider();
+  const update = useUpdateProvider();
+  const discovery = useDiscoverModels();
+  const [kind, setKind] = useState<ProviderKind>(editing?.kind ?? "anthropic");
+  const [form, setForm] = useState<ProviderForm>(editing ? formOf(editing) : blankForm());
+  const [formError, setFormError] = useState("");
+  // Editing lists the provider's models with the key it already holds.
+  useEffect(() => {
+    if (editing?.has_key) discovery.mutate({ provider_id: editing.id });
+  }, []);
+
+  const patch = (p: Partial<ProviderForm>) => setForm((f) => ({ ...f, ...p }));
+  // The provider's own list, read with the key typed here or, editing, the stored one.
+  const canLoad = !!form.apiKey.trim() || !!editing?.has_key;
+  const load = () => {
+    setFormError("");
+    if (editing) discovery.mutate({ provider_id: editing.id, api_base: form.apiBase.trim() || undefined, api_key: form.apiKey.trim() || undefined });
+    else discovery.mutate({ kind, api_base: form.apiBase.trim() || undefined, api_key: form.apiKey.trim() });
+  };
+
+  const saved = (p: ProviderWrite, verb: string) => {
+    close();
+    onNote({ what: `${verb} ${p.name}`, synced: p.gateway_synced, error: p.gateway_error });
+    toast(`${verb} provider ${p.name}.`);
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const r = requestOf(form, editing ? { create: false } : { create: true, kind });
+    if (!r.ok) {
+      setFormError(r.error);
+      return;
+    }
+    const listed = new Map<string, DiscoveredModel>((discovery.data?.models ?? []).map((m) => [m.id, m]));
+    const unpriced = unpricedVariants(form, listed, storedByUpstream(editing));
+    if (unpriced.length > 0) {
+      setFormError(`No catalog has a price for ${unpriced.join(", ")}. A model without a price cannot be saved, because budgets could not cap it. Remove it.`);
+      return;
+    }
+    setFormError("");
+    if (editing) update.mutate({ id: editing.id, ...r.request }, { onSuccess: (p) => saved(p, "Updated") });
+    else create.mutate(r.request, { onSuccess: (p) => saved(p, "Added") });
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !create.isPending && !update.isPending) close(); }}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{editing ? `Edit ${editing.name}` : "Add provider"}</DialogTitle>
+          <DialogDescription>
+            {editing
+              ? "Change the name, API base or models. Leave the key empty to keep the stored one."
+              : "Agents reach the provider through the gateway, which holds the key; agents never see it."}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-3">
+          <WriteError error={create.error || update.error} />
+          {formError && <p role="alert" className="text-xs text-bad">{formError}</p>}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label className="text-xs font-medium" htmlFor={`${id}-kind`}>Kind</label>
+              <select id={`${id}-kind`} className={selectClass} value={kind} disabled={!!editing}
+                onChange={(e) => setKind(e.target.value as ProviderKind)}>
+                {providerKinds.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium" htmlFor={`${id}-name`}>Name</label>
+              <Input id={`${id}-name`} required value={form.name} onChange={(e) => patch({ name: e.target.value })} placeholder="e.g. Anthropic" />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-medium" htmlFor={`${id}-base`}>API base (optional)</label>
+            <Input id={`${id}-base`} value={form.apiBase} onChange={(e) => patch({ apiBase: e.target.value })} placeholder="The provider's default" />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-medium" htmlFor={`${id}-key`}>API key</label>
+            <Input id={`${id}-key`} type="password" autoComplete="new-password" value={form.apiKey}
+              onChange={(e) => patch({ apiKey: e.target.value })}
+              placeholder={editing ? (editing.has_key ? "Key set, leave empty to keep" : "No key set") : "Paste the API key"} />
+            <p className="text-xs text-muted-fg">
+              {editing ? "Type a new key to rotate it. The stored key is never shown." : "Stored encrypted. It cannot be read back."}
+            </p>
+          </div>
+
+          <ModelPicker kind={kind} form={form} setForm={(f) => setForm(f)} discovered={discovery.data?.models ?? null}
+            loading={discovery.isPending} loadError={discovery.error?.message ?? ""} canLoad={canLoad} onLoad={load}
+            stored={storedByUpstream(editing)} />
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={close}>Cancel</Button>
+            <Button type="submit" disabled={create.isPending || update.isPending}>
+              {editing ? "Save changes" : "Add provider"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// DeleteProviderDialog confirms removing a provider and its key (a window).
+function DeleteProviderDialog({ provider, close, onNote }: { provider: ModelProvider; close: () => void; onNote: (n: SyncNote) => void }) {
+  const remove = useDeleteProvider();
+  const confirmDelete = () => {
+    const p = provider;
+    remove.mutate(p.id, {
+      onSuccess: (res) => {
+        close();
+        onNote({ what: `Deleted ${p.name}`, synced: res.gateway_synced, error: res.gateway_error });
+        toast(`Deleted provider ${p.name}.`);
+      },
+    });
+  };
+
+  return (
+    <AlertDialog open onOpenChange={(o) => { if (!o && !remove.isPending) close(); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete {provider.name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Its API key is removed and its models stop being served. Roles that name them stop working until they use another model.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <WriteError error={remove.error} />
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={remove.isPending}>Keep it</AlertDialogCancel>
+          <Button variant="destructive" disabled={remove.isPending} onClick={confirmDelete}>
+            <Trash2Icon className="size-3.5" />Delete provider
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

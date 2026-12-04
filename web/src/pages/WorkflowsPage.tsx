@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { CheckCircle2Icon, CodeIcon, GitBranchIcon, GitPullRequestIcon, Loader2Icon, LockIcon, PlusIcon, WorkflowIcon, WorkflowIcon as FlowIcon } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSaveWorkflows } from "@/api/mutations";
 import { meQuery, modelsQuery, workflowCheckQuery, workflowsQuery } from "@/api/queries";
 import { can } from "@/auth";
@@ -12,6 +12,8 @@ import { CodeView } from "@/components/app/code-view";
 import { FlowCanvas } from "@/components/app/flow-canvas";
 import { IssueLink } from "@/components/app/IssueLink";
 import { NewRoleDialog, NewWorkflowDialog, type NewRole } from "@/components/app/new-dialogs";
+import { WindowContext } from "@/components/app/windows";
+import { addWindow, removeWindow, type OpenWindow } from "@/windows";
 import { PageHeader } from "@/components/app/PageHeader";
 import { useProject } from "@/components/app/project";
 import { RemovalControl } from "@/components/app/removal-control";
@@ -142,7 +144,12 @@ function Editor({ view, project, repo, header, bar, stale }: {
   const [note, setNote] = useState("");
   const [saved, setSaved] = useState<Saved | null>(null);
   const [refusal, setRefusal] = useState<SaveRefused | null>(null);
-  const [dialog, setDialog] = useState<"workflow" | "role" | null>(null);
+  // The New workflow and New role windows write into this page's unsaved
+  // draft, so the page holds them (D229): several can be open, each sees the
+  // draft as it is now, and they close with the page.
+  const [wins, setWins] = useState<OpenWindow<"workflow" | "role">[]>([]);
+  const winSeq = useRef(0);
+  const openWin = (kind: "workflow" | "role") => { const id = ++winSeq.current; setWins((ws) => addWindow(ws, id, kind, kind)); };
 
   const current = useMemo(() => currentFiles(view), [view]);
   const entries = useMemo(() => fileEntries(view, drafts), [view, drafts]);
@@ -202,7 +209,6 @@ function Editor({ view, project, repo, header, bar, stale }: {
   const createWorkflow = (name: string, from: string | undefined) => {
     const path = `${WORKFLOWS_DIR}/${name}.yaml`;
     edit({ ...drafts, [path]: newWorkflow(name, from, entries) });
-    setDialog(null);
     go(mode === "code" ? { workflow: name, view: "code", file: path } : { workflow: name });
   };
   const makeRole = (r: NewRole) => {
@@ -210,7 +216,6 @@ function Editor({ view, project, repo, header, bar, stale }: {
     const sourcePrompt = source ? entries.find((e) => e.path === promptOf(source.content)) : undefined;
     const prompt = sourcePrompt?.content ?? starterPrompt(r.name, r.may);
     edit(createRole(drafts, r.name, r.may, r.harness, r.model, prompt));
-    setDialog(null);
     go(mode === "code" ? { role: r.name, view: "code", file: `${ROLES_DIR}/${r.name}.yaml` } : { role: r.name });
   };
 
@@ -232,8 +237,8 @@ function Editor({ view, project, repo, header, bar, stale }: {
         <div className="flex-1" />
         {writable && (
           <>
-            <Button variant="outline" size="sm" onClick={() => setDialog("workflow")}><PlusIcon className="size-3.5" aria-hidden />New workflow</Button>
-            <Button variant="outline" size="sm" onClick={() => setDialog("role")}><PlusIcon className="size-3.5" aria-hidden />New role</Button>
+            <Button variant="outline" size="sm" onClick={() => openWin("workflow")}><PlusIcon className="size-3.5" aria-hidden />New workflow</Button>
+            <Button variant="outline" size="sm" onClick={() => openWin("role")}><PlusIcon className="size-3.5" aria-hidden />New role</Button>
           </>
         )}
       </div>
@@ -253,9 +258,16 @@ function Editor({ view, project, repo, header, bar, stale }: {
         <ChangePanel files={files} validation={validation} checking={checking} note={note} onNote={setNote} onSave={submit} onDiscard={discard}
           saving={save.isPending} refusal={refusal} error={refusal ? null : save.error} shown={shown} />
       )}
-      <NewWorkflowDialog open={dialog === "workflow"} onOpenChange={(o) => setDialog(o ? "workflow" : null)} entries={entries} onCreate={createWorkflow} />
-      <NewRoleDialog open={dialog === "role"} onOpenChange={(o) => setDialog(o ? "role" : null)} entries={entries} harnesses={view.harnesses} defaultHarness={view.default_harness}
-        models={catalog} onCreate={makeRole} />
+      {wins.map((w) => {
+        const close = () => setWins((ws) => removeWindow(ws, w.id));
+        return (
+          <WindowContext.Provider key={w.id} value={{ num: w.num, close }}>
+            {w.kind === "workflow"
+              ? <NewWorkflowDialog close={close} entries={entries} onCreate={createWorkflow} />
+              : <NewRoleDialog close={close} entries={entries} harnesses={view.harnesses} defaultHarness={view.default_harness} models={catalog} onCreate={makeRole} />}
+          </WindowContext.Provider>
+        );
+      })}
     </div>
   );
 }

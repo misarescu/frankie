@@ -6,6 +6,7 @@ import { meQuery, rolesQuery } from "@/api/queries";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
+import { useWindows } from "@/components/app/windows";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,7 +30,8 @@ export function RolesPage() {
   const me = useQuery(meQuery());
   const admin = me.data?.admin ?? false;
   const roles = useQuery({ ...rolesQuery(), enabled: admin });
-  const [editing, setEditing] = useState<Editing | null>(null);
+  const windows = useWindows();
+  const openRole = (editing: Editing) => windows.open(editing.kind === "edit" ? `role ${editing.role.name}` : "new role", (close) => <RoleDialog editing={editing} close={close} />);
   const remove = useDeleteRole();
 
   if (me.isPending) return <LoadingState rows={4} />;
@@ -47,7 +49,7 @@ export function RolesPage() {
       <PageHeader
         title="Roles"
         sub="A role is a named set of permissions. A person holds one role in each project they belong to."
-        actions={<Button onClick={() => setEditing({ kind: "new" })}><PlusIcon className="size-3.5" />New role</Button>}
+        actions={<Button onClick={() => openRole({ kind: "new" })}><PlusIcon className="size-3.5" />New role</Button>}
       />
       <WriteError error={remove.error} what="delete the role" />
       {roles.isPending ? <LoadingState rows={4} />
@@ -69,7 +71,7 @@ export function RolesPage() {
                         {r.description && <CardDescription>{r.description}</CardDescription>}
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <Button size="sm" variant="outline" aria-label={`Edit ${r.name}`} onClick={() => setEditing({ kind: "edit", role: r })}>
+                        <Button size="sm" variant="outline" aria-label={`Edit ${r.name}`} onClick={() => openRole({ kind: "edit", role: r })}>
                           <PencilIcon className="size-3.5" />Edit
                         </Button>
                         <Button size="sm" variant="outline" aria-label={`Delete ${r.name}`} disabled={blocked !== "" || remove.isPending} title={blocked || undefined}
@@ -88,29 +90,20 @@ export function RolesPage() {
             })}
           </ul>
         )}
-      {roles.data && (
-        <RoleDialog
-          editing={editing}
-          roles={roles.data.roles}
-          catalogue={catalogue}
-          onClose={() => setEditing(null)}
-        />
-      )}
     </div>
   );
 }
 
-function RoleDialog({ editing, roles, catalogue, onClose }: {
-  editing: Editing | null;
-  roles: ProjectRole[];
-  catalogue: { key: string; label: string; description: string }[];
-  onClose: () => void;
-}) {
-  // The form is keyed by what it edits, so each open starts from the role.
+// RoleDialog creates a role or edits one (a window, D229). Each open starts
+// from the role as it is then.
+function RoleDialog({ editing, close }: { editing: Editing; close: () => void }) {
+  const roles = useQuery(rolesQuery());
   return (
-    <Dialog open={editing !== null} onOpenChange={(o) => { if (!o) onClose(); }}>
+    <Dialog open onOpenChange={(o) => { if (!o) close(); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        {editing && <RoleForm key={editing.kind === "edit" ? editing.role.name : "new"} editing={editing} roles={roles} catalogue={catalogue} onClose={onClose} />}
+        {roles.data
+          ? <RoleForm editing={editing} roles={roles.data.roles} catalogue={roles.data.permissions ?? []} onClose={close} />
+          : <><DialogHeader><DialogTitle>{editing.kind === "edit" ? `Edit ${editing.role.name}` : "New role"}</DialogTitle></DialogHeader><LoadingState rows={3} /></>}
       </DialogContent>
     </Dialog>
   );

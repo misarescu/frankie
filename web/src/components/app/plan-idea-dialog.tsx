@@ -14,26 +14,25 @@ import { paths } from "@/paths";
 // PlanIdeaDialog turns a rough idea into an epic written to the project's git
 // host and starts the planner on it (D178). The planner's breakdown then waits
 // in Approvals to edit and approve; nothing but the epic is written until then.
-export function PlanIdeaDialog({ project, open, onOpenChange }: { project: Project; open: boolean; onOpenChange: (open: boolean) => void }) {
+// It is a window (D229), closed by close.
+export function PlanIdeaDialog({ project, close }: { project: Project; close: () => void }) {
   const id = useId();
   const navigate = useNavigate();
   const plan = usePlanIdea(project.key_prefix);
   const [idea, setIdea] = useState("");
   const tooLong = new TextEncoder().encode(idea).length > MAX_IDEA_BYTES;
-  const reset = () => { setIdea(""); plan.reset(); };
   const submit = () => {
     if (idea.trim() === "" || tooLong) return;
     plan.mutate(idea, {
       onSuccess: (epic) => {
         toast(epic.warning ? `Wrote ${epic.key}; the planner did not start.` : `Wrote ${epic.key}; the planner is breaking it down.`);
-        onOpenChange(false);
-        reset();
+        close();
         void navigate({ href: paths.issue(epic.key) });
       },
     });
   };
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (plan.isPending) return; onOpenChange(o); if (!o) reset(); }}>
+    <Dialog open onOpenChange={(o) => { if (!o && !plan.isPending) close(); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="grid gap-4">
           <DialogHeader>
@@ -52,7 +51,7 @@ export function PlanIdeaDialog({ project, open, onOpenChange }: { project: Proje
           </div>
           <WriteError error={plan.error} what="plan the idea" />
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={plan.isPending} onClick={() => { onOpenChange(false); reset(); }}>Cancel</Button>
+            <Button type="button" variant="outline" disabled={plan.isPending} onClick={close}>Cancel</Button>
             <Button type="submit" disabled={plan.isPending || idea.trim() === "" || tooLong}>
               <ListTreeIcon className="size-3.5" />{plan.isPending ? "Writing the epic..." : "Write the epic and plan it"}
             </Button>

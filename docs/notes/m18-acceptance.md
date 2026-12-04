@@ -49,7 +49,21 @@ Driven in the browser as `verifier` (evidence under `~/.frankie-verify/evidence/
 | Backlog: Archive | vfy-18 archived after a confirmation |
 | Revert | the merged vfy-15 shows Revert in Recently merged; the dialog keeps Open revert disabled until a reason is typed; without Temporal it answers "workflows are not running" and no `revert@1` run is recorded |
 
-Not verified: a Stop and a revert that reach a workflow. The verify instance has no Temporal, and a live revert opens a change request on a real repository, so it waits for Mihai.
+Not verified here: a Stop and a revert that reach a workflow, since the verify instance has no Temporal. The revert was then proven live on Kapsule at `0a16b68`, with Mihai's go-ahead: dum-37's Revert on frankie-dummy's merge queue page opened frankie-dummy#198, which merged through the queue at 13:18:33 UTC, and dum-37 shows as reverted. Its release `d4ef68c` passed staging and was published as dum `v0.2.0` at 13:20:24 UTC.
+
+## Search and windows (D229)
+
+After the deploy Mihai found two more differences from the mock: search opened as a modal, and a dialog had one instance that died on a page change. On verify instance `20261204-153434-29295`:
+
+| Journey | Result |
+|---|---|
+| Search | the Search button drops it under the button (role `search`) and the page stays usable; the button again, Ctrl-K and Escape close and reopen it; at phone width it opens above the bar; typing `vfy-11` and Enter opens the issue |
+| Two windows | New issue twice opens "New issue" and "New issue · 2" side by side |
+| Page change | after following Approvals in the sidebar both windows are still open, and the first still holds the title typed on the board (desktop and phone) |
+| Confirmation | Stop on vfy-11 opens "Stop vfy-11?" as an `alertdialog` window over a usable page; Keep it running closes it |
+| Releases list | no Stages column; each release's page still shows its stages |
+
+Every other flow (planner, split, issues writes, access, repositories, the Workflows editor) and the walk and `theme-check.mjs` (112 loads each) pass on the same instance.
 
 ## A rolled-back deployment opens a bug issue
 

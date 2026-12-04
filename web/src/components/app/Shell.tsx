@@ -6,10 +6,17 @@ import { AUTH_UNAUTHORIZED, safeNextPath } from "@/auth";
 import { CrumbsProvider, PageTitle } from "@/components/app/Breadcrumbs";
 import { CommandPalette } from "@/components/app/CommandPalette";
 import { PhoneHead, PhoneTabs, Sidebar } from "@/components/app/Sidebar";
+import { WindowsProvider } from "@/components/app/windows";
 import { ErrorState, LoadingState } from "@/components/app/states";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { paths } from "@/paths";
+
+// The Search button on screen (the sidebar's, or the phone bar's) anchors the
+// search dropdown.
+function searchAnchor(): Element | null {
+  return [...document.querySelectorAll("[data-search]")].find((el) => el.getClientRects().length > 0) ?? null;
+}
 
 function isPublicPath(pathname: string): boolean {
   return pathname === "/login" || pathname.startsWith("/invite/");
@@ -89,14 +96,15 @@ export function Shell() {
   }
 
   const pad = { paddingLeft: "max(16px, env(safe-area-inset-left, 0px))", paddingRight: "max(16px, env(safe-area-inset-right, 0px))" };
-  const openSearch = () => setPalette(true);
+  const toggleSearch = () => setPalette((p) => !p);
   return (
     <TooltipProvider delayDuration={300}>
+      <WindowsProvider>
       <CrumbsProvider>
         <PageTitle />
         <div className="flex min-h-dvh flex-col md:flex-row">
           <aside className="sticky top-0 hidden h-dvh w-[212px] shrink-0 md:block" style={{ paddingLeft: "env(safe-area-inset-left, 0px)" }}>
-            <Sidebar onSearch={openSearch} />
+            <Sidebar onSearch={toggleSearch} />
           </aside>
           <PhoneHead className="md:hidden" />
           <div className="blueprint flex min-w-0 flex-1 flex-col">
@@ -104,11 +112,12 @@ export function Shell() {
               <Outlet />
             </main>
           </div>
-          <PhoneTabs onSearch={openSearch} className="md:hidden" />
-          <CommandPalette open={palette} onOpenChange={setPalette} />
+          <PhoneTabs onSearch={toggleSearch} className="md:hidden" />
+          <CommandPalette open={palette} onOpenChange={setPalette} anchor={searchAnchor} />
           <Toaster />
         </div>
       </CrumbsProvider>
+      </WindowsProvider>
     </TooltipProvider>
   );
 }

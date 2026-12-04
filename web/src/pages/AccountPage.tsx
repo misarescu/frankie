@@ -11,6 +11,7 @@ import { permissionLabels } from "@/roles";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { LoadingState, WriteError } from "@/components/app/states";
+import { useWindows } from "@/components/app/windows";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,17 +45,12 @@ export function AccountPage() {
   const updateProfile = useUpdateProfile();
   const changePassword = useChangePassword();
   const unlinkIdentity = useUnlinkIdentity();
-  const createToken = useCreateToken();
+  const windows = useWindows();
   const revokeToken = useRevokeToken();
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
 
-  const [tokenDialog, setTokenDialog] = useState(false);
-  const [tokenName, setTokenName] = useState("");
-  const [tokenDays, setTokenDays] = useState("90");
-  const [createdSecret, setCreatedSecret] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   if (me.isPending || !user) return <LoadingState rows={4} />;
 
@@ -86,28 +82,6 @@ export function AccountPage() {
     );
   };
 
-  const submitToken = (e: FormEvent) => {
-    e.preventDefault();
-    const days = Number(tokenDays);
-    createToken.mutate(
-      { name: tokenName.trim(), ...(Number.isFinite(days) && days > 0 ? { expires_in_days: Math.round(days) } : {}) },
-      {
-        onSuccess: (res) => {
-          setCreatedSecret(res.secret);
-          setTokenName("");
-          setCopied(false);
-          toast("API token created.");
-        },
-      },
-    );
-  };
-
-  const copySecret = async () => {
-    if (!createdSecret) return;
-    await navigator.clipboard.writeText(createdSecret);
-    setCopied(true);
-    toast("Copied API token to clipboard.");
-  };
 
   return (
     <div className="space-y-6">
@@ -306,7 +280,7 @@ export function AccountPage() {
             <CardTitle>Personal API tokens</CardTitle>
             <CardDescription>Bearer tokens (<span className="mono">Authorization: Bearer frk_…</span>) inherit your role and identity for CLI and automation.</CardDescription>
           </div>
-          <Button size="sm" onClick={() => { setCreatedSecret(null); setTokenDialog(true); }}>
+          <Button size="sm" onClick={() => windows.open("token", (close) => <TokenDialog close={close} />)}>
             <PlusIcon className="size-3.5" />New token
           </Button>
         </CardHeader>
@@ -326,51 +300,87 @@ export function AccountPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={tokenDialog} onOpenChange={(o) => { if (!createToken.isPending) setTokenDialog(o); }}>
-        <DialogContent>
-          {createdSecret ? (
-            <div className="grid gap-4">
-              <DialogHeader>
-                <DialogTitle>Copy your new API token</DialogTitle>
-                <DialogDescription>This secret is shown only once. Store it securely before closing this dialog.</DialogDescription>
-              </DialogHeader>
-              <div className="flex items-center gap-2">
-                <Input readOnly value={createdSecret} className="mono text-xs" />
-                <Button variant="outline" onClick={() => void copySecret()}>
-                  {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-                  {copied ? "Copied" : "Copy"}
-                </Button>
-              </div>
-              <DialogFooter>
-                <Button onClick={() => { setTokenDialog(false); setCreatedSecret(null); }}>Done</Button>
-              </DialogFooter>
-            </div>
-          ) : (
-            <form onSubmit={submitToken} className="grid gap-4">
-              <DialogHeader>
-                <DialogTitle>Create personal API token</DialogTitle>
-                <DialogDescription>Give the token a descriptive name so you know where it is used.</DialogDescription>
-              </DialogHeader>
-              <label className="grid gap-1.5 text-[13px] font-medium">
-                Token name
-                <Input autoFocus value={tokenName} disabled={createToken.isPending} onChange={(e) => setTokenName(e.target.value)} placeholder="e.g. laptop CLI" />
-              </label>
-              <label className="grid gap-1.5 text-[13px] font-medium">
-                Expires in days (optional, 1–365; blank for no expiry)
-                <Input type="number" min={1} max={365} value={tokenDays} disabled={createToken.isPending} onChange={(e) => setTokenDays(e.target.value)} />
-              </label>
-              <WriteError error={createToken.error} what="create token" />
-              <DialogFooter>
-                <Button variant="outline" type="button" onClick={() => setTokenDialog(false)}>Cancel</Button>
-                <Button type="submit" disabled={createToken.isPending || tokenName.trim() === ""}>
-                  <KeyRoundIcon className="size-3.5" />Create token
-                </Button>
-              </DialogFooter>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
     </div>
+  );
+}
+
+// TokenDialog creates a personal API token and shows its secret once (a
+// window, D229).
+function TokenDialog({ close }: { close: () => void }) {
+  const createToken = useCreateToken();
+  const [tokenName, setTokenName] = useState("");
+  const [tokenDays, setTokenDays] = useState("90");
+  const [createdSecret, setCreatedSecret] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const submitToken = (e: FormEvent) => {
+    e.preventDefault();
+    const days = Number(tokenDays);
+    createToken.mutate(
+      { name: tokenName.trim(), ...(Number.isFinite(days) && days > 0 ? { expires_in_days: Math.round(days) } : {}) },
+      {
+        onSuccess: (res) => {
+          setCreatedSecret(res.secret);
+          setTokenName("");
+          setCopied(false);
+          toast("API token created.");
+        },
+      },
+    );
+  };
+
+  const copySecret = async () => {
+    if (!createdSecret) return;
+    await navigator.clipboard.writeText(createdSecret);
+    setCopied(true);
+    toast("Copied API token to clipboard.");
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !createToken.isPending) close(); }}>
+      <DialogContent>
+        {createdSecret ? (
+          <div className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Copy your new API token</DialogTitle>
+              <DialogDescription>This secret is shown only once. Store it securely before closing this dialog.</DialogDescription>
+            </DialogHeader>
+            <div className="flex items-center gap-2">
+              <Input readOnly value={createdSecret} className="mono text-xs" />
+              <Button variant="outline" onClick={() => void copySecret()}>
+                {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+                {copied ? "Copied" : "Copy"}
+              </Button>
+            </div>
+            <DialogFooter>
+              <Button onClick={close}>Done</Button>
+            </DialogFooter>
+          </div>
+        ) : (
+          <form onSubmit={submitToken} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Create personal API token</DialogTitle>
+              <DialogDescription>Give the token a descriptive name so you know where it is used.</DialogDescription>
+            </DialogHeader>
+            <label className="grid gap-1.5 text-[13px] font-medium">
+              Token name
+              <Input autoFocus value={tokenName} disabled={createToken.isPending} onChange={(e) => setTokenName(e.target.value)} placeholder="e.g. laptop CLI" />
+            </label>
+            <label className="grid gap-1.5 text-[13px] font-medium">
+              Expires in days (optional, 1–365; blank for no expiry)
+              <Input type="number" min={1} max={365} value={tokenDays} disabled={createToken.isPending} onChange={(e) => setTokenDays(e.target.value)} />
+            </label>
+            <WriteError error={createToken.error} what="create token" />
+            <DialogFooter>
+              <Button variant="outline" type="button" onClick={close}>Cancel</Button>
+              <Button type="submit" disabled={createToken.isPending || tokenName.trim() === ""}>
+                <KeyRoundIcon className="size-3.5" />Create token
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -5,6 +5,7 @@ test("board search", () => {
   expect(boardSearch({})).toEqual({ view: undefined, finished: undefined });
   expect(boardSearch({ view: "graph", finished: 1 })).toEqual({ view: "graph", finished: 1 });
   expect(boardSearch({ view: "tree", finished: "1" })).toEqual({ view: undefined, finished: 1 });
+  expect(boardSearch({ view: "list" })).toEqual({ view: "list", finished: undefined });
   expect(boardSearch({ finished: 0 }).finished).toBeUndefined();
 });
 

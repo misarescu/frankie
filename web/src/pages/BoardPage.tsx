@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { AlertTriangleIcon, CheckCheckIcon, GitForkIcon, InboxIcon, ListTreeIcon, PlayIcon, PlusIcon, WandSparklesIcon } from "lucide-react";
+import { AlertTriangleIcon, ArrowRightIcon, CheckCheckIcon, CheckIcon, Columns3Icon, GitForkIcon, InboxIcon, ListTreeIcon, PlayIcon, PlusIcon, SquareIcon, WandSparklesIcon } from "lucide-react";
 import { useState } from "react";
 import { approvalsQuery, issuesQuery, meQuery, plansQuery, questionsQuery, releasesQuery, runsQuery, specsQuery } from "@/api/queries";
-import { useStartIssues } from "@/api/mutations";
+import { useStartIssues, useStopIssues } from "@/api/mutations";
 import { can } from "@/auth";
 import { BoardGraph } from "@/components/app/board-graph";
+import { BoardLanes } from "@/components/app/board-lanes";
+import { ConfirmDestructive } from "@/components/app/ConfirmDestructive";
 import { NewIssueDialog } from "@/components/app/new-issue-dialog";
 import { PlanIdeaDialog } from "@/components/app/plan-idea-dialog";
 import { StartReplyPanel } from "@/components/app/StartReplyPanel";
@@ -22,18 +24,19 @@ import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
+import { drafts } from "@/backlog";
 import { boardRows, boardSummary, graphIssues, type Inbox } from "@/board";
 import { projectCrumb } from "@/crumbs";
 import { canWriteIssues, relationsSupported } from "@/issue-write";
-import type { Project, StartReply } from "@/issues";
+import { canStop, isFinished, type Project, type StartReply } from "@/issues";
 import { paths } from "@/paths";
 import { usd } from "@/steps";
 
 const route = getRouteApi("/projects/$project/board");
 
-// BoardPage is a project's issues (M5, M9): a summary, the hierarchy as a
-// tree or the dependency graph, and starting what is selected. A new project
-// starts with nothing selected.
+// BoardPage is a project's issues (M5, M9, D225): a summary, the leaves in
+// lanes, the hierarchy as a tree or the dependency graph, and starting or
+// stopping what is selected. A new project starts with nothing selected.
 export function BoardPage() {
   const project = useProject();
   useCrumbs([projectCrumb(project), { label: "Board" }]);
@@ -43,7 +46,7 @@ export function BoardPage() {
 function Board({ project }: { project: Project }) {
   const search = route.useSearch();
   const navigate = route.useNavigate();
-  const view = search.view ?? "list";
+  const view = search.view ?? "lanes";
   const finished = search.finished === 1;
   const issues = useQuery(issuesQuery(project.name));
   const approvals = useQuery(approvalsQuery());
@@ -61,6 +64,9 @@ function Board({ project }: { project: Project }) {
   const [writing, setWriting] = useState(false);
   const [planning, setPlanning] = useState(false);
   const start = useStartIssues();
+  const stop = useStopIssues();
+  const [stopping, setStopping] = useState<{ keys: string[]; done?: () => void } | null>(null);
+  const [stopped, setStopped] = useState<string[] | null>(null);
 
   const inbox: Inbox | undefined = approvals.data && questions.data && specs.data
     ? { approvals: approvals.data, questions: questions.data, specs: specs.data, plans: plans.data }
@@ -71,29 +77,39 @@ function Board({ project }: { project: Project }) {
     else next.delete(key);
     return next;
   };
-  const startSelected = () => {
+  const unselect = (keys: string[]) => setSelected((s) => new Set([...s].filter((k) => !keys.includes(k))));
+  const startKeys = (keys: string[], done?: () => void) => {
     setReply(null);
-    start.mutate([...selected], {
-      onSuccess: (r) => { setReply(r); setSelected(new Set()); },
+    setStopped(null);
+    stop.reset();
+    start.mutate(keys, {
+      onSuccess: (r) => { setReply(r); unselect(keys); done?.(); },
+    });
+  };
+  const stopKeys = () => {
+    if (!stopping) return;
+    const { keys, done } = stopping;
+    setStopping(null);
+    setReply(null);
+    start.reset();
+    stop.mutate(keys, {
+      onSuccess: (r) => { setStopped(r.stopped); unselect(keys); done?.(); },
     });
   };
   const setFinished = (on: boolean) => void navigate({ search: (s) => ({ ...s, finished: on ? 1 : undefined }) });
 
+  const backlog = issues.data ? drafts(issues.data).length : 0;
   const header = (
     <PageHeader
       title="Board"
       sub={<span className="[overflow-wrap:anywhere]">{project.name} · its issues as they nest, with what each waits for</span>}
       actions={
         <>
-          <Segmented
-            label="View"
-            value={view}
-            onValueChange={(v) => void navigate({ search: (s) => ({ ...s, view: v === "graph" ? "graph" : undefined }) })}
-            options={[
-              { value: "list", label: "List", icon: <ListTreeIcon className="size-3.5" /> },
-              { value: "graph", label: "Dependencies", icon: <GitForkIcon className="size-3.5" /> },
-            ]}
-          />
+          {backlog > 0 && (
+            <AppLink href={paths.backlog(project.key_prefix)} className="inline-flex items-center gap-1 px-1 text-[13px] text-primary hover:underline">
+              {backlog} {backlog === 1 ? "draft" : "drafts"} in backlog<ArrowRightIcon className="size-3.5" />
+            </AppLink>
+          )}
           {writable && canWriteIssues(project) && (
             <>
               <Button variant="outline" onClick={() => setWriting(true)}><PlusIcon className="size-3.5" />New issue</Button>
@@ -105,12 +121,6 @@ function Board({ project }: { project: Project }) {
               <Button variant="outline" onClick={() => setPlanning(true)}><WandSparklesIcon className="size-3.5" />Plan from idea</Button>
               <PlanIdeaDialog project={project} open={planning} onOpenChange={setPlanning} />
             </>
-          )}
-          {runnable && (
-            <Button disabled={selected.size === 0 || start.isPending} onClick={startSelected}>
-              <PlayIcon className="size-3.5" />
-              {selected.size > 0 ? `Start ${selected.size} selected` : "Start selected"}
-            </Button>
           )}
         </>
       }
@@ -127,6 +137,10 @@ function Board({ project }: { project: Project }) {
   const summary = boardSummary(project, all, inbox, runs.data && releases.data ? { runs: runs.data, releases: releases.data } : undefined);
   const hiddenFinished = !finished && rows.length === 0 && all.length > 0;
   const counting = [approvals, questions, specs, plans, runs, releases].some((q) => q.isPending);
+  const status = new Map(all.map((i) => [i.key, i.status]));
+  const toStop = [...selected].filter((k) => canStop(status.get(k) ?? ""));
+  const toStart = [...selected].filter((k) => !canStop(status.get(k) ?? "") && !isFinished(status.get(k) ?? "") && status.get(k) !== "queued");
+  const askStop = (keys: string[], done?: () => void) => { if (keys.length) setStopping({ keys, done }); };
 
   return (
     <div className="space-y-5">
@@ -134,7 +148,20 @@ function Board({ project }: { project: Project }) {
       {start.error && (
         <Alert tone="bad">
           <AlertTriangleIcon className="size-4" />
-          <div className="min-w-0 [overflow-wrap:anywhere]">Could not start {[...selected].join(", ")}: {start.error.message}</div>
+          <div className="min-w-0 [overflow-wrap:anywhere]">Could not start the issues: {start.error.message}</div>
+        </Alert>
+      )}
+      {stop.error && (
+        <Alert tone="bad">
+          <AlertTriangleIcon className="size-4" />
+          <div className="min-w-0 [overflow-wrap:anywhere]">Could not stop the issues: {stop.error.message}</div>
+        </Alert>
+      )}
+      {stopped && (
+        <Alert tone="ok">
+          <CheckIcon className="size-4" />
+          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">Stopped {stopped.join(", ")}: {stopped.length === 1 ? "its run ends and it goes" : "their runs end and they go"} back to ready until someone starts {stopped.length === 1 ? "it" : "them"} again.</div>
+          <Button variant="ghost" size="sm" onClick={() => setStopped(null)}>Dismiss</Button>
         </Alert>
       )}
       {reply && <StartReplyPanel reply={reply} onDismiss={() => setReply(null)} />}
@@ -153,15 +180,27 @@ function Board({ project }: { project: Project }) {
         <Stat label="Merged" value={summary.merged} sub="merged or released" />
         <Stat label="Spent" value={usd(summary.spent)} sub="all issues, rolled up" />
       </Card>
+      <Segmented
+        label="View"
+        value={view}
+        onValueChange={(v) => void navigate({ search: (s) => ({ ...s, view: v === "lanes" ? undefined : v }) })}
+        options={[
+          { value: "lanes", label: "Lanes", icon: <Columns3Icon className="size-3.5" /> },
+          { value: "list", label: "List", icon: <ListTreeIcon className="size-3.5" /> },
+          { value: "graph", label: "Dependencies", icon: <GitForkIcon className="size-3.5" /> },
+        ]}
+      />
       {all.length === 0 ? (
         <EmptyState icon={<InboxIcon className="size-6" />} title="No issues yet">
           Issues appear here once they sync from {project.name}: give a GitHub issue the project's factory label and Frankie picks it up, with its sub-issues and blockers.
         </EmptyState>
       ) : view === "graph" ? (
         <BoardGraph issues={graphIssues(all, finished)} />
+      ) : view === "lanes" ? (
+        <BoardLanes project={project.key_prefix} issues={all} runnable={runnable} pending={start.isPending || stop.isPending} onRun={startKeys} onStop={askStop} />
       ) : (
         <Card className="overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-3 py-2">
             <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-fg">
               <span>{rows.length} {rows.length === 1 ? "issue" : "issues"}</span>
               <span aria-hidden="true" className="max-sm:hidden">·</span>
@@ -171,6 +210,16 @@ function Board({ project }: { project: Project }) {
               <Checkbox id="show-finished" checked={finished} onCheckedChange={(v) => setFinished(v === true)} />
               Show finished
             </label>
+            {runnable && (
+              <div className="ml-auto flex flex-wrap gap-2">
+                <Button size="sm" variant="destructive" disabled={toStop.length === 0 || stop.isPending} onClick={() => askStop(toStop)}>
+                  <SquareIcon className="size-3" />Stop selected ({toStop.length})
+                </Button>
+                <Button size="sm" disabled={toStart.length === 0 || start.isPending} onClick={() => startKeys(toStart)}>
+                  <PlayIcon className="size-3" />Start selected ({toStart.length})
+                </Button>
+              </div>
+            )}
           </div>
           {hiddenFinished ? (
             <EmptyState
@@ -194,6 +243,27 @@ function Board({ project }: { project: Project }) {
           )}
         </Card>
       )}
+      <ConfirmDestructive
+        confirmation={stopping && confirmStop(stopping.keys)}
+        pending={stop.isPending}
+        onConfirm={stopKeys}
+        onCancel={() => setStopping(null)}
+      />
     </div>
   );
+}
+
+// confirmStop says what stopping issues does (D226) before it is done.
+function confirmStop(keys: string[]) {
+  const one = keys.length === 1;
+  return {
+    title: one ? `Stop ${keys[0]}?` : `Stop ${keys.length} issues?`,
+    lines: [
+      `${keys.join(", ")}: ${one ? "its run is" : "their runs are"} canceled, and what the agent pushed stays on ${one ? "its branch" : "their branches"}.`,
+      `${one ? "It goes" : "They go"} back to ready and wait${one ? "s" : ""} until someone starts ${one ? "it" : "them"} again.`,
+    ],
+    blocked: false,
+    typeToConfirm: null,
+    confirmLabel: one ? "Stop" : `Stop ${keys.length}`,
+  };
 }

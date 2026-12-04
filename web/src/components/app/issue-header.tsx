@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, ExternalLinkIcon, FlagIcon, FolderGitIcon, GitBranchPlusIcon, GitPullRequestIcon, ListTreeIcon, PlayIcon, PlusIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { CheckIcon, ExternalLinkIcon, FlagIcon, FolderGitIcon, GitBranchPlusIcon, GitPullRequestIcon, ListTreeIcon, PlayIcon, PlusIcon, RotateCwIcon, SquareIcon, XIcon } from "lucide-react";
 import { useState } from "react";
-import { useCancelIssue, useCompleteIssue, useRetryIssue, useStartIssues, useStartPlan, useStartSplit } from "@/api/mutations";
+import { useCancelIssue, useCompleteIssue, useRetryIssue, useStartIssues, useStartPlan, useStartSplit, useStopIssues } from "@/api/mutations";
 import { issuesQuery, meQuery, projectsQuery } from "@/api/queries";
 import { can, issueProject } from "@/auth";
 import { sourceLabel } from "@/activity";
@@ -99,7 +99,8 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
   // What a cancel or complete closed besides the issue: the unfinished
   // issues under a parent.
   const [closed, setClosed] = useState<CloseReply | null>(null);
-  const [dialog, setDialog] = useState<"cancel" | "complete" | "sub-issue" | null>(null);
+  const [dialog, setDialog] = useState<"cancel" | "complete" | "sub-issue" | "stop" | null>(null);
+  const stop = useStopIssues();
   // "Add sub-issue" writes a story under an epic or a task under a story (D174).
   const projects = useQuery(projectsQuery());
   const siblings = useQuery({ ...issuesQuery(issue.project), enabled: writable });
@@ -193,12 +194,18 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
               <a href={actions.changeRequest} target="_blank" rel="noreferrer"><GitPullRequestIcon className="size-3.5" />Review change request</a>
             </Button>
           )}
+          {runnable && actions.stop && <Button variant="destructive" disabled={stop.isPending} onClick={() => setDialog("stop")}><SquareIcon className="size-3.5" />Stop…</Button>}
           {runnable && actions.cancel && <Button variant="destructive" onClick={() => setDialog("cancel")}><XIcon className="size-3.5" />Cancel…</Button>}
         </div>
       </div>
       {actions.note && <p className="text-[13px] text-muted-fg">{actions.note}.</p>}
       {planNote && <p className="text-[13px] text-muted-fg">{planNote}</p>}
-      <WriteError error={start.error ?? retry.error ?? plan.error ?? split.error} />
+      <WriteError error={start.error ?? retry.error ?? plan.error ?? split.error ?? stop.error} />
+      {issue.stopped_at && !isFinished(issue.status) && (
+        <Alert>
+          <p className="[overflow-wrap:anywhere]">Stopped by {issue.stopped_by || "someone"} on {formatWhen(issue.stopped_at)}: it waits until someone starts it again.</p>
+        </Alert>
+      )}
       {reply && <StartReplyPanel reply={reply} onDismiss={() => setReply(null)} />}
       {closed && closed.closed.length > 1 && (
         <Alert tone="ok" className="items-center justify-between">
@@ -221,6 +228,26 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
         <NewIssueDialog project={project} issues={siblings.data ?? []} open={dialog === "sub-issue"} onOpenChange={(o) => setDialog(o ? "sub-issue" : null)}
           parentKey={issue.key} defaultType={issue.type === "epic" ? "story" : "task"} />
       )}
+      <AlertDialog open={dialog === "stop"} onOpenChange={(o) => setDialog(o ? "stop" : null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Stop {issue.key}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its run is canceled, and what the agent pushed stays on its branch. It goes back to ready and waits until someone starts it again.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={stop.isPending}>Keep it running</AlertDialogCancel>
+            <Button
+              variant="destructive"
+              disabled={stop.isPending}
+              onClick={() => stop.mutate([issue.key], { onSuccess: () => { setDialog(null); toast(`Stopped ${issue.key}.`); }, onError: () => setDialog(null) })}
+            >
+              <SquareIcon className="size-3.5" />Stop
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <CancelDialog issue={issue} open={dialog === "cancel"} onOpenChange={(o) => setDialog(o ? "cancel" : null)} onClosed={setClosed} />
       <CompleteDialog issue={issue} open={dialog === "complete"} onOpenChange={(o) => setDialog(o ? "complete" : null)} onClosed={setClosed} />
     </div>

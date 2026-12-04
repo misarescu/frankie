@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  ancestors, canComplete, cancelIssue, findProject, keyPrefix, completeIssue, dependencyGraph, isAgentProposed, isFinished, issueActions, leafStatuses, specDecidable, progress, progressText, retryIssue, startIssues, subtree, tree,
+  ancestors, canComplete, cancelIssue, findProject, keyPrefix, completeIssue, dependencyGraph, isAgentProposed, isFinished, issueActions, leafStatuses, specDecidable, progress, progressText, retryIssue, startIssues, stopIssues, canStop, subtree, tree,
   type IssueDetail, type IssueRef, type IssueSummary, detailWithTotal, summaryWithTotal,
 } from "./issues";
 
@@ -134,23 +134,23 @@ test("M5.1: complete and cancel post to the issue with the reason", async () => 
 test("M5.1: the issue page offers Start only where it does something", () => {
   const ref = (status: string): IssueRef => ({ key: "k", type: "task", title: "t", status });
   const leaf = { status: "ready", children: [] as IssueRef[], change_requests: [] as IssueDetail["change_requests"] };
-  expect(issueActions(leaf)).toEqual({ start: "Start", retry: false, complete: false, cancel: true });
+  expect(issueActions(leaf)).toEqual({ start: "Start", retry: false, stop: false, complete: false, cancel: true });
   expect(issueActions({ ...leaf, start_requested_by: "Mihai", start_requested_via: "gc-11" }).note)
     .toBe("Start requested by Mihai (through gc-11): it starts once its dependencies are done and a slot is free");
-  expect(issueActions({ ...leaf, status: "running" })).toEqual({ retry: false, complete: false, cancel: true, note: "A run is in progress" });
+  expect(issueActions({ ...leaf, status: "running" })).toEqual({ retry: false, stop: true, complete: false, cancel: true, note: "A run is in progress" });
   const waiting = issueActions({ ...leaf, status: "awaiting_human",
     change_requests: [{ repo: "o/r", number: 3, url: "u3", status: "closed" }, { repo: "o/r", number: 4, url: "u4", status: "open" }] });
   expect([waiting.start, waiting.note, waiting.changeRequest]).toEqual([undefined, "Waiting for a person: review the change request", "u4"]);
   // M6 (D91): inside a run, the issue waits for a gate decision or an answer.
   const inRun = issueActions({ ...leaf, status: "awaiting_human", runs: [{ id: "r", status: "running", workflow: "w", created_at: "", cost_usd: 0 }] });
   expect([inRun.note, inRun.changeRequest]).toEqual(["Its run waits for a person: decide or answer in the approvals inbox", undefined]);
-  expect(issueActions({ ...leaf, status: "failed" })).toEqual({ retry: true, complete: false, cancel: true });
+  expect(issueActions({ ...leaf, status: "failed" })).toEqual({ retry: true, stop: false, complete: false, cancel: true });
   expect(issueActions({ ...leaf, status: "refining", spec_proposal: { spec: "s", acceptance_criteria: [] } }).note).toContain("waits for approval");
-  expect(issueActions({ ...leaf, status: "merged" })).toEqual({ retry: false, complete: false, cancel: false });
+  expect(issueActions({ ...leaf, status: "merged" })).toEqual({ retry: false, stop: false, complete: false, cancel: false });
 
   const parent = { ...leaf, status: "draft", children: [ref("running"), ref("merged")] };
   expect(issueActions(parent).start).toBe("Start all under it");
-  expect(issueActions({ ...parent, start_requested_by: "Mihai" })).toEqual({ retry: false, complete: false, cancel: true, note: "Start requested by Mihai" });
+  expect(issueActions({ ...parent, start_requested_by: "Mihai" })).toEqual({ retry: false, stop: false, complete: false, cancel: true, note: "Start requested by Mihai" });
   expect(issueActions({ ...parent, children: [ref("merged")] })).toMatchObject({ complete: true, cancel: true });
 });
 
@@ -164,7 +164,7 @@ test("M15 (D175): an issue across repositories has a change request in each, and
 test("M5.2: a held draft offers to refine again, also under a parent's request", () => {
   const held = { status: "draft", children: [] as IssueRef[], change_requests: [] as IssueDetail["change_requests"],
     spec_rejected_at: "2026-11-15T02:36:00Z" as string | undefined };
-  expect(issueActions(held)).toEqual({ start: "Refine again", retry: false, complete: false, cancel: true, note: "Held until someone asks again" });
+  expect(issueActions(held)).toEqual({ start: "Refine again", retry: false, stop: false, complete: false, cancel: true, note: "Held until someone asks again" });
   expect(issueActions({ ...held, start_requested_by: "Mihai", start_requested_via: "gc-13" }).start).toBe("Refine again");
   expect(issueActions({ ...held, spec_rejected_at: undefined, start_requested_by: "Mihai" }).start).toBeUndefined();
 });
@@ -243,4 +243,23 @@ test("an issue an agent opened carries the agent-proposed label (D177)", () => {
   expect(isAgentProposed(["Agent-Proposed"])).toBe(true);
   expect(isAgentProposed(["factory", "task"])).toBe(false);
   expect(isAgentProposed([])).toBe(false);
+});
+
+test("a running leaf, or one waiting for a person, is stopped; a queued one is not (D226)", () => {
+  expect(["running", "awaiting_human"].every(canStop)).toBe(true);
+  expect(["queued", "ready", "draft", "refining", "merged", "failed"].some(canStop)).toBe(false);
+  const leaf = { children: [] as IssueRef[], change_requests: [] as IssueDetail["change_requests"] };
+  expect(issueActions({ ...leaf, status: "running" }).stop).toBe(true);
+  expect(issueActions({ ...leaf, status: "queued" }).stop).toBe(false);
+  expect(issueActions({ status: "running", children: [{ key: "gc-2", type: "task", title: "t", status: "running" }], change_requests: [] }).stop).toBe(false);
+});
+
+test("stopIssues posts the keys to the stop endpoint", async () => {
+  let seen: { url: string; body: string } | undefined;
+  const fetchFn = async (url: string, init?: RequestInit) => {
+    seen = { url, body: String(init?.body) };
+    return new Response(JSON.stringify({ stopped: ["gc-1"] }), { status: 200 });
+  };
+  expect(await stopIssues(fetchFn, ["gc-1"])).toEqual({ stopped: ["gc-1"] });
+  expect(seen).toEqual({ url: "/api/issues/stop", body: '{"keys":["gc-1"]}' });
 });

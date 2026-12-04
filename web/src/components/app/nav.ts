@@ -1,4 +1,4 @@
-import { ActivityIcon, CpuIcon, FlagIcon, FolderKanbanIcon, GitBranchIcon, GitMergeIcon, InboxIcon, KeyRoundIcon, PlugIcon, RocketIcon, SettingsIcon, ShieldCheckIcon, SquareKanbanIcon, UsersIcon, WorkflowIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, CpuIcon, FlagIcon, FolderKanbanIcon, GitBranchIcon, GitMergeIcon, InboxIcon, KeyRoundIcon, ListTodoIcon, PlugIcon, RocketIcon, SettingsIcon, ShieldCheckIcon, SquareKanbanIcon, UsersIcon, WorkflowIcon, type LucideIcon } from "lucide-react";
 import type { RunSummary } from "@/events";
 import { keyPrefix, type Project } from "@/issues";
 import { paths } from "@/paths";
@@ -8,6 +8,7 @@ export type NavID = "board" | "backlog" | "runs" | "approvals" | "queue" | "rele
 // The sidebar's main pages, with the icons the palette shows them with too.
 export const navItems: { id: NavID; label: string; icon: LucideIcon; href: (project: string | undefined) => string }[] = [
   { id: "board", label: "Board", icon: SquareKanbanIcon, href: (p) => (p ? paths.board(p) : "/") },
+  { id: "backlog", label: "Backlog", icon: ListTodoIcon, href: (p) => (p ? paths.backlog(p) : "/") },
   { id: "runs", label: "Runs", icon: ActivityIcon, href: (p) => (p ? paths.runs(p) : "/") },
   { id: "approvals", label: "Approvals", icon: InboxIcon, href: () => paths.approvals() },
   { id: "queue", label: "Merge queue", icon: GitMergeIcon, href: (p) => (p ? paths.queue(p) : "/") },

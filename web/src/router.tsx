@@ -9,6 +9,7 @@ import { ProjectLayout } from "@/components/app/project";
 import { Shell } from "@/components/app/Shell";
 import { AccountPage } from "@/pages/AccountPage";
 import { ApprovalsPage } from "@/pages/ApprovalsPage";
+import { BacklogPage } from "@/pages/BacklogPage";
 import { BoardPage } from "@/pages/BoardPage";
 import { ConnectionsPage } from "@/pages/ConnectionsPage";
 import { FlagsPage } from "@/pages/FlagsPage";
@@ -88,6 +89,7 @@ const homeRoute = createRoute({
 const projectRoute = createRoute({ getParentRoute: () => rootRoute, path: "/projects/$project", component: ProjectLayout });
 
 const boardRoute = createRoute({ getParentRoute: () => projectRoute, path: "/board", validateSearch: boardSearch, component: BoardPage });
+const backlogRoute = createRoute({ getParentRoute: () => projectRoute, path: "/backlog", component: BacklogPage });
 const runsRoute = createRoute({ getParentRoute: () => projectRoute, path: "/runs", validateSearch: runsSearch, component: RunsPage });
 const queueRoute = createRoute({ getParentRoute: () => projectRoute, path: "/queue", component: MergeQueuePage });
 const releasesRoute = createRoute({ getParentRoute: () => projectRoute, path: "/releases", component: ReleasesPage });
@@ -112,7 +114,7 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   inviteRoute,
   homeRoute,
-  projectRoute.addChildren([boardRoute, runsRoute, queueRoute, releasesRoute, flagsRoute, workflowsRoute, projectSettingsRoute]),
+  projectRoute.addChildren([boardRoute, backlogRoute, runsRoute, queueRoute, releasesRoute, flagsRoute, workflowsRoute, projectSettingsRoute]),
   issueRoute,
   runRoute,
   releaseRoute,

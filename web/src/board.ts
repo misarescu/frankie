@@ -92,3 +92,71 @@ export function graphIssues(issues: IssueSummary[], finished: boolean): IssueSum
   if (finished) return issues;
   return issues.filter((i) => !isFinished(i.status) || issues.some((o) => o.depends_on.includes(i.key) && !isFinished(o.status)));
 }
+
+// matchesQuery says whether an issue matches the board's or the backlog's
+// search: its key, title or a label, without regard to case.
+export function matchesQuery(i: IssueSummary, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (q === "") return true;
+  return i.key.toLowerCase().includes(q) || i.title.toLowerCase().includes(q) || i.labels.some((l) => l.toLowerCase().includes(q));
+}
+
+export type LaneID = "ready" | "running" | "queue" | "merged";
+
+// Lane is one column of the board's lanes (D225): its issues and, for the
+// first two, what a person does to those selected (run them, stop them).
+export type Lane = { id: LaneID; title: string; issues: IssueSummary[]; more: number; action?: "run" | "stop" };
+
+// MERGED_SHOWN is how many of the newest merged issues the Merged lane shows;
+// the list shows the rest.
+export const MERGED_SHOWN = 8;
+
+const laneOf = (status: string): LaneID | undefined => {
+  switch (status) {
+    case "ready":
+    case "failed":
+      return "ready";
+    case "refining":
+    case "running":
+    case "awaiting_human":
+      return "running";
+    case "queued":
+      return "queue";
+    case "merged":
+    case "released":
+      return "merged";
+  }
+  return undefined; // drafts are the backlog's; canceled issues show nowhere
+};
+
+// boardLanes sorts the issues that do the work (leaves, not epics) into the
+// board's lanes: Ready, Running, In queue and Merged, the newest merged first
+// and at most MERGED_SHOWN of them; the others by priority, then number.
+// Drafts wait in the backlog. types narrows to issue types when it has any.
+export function boardLanes(issues: IssueSummary[], opts: { query?: string; types?: ReadonlySet<string> } = {}): Lane[] {
+  const parents = new Set(issues.flatMap((i) => (i.parent ? [i.parent] : [])));
+  const lanes: Record<LaneID, IssueSummary[]> = { ready: [], running: [], queue: [], merged: [] };
+  for (const i of issues) {
+    const lane = laneOf(i.status);
+    if (!lane || parents.has(i.key) || i.type === "epic") continue;
+    if (opts.types?.size && !opts.types.has(i.type)) continue;
+    if (!matchesQuery(i, opts.query ?? "")) continue;
+    lanes[lane].push(i);
+  }
+  const byPriority = (a: IssueSummary, b: IssueSummary) => b.priority - a.priority || a.number - b.number;
+  const merged = [...lanes.merged].sort((a, b) => b.number - a.number);
+  return [
+    { id: "ready", title: "Ready", issues: [...lanes.ready].sort(byPriority), more: 0, action: "run" },
+    { id: "running", title: "Running", issues: [...lanes.running].sort(byPriority), more: 0, action: "stop" },
+    { id: "queue", title: "In queue", issues: [...lanes.queue].sort(byPriority), more: 0 },
+    { id: "merged", title: "Merged", issues: merged.slice(0, MERGED_SHOWN), more: Math.max(0, merged.length - MERGED_SHOWN) },
+  ];
+}
+
+// laneSelectable says whether a card offers its lane's action: Run for a
+// ready issue, Stop for one running or waiting for a person (D226).
+export function laneSelectable(lane: Lane, i: IssueSummary): boolean {
+  if (lane.action === "run") return i.status === "ready";
+  if (lane.action === "stop") return i.status === "running" || i.status === "awaiting_human";
+  return false;
+}

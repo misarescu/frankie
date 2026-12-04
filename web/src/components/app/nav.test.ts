@@ -24,8 +24,8 @@ test("the sidebar marks the section a page belongs to", () => {
 });
 
 test("project pages link to the current project, or home without one", () => {
-  expect(navItems.map((i) => i.href("gc"))).toEqual(["/projects/gc/board", "/projects/gc/runs", "/approvals", "/projects/gc/queue", "/projects/gc/releases", "/projects/gc/flags", "/projects/gc/workflows", "/projects/gc/settings"]);
-  expect(navItems.map((i) => i.href(undefined))).toEqual(["/", "/", "/approvals", "/", "/", "/", "/", "/"]);
+  expect(navItems.map((i) => i.href("gc"))).toEqual(["/projects/gc/board", "/projects/gc/backlog", "/projects/gc/runs", "/approvals", "/projects/gc/queue", "/projects/gc/releases", "/projects/gc/flags", "/projects/gc/workflows", "/projects/gc/settings"]);
+  expect(navItems.map((i) => i.href(undefined))).toEqual(["/", "/", "/", "/approvals", "/", "/", "/", "/", "/"]);
 });
 
 test("switchProjectHref keeps the page, its view and filter, and opens the board elsewhere", () => {

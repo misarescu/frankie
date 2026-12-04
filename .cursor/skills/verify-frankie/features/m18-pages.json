@@ -3,7 +3,10 @@
   "paths": [
     {"path": "/login", "name": "login", "auth": null, "expect": [{"url": "/api/auth/me", "status": 401}]},
     {"path": "/projects/vfy/board", "name": "board"},
+    {"path": "/projects/vfy/board?view=list", "name": "board-list"},
     {"path": "/projects/vfy/board?view=graph", "name": "board-graph"},
+    {"path": "/projects/vfy/backlog", "name": "backlog"},
+    {"path": "/projects/oth/backlog", "name": "backlog-empty"},
     {"path": "/projects/vfy/runs", "name": "runs"},
     {"path": "/projects/vfy/queue", "name": "queue"},
     {"path": "/projects/vfy/releases", "name": "releases"},

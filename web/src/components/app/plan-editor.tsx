@@ -36,7 +36,7 @@ function Item({ node, ctx, depth }: { node: PlanNode; ctx: Ctx; depth: number })
       <div className="rounded-md border border-line bg-card p-2.5">
         <div className="flex min-w-0 items-center gap-2 text-xs text-muted-fg">
           <TypeIcon type={item.type} />
-          <span>{item.type}</span>
+          {item.type !== "issue" && <span>{item.type}</span>}
           <span className="mono rounded bg-muted px-1.5 py-0.5 text-fg" title="its name in this plan">{item.id}</span>
           {key && <span className="inline-flex items-center gap-1">written as <IssueLink issueKey={key} /></span>}
           {!locked && (

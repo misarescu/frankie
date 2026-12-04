@@ -742,6 +742,76 @@ func (q *Queries) ListDraftsOutsideSource(ctx context.Context, arg ListDraftsOut
 	return items, nil
 }
 
+const listFinishedParentsWithoutPlan = `-- name: ListFinishedParentsWithoutPlan :many
+SELECT s.id, s.project_id, s.type, s.title, s.spec, s.acceptance_criteria, s.status, s.priority, s.source_ref, s.labels, s.created_by, s.created_at, s.updated_at, s.number, s.key, s.parent_id, s.start_requested_at, s.start_requested_by, s.scheduled_at, s.file_hints, s.changed_paths, s.spec_approved_at, s.spec_approved_by, s.spec_rejected_at, s.spec_feedback, s.spec_proposal, s.closed_at, s.closed_by, s.close_reason, s.source_closed_at, s.source_updated_at, s.flag_name, s.plan_proposal, s.repository_id, s.release_not_needed_at, s.stopped_at, s.stopped_by FROM issues s
+WHERE s.project_id = $1 AND s.status IN ('draft', 'ready')
+  AND s.closed_at IS NULL AND s.plan_proposal IS NULL
+  AND EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = s.id)
+  AND NOT EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = s.id AND c.status NOT IN ('merged', 'released', 'canceled'))
+ORDER BY s.number
+`
+
+// The parents that may complete by themselves once their sub-issues are
+// finished (D203, D214): not closed, with no plan waiting or being written,
+// children all merged, released or canceled. Whatever the parent's type.
+func (q *Queries) ListFinishedParentsWithoutPlan(ctx context.Context, projectID uuid.UUID) ([]Issue, error) {
+	rows, err := q.db.Query(ctx, listFinishedParentsWithoutPlan, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Issue
+	for rows.Next() {
+		var i Issue
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Type,
+			&i.Title,
+			&i.Spec,
+			&i.AcceptanceCriteria,
+			&i.Status,
+			&i.Priority,
+			&i.SourceRef,
+			&i.Labels,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Number,
+			&i.Key,
+			&i.ParentID,
+			&i.StartRequestedAt,
+			&i.StartRequestedBy,
+			&i.ScheduledAt,
+			&i.FileHints,
+			&i.ChangedPaths,
+			&i.SpecApprovedAt,
+			&i.SpecApprovedBy,
+			&i.SpecRejectedAt,
+			&i.SpecFeedback,
+			&i.SpecProposal,
+			&i.ClosedAt,
+			&i.ClosedBy,
+			&i.CloseReason,
+			&i.SourceClosedAt,
+			&i.SourceUpdatedAt,
+			&i.FlagName,
+			&i.PlanProposal,
+			&i.RepositoryID,
+			&i.ReleaseNotNeededAt,
+			&i.StoppedAt,
+			&i.StoppedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIssueChildren = `-- name: ListIssueChildren :many
 SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at, stopped_at, stopped_by FROM issues WHERE parent_id = $1
 ORDER BY priority DESC, number
@@ -1227,74 +1297,6 @@ LIMIT $1
 // closed_at, so it is ordered by when it last changed.
 func (q *Queries) ListIssuesToCloseAtSource(ctx context.Context, maxIssues int32) ([]Issue, error) {
 	rows, err := q.db.Query(ctx, listIssuesToCloseAtSource, maxIssues)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Issue
-	for rows.Next() {
-		var i Issue
-		if err := rows.Scan(
-			&i.ID,
-			&i.ProjectID,
-			&i.Type,
-			&i.Title,
-			&i.Spec,
-			&i.AcceptanceCriteria,
-			&i.Status,
-			&i.Priority,
-			&i.SourceRef,
-			&i.Labels,
-			&i.CreatedBy,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Number,
-			&i.Key,
-			&i.ParentID,
-			&i.StartRequestedAt,
-			&i.StartRequestedBy,
-			&i.ScheduledAt,
-			&i.FileHints,
-			&i.ChangedPaths,
-			&i.SpecApprovedAt,
-			&i.SpecApprovedBy,
-			&i.SpecRejectedAt,
-			&i.SpecFeedback,
-			&i.SpecProposal,
-			&i.ClosedAt,
-			&i.ClosedBy,
-			&i.CloseReason,
-			&i.SourceClosedAt,
-			&i.SourceUpdatedAt,
-			&i.FlagName,
-			&i.PlanProposal,
-			&i.RepositoryID,
-			&i.ReleaseNotNeededAt,
-			&i.StoppedAt,
-			&i.StoppedBy,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOpenStoriesWithoutPlan = `-- name: ListOpenStoriesWithoutPlan :many
-SELECT s.id, s.project_id, s.type, s.title, s.spec, s.acceptance_criteria, s.status, s.priority, s.source_ref, s.labels, s.created_by, s.created_at, s.updated_at, s.number, s.key, s.parent_id, s.start_requested_at, s.start_requested_by, s.scheduled_at, s.file_hints, s.changed_paths, s.spec_approved_at, s.spec_approved_by, s.spec_rejected_at, s.spec_feedback, s.spec_proposal, s.closed_at, s.closed_by, s.close_reason, s.source_closed_at, s.source_updated_at, s.flag_name, s.plan_proposal, s.repository_id, s.release_not_needed_at, s.stopped_at, s.stopped_by FROM issues s
-WHERE s.project_id = $1 AND s.type = 'story' AND s.status IN ('draft', 'ready')
-  AND s.closed_at IS NULL AND s.plan_proposal IS NULL
-  AND EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = s.id)
-ORDER BY s.number
-`
-
-// The stories that may complete by themselves once their sub-issues are
-// finished (D203): not closed, with no plan waiting or being written.
-func (q *Queries) ListOpenStoriesWithoutPlan(ctx context.Context, projectID uuid.UUID) ([]Issue, error) {
-	rows, err := q.db.Query(ctx, listOpenStoriesWithoutPlan, projectID)
 	if err != nil {
 		return nil, err
 	}

@@ -152,10 +152,27 @@ func TestWritePartial(t *testing.T) {
 	}
 }
 
+// D214: the hierarchy has no levels, so a task is written under a task and an
+// epic under any issue.
+func TestWriteUnderAnyType(t *testing.T) {
+	st, p := testStore(t)
+	task := synced(t, st, p, 1, domain.IssueTask)
+	for _, typ := range []domain.IssueType{domain.IssueTask, domain.IssueEpic, domain.IssueGeneric} {
+		src := newSource()
+		res, err := (&Writer{Trackers: trackertest.Resolver{Tracker: src}, Store: st}).Write(t.Context(), Request{ProjectID: p.ID, Type: typ, Title: "t", Parent: &task, CreatedBy: "Mihai"})
+		if err != nil || res.Issue.ParentID == nil || *res.Issue.ParentID != task.ID {
+			t.Errorf("a %s under a task: %+v, %v", typ, res.Issue, err)
+		}
+		if len(src.got) != 1 || src.got[0].ParentRef != task.SourceRef {
+			t.Errorf("the host got %+v", src.got)
+		}
+	}
+}
+
 // D174: what cannot be written is refused before the host is touched.
 func TestWriteRefusals(t *testing.T) {
 	st, p := testStore(t)
-	epic, task := synced(t, st, p, 1, domain.IssueEpic), synced(t, st, p, 2, domain.IssueTask)
+	epic := synced(t, st, p, 1, domain.IssueEpic)
 	local, err := st.CreateIssue(t.Context(), store.NewIssue{ProjectID: p.ID, Type: domain.IssueEpic, Title: "local", CreatedBy: "x"})
 	if err != nil {
 		t.Fatal(err)
@@ -170,8 +187,6 @@ func TestWriteRefusals(t *testing.T) {
 		{"unknown type", func(r *Request) { r.Type = "chore" }, nil},
 		{"no title", func(r *Request) { r.Title = " " }, nil},
 		{"no author", func(r *Request) { r.CreatedBy = "" }, nil},
-		{"task under a task", func(r *Request) { r.Parent = &task }, domain.ErrInvalidParent},
-		{"epic with a parent", func(r *Request) { r.Type, r.Parent = domain.IssueEpic, &epic }, domain.ErrInvalidParent},
 		{"parent without a source issue", func(r *Request) { r.Parent = &local }, ErrNoSourceRef},
 		{"parent in another scope", func(r *Request) { r.Parent = &elsewhere }, ErrOtherScope},
 		{"blocker in another scope", func(r *Request) { r.BlockedBy = []domain.Issue{elsewhere} }, ErrOtherScope},

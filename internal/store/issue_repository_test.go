@@ -295,3 +295,31 @@ func quote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
 }
+
+// D198, D214: a leaf of any type label but bug whose text names several
+// repositories is split first; a bug is not asked to be.
+func TestStartAcrossRepositoriesNeedsASplitForAnyType(t *testing.T) {
+	s := newTestStore(t)
+	f := newTwoRepoProject(t, s)
+	ctx := t.Context()
+	if _, err := s.LinkRepositoryToProject(ctx, f.project.ID, f.mobile, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	for _, typ := range []domain.IssueType{domain.IssueTask, domain.IssueEpic, domain.IssueGeneric} {
+		is, err := s.CreateIssue(ctx, NewIssue{ProjectID: f.project.ID, Type: typ, Title: "x", Spec: "acme/app and acme/mobile", CreatedBy: "t"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var need *SplitNeededError
+		if _, err := s.RequestIssueStart(ctx, []uuid.UUID{is.ID}, "ana"); !errors.As(err, &need) {
+			t.Errorf("start of a %s across repositories = %v, want a SplitNeededError", typ, err)
+		}
+	}
+	bug, err := s.CreateIssue(ctx, NewIssue{ProjectID: f.project.ID, Type: domain.IssueBug, Title: "x", Spec: "acme/app and acme/mobile", CreatedBy: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RequestIssueStart(ctx, []uuid.UUID{bug.ID}, "ana"); err != nil {
+		t.Errorf("start of a bug = %v", err)
+	}
+}

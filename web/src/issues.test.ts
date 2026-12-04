@@ -172,7 +172,7 @@ test("M5.2: a held draft offers to refine again, also under a parent's request",
 test("M5.1: a parent's spec is not approved", () => {
   const base = { status: "draft", type: "task", children: [] as IssueRef[] };
   expect(specDecidable(base)).toBe(true);
-  expect(specDecidable({ ...base, type: "epic" })).toBe(false);
+  expect(specDecidable({ ...base, type: "epic" })).toBe(true); // D214: a leaf epic is a leaf
   expect(specDecidable({ ...base, type: "story", children: [{ key: "k", type: "task", title: "t", status: "ready" }] })).toBe(false);
   expect(specDecidable({ ...base, status: "refining" })).toBe(false);
   expect(specDecidable({ ...base, status: "refining", spec_proposal: { spec: "s", acceptance_criteria: [] } })).toBe(true);

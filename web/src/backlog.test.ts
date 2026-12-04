@@ -16,6 +16,7 @@ const issues = [
   draft("gc-25", 1, { title: "Export shelves to CSV file", labels: ["export"] }),
   draft("gc-26", 16, { title: "Rate limit login attempts", has_spec: true }),
   draft("gc-30", 2, { type: "epic" }),
+  draft("gc-33", 2, { parent: "gc-30", status: "ready" }),
   draft("gc-31", 2, { type: "story" }),
   draft("gc-32", 2, { parent: "gc-31" }),
   draft("gc-40", 0, { status: "ready" }),
@@ -24,8 +25,11 @@ const issues = [
 const keys = (sort: BacklogSort, o: { query?: string; spec?: "any" | "none" | "written" } = {}) =>
   backlogRows(issues, { ...o, sort, now }).map((r) => r.issue.key);
 
-test("drafts are the backlog's: drafts that are not epics or parents (D227)", () => {
+// D227, D214: the backlog holds the drafts with no sub-issues, whatever their type
+// label: an epic nobody has broken down yet is one.
+test("drafts are the backlog's: drafts that are not parents", () => {
   expect(drafts(issues).map((i) => i.key)).toEqual(["gc-21", "gc-22", "gc-25", "gc-26", "gc-32"]);
+  expect(drafts([draft("gc-50", 1, { type: "epic" })]).map((i) => i.key)).toEqual(["gc-50"]);
 });
 
 test("backlogRows sorts by age, key, title or spec, either way", () => {

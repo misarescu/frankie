@@ -73,11 +73,11 @@ func TestStartSplit(t *testing.T) {
 	}
 }
 
-// D198: only a story with no sub-issues, in a project of several repositories,
-// is split, by a member, once at a time.
+// D198, D214: only an issue with no sub-issues that is not a bug, in a project
+// of several repositories, is split, by a member, once at a time.
 func TestStartSplitRefusals(t *testing.T) {
 	st, url, _, planner, p := planServer(t)
-	story, epic := syncedIssue(t, st, p, 1, domain.IssueStory), syncedIssue(t, st, p, 2, domain.IssueEpic)
+	story, bug := syncedIssue(t, st, p, 1, domain.IssueStory), syncedIssue(t, st, p, 2, domain.IssueBug)
 	withChild := syncedIssue(t, st, p, 3, domain.IssueStory)
 	child := syncedIssue(t, st, p, 4, domain.IssueTask)
 	if _, err := st.SetIssueParent(t.Context(), child.ID, &withChild.ID); err != nil {
@@ -106,9 +106,9 @@ func TestStartSplitRefusals(t *testing.T) {
 		"a viewer":                   {viewerTok, story.Key, "", http.StatusForbidden},
 		"no token":                   {"", story.Key, "", http.StatusUnauthorized},
 		"an unknown issue":           {memberTok, "wdg-999", "", http.StatusNotFound},
-		"an epic":                    {memberTok, epic.Key, "only a story", http.StatusUnprocessableEntity},
+		"a bug":                      {memberTok, bug.Key, "a bug is not split", http.StatusUnprocessableEntity},
 		"a story with an issue":      {memberTok, withChild.Key, "already has issues", http.StatusConflict},
-		"a story with no host issue": {memberTok, local.Key, "no issue on the git host", http.StatusConflict},
+		"a story with no host issue": {memberTok, local.Key, "not on its tracker", http.StatusConflict},
 	} {
 		if code, raw := post(tt.tok, tt.key); code != tt.want || !strings.Contains(raw, tt.text) {
 			t.Errorf("%s: POST = %d %s, want %d with %q", name, code, raw, tt.want, tt.text)
@@ -280,5 +280,21 @@ func TestApproveASplitWithAnUnlinkedRepository(t *testing.T) {
 	code, raw := flagsDo(t, http.MethodPost, url+"/api/issues/"+story.Key+"/plan/decision", memberTok, `{"decision":"approve"}`)
 	if code != http.StatusConflict || !strings.Contains(string(raw), "no longer holds") || len(host.got) != 0 {
 		t.Errorf("approve = %d %s, host got %d; want 409 and nothing written", code, raw, len(host.got))
+	}
+}
+
+// D214: the split starts for a leaf of any type label, with the split input.
+func TestStartSplitOfAnyType(t *testing.T) {
+	st, url, _, planner, p := planServer(t)
+	splitProject(t, st, p)
+	_, memberTok := createUserWithToken(t, st, "member1", "member password 1", domain.PresetMember)
+	for i, typ := range []domain.IssueType{domain.IssueTask, domain.IssueEpic, domain.IssueGeneric} {
+		is := syncedIssue(t, st, p, i+1, typ)
+		if code, raw := flagsDo(t, http.MethodPost, url+"/api/issues/"+is.Key+"/split", memberTok, `{}`); code != http.StatusAccepted {
+			t.Fatalf("splitting a %s = %d %s, want 202", typ, code, raw)
+		}
+		if in := planner.got[i]; in.IssueKey != is.Key || len(in.SplitRepos) != 2 {
+			t.Errorf("planner input for a %s = %+v", typ, in)
+		}
 	}
 }

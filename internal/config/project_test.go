@@ -116,6 +116,10 @@ func TestParseProjectWorkflow(t *testing.T) {
 		t.Fatalf("p = %+v, err = %v", p, err)
 	}
 	// M6 (D94): a definition per issue type.
+	// D214: the generic type names a workflow like the labels do.
+	if p, err = ParseProject([]byte("workflows: {issue: lite}\n"), 0); err != nil || p.WorkflowFor("issue") != "lite" {
+		t.Fatalf("workflows: {issue: lite}: %+v, %v", p, err)
+	}
 	p, err = ParseProject([]byte("workflow: fast\nworkflows: {bug: bug-fix}\n"), 0)
 	if err != nil || p.WorkflowFor("bug") != "bug-fix" || p.WorkflowFor("task") != "fast" || (Project{}).WorkflowFor("bug") != "" {
 		t.Fatalf("p = %+v, err = %v", p, err)

@@ -103,16 +103,14 @@ type NewExternalIssue struct {
 }
 
 // Validate checks the issue has a title, a known type if any, and relations that
-// fit the hierarchy: an epic is a root, and no blocker repeats.
+// are distinct: any issue may have a parent, whatever its type (D214), and no
+// blocker repeats.
 func (n NewExternalIssue) Validate() error {
 	if strings.TrimSpace(n.Title) == "" {
 		return errors.New("a new issue needs a title")
 	}
 	if n.Type != "" && !n.Type.Valid() {
 		return fmt.Errorf("unknown issue type %q", n.Type)
-	}
-	if n.ParentRef != "" && n.Type == IssueEpic {
-		return errors.New("an epic is a root and cannot have a parent")
 	}
 	seen := map[string]bool{}
 	for _, ref := range n.BlockedBy {
@@ -131,7 +129,7 @@ func (n NewExternalIssue) HasRelations() bool { return n.ParentRef != "" || len(
 // type is set and no label already names it (any case). SourceIssueType reads it back.
 func (n NewExternalIssue) WithTypeLabel() []string {
 	out := append([]string{}, n.Labels...)
-	if n.Type == "" {
+	if n.Type == "" || n.Type == IssueGeneric {
 		return out
 	}
 	for _, l := range out {
@@ -146,7 +144,9 @@ func (n NewExternalIssue) WithTypeLabel() []string {
 // type named epic, story, task or bug (any case) decides; ok is false when none does.
 func SourceIssueType(e ExternalIssue) (t IssueType, ok bool) {
 	for _, name := range append([]string{e.SourceType}, e.Labels...) {
-		if t := IssueType(strings.ToLower(strings.TrimSpace(name))); t.Valid() {
+		// The generic type is no level name: a label or tracker type called
+		// "issue" says nothing (D214).
+		if t := IssueType(strings.ToLower(strings.TrimSpace(name))); t.Valid() && t != IssueGeneric {
 			return t, true
 		}
 	}

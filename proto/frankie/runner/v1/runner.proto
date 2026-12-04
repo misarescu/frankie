@@ -255,7 +255,7 @@ enum EventType {
   EVENT_TYPE_QUESTION = 9;
   // The agent asked to open a follow-up issue (open-issue tool) and waits for
   // IssueOpened.
-  // payload: {"request_id": string, "type": "task"|"bug"|"story", "title": string,
+  // payload: {"request_id": string, "type": "task"|"bug"|"story"|"issue", "title": string,
   //           "body": string}
   EVENT_TYPE_OPEN_ISSUE = 10;
   // The agent called a tool of the factory-driver server and waits for

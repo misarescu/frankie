@@ -357,3 +357,38 @@ func TestCompleteSplitStories(t *testing.T) {
 		t.Errorf("to close at the source = %v, %v; want %s", due, err, split.Key)
 	}
 }
+
+// D203, D214: the type label does not decide which parent is completed: a
+// generic issue and an epic split across repositories are completed like a story.
+func TestCompleteSplitParentsOfAnyType(t *testing.T) {
+	s := newTestStore(t)
+	f := newTwoRepoProject(t, s)
+	ctx := t.Context()
+	if _, err := s.LinkRepositoryToProject(ctx, f.project.ID, f.web, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	var parents []domain.Issue
+	for _, typ := range []domain.IssueType{domain.IssueGeneric, domain.IssueEpic, domain.IssueTask} {
+		parent, err := s.CreateIssue(ctx, NewIssue{ProjectID: f.project.ID, Type: typ, Title: string(typ), CreatedBy: "t"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, repo := range []string{"acme/app", "acme/web"} {
+			kid, err := s.CreateIssue(ctx, NewIssue{ProjectID: f.project.ID, Type: domain.IssueGeneric, Title: "part", Spec: "Repo: " + repo, CreatedBy: "t", ParentID: &parent.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			walk(t, s, kid, toMerged...)
+		}
+		parents = append(parents, parent)
+	}
+	got, err := s.CompleteSplitStories(ctx, f.project.ID, "frankie")
+	if err != nil || len(got) != len(parents) {
+		t.Fatalf("completed %d parents, %v; want %d", len(got), err, len(parents))
+	}
+	for _, g := range got {
+		if g.Status != domain.IssueMerged || g.ClosedBy != "frankie" {
+			t.Errorf("%s = %s by %q", g.Key, g.Status, g.ClosedBy)
+		}
+	}
+}

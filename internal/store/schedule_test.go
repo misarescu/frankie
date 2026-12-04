@@ -197,11 +197,19 @@ func TestRequestIssueStartNeedsFlag(t *testing.T) {
 		t.Error("a refused start was recorded")
 	}
 
+	// D214: a generic issue and a leaf epic need a flag like a task.
+	for _, typ := range []domain.IssueType{domain.IssueGeneric, domain.IssueEpic} {
+		bare := mk(typ, nil, "")
+		if _, err := s.RequestIssueStart(ctx, []uuid.UUID{bare.ID}, "ana"); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), bare.Key+" needs a flag") {
+			t.Errorf("starting a %s without a flag = %v, want ErrConflict saying it needs one", typ, err)
+		}
+	}
 	for name, is := range map[string]domain.Issue{
 		"a flagged task":  mk(domain.IssueTask, nil, "new-ui"),
 		"a no-flag task":  mk(domain.IssueTask, nil, "", "no-flag"),
 		"a bug":           mk(domain.IssueBug, nil, ""),
 		"a flagged story": mk(domain.IssueStory, nil, "shelf"),
+		"a flagged issue": mk(domain.IssueGeneric, nil, "shelf"),
 	} {
 		if _, err := s.RequestIssueStart(ctx, []uuid.UUID{is.ID}, "ana"); err != nil {
 			t.Errorf("starting %s = %v", name, err)

@@ -20,10 +20,10 @@ export function ageDays(createdAt: string | undefined, now: number): number {
 }
 
 // drafts are the backlog's issues: drafts that do the work themselves, not
-// epics or parents, which group what is under them.
+// parents, which group what is under them (D214).
 export function drafts(issues: IssueSummary[]): IssueSummary[] {
   const parents = new Set(issues.flatMap((i) => (i.parent ? [i.parent] : [])));
-  return issues.filter((i) => i.status === "draft" && i.type !== "epic" && !parents.has(i.key));
+  return issues.filter((i) => i.status === "draft" && !parents.has(i.key));
 }
 
 // backlogRows is what the backlog table shows, in the order asked for; ties

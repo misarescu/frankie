@@ -1,0 +1,26 @@
+{
+  "name": "issues-generic",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "steps": [
+    {"request": {"method": "POST", "url": "${FAKE_GH}/_control/reset", "status": 200}, "note": "setup: the fake GitHub starts from the seed commit"},
+    {"goto": "/projects/vfy/board"},
+    {"click": {"role": "button", "name": "New issue"}},
+    {"expectPresent": {"role": "dialog", "name": "New issue"}},
+    {"expectPresent": {"text": "An issue is a piece of work"}, "note": "the default type is a plain issue (D214)"},
+    {"select": {"label": "Type"}, "value": "task"},
+    {"expectPresent": {"text": "A task is a label"}, "note": "task, story and epic are labels"},
+    {"select": {"label": "Type"}, "value": "issue"},
+    {"fill": {"role": "textbox", "name": "Title"}, "value": "Tidy the share dialog"},
+    {"click": {"role": "combobox", "name": "Parent"}},
+    {"screenshot": "dialog-issue"},
+    {"click": {"role": "button", "name": "Write issue"}},
+    {"expectUrl": "/^.*\\/issues\\/vfy-\\d+$/"},
+    {"expectPresent": {"role": "heading", "name": "Tidy the share dialog"}},
+    {"expectPresent": {"role": "button", "name": "Plan"}, "note": "a leaf of any type can be planned, and shows no type badge"},
+    {"expectAbsent": {"text": "epic"}},
+    {"screenshot": "issue-page"},
+    {"request": {"method": "GET", "url": "${FAKE_GH}/_control/state", "status": 200, "bodyIncludes": ["\"title\":\"Tidy the share dialog\"", "\"labels\":[]"]},
+     "note": "no type label is written for a plain issue"}
+  ]
+}

@@ -51,17 +51,17 @@ func CheckComplete(parent Issue, children []Issue) error {
 	return nil
 }
 
-// IsSplitShaped says whether a story's sub-issues are the ones Frankie writes
-// when it splits a story across repositories (D198, D203): at least two tasks,
-// each in a repository of its own. Such a story has a fixed set of sub-issues,
-// so it is completed without a person once they are finished.
+// IsSplitShaped says whether an issue's sub-issues are the ones Frankie writes
+// when it splits an issue across repositories (D198, D203): at least two issues
+// that are not bugs, each in a repository of its own. Such an issue has a fixed
+// set of sub-issues, so it is completed without a person once they are finished.
 func IsSplitShaped(children []Issue) bool {
 	if len(children) < 2 {
 		return false
 	}
 	seen := make(map[uuid.UUID]bool, len(children))
 	for _, c := range children {
-		if c.Type != IssueTask || c.RepositoryID == nil || seen[*c.RepositoryID] {
+		if c.Type == IssueBug || c.RepositoryID == nil || seen[*c.RepositoryID] {
 			return false
 		}
 		seen[*c.RepositoryID] = true

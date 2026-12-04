@@ -23,7 +23,8 @@ func mustTyped(t *testing.T, s *Store, projectID uuid.UUID, typ domain.IssueType
 	return is
 }
 
-// D57: epic > story > task, checked when an issue is created under a parent.
+// D57, D214: a parent is any issue of the project, whatever the types; the
+// hierarchy has no levels. Checked when an issue is created under a parent.
 func TestCreateIssueWithParent(t *testing.T) {
 	s := newTestStore(t)
 	p, other := mustProject(t, s), mustProject(t, s)
@@ -40,6 +41,15 @@ func TestCreateIssueWithParent(t *testing.T) {
 		t.Fatalf("epic children = %v, %v; want [%s]", children, err, story.Key)
 	}
 
+	// Any issue is a parent of any other: nothing depends on the type labels.
+	for _, typ := range []domain.IssueType{domain.IssueEpic, domain.IssueStory, domain.IssueTask, domain.IssueGeneric, domain.IssueBug} {
+		for _, parent := range []domain.Issue{epic, story, task} {
+			if _, err := s.CreateIssue(t.Context(), NewIssue{ProjectID: p.ID, Type: typ, Title: "x", CreatedBy: "test", ParentID: &parent.ID}); err != nil {
+				t.Errorf("a %s under a %s: %v", typ, parent.Type, err)
+			}
+		}
+	}
+
 	foreign := mustTyped(t, s, other.ID, domain.IssueEpic, nil)
 	missing := uuid.New()
 	bad := []struct {
@@ -47,9 +57,6 @@ func TestCreateIssueWithParent(t *testing.T) {
 		typ    domain.IssueType
 		parent uuid.UUID
 	}{
-		{"epic under epic", domain.IssueEpic, epic.ID},
-		{"story under story", domain.IssueStory, story.ID},
-		{"task under task", domain.IssueTask, task.ID},
 		{"parent in another project", domain.IssueTask, foreign.ID},
 		{"missing parent", domain.IssueTask, missing},
 	}

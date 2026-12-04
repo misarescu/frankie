@@ -17,17 +17,12 @@ var ErrInvalidDependency = errors.New("invalid dependency")
 // ErrDependencyCycle is returned when a dependency would make an issue wait for itself.
 var ErrDependencyCycle = errors.New("dependency cycle")
 
-// ValidParent reports whether an issue of type child may have a parent of type parent
-// (D57): an epic is a root, a story sits under an epic, and a task or bug sits under an
-// epic or a story. Every type except epic may also have no parent.
+// ValidParent reports whether an issue of type child may have a parent of type parent.
+// The hierarchy has no levels (D214, which replaces D57's epic > story > task): any
+// issue may sit under any other, at any depth, so only an unknown type is refused.
+// Cycles and other projects' issues are refused by the graph checks.
 func ValidParent(child, parent IssueType) bool {
-	switch child {
-	case IssueStory:
-		return parent == IssueEpic
-	case IssueTask, IssueBug:
-		return parent == IssueEpic || parent == IssueStory
-	}
-	return false
+	return child.Valid() && parent.Valid()
 }
 
 // IssueNode is an issue's place in its project's hierarchy.

@@ -62,7 +62,7 @@ type newIssueReply struct {
 	Warning string `json:"warning,omitempty"`
 }
 
-// createIssue writes an issue (task, story, epic or bug) to the git host of the
+// createIssue writes an issue (issue, task, story, epic or bug) to the git host of the
 // project's primary repository and records it at once as a draft (D174):
 // POST /api/projects/{project}/issues, by key prefix. A member may; the issue is
 // attributed to the signed-in person. Nothing written starts by itself (D62).
@@ -85,7 +85,7 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 	title := strings.TrimSpace(req.Title)
 	switch {
 	case !typ.Valid():
-		http.Error(w, "type must be epic, story, task or bug", http.StatusBadRequest)
+		http.Error(w, "type must be issue, epic, story, task or bug", http.StatusBadRequest)
 		return
 	case title == "":
 		http.Error(w, "the title is required", http.StatusBadRequest)

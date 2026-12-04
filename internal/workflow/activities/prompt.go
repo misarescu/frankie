@@ -128,20 +128,20 @@ func StepPrompt(in IssueRunInput, branch string, continuing bool, s AgentStep, a
 	return b.String()
 }
 
-// writePlanContext tells the planner what the epic already has and what a
+// writePlanContext tells the planner what the issue already has and what a
 // person said about its last breakdown (D178).
 func writePlanContext(b *strings.Builder, in IssueRunInput) {
 	writeSplitTask(b, in)
 	if len(in.Children) > 0 {
-		b.WriteString("\nThe epic already has these issues. Plan what is missing; do not repeat them:\n")
+		b.WriteString("\nThe issue already has these sub-issues. Plan what is missing; do not repeat them:\n")
 		for _, c := range in.Children {
 			fmt.Fprintf(b, "- %s (%s, %s): %s\n", c.Key, c.Type, strings.ReplaceAll(c.Status, "_", " "), strings.TrimSpace(c.Title))
 		}
 	}
 	if f := strings.TrimSpace(in.PlanFeedback); f != "" {
-		noun, of := "breakdown", "epic"
+		noun, of := "breakdown", "issue"
 		if len(in.SplitRepos) > 0 {
-			noun, of = "split", "story"
+			noun, of = "split", "issue"
 		}
 		b.WriteString("\nAn earlier " + noun + " of this " + of + " was sent back. Address this:\n\n")
 		b.WriteString(f)
@@ -154,16 +154,16 @@ func writePlanContext(b *strings.Builder, in IssueRunInput) {
 	}
 }
 
-// writeSplitTask turns the planner's task from breaking an epic down into
-// splitting a story across the project's repositories (D198). The instructions
+// writeSplitTask turns the planner's task from breaking an issue down into
+// splitting it across the project's repositories (D198). The instructions
 // are here, not only in the planner's prompt, so a project's own planner role
 // carries them too; the result is still the `issue-breakdown` contract.
 func writeSplitTask(b *strings.Builder, in IssueRunInput) {
 	if len(in.SplitRepos) == 0 {
 		return
 	}
-	b.WriteString("\nThis is not an epic to break down. It is a story whose work spans several of the project's repositories. Split it into one sub-issue per repository that needs a change, and answer with the same JSON, as follows.\n")
-	b.WriteString("The project's repositories (the one checked out here is the first; you can read only that one, so rely on the story and on what it says about the others):\n")
+	b.WriteString("\nThis is not an issue to break down. It is an issue whose work spans several of the project's repositories. Split it into one sub-issue per repository that needs a change, and answer with the same JSON, as follows.\n")
+	b.WriteString("The project's repositories (the one checked out here is the first; you can read only that one, so rely on the issue and on what it says about the others):\n")
 	for _, r := range in.SplitRepos {
 		fmt.Fprintf(b, "- %s\n", r)
 	}

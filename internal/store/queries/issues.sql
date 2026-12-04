@@ -34,13 +34,15 @@ RETURNING *;
 SELECT * FROM issues WHERE parent_id = @parent_id
 ORDER BY priority DESC, number;
 
--- The stories that may complete by themselves once their sub-issues are
--- finished (D203): not closed, with no plan waiting or being written.
--- name: ListOpenStoriesWithoutPlan :many
+-- The parents that may complete by themselves once their sub-issues are
+-- finished (D203, D214): not closed, with no plan waiting or being written,
+-- children all merged, released or canceled. Whatever the parent's type.
+-- name: ListFinishedParentsWithoutPlan :many
 SELECT s.* FROM issues s
-WHERE s.project_id = @project_id AND s.type = 'story' AND s.status IN ('draft', 'ready')
+WHERE s.project_id = @project_id AND s.status IN ('draft', 'ready')
   AND s.closed_at IS NULL AND s.plan_proposal IS NULL
   AND EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = s.id)
+  AND NOT EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = s.id AND c.status NOT IN ('merged', 'released', 'canceled'))
 ORDER BY s.number;
 
 -- The hierarchy of a project's issues, for cycle checks (D57).

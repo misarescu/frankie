@@ -136,12 +136,12 @@ func TestSyncIssuesSkipsBadLinks(t *testing.T) {
 		src("1", domain.IssueEpic, ""),
 		src("2", domain.IssueTask, "1", "3"),
 		src("3", domain.IssueTask, "1", "2"),      // closes a cycle with #2
-		src("4", domain.IssueTask, "2"),           // a task cannot sit under a task
+		src("4", domain.IssueTask, "2"),           // a task may sit under a task (D214)
 		src("5", domain.IssueTask, "1", "1"),      // waits for its own epic
 		src("6", domain.IssueTask, "", "99", "6"), // outside the tree, and itself: ignored
 	)
-	if len(res.Warnings) != 3 {
-		t.Fatalf("warnings = %q, want 3", res.Warnings)
+	if len(res.Warnings) != 2 {
+		t.Fatalf("warnings = %q, want 2", res.Warnings)
 	}
 	if got := depKeys(t, s, res, "2"); got != res.Issues[ghIssues+"3"].Key {
 		t.Errorf("#2 deps = %q, want the first edge of the cycle", got)
@@ -149,25 +149,26 @@ func TestSyncIssuesSkipsBadLinks(t *testing.T) {
 	if got := depKeys(t, s, res, "3"); got != "" {
 		t.Errorf("#3 deps = %q, want the closing edge skipped", got)
 	}
-	if got := parentKey(t, s, res, "4"); got != "" {
-		t.Errorf("#4 parent = %q, want none", got)
+	if got := parentKey(t, s, res, "4"); got != res.Issues[ghIssues+"2"].Key {
+		t.Errorf("#4 parent = %q, want #2: types do not limit the hierarchy", got)
 	}
 	if got := depKeys(t, s, res, "5") + depKeys(t, s, res, "6"); got != "" {
 		t.Errorf("deps of #5, #6 = %q, want none", got)
 	}
 }
 
-// A draft keeps its type when its children would not fit the source's new type.
-func TestSyncIssuesKeepsTypeThatChildrenNeed(t *testing.T) {
+// D214: a draft takes the source's new type label even when it has children;
+// the type does not limit what sits under it.
+func TestSyncIssuesTakesTheSourcesTypeWithChildren(t *testing.T) {
 	s := newTestStore(t)
 	p := mustProject(t, s)
 	mustSync(t, s, p, src("1", domain.IssueEpic, ""), src("2", domain.IssueStory, "1"))
 	res := mustSync(t, s, p, src("1", domain.IssueStory, ""), src("2", domain.IssueStory, "1"))
-	if got := res.Issues[ghIssues+"1"].Type; got != domain.IssueEpic {
-		t.Errorf("#1 type = %s, want epic kept", got)
+	if got := res.Issues[ghIssues+"1"].Type; got != domain.IssueStory {
+		t.Errorf("#1 type = %s, want story", got)
 	}
-	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "stays a epic") {
-		t.Errorf("warnings = %q", res.Warnings)
+	if got := parentKey(t, s, res, "2"); got != res.Issues[ghIssues+"1"].Key || len(res.Warnings) != 0 {
+		t.Errorf("#2 parent = %q, warnings %q", got, res.Warnings)
 	}
 }
 

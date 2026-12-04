@@ -1,30 +1,30 @@
 import { expect, test } from "bun:test";
 import type { IssueSummary } from "./issues";
-import { blockerChoices, canWriteIssues, checkNewIssue, createIssue, parentChoices, parentTypes, parseLabels, relationsSupported } from "./issue-write";
+import { blockerChoices, canWriteIssues, checkNewIssue, createIssue, newIssueTypes, parentChoices, parseLabels, relationsSupported } from "./issue-write";
 
 const issue = (key: string, over: Partial<IssueSummary> = {}): IssueSummary => ({
   key, number: Number(key.split("-")[1]), type: "task", title: `title of ${key}`, status: "draft", priority: 0,
   depends_on: [], labels: [], cost_usd: 0, total_cost_usd: 0, source_ref: `https://github.com/o/r/issues/${key.split("-")[1]}`, ...over,
 });
 
-test("parentTypes follow the hierarchy", () => {
-  expect(parentTypes("epic")).toEqual([]);
-  expect(parentTypes("story")).toEqual(["epic"]);
-  expect(parentTypes("task")).toEqual(["epic", "story"]);
-  expect(parentTypes("bug")).toEqual(["epic", "story"]);
-});
-
-test("parentChoices are unfinished issues of a fitting type that exist on the host", () => {
+test("an issue may sit under any unfinished issue that exists on the host, whatever its type (D214)", () => {
   const all = [
     issue("gc-1", { type: "epic" }),
     issue("gc-2", { type: "story", parent: "gc-1" }),
     issue("gc-3"),
     issue("gc-4", { type: "epic", status: "merged" }),
     issue("gc-5", { type: "epic", source_ref: undefined }),
+    issue("gc-6", { type: "issue" }),
+    issue("gc-7", { type: "bug" }),
   ];
-  expect(parentChoices("story", all).map((i) => i.key)).toEqual(["gc-1"]);
-  expect(parentChoices("task", all).map((i) => i.key)).toEqual(["gc-1", "gc-2"]);
-  expect(parentChoices("epic", all)).toEqual([]);
+  expect(parentChoices(all).map((i) => i.key)).toEqual(["gc-1", "gc-2", "gc-3", "gc-6", "gc-7"]);
+});
+
+test("a git host offers every type, a tracker without levels only issue and bug", () => {
+  expect(newIssueTypes({ provider: "github" })).toEqual(["issue", "task", "story", "epic", "bug"]);
+  expect(newIssueTypes({ provider: undefined })).toEqual(["issue", "task", "story", "epic", "bug"]);
+  expect(newIssueTypes({ provider: "jira" as never })).toEqual(["issue", "bug"]);
+  expect(newIssueTypes({ provider: "linear" as never })).toEqual(["issue", "bug"]);
 });
 
 test("blockerChoices filter by key or title and skip finished and local issues", () => {
@@ -36,7 +36,8 @@ test("blockerChoices filter by key or title and skip finished and local issues",
 
 test("the form is checked before it is sent", () => {
   expect(checkNewIssue({ type: "task", title: "  " })).toMatch(/title/);
-  expect(checkNewIssue({ type: "epic", title: "t", parent_key: "gc-1" })).toMatch(/root/);
+  expect(checkNewIssue({ type: "epic", title: "t", parent_key: "gc-1" })).toBeNull();
+  expect(checkNewIssue({ type: "issue", title: "t", parent_key: "gc-1" })).toBeNull();
   expect(checkNewIssue({ type: "task", title: "x".repeat(257) })).toMatch(/longer/);
   expect(checkNewIssue({ type: "task", title: "t", parent_key: "gc-1" })).toBeNull();
 });

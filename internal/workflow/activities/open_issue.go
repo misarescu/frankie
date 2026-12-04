@@ -135,14 +135,13 @@ func (a *Activities) writeAgentIssue(ctx context.Context, in IssueRunInput, run 
 	return agentIssueOutcome{Key: res.Issue.Key, URL: res.Issue.SourceRef}
 }
 
-// agentIssueParent is where a follow-up sits in the tree: under the issue the
-// step works on when that can hold it (a story holds tasks and bugs), else
-// beside it, under that issue's own parent, else nowhere. A follow-up is a
-// proposal; placing it among its siblings is a convenience the person can undo.
+// agentIssueParent is where a follow-up sits in the tree: beside the issue the
+// step works on, under that issue's own parent, else nowhere. Never under the
+// issue itself: with no levels (D214) any issue could hold it, but the issue
+// the step runs is a leaf, and a child would turn it into a parent that waits
+// for a draft nobody started. A follow-up is a proposal; placing it among its
+// siblings is a convenience the person can undo.
 func (a *Activities) agentIssueParent(ctx context.Context, typ domain.IssueType, current domain.Issue) (*domain.Issue, error) {
-	if domain.ValidParent(typ, current.Type) {
-		return &current, nil
-	}
 	if current.ParentID == nil {
 		return nil, nil
 	}

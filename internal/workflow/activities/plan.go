@@ -27,6 +27,10 @@ type PlanOutcome struct {
 	Succeeded bool   // the session ended normally
 	Reason    string // why it did not
 	Result    string // the planner's final message: an issue breakdown
+	// Split says the planning was of an issue to split across repositories
+	// (D198), not of a breakdown into sub-issues (D178). The issue's type does
+	// not say (D214); the run's input does, so the workflow passes it on.
+	Split bool `json:",omitempty"`
 }
 
 // FinishPlan records a planning run (D178): a valid breakdown waits on the epic
@@ -41,27 +45,20 @@ func (a *Activities) FinishPlan(ctx context.Context, out PlanOutcome) (string, e
 	}
 	reason := out.Reason
 	if out.Succeeded {
-		// A story is planned to be split across repositories (D198); an epic
-		// to be broken down (D178). The issue says which, so the workflow
-		// that records the outcome is the same for both.
-		is, err := a.Store.GetIssue(ctx, issueID)
-		if err != nil {
-			return "", fmt.Errorf("finish plan: %w", err)
-		}
-		var b domain.IssueBreakdown
+		// An issue is planned to be split across repositories (D198) or to be
+		// broken down into sub-issues (D178); the outcome says which, so the
+		// workflow that records it is the same for both.
 		kind, what := domain.PlanBreakdown, "an issue breakdown"
-		if is.Type == domain.IssueStory {
-			kind, what = domain.PlanSplit, "a split of the story"
-			var linked []string
-			if linked, err = a.Store.LinkedRepoNames(ctx, is.ProjectID); err != nil {
-				return "", fmt.Errorf("finish plan: %w", err)
-			}
-			b, err = domain.ParseIssueSplit([]byte(out.Result), linked)
-		} else {
-			b, err = domain.ParseIssueBreakdown([]byte(out.Result))
+		if out.Split {
+			kind, what = domain.PlanSplit, "a split of the issue"
 		}
+		b, err := a.parsePlan(ctx, issueID, out)
 		if err == nil {
 			return "", a.Store.RecordPlan(ctx, issueID, runID, kind, b)
+		}
+		var se *planStoreError
+		if errors.As(err, &se) {
+			return "", fmt.Errorf("finish plan: %w", se.err)
 		}
 		reason = "the planner's result is not " + what + ": " + err.Error()
 	}
@@ -75,4 +72,26 @@ func (a *Activities) FinishPlan(ctx context.Context, out PlanOutcome) (string, e
 		return "", err
 	}
 	return reason, a.Store.FailPlan(ctx, runID)
+}
+
+// planStoreError tells a store failure from a result that is not a plan.
+type planStoreError struct{ err error }
+
+func (e *planStoreError) Error() string { return e.err.Error() }
+
+// parsePlan reads the planner's result as the contract its planning has: the
+// split of an issue across the project's repositories, or a breakdown.
+func (a *Activities) parsePlan(ctx context.Context, issueID uuid.UUID, out PlanOutcome) (domain.IssueBreakdown, error) {
+	if !out.Split {
+		return domain.ParseIssueBreakdown([]byte(out.Result))
+	}
+	is, err := a.Store.GetIssue(ctx, issueID)
+	if err != nil {
+		return domain.IssueBreakdown{}, &planStoreError{err}
+	}
+	linked, err := a.Store.LinkedRepoNames(ctx, is.ProjectID)
+	if err != nil {
+		return domain.IssueBreakdown{}, &planStoreError{err}
+	}
+	return domain.ParseIssueSplit([]byte(out.Result), linked)
 }

@@ -13,7 +13,8 @@ import { cn } from "@/lib/utils";
 import { paths } from "@/paths";
 import { rail } from "@/status";
 
-const TYPES = ["story", "task", "bug"] as const;
+// Every type an issue can carry (D214); the filter lists the ones the board has.
+const TYPES = ["issue", "epic", "story", "task", "bug"] as const;
 
 // BoardLanes is the board's default view (D225): its leaves in four lanes,
 // Ready, Running, In queue and Merged, searched and filtered by type. A
@@ -79,7 +80,7 @@ export function BoardLanes({ project, issues, runnable, pending, onRun, onStop }
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuLabel>Issue types</DropdownMenuLabel>
-            {TYPES.map((t) => (
+            {TYPES.filter((t) => types.has(t) || issues.some((i) => i.type === t)).map((t) => (
               <DropdownMenuCheckboxItem
                 key={t}
                 checked={types.has(t)}

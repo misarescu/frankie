@@ -13,6 +13,14 @@ SET next_issue_number = next_issue_number + 1, updated_at = now()
 WHERE id = @id
 RETURNING key_prefix, (next_issue_number - 1)::integer AS number;
 
+-- Takes an issue number the project's tracker chose (D231): the project's
+-- counter moves past it, so a number is never allocated twice.
+-- name: ReserveIssueNumber :one
+UPDATE projects
+SET next_issue_number = greatest(next_issue_number, sqlc.arg(number)::integer + 1), updated_at = now()
+WHERE id = @id
+RETURNING key_prefix;
+
 -- Serializes changes to a project's issue graph, so two concurrent edits cannot
 -- together close a cycle that each alone would not.
 -- name: LockProject :exec

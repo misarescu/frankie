@@ -33,11 +33,22 @@ type fakeSource struct {
 	err       error
 	relErr    error
 	getter    *fakeWriter
+	// kind is what Kind reports, github when empty; query is the last List's.
+	kind  tracker.Kind
+	query tracker.Query
+}
+
+func (f *fakeSource) Kind() tracker.Kind {
+	if f.kind == "" {
+		return tracker.KindGitHub
+	}
+	return f.kind
 }
 
 func (f *fakeSource) Scope() string { return "O/R" } // compared without case (D60)
 
-func (f *fakeSource) List(context.Context, tracker.Query) ([]domain.ExternalIssue, error) {
+func (f *fakeSource) List(_ context.Context, q tracker.Query) ([]domain.ExternalIssue, error) {
+	f.query = q
 	return f.issues, f.err
 }
 
@@ -458,5 +469,102 @@ func TestPollSyncsFlags(t *testing.T) {
 	}
 	if got, _ := s.GetProject(t.Context(), p.ID); got.FlagsEnabled {
 		t.Error("a repo without config still has flags on")
+	}
+}
+
+// byProject gives each project its own tracker, and fails for one it does not know.
+type byProject map[uuid.UUID]tracker.Tracker
+
+func (b byProject) ForProject(_ context.Context, id uuid.UUID) (tracker.Tracker, error) {
+	if t, ok := b[id]; ok {
+		return t, nil
+	}
+	return nil, errors.New("the tracker connection needs to be authorized again")
+}
+
+// D213 (5), D231: a project that takes its issues from a tracker connection is
+// listed with the project's filter, its issues keep the tracker's numbers as
+// keys and carry the tracker's name as their author.
+func TestPollTrackerProject(t *testing.T) {
+	s := storetest.New(t)
+	ctx := t.Context()
+	p, _ := s.CreateProject(ctx, "frankie-linear", "fl")
+	conn, err := s.CreateTrackerConnection(ctx, store.NewTrackerConnection{Name: "lin", Kind: "linear", AuthType: "token", SealedCredential: []byte("x"), CreatedBy: "ana"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetProjectTracker(ctx, p.ID, store.ProjectTracker{ConnectionID: &conn.ID, Scope: "FL", Filter: `{"labels":{"name":{"eq":"factory"}}}`}, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	src := &fakeSource{kind: tracker.KindLinear, issues: []domain.ExternalIssue{
+		{Ref: "linear:a1", Scope: "FL", Number: 12, Key: "FL-12", Title: "Add search", Author: "ana", Open: true},
+	}}
+	src.Caps = tracker.Capabilities{OwnKeys: true, Filter: true}
+	in := &Intake{Store: s, Trackers: src.resolver(), Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Projects: []Project{{ID: p.ID, Repo: "o/r", BaseBranch: "main", Provider: domain.GitProviderGitHub}}}
+	if err := in.Poll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if src.query.Filter != `{"labels":{"name":{"eq":"factory"}}}` || src.query.Label != "factory" {
+		t.Errorf("query = %+v, want the project's filter and the intake label", src.query)
+	}
+	is, err := s.GetIssueBySourceRef(ctx, p.ID, "linear:a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if is.Key != "fl-12" || is.Number != 12 || is.CreatedBy != "linear:ana" {
+		t.Errorf("issue = key %s number %d by %s; want fl-12, 12, linear:ana", is.Key, is.Number, is.CreatedBy)
+	}
+
+	// A git host keeps Frankie's own numbers whatever the issue's number is.
+	gh, _ := s.CreateProject(ctx, "o/r", "gh")
+	hostSrc := &fakeSource{issues: []domain.ExternalIssue{ext(40)}}
+	in2 := &Intake{Store: s, Trackers: hostSrc.resolver(), Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Projects: []Project{{ID: gh.ID, Repo: "o/r"}}}
+	if err := in2.Poll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetIssueBySourceRef(ctx, gh.ID, ext(40).Ref); got.Key != "gh-1" {
+		t.Errorf("git host issue key = %s, want gh-1", got.Key)
+	}
+}
+
+// A project whose tracker cannot be reached does not stop the others.
+func TestPollContinuesPastAProjectWhoseTrackerFails(t *testing.T) {
+	s := storetest.New(t)
+	ctx := t.Context()
+	broken, _ := s.CreateProject(ctx, "broken", "bk")
+	healthy, _ := s.CreateProject(ctx, "healthy", "hl")
+	src := &fakeSource{issues: []domain.ExternalIssue{ext(1)}}
+	in := &Intake{Store: s, Trackers: byProject{healthy.ID: src}, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Projects: []Project{{ID: broken.ID, Repo: "a/b"}, {ID: healthy.ID, Repo: "o/r"}}}
+	err := in.Poll(ctx)
+	if err == nil || !strings.Contains(err.Error(), "authorized again") {
+		t.Fatalf("err = %v, want the broken project's reason", err)
+	}
+	if _, err := s.GetIssueBySourceRef(ctx, healthy.ID, ext(1).Ref); err != nil {
+		t.Errorf("the healthy project was not synced: %v", err)
+	}
+}
+
+// D233 (3): intake keeps the status names the repo's config gives the tracker.
+func TestPollSyncsTrackerStatuses(t *testing.T) {
+	s := storetest.New(t)
+	p, _ := s.CreateProject(t.Context(), "o/r", "or")
+	cfg := &fakeConfig{raw: "tracker:\n  statuses:\n    start: In Review\n", found: true}
+	in := &Intake{Store: s, Trackers: (&fakeSource{}).resolver(), Config: cfg, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Projects: []Project{{ID: p.ID, Repo: "o/r", BaseBranch: "main"}}}
+	if err := in.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetProjectTracker(t.Context(), p.ID); got.Statuses["start"] != "In Review" {
+		t.Errorf("statuses = %v, want start In Review", got.Statuses)
+	}
+	cfg.raw = ""
+	if err := in.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetProjectTracker(t.Context(), p.ID); len(got.Statuses) != 0 {
+		t.Errorf("statuses after the config dropped them = %v", got.Statuses)
 	}
 }

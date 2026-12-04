@@ -34,7 +34,7 @@ func (q *Queries) AllocateIssueNumber(ctx context.Context, id uuid.UUID) (Alloca
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (id, name, key_prefix)
 VALUES ($1, $2, $3)
-RETURNING id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter
+RETURNING id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses
 `
 
 type CreateProjectParams struct {
@@ -59,6 +59,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.TrackerConnectionID,
 		&i.TrackerScope,
 		&i.TrackerFilter,
+		&i.TrackerStatuses,
 	)
 	return i, err
 }
@@ -101,7 +102,7 @@ func (q *Queries) CreateProjectSettingChange(ctx context.Context, arg CreateProj
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter FROM projects WHERE id = $1
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses FROM projects WHERE id = $1
 `
 
 func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -120,12 +121,13 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 		&i.TrackerConnectionID,
 		&i.TrackerScope,
 		&i.TrackerFilter,
+		&i.TrackerStatuses,
 	)
 	return i, err
 }
 
 const getProjectByName = `-- name: GetProjectByName :one
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter FROM projects WHERE name = $1
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses FROM projects WHERE name = $1
 `
 
 func (q *Queries) GetProjectByName(ctx context.Context, name string) (Project, error) {
@@ -144,6 +146,7 @@ func (q *Queries) GetProjectByName(ctx context.Context, name string) (Project, e
 		&i.TrackerConnectionID,
 		&i.TrackerScope,
 		&i.TrackerFilter,
+		&i.TrackerStatuses,
 	)
 	return i, err
 }
@@ -188,7 +191,7 @@ func (q *Queries) ListProjectSettingChanges(ctx context.Context, arg ListProject
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter FROM projects ORDER BY name
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses FROM projects ORDER BY name
 `
 
 func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
@@ -213,6 +216,7 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.TrackerConnectionID,
 			&i.TrackerScope,
 			&i.TrackerFilter,
+			&i.TrackerStatuses,
 		); err != nil {
 			return nil, err
 		}
@@ -236,7 +240,7 @@ func (q *Queries) LockProject(ctx context.Context, id uuid.UUID) error {
 }
 
 const lockProjectRow = `-- name: LockProjectRow :one
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter FROM projects WHERE id = $1 FOR UPDATE
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses FROM projects WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockProjectRow(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -255,8 +259,30 @@ func (q *Queries) LockProjectRow(ctx context.Context, id uuid.UUID) (Project, er
 		&i.TrackerConnectionID,
 		&i.TrackerScope,
 		&i.TrackerFilter,
+		&i.TrackerStatuses,
 	)
 	return i, err
+}
+
+const reserveIssueNumber = `-- name: ReserveIssueNumber :one
+UPDATE projects
+SET next_issue_number = greatest(next_issue_number, $1::integer + 1), updated_at = now()
+WHERE id = $2
+RETURNING key_prefix
+`
+
+type ReserveIssueNumberParams struct {
+	Number int32
+	ID     uuid.UUID
+}
+
+// Takes an issue number the project's tracker chose (D231): the project's
+// counter moves past it, so a number is never allocated twice.
+func (q *Queries) ReserveIssueNumber(ctx context.Context, arg ReserveIssueNumberParams) (string, error) {
+	row := q.db.QueryRow(ctx, reserveIssueNumber, arg.Number, arg.ID)
+	var key_prefix string
+	err := row.Scan(&key_prefix)
+	return key_prefix, err
 }
 
 const setProjectFlagCleanupDays = `-- name: SetProjectFlagCleanupDays :exec

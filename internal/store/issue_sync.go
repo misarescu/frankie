@@ -16,7 +16,11 @@ import (
 // SourceIssue is one issue of the tree an issue source reported, as intake hands
 // it to SyncIssues (D60).
 type SourceIssue struct {
-	Ref       string // source_ref, e.g. the GitHub issue URL
+	Ref string // source_ref, e.g. the GitHub issue URL
+	// Number is the tracker's number of the issue, set only when the project's
+	// tracker keys issues with its own numbers (Capabilities.OwnKeys, D231); a
+	// new issue then takes it as its number. Zero allocates the next one.
+	Number    int
 	Type      domain.IssueType
 	Title     string
 	Spec      string
@@ -215,7 +219,7 @@ func upsertSourceIssue(ctx context.Context, q *db.Queries, projectID uuid.UUID, 
 	row, err = q.GetIssueBySourceRef(ctx, db.GetIssueBySourceRefParams{ProjectID: projectID, SourceRef: &ref})
 	if err = mapErr("get issue by source ref", err); errors.Is(err, ErrNotFound) {
 		row, err = createIssue(ctx, q, NewIssue{ProjectID: projectID, Type: in.Type, Title: in.Title, Spec: in.Spec,
-			Status: in.Status, SourceRef: in.Ref, Labels: in.Labels, CreatedBy: in.CreatedBy, FileHints: in.FileHints})
+			Status: in.Status, SourceRef: in.Ref, Number: in.Number, Labels: in.Labels, CreatedBy: in.CreatedBy, FileHints: in.FileHints})
 		if err == nil && !in.UpdatedAt.IsZero() {
 			row.SourceUpdatedAt = &in.UpdatedAt
 			err = mapErr("set source updated at", q.SetIssueSourceUpdatedAt(ctx, db.SetIssueSourceUpdatedAtParams{ID: row.ID, SourceUpdatedAt: row.SourceUpdatedAt}))

@@ -299,7 +299,7 @@ func (q *Queries) GetPrimaryRepositoryForProject(ctx context.Context, projectID 
 }
 
 const getProjectForPrimaryRepository = `-- name: GetProjectForPrimaryRepository :one
-SELECT p.id, p.name, p.created_at, p.updated_at, p.key_prefix, p.next_issue_number, p.spec_approval, p.flags_enabled, p.flag_cleanup_days, p.tracker_connection_id, p.tracker_scope, p.tracker_filter
+SELECT p.id, p.name, p.created_at, p.updated_at, p.key_prefix, p.next_issue_number, p.spec_approval, p.flags_enabled, p.flag_cleanup_days, p.tracker_connection_id, p.tracker_scope, p.tracker_filter, p.tracker_statuses
 FROM project_repositories pr
 JOIN repositories r ON r.id = pr.repository_id
 JOIN projects p ON p.id = pr.project_id
@@ -324,6 +324,7 @@ func (q *Queries) GetProjectForPrimaryRepository(ctx context.Context, lower stri
 		&i.TrackerConnectionID,
 		&i.TrackerScope,
 		&i.TrackerFilter,
+		&i.TrackerStatuses,
 	)
 	return i, err
 }
@@ -705,7 +706,7 @@ func (q *Queries) ListProjectRepositories(ctx context.Context, projectID uuid.UU
 }
 
 const listProjectsForRepository = `-- name: ListProjectsForRepository :many
-SELECT p.id, p.name, p.created_at, p.updated_at, p.key_prefix, p.next_issue_number, p.spec_approval, p.flags_enabled, p.flag_cleanup_days, p.tracker_connection_id, p.tracker_scope, p.tracker_filter
+SELECT p.id, p.name, p.created_at, p.updated_at, p.key_prefix, p.next_issue_number, p.spec_approval, p.flags_enabled, p.flag_cleanup_days, p.tracker_connection_id, p.tracker_scope, p.tracker_filter, p.tracker_statuses
 FROM project_repositories pr
 JOIN repositories r ON r.id = pr.repository_id
 JOIN projects p ON p.id = pr.project_id
@@ -736,6 +737,7 @@ func (q *Queries) ListProjectsForRepository(ctx context.Context, lower string) (
 			&i.TrackerConnectionID,
 			&i.TrackerScope,
 			&i.TrackerFilter,
+			&i.TrackerStatuses,
 		); err != nil {
 			return nil, err
 		}

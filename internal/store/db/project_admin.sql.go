@@ -245,7 +245,7 @@ func (q *Queries) PurgeProjectStepRuns(ctx context.Context, id uuid.UUID) error 
 }
 
 const renameProject = `-- name: RenameProject :one
-UPDATE projects SET name = $1, updated_at = now() WHERE id = $2 RETURNING id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter
+UPDATE projects SET name = $1, updated_at = now() WHERE id = $2 RETURNING id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses
 `
 
 type RenameProjectParams struct {
@@ -269,6 +269,7 @@ func (q *Queries) RenameProject(ctx context.Context, arg RenameProjectParams) (P
 		&i.TrackerConnectionID,
 		&i.TrackerScope,
 		&i.TrackerFilter,
+		&i.TrackerStatuses,
 	)
 	return i, err
 }

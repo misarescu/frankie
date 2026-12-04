@@ -108,6 +108,16 @@ type fakeIssues struct {
 	started  []string
 	canceled []string
 	startErr error
+	ready    []uuid.UUID
+}
+
+func (f *fakeIssues) MarkDraftsReady(_ context.Context, ids []uuid.UUID, _ string) ([]domain.Issue, error) {
+	f.ready = append(f.ready, ids...)
+	out := make([]domain.Issue, len(ids))
+	for i, id := range ids {
+		out[i] = domain.Issue{ID: id, Key: "fl-12", Number: 12, Status: domain.IssueReady}
+	}
+	return out, nil
 }
 
 func (f *fakeIssues) CreateIssue(_ context.Context, in store.NewIssue) (domain.Issue, error) {

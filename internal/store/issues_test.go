@@ -291,3 +291,29 @@ func TestSyncIssueWaiting(t *testing.T) {
 		t.Errorf("issue without a run = %s, %v", got.Status, err)
 	}
 }
+
+// D231: an issue the tracker numbered takes that number and its key; the
+// project's counter moves past it, so a native issue never reuses it.
+func TestCreateIssueWithTrackerNumber(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	ctx := t.Context()
+	got, err := s.CreateIssue(ctx, NewIssue{ProjectID: p.ID, Type: domain.IssueGeneric, Title: "t", CreatedBy: "test", Number: 12, SourceRef: "linear:a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Number != 12 || got.Key != domain.IssueKey(p.KeyPrefix, 12) {
+		t.Errorf("issue = number %d key %s, want 12 and %s", got.Number, got.Key, domain.IssueKey(p.KeyPrefix, 12))
+	}
+	if _, err := s.CreateIssue(ctx, NewIssue{ProjectID: p.ID, Type: domain.IssueGeneric, Title: "t", CreatedBy: "test", Number: 12, SourceRef: "linear:b"}); !errors.Is(err, ErrConflict) {
+		t.Errorf("a second issue numbered 12 = %v, want ErrConflict", err)
+	}
+	// A lower number does not move the counter back; a native issue lands past both.
+	if _, err := s.CreateIssue(ctx, NewIssue{ProjectID: p.ID, Type: domain.IssueGeneric, Title: "t", CreatedBy: "test", Number: 3, SourceRef: "linear:c"}); err != nil {
+		t.Fatal(err)
+	}
+	native, err := s.CreateIssue(ctx, NewIssue{ProjectID: p.ID, Type: domain.IssueGeneric, Title: "t", CreatedBy: "test"})
+	if err != nil || native.Number != 13 {
+		t.Errorf("native issue = %+v, %v; want number 13", native, err)
+	}
+}

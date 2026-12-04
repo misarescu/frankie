@@ -59,6 +59,30 @@ func TestCheckProviderProjectUsage(t *testing.T) {
 	}
 }
 
+// D213 (1), D234 (7): a project that takes its issues from a tracker connection
+// is checked against what that tracker keeps of issue relations, not against
+// its repository's git host; the merge method and releases stay the host's.
+func TestCheckProjectUsageWithATracker(t *testing.T) {
+	linear := &TrackerRelations{Name: "linear", SubIssues: true}
+	// A Bitbucket repository with Linear issues may use epics and stories.
+	warnings, err := CheckProjectUsage(GitProviderBitbucket, linear, MergeSquash, []string{"epic", "story", "bug"}, false)
+	if err != nil || len(warnings) != 0 {
+		t.Fatalf("bitbucket + linear: warnings=%v err=%v; want the tracker's sub-issues to count, and none of the host's issue notes", warnings, err)
+	}
+	// A tracker without sub-issues refuses them whatever the host keeps.
+	flat := &TrackerRelations{Name: "jira"}
+	if _, err := CheckProjectUsage(GitProviderGitHub, flat, MergeSquash, []string{"epic"}, false); err == nil || !strings.Contains(err.Error(), "jira does not support sub-issues") {
+		t.Errorf("github + flat tracker err = %v, want the tracker named", err)
+	}
+	// The merge method is still the host's, and so is the release warning.
+	if _, err := CheckProjectUsage(GitProviderBitbucket, linear, MergeRebase, nil, false); err == nil || !strings.Contains(err.Error(), "rebase") {
+		t.Errorf("bitbucket rebase err = %v, want unsupported merge method", err)
+	}
+	if warnings, _ := CheckProjectUsage(GitProviderBitbucket, linear, MergeSquash, nil, true); len(warnings) != 1 {
+		t.Errorf("release agent warnings = %v, want the host's one", warnings)
+	}
+}
+
 func TestNormalizeConnectionURL(t *testing.T) {
 	got, err := NormalizeConnectionURL("https://gitlab.example.com/ ")
 	if err != nil || got != "https://gitlab.example.com" {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/tracker"
 )
 
 // D60: labeled issues, their open sub-issues all the way down, and their open
@@ -30,7 +31,7 @@ func TestCollectTree(t *testing.T) {
 		},
 		blockedBy: map[int][]domain.ExternalIssue{5: {blocker, elsewhere}},
 	}
-	tr, err := collectTree(t.Context(), src, "factory")
+	tr, err := collectTree(t.Context(), src, tracker.Query{Label: "factory"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func TestCollectTreeIsBounded(t *testing.T) {
 		subs = append(subs, ext(i+2))
 	}
 	src := &fakeSource{issues: []domain.ExternalIssue{epic}, subs: map[int][]domain.ExternalIssue{1: subs}}
-	if _, err := collectTree(t.Context(), src, "factory"); err == nil || !strings.Contains(err.Error(), "more than") {
+	if _, err := collectTree(t.Context(), src, tracker.Query{Label: "factory"}); err == nil || !strings.Contains(err.Error(), "more than") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -75,7 +76,7 @@ func TestTreeTypes(t *testing.T) {
 	bug := ext(4, "factory", "Bug")
 	src := &fakeSource{issues: []domain.ExternalIssue{epic, task, bug},
 		subs: map[int][]domain.ExternalIssue{1: {story}, 2: {task}}}
-	tr, err := collectTree(t.Context(), src, "factory")
+	tr, err := collectTree(t.Context(), src, tracker.Query{Label: "factory"})
 	if err != nil {
 		t.Fatal(err)
 	}

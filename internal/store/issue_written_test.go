@@ -164,3 +164,19 @@ func TestRecordWrittenIssueRefusesBadRelations(t *testing.T) {
 		t.Errorf("a refused issue was stored: %d issues", n)
 	}
 }
+
+// D231: an issue written to a tracker that keys with its own numbers is
+// recorded with the number the tracker gave it, and the next sync finds it.
+func TestRecordWrittenIssueTakesTheTrackersNumber(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	w := WrittenIssue{NewIssue: NewIssue{ProjectID: p.ID, Type: domain.IssueGeneric, Title: "t", SourceRef: "jira:10001", Number: 41, CreatedBy: "Mihai"}}
+	got, created, err := s.RecordWrittenIssue(t.Context(), w)
+	if err != nil || !created || got.Number != 41 || got.Key != domain.IssueKey(p.KeyPrefix, 41) {
+		t.Fatalf("RecordWrittenIssue = %+v, %v, %v; want number 41 key %s", got, created, err, domain.IssueKey(p.KeyPrefix, 41))
+	}
+	synced := mustSync(t, s, p, SourceIssue{Ref: "jira:10001", Type: domain.IssueGeneric, Title: "t", CreatedBy: "jira:x", Status: domain.IssueDraft, Number: 41})
+	if len(synced.Created) != 0 || synced.Issues["jira:10001"].ID != got.ID {
+		t.Errorf("the sync created %v, want it to find %s", synced.Created, got.Key)
+	}
+}

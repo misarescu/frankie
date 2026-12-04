@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/issuewrite"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
@@ -22,6 +23,15 @@ type Issues interface {
 	CreateIssue(ctx context.Context, in store.NewIssue) (domain.Issue, error)
 	RequestIssueStart(ctx context.Context, ids []uuid.UUID, by string) ([]domain.Issue, error)
 	CancelIssue(ctx context.Context, id uuid.UUID, by, reason string) ([]domain.Issue, error)
+	// MarkDraftsReady makes the drafts of an issue written to a tracker ready,
+	// as a person approving their spec would.
+	MarkDraftsReady(ctx context.Context, ids []uuid.UUID, by string) ([]domain.Issue, error)
+}
+
+// IssueWriter writes an issue to the project's tracker and records it
+// (D174); *issuewrite.Writer satisfies it.
+type IssueWriter interface {
+	Write(ctx context.Context, req issuewrite.Request) (issuewrite.Result, error)
 }
 
 // Errors a save reports besides an *InvalidError.
@@ -111,11 +121,7 @@ func (e *Editor) Save(ctx context.Context, t Target, by string, req SaveRequest)
 	if t.Member {
 		spec = domain.WithRepoLine(spec, t.Repo)
 	}
-	issue, err := e.Issues.CreateIssue(ctx, store.NewIssue{
-		ProjectID: t.ProjectID, Type: domain.IssueTask, Title: title, Status: domain.IssueReady,
-		Spec: spec, AcceptanceCriteria: acceptance,
-		Labels: []string{domain.LabelConfigChange, domain.LabelNoFlag}, CreatedBy: by, FileHints: paths(res.Changes),
-	})
+	issue, err := e.createIssue(ctx, t.ProjectID, by, title, spec, acceptance, paths(res.Changes))
 	if err != nil {
 		return Saved{}, fmt.Errorf("configedit: create issue: %w", err)
 	}
@@ -143,6 +149,39 @@ func (e *Editor) Save(ctx context.Context, t Target, by string, req SaveRequest)
 	}
 	return saved, nil
 }
+
+// createIssue makes the issue that carries a change. In a project whose
+// tracker numbers its own issues (Jira, Linear) it is created on the tracker
+// first and recorded by its ref, so no number allocated in Postgres can be one
+// the tracker hands out later (D231); it then starts as a ready issue, as the
+// native one does. Everywhere else it is a native issue.
+func (e *Editor) createIssue(ctx context.Context, projectID uuid.UUID, by, title, spec string, criteria, hints []string) (domain.Issue, error) {
+	labels := []string{domain.LabelConfigChange, domain.LabelNoFlag}
+	if e.Trackers != nil && e.Writer != nil {
+		tr, err := e.Trackers.ForProject(ctx, projectID)
+		if err != nil {
+			return domain.Issue{}, err
+		}
+		if tr.Capabilities().OwnKeys {
+			res, err := e.Writer.Write(ctx, issuewrite.Request{ProjectID: projectID, Type: domain.IssueGeneric, Title: title, Body: spec, Labels: labels,
+				AcceptanceCriteria: criteria, FileHints: hints, CreatedBy: by})
+			if err != nil {
+				return domain.Issue{}, err
+			}
+			ready, err := e.Issues.MarkDraftsReady(ctx, []uuid.UUID{res.Issue.ID}, by)
+			if err != nil || len(ready) == 0 {
+				return res.Issue, fmt.Errorf("make %s ready: %w", res.Issue.Key, errors.Join(err, errNoReadyIssue))
+			}
+			return ready[0], nil
+		}
+	}
+	return e.Issues.CreateIssue(ctx, store.NewIssue{
+		ProjectID: projectID, Type: domain.IssueTask, Title: title, Status: domain.IssueReady,
+		Spec: spec, AcceptanceCriteria: criteria, Labels: labels, CreatedBy: by, FileHints: hints,
+	})
+}
+
+var errNoReadyIssue = errors.New("the store returned no issue")
 
 var acceptance = []string{
 	"The project's checks pass on the branch.",

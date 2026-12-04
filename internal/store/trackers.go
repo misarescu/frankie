@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -111,6 +112,10 @@ type ProjectTracker struct {
 	ConnectionID *uuid.UUID
 	Scope        string
 	Filter       string
+	// Statuses are the status names the project's config gives the tracker to
+	// write, keyed start, complete and cancel (D233); read from the config by
+	// intake, never set through SetProjectTracker.
+	Statuses map[string]string
 }
 
 func trackerConnectionFromDB(r db.TrackerConnection) TrackerConnectionRecord {
@@ -333,7 +338,26 @@ func (s *Store) GetProjectTracker(ctx context.Context, projectID uuid.UUID) (Pro
 	if err != nil {
 		return ProjectTracker{}, mapErr("get project tracker", err)
 	}
-	return ProjectTracker{ConnectionID: row.TrackerConnectionID, Scope: row.TrackerScope, Filter: row.TrackerFilter}, nil
+	var statuses map[string]string
+	if len(row.TrackerStatuses) > 0 {
+		if err := json.Unmarshal(row.TrackerStatuses, &statuses); err != nil {
+			return ProjectTracker{}, fmt.Errorf("store: project tracker statuses: %w", err)
+		}
+	}
+	return ProjectTracker{ConnectionID: row.TrackerConnectionID, Scope: row.TrackerScope, Filter: row.TrackerFilter, Statuses: statuses}, nil
+}
+
+// SetProjectTrackerStatuses keeps the status names a project's config gives
+// its tracker (D233); nil or empty clears them.
+func (s *Store) SetProjectTrackerStatuses(ctx context.Context, projectID uuid.UUID, statuses map[string]string) error {
+	raw, err := json.Marshal(statuses)
+	if err != nil {
+		return fmt.Errorf("store: tracker statuses: %w", err)
+	}
+	if len(statuses) == 0 {
+		raw = []byte("{}")
+	}
+	return mapErr("set project tracker statuses", s.q.SetProjectTrackerStatuses(ctx, db.SetProjectTrackerStatusesParams{ID: projectID, TrackerStatuses: raw}))
 }
 
 // ListProjectsOfTrackerConnection lists the projects that name a connection.

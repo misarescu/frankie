@@ -1,13 +1,19 @@
 package configedit
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/issuewrite"
 	"github.com/misarescu/frankie/internal/snapshot"
+	"github.com/misarescu/frankie/internal/tracker"
+	"github.com/misarescu/frankie/internal/tracker/trackertest"
 	"github.com/misarescu/frankie/workflows"
 )
 
@@ -212,5 +218,57 @@ func TestTitleOf(t *testing.T) {
 		if got := titleOf(cs); got != tt.want {
 			t.Errorf("titleOf(%v) = %q, want %q", tt.paths, got, tt.want)
 		}
+	}
+}
+
+// fakeWriter writes the issue to a tracker that numbers its own issues.
+type fakeWriter struct{ got []issuewrite.Request }
+
+func (f *fakeWriter) Write(_ context.Context, req issuewrite.Request) (issuewrite.Result, error) {
+	f.got = append(f.got, req)
+	return issuewrite.Result{Issue: domain.Issue{ID: uuid.New(), ProjectID: req.ProjectID, Number: 12, Key: "fl-12", Status: domain.IssueDraft}}, nil
+}
+
+// D231: in a project whose tracker numbers its own issues the issue that
+// carries a change is written to the tracker first, never allocated in
+// Postgres, then made ready and started like a native one.
+func TestSaveWritesTheIssueToATrackerThatKeysItsOwn(t *testing.T) {
+	repo, issues, w := newRepo(projectFiles()), &fakeIssues{}, &fakeWriter{}
+	e := newEditor(repo, issues)
+	e.Writer = w
+	e.Trackers = trackertest.Resolver{Tracker: trackertest.Base{ScopeName: "FL", Caps: tracker.Capabilities{OwnKeys: true}}}
+	saved, err := e.Save(t.Context(), target, "ana", SaveRequest{Files: []File{modelChange("anthropic/claude-sonnet-5-5")}, BaseSHA: baseSHA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(issues.created) != 0 {
+		t.Errorf("a native issue was created: %+v", issues.created)
+	}
+	if len(w.got) != 1 {
+		t.Fatalf("written = %+v", w.got)
+	}
+	req := w.got[0]
+	if req.Type != domain.IssueGeneric || req.CreatedBy != "ana" || req.Title != "Change role coder" || req.ProjectID != target.ProjectID ||
+		!slices.Equal(req.Labels, []string{domain.LabelConfigChange, domain.LabelNoFlag}) || len(req.AcceptanceCriteria) == 0 ||
+		!slices.Equal(req.FileHints, []string{".factory/roles/coder.yaml"}) || !strings.Contains(req.Body, ".factory/roles/coder.yaml") {
+		t.Errorf("request = %+v", req)
+	}
+	if saved.IssueKey != "fl-12" || saved.Branch != "agent/fl-12/change-role-coder" {
+		t.Errorf("saved = %+v; want the tracker's key", saved)
+	}
+	if len(issues.ready) != 1 || !slices.Equal(issues.started, []string{"ana"}) {
+		t.Errorf("ready %v, started %v; want the written issue made ready and started", issues.ready, issues.started)
+	}
+
+	// A tracker that does not number its own issues leaves the issue native.
+	issues2 := &fakeIssues{}
+	e2 := newEditor(newRepo(projectFiles()), issues2)
+	e2.Writer = w
+	e2.Trackers = trackertest.Resolver{Tracker: trackertest.Base{ScopeName: "acme/app"}}
+	if _, err := e2.Save(t.Context(), target, "ana", SaveRequest{Files: []File{modelChange("anthropic/claude-sonnet-5-5")}, BaseSHA: baseSHA}); err != nil {
+		t.Fatal(err)
+	}
+	if len(issues2.created) != 1 || len(w.got) != 1 {
+		t.Errorf("native issues %d, tracker writes %d; want 1 and the earlier 1", len(issues2.created), len(w.got))
 	}
 }

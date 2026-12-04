@@ -26,11 +26,11 @@ import (
 	"github.com/misarescu/frankie/internal/gateway"
 	"github.com/misarescu/frankie/internal/gitproxy"
 	"github.com/misarescu/frankie/internal/hints"
+	"github.com/misarescu/frankie/internal/issuewrite"
 	"github.com/misarescu/frankie/internal/modelcatalog"
 	"github.com/misarescu/frankie/internal/providers"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
-	"github.com/misarescu/frankie/internal/tracker"
 	"github.com/misarescu/frankie/internal/trackerconn"
 	"github.com/misarescu/frankie/internal/webhookreg"
 	"github.com/misarescu/frankie/internal/workflow"
@@ -198,12 +198,11 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 			log.Info("webhook registration", "publicURL", cfg.WebhooksPublicURL, "interval", webhookReconcileInterval)
 		}
 	}
-	// Tracker connections (M19): the connectors for Jira and Linear register
-	// here as they land; without the credentials key there are no connections.
+	// Tracker connections (M19): without the credentials key there are none.
 	var trackerConns *trackerconn.Service
 	var trackerHooks *webhookreg.TrackerRegistrar
 	if credBox != nil {
-		trackerConns = &trackerconn.Service{Store: st, Box: credBox, Connectors: map[tracker.Kind]tracker.Connector{}}
+		trackerConns = &trackerconn.Service{Store: st, Box: credBox, Connectors: trackerConnectors()}
 		// Tracker webhooks (D238): register with webhooks.publicURL set, on
 		// start, hourly, and refresh the ones about to expire.
 		trackerHooks = &webhookreg.TrackerRegistrar{Store: st, Conns: trackerConns, Secrets: credBox, PublicURL: cfg.WebhooksPublicURL,
@@ -212,6 +211,10 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 			go trackerHooks.Run(ctx, webhookReconcileInterval)
 		}
 	}
+	// Each project's issues come through its tracker (D213 (1), D230): the
+	// tracker connection and scope it names, else the git host of its primary
+	// repository. Intake, write-back, the writers and the API share it.
+	trackers := newTrackerResolver(st, connRouter, trackerConns)
 	var signaler api.Signaler // stays nil without Temporal: decisions are refused
 	var canceler api.Canceler // nil without Temporal: an issue cannot be stopped
 	var queries workflow.QueueQuerier
@@ -223,7 +226,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		if credBox != nil {
 			creds = driverCredentials{store: st, box: credBox}
 		}
-		c, stop, err := startWorkflows(ctx, cfg, st, signer, connRouter, hintBus, creds, log)
+		c, stop, err := startWorkflows(ctx, cfg, st, signer, connRouter, hintBus, creds, trackers, log)
 		if err != nil {
 			return err
 		}
@@ -239,12 +242,13 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	apiSrv := &api.Server{
 		Store: st, Hub: hub, Log: log, Signaler: signaler, Canceler: canceler, Auth: authCfg,
 		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
-		Router: connRouter, IntakeLabel: cfg.IntakeLabel, Secrets: credBox, TrackerConns: trackerConns, Webhooks: registrar, TrackerWebhooks: trackerHooks, Queries: queries, Checks: connRouter, Rollouts: rollouts, Planner: planner, Reverter: reverter,
+		Router: connRouter, Trackers: trackers, IntakeLabel: cfg.IntakeLabel, Secrets: credBox, TrackerConns: trackerConns, Webhooks: registrar, TrackerWebhooks: trackerHooks, Queries: queries, Checks: connRouter, Rollouts: rollouts, Planner: planner, Reverter: reverter,
 		Providers: provSvc, Catalog: catalog, DefaultModel: cfg.Models.Default,
 		// The workflow and role editor (D169) reads and writes through the
 		// project's connection, and checks models against the providers in
 		// Postgres as it validates, so one added in the UI validates at once.
-		Editor: &configedit.Editor{Repo: connRouter, Issues: st, Models: editorModels(cfg.Models)},
+		Editor: &configedit.Editor{Repo: connRouter, Issues: st, Models: editorModels(cfg.Models),
+			Trackers: trackers, Writer: &issuewrite.Writer{Trackers: trackers, Store: st, Label: cfg.IntakeLabel}},
 	}
 	apiSrv.Register(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })

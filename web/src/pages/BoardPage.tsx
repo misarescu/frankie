@@ -7,9 +7,10 @@ import { useStartIssues, useStopIssues } from "@/api/mutations";
 import { can } from "@/auth";
 import { BoardGraph } from "@/components/app/board-graph";
 import { BoardLanes } from "@/components/app/board-lanes";
-import { ConfirmDestructive } from "@/components/app/ConfirmDestructive";
+import { useConfirm } from "@/components/app/ConfirmDestructive";
 import { NewIssueDialog } from "@/components/app/new-issue-dialog";
 import { PlanIdeaDialog } from "@/components/app/plan-idea-dialog";
+import { useWindows } from "@/components/app/windows";
 import { StartReplyPanel } from "@/components/app/StartReplyPanel";
 import { BoardTree } from "@/components/app/board-tree";
 import { AppLink } from "@/components/app/AppLink";
@@ -61,11 +62,10 @@ function Board({ project }: { project: Project }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [reply, setReply] = useState<StartReply | null>(null);
-  const [writing, setWriting] = useState(false);
-  const [planning, setPlanning] = useState(false);
+  const windows = useWindows();
   const start = useStartIssues();
   const stop = useStopIssues();
-  const [stopping, setStopping] = useState<{ keys: string[]; done?: () => void } | null>(null);
+  const confirm = useConfirm();
   const [stopped, setStopped] = useState<string[] | null>(null);
 
   const inbox: Inbox | undefined = approvals.data && questions.data && specs.data
@@ -86,10 +86,7 @@ function Board({ project }: { project: Project }) {
       onSuccess: (r) => { setReply(r); unselect(keys); done?.(); },
     });
   };
-  const stopKeys = () => {
-    if (!stopping) return;
-    const { keys, done } = stopping;
-    setStopping(null);
+  const stopKeys = (keys: string[], done?: () => void) => {
     setReply(null);
     start.reset();
     stop.mutate(keys, {
@@ -112,14 +109,12 @@ function Board({ project }: { project: Project }) {
           )}
           {writable && canWriteIssues(project) && (
             <>
-              <Button variant="outline" onClick={() => setWriting(true)}><PlusIcon className="size-3.5" />New issue</Button>
-              <NewIssueDialog project={project} issues={issues.data ?? []} open={writing} onOpenChange={setWriting} />
+              <Button variant="outline" onClick={() => windows.open("new-issue", (close) => <NewIssueDialog project={project} close={close} />)}><PlusIcon className="size-3.5" />New issue</Button>
             </>
           )}
           {writable && canWriteIssues(project) && relationsSupported(project) && (
             <>
-              <Button variant="outline" onClick={() => setPlanning(true)}><WandSparklesIcon className="size-3.5" />Plan from idea</Button>
-              <PlanIdeaDialog project={project} open={planning} onOpenChange={setPlanning} />
+              <Button variant="outline" onClick={() => windows.open("plan", (close) => <PlanIdeaDialog project={project} close={close} />)}><WandSparklesIcon className="size-3.5" />Plan from idea</Button>
             </>
           )}
         </>
@@ -140,7 +135,7 @@ function Board({ project }: { project: Project }) {
   const status = new Map(all.map((i) => [i.key, i.status]));
   const toStop = [...selected].filter((k) => canStop(status.get(k) ?? ""));
   const toStart = [...selected].filter((k) => !canStop(status.get(k) ?? "") && !isFinished(status.get(k) ?? "") && status.get(k) !== "queued");
-  const askStop = (keys: string[], done?: () => void) => { if (keys.length) setStopping({ keys, done }); };
+  const askStop = (keys: string[], done?: () => void) => { if (keys.length) confirm(confirmStop(keys), () => stopKeys(keys, done)); };
 
   return (
     <div className="space-y-5">
@@ -243,12 +238,6 @@ function Board({ project }: { project: Project }) {
           )}
         </Card>
       )}
-      <ConfirmDestructive
-        confirmation={stopping && confirmStop(stopping.keys)}
-        pending={stop.isPending}
-        onConfirm={stopKeys}
-        onCancel={() => setStopping(null)}
-      />
     </div>
   );
 }

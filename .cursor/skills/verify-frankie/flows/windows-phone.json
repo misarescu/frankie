@@ -1,0 +1,27 @@
+{
+  "name": "windows-phone",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "viewports": ["phone"],
+  "steps": [
+    {"goto": "/projects/vfy/board", "note": "D229 at phone width: search drops from the bar's Search button, without blocking the page"},
+    {"waitFor": {"role": "heading", "name": "Board"}},
+    {"click": {"role": "button", "name": "Search"}},
+    {"waitFor": {"role": "search", "name": "Search"}},
+    {"screenshot": "search"},
+    {"click": {"role": "button", "name": "Search"}},
+    {"expectAbsent": {"role": "search", "name": "Search"}},
+
+    {"click": {"role": "button", "name": "New issue"}, "note": "a window leaves the bar at the foot free, and stays open on another page"},
+    {"waitFor": {"role": "dialog", "name": "New issue"}},
+    {"fill": {"role": "textbox", "name": "Title", "within": {"role": "dialog", "name": "New issue"}}, "value": "Typed on the phone"},
+    {"screenshot": "window"},
+    {"click": {"role": "link", "name": "Approvals"}},
+    {"expectUrl": "/approvals"},
+    {"waitFor": {"role": "heading", "name": "Approvals"}},
+    {"edit": {"role": "textbox", "name": "Title", "within": {"role": "dialog", "name": "New issue"}}, "from": "Typed on the phone", "to": "Still here"},
+    {"screenshot": "kept"},
+    {"click": {"role": "button", "name": "Cancel", "within": {"role": "dialog", "name": "New issue"}}},
+    {"expectAbsent": {"role": "dialog"}}
+  ]
+}

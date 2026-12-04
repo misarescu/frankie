@@ -6,8 +6,9 @@ import { issuesQuery, meQuery } from "@/api/queries";
 import { can } from "@/auth";
 import { AppLink } from "@/components/app/AppLink";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
-import { ConfirmDestructive } from "@/components/app/ConfirmDestructive";
+import { useConfirm } from "@/components/app/ConfirmDestructive";
 import { NewIssueDialog } from "@/components/app/new-issue-dialog";
+import { useWindows } from "@/components/app/windows";
 import { PageHeader } from "@/components/app/PageHeader";
 import { useProject } from "@/components/app/project";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
@@ -48,9 +49,9 @@ function Backlog({ project }: { project: Project }) {
   const [spec, setSpec] = useState<SpecFilter>("any");
   const [sort, setSort] = useState<BacklogSort>({ key: "age", dir: 1 });
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [confirm, setConfirm] = useState<{ action: Action; keys: string[] } | null>(null);
+  const confirm = useConfirm();
   const [done, setDone] = useState<string | null>(null);
-  const [writing, setWriting] = useState(false);
+  const windows = useWindows();
   const act = useBacklogAction();
 
   const header = (
@@ -59,8 +60,7 @@ function Backlog({ project }: { project: Project }) {
       sub="Drafts waiting for a spec or a start"
       actions={writable && (
         <>
-          <Button onClick={() => setWriting(true)}><PlusIcon className="size-3.5" />New draft</Button>
-          <NewIssueDialog project={project} issues={issues.data ?? []} open={writing} onOpenChange={setWriting} />
+          <Button onClick={() => windows.open("new-issue", (close) => <NewIssueDialog project={project} close={close} />)}><PlusIcon className="size-3.5" />New draft</Button>
         </>
       )}
     />
@@ -84,9 +84,12 @@ function Backlog({ project }: { project: Project }) {
   };
   const ask = (action: Action) => {
     if (action === "ready") run(action, chosen);
-    else setConfirm({ action, keys: [...chosen].sort((a, b) => Number(a.split("-").pop()) - Number(b.split("-").pop())) });
+    else {
+      const keys = [...chosen].sort((a, b) => Number(a.split("-").pop()) - Number(b.split("-").pop()));
+      confirm(confirmation({ action, keys }), () => run(action, keys));
+    }
   };
-  const confirmation = (c: NonNullable<typeof confirm>): Confirmation => c.action === "archive"
+  const confirmation = (c: { action: Action; keys: string[] }): Confirmation => c.action === "archive"
     ? {
         title: c.keys.length === 1 ? `Archive ${c.keys[0]}?` : `Archive ${c.keys.length} drafts?`,
         lines: [`${c.keys.join(", ")} ${c.keys.length === 1 ? "is" : "are"} canceled with "Archived from the backlog.", and ${c.keys.length === 1 ? "its issue closes" : "their issues close"} at the git host.`],
@@ -212,12 +215,6 @@ function Backlog({ project }: { project: Project }) {
           </Card>
         </>
       )}
-      <ConfirmDestructive
-        confirmation={confirm && confirmation(confirm)}
-        pending={act.isPending}
-        onConfirm={() => { if (confirm) run(confirm.action, confirm.keys); setConfirm(null); }}
-        onCancel={() => setConfirm(null)}
-      />
     </div>
   );
 }

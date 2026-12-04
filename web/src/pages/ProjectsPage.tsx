@@ -7,6 +7,7 @@ import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { AppLink } from "@/components/app/AppLink";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
+import { useWindows } from "@/components/app/windows";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,12 +29,7 @@ export function ProjectsPage() {
   const me = useQuery(meQuery());
   const admin = me.data?.admin ?? false;
   const projects = useQuery({ ...projectsQuery(), enabled: admin });
-  const rename = useRenameProject();
-  const remove = useDeleteProject();
-  const [renaming, setRenaming] = useState<Project | null>(null);
-  const [name, setName] = useState("");
-  const [deleting, setDeleting] = useState<Project | null>(null);
-  const deletion = useQuery({ ...projectDeletionQuery(deleting?.key_prefix ?? ""), enabled: admin && deleting !== null });
+  const windows = useWindows();
 
   if (me.isPending) return <LoadingState rows={4} />;
   if (!admin) {
@@ -46,24 +42,9 @@ export function ProjectsPage() {
   }
 
   const list = projects.data ?? [];
-  const problem = renaming ? nameProblem(name, renaming.name, list) : "";
-  const blockers = deletion.data?.blockers ?? [];
+  const openRename = (p: Project) => windows.open(`rename ${p.key_prefix}`, (close) => <RenameProjectDialog project={p} close={close} />);
+  const openDelete = (p: Project) => windows.open(`delete ${p.key_prefix}`, (close) => <DeleteProjectDialog project={p} close={close} />);
 
-  const openRename = (p: Project) => { rename.reset(); setName(p.name); setRenaming(p); };
-  const openDelete = (p: Project) => { remove.reset(); setDeleting(p); };
-  const submitRename = (e: FormEvent) => {
-    e.preventDefault();
-    if (!renaming || problem) return;
-    rename.mutate({ project: renaming.key_prefix, name }, {
-      onSuccess: () => { toast(`Renamed ${renaming.key_prefix} to ${name.trim()}.`); setRenaming(null); },
-    });
-  };
-  const confirmDelete = () => {
-    if (!deleting) return;
-    remove.mutate(deleting.key_prefix, {
-      onSuccess: () => { toast(`Deleted project ${deleting.name}.`); setDeleting(null); },
-    });
-  };
 
   return (
     <div className="space-y-6">
@@ -141,57 +122,89 @@ export function ProjectsPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={renaming !== null} onOpenChange={(open) => { if (!open) setRenaming(null); }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Rename {renaming?.key_prefix}</DialogTitle>
-            <DialogDescription>The key prefix <span className="mono">{renaming?.key_prefix}</span> stays: issue keys and branches use it.</DialogDescription>
-          </DialogHeader>
-          <form onSubmit={submitRename} className="space-y-3">
-            <label className="grid gap-1 text-[13px] font-medium">
-              Name
-              <Input value={name} maxLength={MAX_PROJECT_NAME * 4} autoFocus onChange={(e) => setName(e.target.value)} aria-invalid={problem !== ""} />
-            </label>
-            {problem && name !== renaming?.name && <p role="alert" className="text-xs text-bad">{problem}</p>}
-            <WriteError error={rename.error} what="rename the project" />
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setRenaming(null)}>Cancel</Button>
-              <Button type="submit" disabled={rename.isPending || problem !== "" || name.trim() === renaming?.name}>Save</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
 
-      <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Delete {deleting?.name}?</DialogTitle>
-            <DialogDescription>This cannot be undone.</DialogDescription>
-          </DialogHeader>
-          {deletion.isPending ? (
-            <LoadingState rows={1} />
-          ) : deletion.isError ? (
-            <ErrorState what="what the delete would do" error={deletion.error} onRetry={() => void deletion.refetch()} />
-          ) : blockers.length > 0 ? (
-            <Alert tone="bad">
-              <div>
-                <p>{deleting?.name} cannot be deleted while it has</p>
-                <ul className="mt-1 list-disc pl-5">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>
-                <p className="mt-1">Let that work finish, or cancel it, and try again.</p>
-              </div>
-            </Alert>
-          ) : (
-            <p className="text-sm">{deleting && deletion.data ? deleteSummary(deleting, deletion.data) : ""}</p>
-          )}
-          <WriteError error={remove.error} what="delete the project" />
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setDeleting(null)}>Cancel</Button>
-            <Button variant="destructive" disabled={remove.isPending || !deletion.data || blockers.length > 0} onClick={confirmDelete}>
-              <Trash2Icon className="size-3.5" />Delete project
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
+  );
+}
+
+// RenameProjectDialog renames a project; its key prefix stays (a window, D229).
+function RenameProjectDialog({ project: renaming, close }: { project: Project; close: () => void }) {
+  const projects = useQuery(projectsQuery());
+  const rename = useRenameProject();
+  const [name, setName] = useState(renaming.name);
+  const problem = nameProblem(name, renaming.name, projects.data ?? []);
+  const submitRename = (e: FormEvent) => {
+    e.preventDefault();
+    if (problem) return;
+    rename.mutate({ project: renaming.key_prefix, name }, {
+      onSuccess: () => { toast(`Renamed ${renaming.key_prefix} to ${name.trim()}.`); close(); },
+    });
+  };
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !rename.isPending) close(); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Rename {renaming.key_prefix}</DialogTitle>
+          <DialogDescription>The key prefix <span className="mono">{renaming.key_prefix}</span> stays: issue keys and branches use it.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submitRename} className="space-y-3">
+          <label className="grid gap-1 text-[13px] font-medium">
+            Name
+            <Input value={name} maxLength={MAX_PROJECT_NAME * 4} autoFocus onChange={(e) => setName(e.target.value)} aria-invalid={problem !== ""} />
+          </label>
+          {problem && name !== renaming.name && <p role="alert" className="text-xs text-bad">{problem}</p>}
+          <WriteError error={rename.error} what="rename the project" />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={close}>Cancel</Button>
+            <Button type="submit" disabled={rename.isPending || problem !== "" || name.trim() === renaming.name}>Save</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// DeleteProjectDialog says what deleting a project removes, or what keeps it
+// from being deleted, before it does (a window).
+function DeleteProjectDialog({ project: deleting, close }: { project: Project; close: () => void }) {
+  const remove = useDeleteProject();
+  const deletion = useQuery(projectDeletionQuery(deleting.key_prefix));
+  const blockers = deletion.data?.blockers ?? [];
+  const confirmDelete = () => {
+    remove.mutate(deleting.key_prefix, {
+      onSuccess: () => { toast(`Deleted project ${deleting.name}.`); close(); },
+    });
+  };
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !remove.isPending) close(); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Delete {deleting.name}?</DialogTitle>
+          <DialogDescription>This cannot be undone.</DialogDescription>
+        </DialogHeader>
+        {deletion.isPending ? (
+          <LoadingState rows={1} />
+        ) : deletion.isError ? (
+          <ErrorState what="what the delete would do" error={deletion.error} onRetry={() => void deletion.refetch()} />
+        ) : blockers.length > 0 ? (
+          <Alert tone="bad">
+            <div>
+              <p>{deleting.name} cannot be deleted while it has</p>
+              <ul className="mt-1 list-disc pl-5">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>
+              <p className="mt-1">Let that work finish, or cancel it, and try again.</p>
+            </div>
+          </Alert>
+        ) : (
+          <p className="text-sm">{deletion.data ? deleteSummary(deleting, deletion.data) : ""}</p>
+        )}
+        <WriteError error={remove.error} what="delete the project" />
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={close}>Cancel</Button>
+          <Button variant="destructive" disabled={remove.isPending || !deletion.data || blockers.length > 0} onClick={confirmDelete}>
+            <Trash2Icon className="size-3.5" />Delete project
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

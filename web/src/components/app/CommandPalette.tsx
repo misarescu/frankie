@@ -6,7 +6,7 @@ import { navItems, settingsNavItems } from "@/components/app/nav";
 import { useCurrentProject } from "@/components/app/project";
 import { StatusBadge } from "@/components/app/StatusBadge";
 import { TypeIcon } from "@/components/app/TypeIcon";
-import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandPopover } from "@/components/ui/command";
 import { Kbd } from "@/components/ui/kbd";
 import { paths } from "@/paths";
 import { releaseName } from "@/releases";
@@ -14,10 +14,11 @@ import { previewCheckName } from "@/runs";
 
 const RECENT_RUNS = 8;
 
-// CommandPalette (Cmd-K, Ctrl-K) jumps to a page, an issue of the current
-// project by key or title, or a recent run. The first match stays selected,
-// so Enter opens it.
-export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+// CommandPalette (the Search button, Cmd-K, Ctrl-K) jumps to a page, an issue
+// of the current project by key or title, or a recent run. It drops down from
+// the Search button and does not block the page (D229). The first match stays
+// selected, so Enter opens it.
+export function CommandPalette({ open, onOpenChange, anchor }: { open: boolean; onOpenChange: (o: boolean) => void; anchor: () => Element | null }) {
   const router = useRouter();
   const { project } = useCurrentProject();
   const me = useQuery(meQuery());
@@ -29,9 +30,10 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     void router.navigate({ href });
   };
   return (
-    <CommandDialog open={open} onOpenChange={onOpenChange} title="Search" description="Jump to an issue, a run or a page">
-      <Command loop>
-        <CommandInput placeholder="Jump to an issue key, a run or a page" right={<Kbd>esc</Kbd>} />
+    <CommandPopover label="Search" open={open} onOpenChange={onOpenChange} anchor={anchor}>
+      <Command loop label="Jump to an issue key, a run or a page">
+        <label htmlFor="search-input" className="mono px-3 pt-2.5 text-[11px] font-semibold tracking-[0.06em] text-muted-fg uppercase">Jump to an issue key, a run or a page</label>
+        <CommandInput id="search-input" placeholder={`${project?.key_prefix ?? "abc"}-12, a run id, or a page`} />
         <CommandList>
           <CommandEmpty>No issue, run or page matches.</CommandEmpty>
           <CommandGroup heading="Pages">
@@ -77,6 +79,10 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
           )}
         </CommandList>
       </Command>
-    </CommandDialog>
+      <p className="flex flex-wrap gap-x-4 gap-y-1.5 border-t border-line px-3 py-2 text-[12.5px] text-muted-fg pointer-coarse:hidden">
+        <span><Kbd>⌘K</Kbd> or <Kbd>Ctrl K</Kbd> opens search anywhere</span>
+        <span><Kbd>Esc</Kbd> closes</span>
+      </p>
+    </CommandPopover>
   );
 }

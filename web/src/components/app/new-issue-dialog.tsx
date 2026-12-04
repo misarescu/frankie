@@ -1,7 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { useCreateIssue } from "@/api/mutations";
+import { issuesQuery } from "@/api/queries";
 import { WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -21,10 +23,12 @@ const selectClass = "h-9 w-full min-w-0 border border-edge bg-card px-2.5 text-[
 // NewIssueDialog writes an issue (task, story, epic or bug) with its parent and
 // blockers to the project's git host (D174) and opens it. It is a draft: nothing
 // starts until someone asks, from the board or the issue's page (D62). parentKey
-// prefills the parent, for "Add sub-issue" on an issue page.
-export function NewIssueDialog({ project, issues, open, onOpenChange, parentKey, defaultType }: {
-  project: Project; issues: IssueSummary[]; open: boolean; onOpenChange: (open: boolean) => void; parentKey?: string; defaultType?: NewIssueType;
+// prefills the parent, for "Add sub-issue" on an issue page. It is a window
+// (D229): opened through useWindows, closed by close.
+export function NewIssueDialog({ project, close, parentKey, defaultType }: {
+  project: Project; close: () => void; parentKey?: string; defaultType?: NewIssueType;
 }) {
+  const issues: IssueSummary[] = useQuery(issuesQuery(project.name)).data ?? [];
   const id = useId();
   const navigate = useNavigate();
   const create = useCreateIssue(project.key_prefix);
@@ -45,10 +49,6 @@ export function NewIssueDialog({ project, issues, open, onOpenChange, parentKey,
   const problem = checkNewIssue({ type, title, parent_key: effectiveParent });
   const tooLong = new TextEncoder().encode(body).length > MAX_BODY_BYTES;
 
-  const reset = () => {
-    setType(defaultType ?? "task"); setTitle(""); setBody(""); setParent(parentKey ?? ""); setBlockers(new Set()); setFilter(""); setLabels(""); setRepository("");
-    setTouched(false); create.reset();
-  };
   const submit = () => {
     setTouched(true);
     if (problem || tooLong) return;
@@ -61,8 +61,7 @@ export function NewIssueDialog({ project, issues, open, onOpenChange, parentKey,
     }, {
       onSuccess: (issue) => {
         toast(issue.warning ? `Wrote ${issue.key}, without its links.` : `Wrote ${issue.key}.`);
-        onOpenChange(false);
-        reset();
+        close();
         void navigate({ href: paths.issue(issue.key) });
       },
     });
@@ -75,7 +74,7 @@ export function NewIssueDialog({ project, issues, open, onOpenChange, parentKey,
   });
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (create.isPending) return; onOpenChange(o); if (!o) reset(); }}>
+    <Dialog open onOpenChange={(o) => { if (!o && !create.isPending) close(); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="grid gap-4">
           <DialogHeader>
@@ -159,7 +158,7 @@ export function NewIssueDialog({ project, issues, open, onOpenChange, parentKey,
           {touched && problem && <Alert tone="warn"><p>{problem}</p></Alert>}
           <WriteError error={create.error} what="write the issue" />
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={create.isPending} onClick={() => { onOpenChange(false); reset(); }}>Cancel</Button>
+            <Button type="button" variant="outline" disabled={create.isPending} onClick={close}>Cancel</Button>
             <Button type="submit" disabled={create.isPending || (touched && (!!problem || tooLong))}>
               <PlusIcon className="size-3.5" />{create.isPending ? "Writing..." : "Write issue"}
             </Button>

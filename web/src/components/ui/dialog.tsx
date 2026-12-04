@@ -1,12 +1,15 @@
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Children, createContext, isValidElement, useContext, useEffect, useRef, useState, type ComponentProps, type PointerEvent as ReactPointerEvent } from "react";
+import { WindowContext } from "@/components/app/windows";
 import { cn } from "@/lib/utils";
+import { leavesPage } from "@/windows";
 
-// A dialog is a window (D225): it does not block the page, a person drags it
-// by its title bar, several can be open at once, each opening a little below
-// and to the right of the last, and the one clicked comes to the front. Only
-// its close button, Escape or its own buttons close it. A modal dialog (the
-// search palette) passes modal.
+// A dialog is a window (D225, D229): it does not block the page, a person
+// drags it by its title bar, several can be open at once, each opening a
+// little below and to the right of the last, and the one clicked comes to the
+// front. Only its close button, Escape or its own buttons close it, or a link
+// in it followed to another page. Opened through useWindows, it stays open
+// when the page changes.
 export function Dialog({ modal = false, ...props }: ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root modal={modal} {...props} />;
 }
@@ -35,10 +38,6 @@ export function useReturnFocus({ onOpenAutoFocus, onCloseAutoFocus }: AutoFocus)
       onCloseAutoFocus?.(e);
     },
   };
-}
-
-export function DialogOverlay({ className, ...props }: ComponentProps<typeof DialogPrimitive.Overlay>) {
-  return <DialogPrimitive.Overlay data-slot="dialog-overlay" className={cn("fixed inset-0 z-50 bg-black/40", className)} {...props} />;
 }
 
 // The windows open now, for where the next one opens, and the top of the stack.
@@ -86,6 +85,7 @@ export function DialogContent({ className, children, showClose = true, onOpenAut
       bar.addEventListener("pointercancel", up);
     },
   };
+  const win = useContext(WindowContext);
   const offset = (slot % 8) * 28;
   const place = at
     ? { left: at.left, top: at.top, translate: "none" }
@@ -97,9 +97,10 @@ export function DialogContent({ className, children, showClose = true, onOpenAut
         ref={ref}
         data-slot="dialog-content"
         onPointerDownCapture={() => setZ(++top)}
+        onClickCapture={(e) => { if (win && leavesPage(e.target, e)) setTimeout(win.close, 0); }}
         onInteractOutside={(e) => { e.preventDefault(); onInteractOutside?.(e); }}
         className={cn(
-          "fixed flex max-h-[calc(100dvh-80px)] w-[min(540px,calc(100%-24px))] -translate-x-1/2 flex-col bg-card text-fg shadow-[0_14px_36px_rgba(0,0,0,0.24)] outline-1 -outline-offset-1 outline-edge",
+          "fixed flex max-h-[calc(100dvh-80px)] max-md:max-h-[calc(100dvh-144px)] w-[min(540px,calc(100%-24px))] -translate-x-1/2 flex-col bg-card text-fg shadow-[0_14px_36px_rgba(0,0,0,0.24)] outline-1 -outline-offset-1 outline-edge",
           className,
         )}
         style={{ ...place, zIndex: z, ...style }}
@@ -147,8 +148,15 @@ export function DialogFooter({ className, ...props }: ComponentProps<"div">) {
   return <div data-slot="dialog-footer" className={cn("mt-1.5 flex flex-wrap justify-end gap-2", className)} {...props} />;
 }
 
-export function DialogTitle({ className, ...props }: ComponentProps<typeof DialogPrimitive.Title>) {
-  return <DialogPrimitive.Title data-slot="dialog-title" className={cn("display min-w-0 flex-1 text-[15px] leading-tight", className)} {...props} />;
+// DialogTitle numbers a window when another of its kind was open first
+// ("New issue · 2", D229).
+export function DialogTitle({ className, children, ...props }: ComponentProps<typeof DialogPrimitive.Title>) {
+  const win = useContext(WindowContext);
+  return (
+    <DialogPrimitive.Title data-slot="dialog-title" className={cn("display min-w-0 flex-1 text-[15px] leading-tight", className)} {...props}>
+      {children}{win && win.num > 1 ? ` · ${win.num}` : null}
+    </DialogPrimitive.Title>
+  );
 }
 
 export function DialogDescription({ className, ...props }: ComponentProps<typeof DialogPrimitive.Description>) {

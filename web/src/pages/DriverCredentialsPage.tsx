@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { KeyRoundIcon, PencilIcon, PlugIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useCreateDriverCredential, useDeleteDriverCredential, useUpdateDriverCredential } from "@/api/mutations";
 import { driverCredentialsQuery, meQuery } from "@/api/queries";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { EmptyState, ErrorState, LoadingState, WriteError } from "@/components/app/states";
+import { useWindows } from "@/components/app/windows";
 import { Alert } from "@/components/ui/alert";
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -30,62 +31,14 @@ export function DriverCredentialsPage() {
   const me = useQuery(meQuery());
   const admin = me.data?.admin ?? false;
   const credentials = useQuery(driverCredentialsQuery());
-  const create = useCreateDriverCredential();
-  const update = useUpdateDriverCredential();
-  const remove = useDeleteDriverCredential();
+  const windows = useWindows();
 
-  const [dialog, setDialog] = useState(false);
-  const [editing, setEditing] = useState<DriverCredential | null>(null);
-  const [kind, setKind] = useState<DriverCredentialKind>("argocd");
-  const [form, setForm] = useState<DriverCredentialForm>(blankForm());
-  const [formError, setFormError] = useState("");
-  const [deleting, setDeleting] = useState<DriverCredential | null>(null);
 
   if (me.isPending) return <LoadingState rows={4} />;
 
-  const patch = (p: Partial<DriverCredentialForm>) => setForm((f) => ({ ...f, ...p }));
 
-  const openNew = () => {
-    setEditing(null);
-    setKind("argocd");
-    setForm(blankForm());
-    setFormError("");
-    create.reset();
-    update.reset();
-    setDialog(true);
-  };
-
-  const openEdit = (c: DriverCredential) => {
-    setEditing(c);
-    setKind(c.kind);
-    setForm(formOf(c));
-    setFormError("");
-    create.reset();
-    update.reset();
-    setDialog(true);
-  };
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const r = requestOf(form, { create: !editing, kind });
-    if (!r.ok) {
-      setFormError(r.error);
-      return;
-    }
-    setFormError("");
-    if (editing) {
-      update.mutate({ id: editing.id, ...r.request }, { onSuccess: (c) => { setDialog(false); toast(`Updated credential ${c.name}.`); } });
-    } else {
-      create.mutate(r.request, { onSuccess: (c) => { setDialog(false); toast(`Added credential ${c.name}.`); } });
-    }
-  };
-
-  const confirmDelete = () => {
-    if (!deleting) return;
-    const c = deleting;
-    remove.mutate(c.id, { onSuccess: () => { setDeleting(null); toast(`Deleted credential ${c.name}.`); } });
-  };
-
+  const openNew = () => windows.open("credential", (close) => <CredentialDialog editing={null} close={close} />);
+  const openEdit = (c: DriverCredential) => windows.open(`credential ${c.id}`, (close) => <CredentialDialog editing={c} close={close} />);
   const list = credentials.data ?? [];
 
   return (
@@ -128,7 +81,7 @@ export function DriverCredentialsPage() {
                           <PencilIcon className="size-3.5" />
                         </Button>
                         <Button size="sm" variant="ghost" aria-label={`Delete ${c.name}`}
-                          onClick={() => { remove.reset(); setDeleting(c); }}>
+                          onClick={() => windows.open(`delete ${c.id}`, (close) => <DeleteCredentialDialog credential={c} close={close} />)}>
                           <Trash2Icon className="size-3.5" />
                         </Button>
                       </>
@@ -148,86 +101,128 @@ export function DriverCredentialsPage() {
         </div>
       )}
 
-      <Dialog open={dialog} onOpenChange={(o) => { if (!create.isPending && !update.isPending) setDialog(o); }}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{editing ? `Edit ${editing.name}` : "Add driver credential"}</DialogTitle>
-            <DialogDescription>
-              {editing
-                ? "Change the endpoint or user. Leave the secret empty to keep the stored one."
-                : kindHelp(kind)}
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={submit} className="space-y-3">
-            <WriteError error={create.error || update.error} />
-            {formError && <p role="alert" className="text-xs text-bad">{formError}</p>}
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor="cred-kind">Kind</label>
-                <select id="cred-kind" className={selectClass} value={kind} disabled={!!editing}
-                  onChange={(e) => setKind(e.target.value as DriverCredentialKind)}>
-                  {driverCredentialKinds.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor="cred-name">Name</label>
-                <Input id="cred-name" required value={form.name} disabled={!!editing} onChange={(e) => patch({ name: e.target.value })}
-                  placeholder={kind === "argocd" ? "stage-argocd" : "ghcr"} />
-                <p className="text-xs text-muted-fg">Stages name the credential by this.</p>
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor="cred-endpoint">{kind === "argocd" ? "Server URL" : "Registry host"}</label>
-              <Input id="cred-endpoint" required value={form.endpoint} onChange={(e) => patch({ endpoint: e.target.value })}
-                placeholder={endpointPlaceholder(kind)} />
-            </div>
-
-            {kind === "oci-registry" && (
-              <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor="cred-user">Username</label>
-                <Input id="cred-user" required autoComplete="off" value={form.username} onChange={(e) => patch({ username: e.target.value })} />
-              </div>
-            )}
-
-            <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor="cred-secret">{kind === "argocd" ? "API token" : "Token or password"}</label>
-              <Input id="cred-secret" type="password" autoComplete="new-password" value={form.secret}
-                onChange={(e) => patch({ secret: e.target.value })}
-                placeholder={editing ? `Secret ${editing.secret_hint} set, leave empty to keep` : "Paste the secret"} />
-              <p className="text-xs text-muted-fg">
-                {editing ? "Type a new secret to rotate it. The stored one is never shown." : "Stored encrypted. It cannot be read back."}
-              </p>
-            </div>
-
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDialog(false)}>Cancel</Button>
-              <Button type="submit" disabled={create.isPending || update.isPending}>
-                {editing ? "Save changes" : "Add credential"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <AlertDialog open={!!deleting} onOpenChange={(o) => { if (!o && !remove.isPending) setDeleting(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Its secret is removed. A stage that names it fails, for good, until it names another credential.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <WriteError error={remove.error} />
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={remove.isPending}>Keep it</AlertDialogCancel>
-            <Button variant="destructive" disabled={remove.isPending} onClick={confirmDelete}>
-              <Trash2Icon className="size-3.5" />Delete credential
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
+  );
+}
+
+// CredentialDialog adds a driver credential or edits one (a window, D229).
+function CredentialDialog({ editing, close }: { editing: DriverCredential | null; close: () => void }) {
+  const id = useId();
+  const create = useCreateDriverCredential();
+  const update = useUpdateDriverCredential();
+  const [kind, setKind] = useState<DriverCredentialKind>(editing?.kind ?? "argocd");
+  const [form, setForm] = useState<DriverCredentialForm>(editing ? formOf(editing) : blankForm());
+  const [formError, setFormError] = useState("");
+
+  const patch = (p: Partial<DriverCredentialForm>) => setForm((f) => ({ ...f, ...p }));
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const r = requestOf(form, { create: !editing, kind });
+    if (!r.ok) {
+      setFormError(r.error);
+      return;
+    }
+    setFormError("");
+    if (editing) {
+      update.mutate({ id: editing.id, ...r.request }, { onSuccess: (c) => { close(); toast(`Updated credential ${c.name}.`); } });
+    } else {
+      create.mutate(r.request, { onSuccess: (c) => { close(); toast(`Added credential ${c.name}.`); } });
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !create.isPending && !update.isPending) close(); }}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{editing ? `Edit ${editing.name}` : "Add driver credential"}</DialogTitle>
+          <DialogDescription>
+            {editing
+              ? "Change the endpoint or user. Leave the secret empty to keep the stored one."
+              : kindHelp(kind)}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-3">
+          <WriteError error={create.error || update.error} />
+          {formError && <p role="alert" className="text-xs text-bad">{formError}</p>}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label className="text-xs font-medium" htmlFor={`${id}-kind`}>Kind</label>
+              <select id={`${id}-kind`} className={selectClass} value={kind} disabled={!!editing}
+                onChange={(e) => setKind(e.target.value as DriverCredentialKind)}>
+                {driverCredentialKinds.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium" htmlFor={`${id}-name`}>Name</label>
+              <Input id={`${id}-name`} required value={form.name} disabled={!!editing} onChange={(e) => patch({ name: e.target.value })}
+                placeholder={kind === "argocd" ? "stage-argocd" : "ghcr"} />
+              <p className="text-xs text-muted-fg">Stages name the credential by this.</p>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-medium" htmlFor={`${id}-endpoint`}>{kind === "argocd" ? "Server URL" : "Registry host"}</label>
+            <Input id={`${id}-endpoint`} required value={form.endpoint} onChange={(e) => patch({ endpoint: e.target.value })}
+              placeholder={endpointPlaceholder(kind)} />
+          </div>
+
+          {kind === "oci-registry" && (
+            <div className="space-y-1">
+              <label className="text-xs font-medium" htmlFor={`${id}-user`}>Username</label>
+              <Input id={`${id}-user`} required autoComplete="off" value={form.username} onChange={(e) => patch({ username: e.target.value })} />
+            </div>
+          )}
+
+          <div className="space-y-1">
+            <label className="text-xs font-medium" htmlFor={`${id}-secret`}>{kind === "argocd" ? "API token" : "Token or password"}</label>
+            <Input id={`${id}-secret`} type="password" autoComplete="new-password" value={form.secret}
+              onChange={(e) => patch({ secret: e.target.value })}
+              placeholder={editing ? `Secret ${editing.secret_hint} set, leave empty to keep` : "Paste the secret"} />
+            <p className="text-xs text-muted-fg">
+              {editing ? "Type a new secret to rotate it. The stored one is never shown." : "Stored encrypted. It cannot be read back."}
+            </p>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={close}>Cancel</Button>
+            <Button type="submit" disabled={create.isPending || update.isPending}>
+              {editing ? "Save changes" : "Add credential"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// DeleteCredentialDialog confirms removing a driver credential (a window).
+function DeleteCredentialDialog({ credential, close }: { credential: DriverCredential; close: () => void }) {
+  const remove = useDeleteDriverCredential();
+  const confirmDelete = () => {
+    const c = credential;
+    remove.mutate(c.id, { onSuccess: () => { close(); toast(`Deleted credential ${c.name}.`); } });
+  };
+
+  return (
+    <AlertDialog open onOpenChange={(o) => { if (!o && !remove.isPending) close(); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete {credential.name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Its secret is removed. A stage that names it fails, for good, until it names another credential.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <WriteError error={remove.error} />
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={remove.isPending}>Keep it</AlertDialogCancel>
+          <Button variant="destructive" disabled={remove.isPending} onClick={confirmDelete}>
+            <Trash2Icon className="size-3.5" />Delete credential
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

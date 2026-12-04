@@ -11,6 +11,7 @@ import { AccessFields } from "@/components/app/access-fields";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
+import { useWindows } from "@/components/app/windows";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,25 +29,11 @@ export function UsersPage() {
   const users = useQuery({ ...usersQuery(), enabled: admin });
   const invites = useQuery({ ...invitesQuery(), enabled: admin });
 
-  const createUser = useCreateUser();
   const updateUser = useUpdateUser();
   const revokeSessions = useRevokeUserSessions();
-  const createInvite = useCreateInvite();
+  const windows = useWindows();
   const deleteInvite = useDeleteInvite();
 
-  const [userDialog, setUserDialog] = useState(false);
-  const [username, setUsername] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [email, setEmail] = useState("");
-  const [access, setAccess] = useState<Access>(noAccess);
-  const [password, setPassword] = useState("");
-
-  const [inviteDialog, setInviteDialog] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteAccess, setInviteAccess] = useState<Access>(noAccess);
-  const [inviteHours, setInviteHours] = useState("72");
-  const [createdInviteURL, setCreatedInviteURL] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   if (me.isPending) return <LoadingState rows={4} />;
   if (!admin) {
@@ -58,52 +45,6 @@ export function UsersPage() {
     );
   }
 
-  const submitUser = (e: FormEvent) => {
-    e.preventDefault();
-    createUser.mutate(
-      { username: username.trim(), display_name: displayName.trim(), email: email.trim(), admin: access.admin, projects: accessRows(access), password },
-      {
-        onSuccess: (u) => {
-          setUserDialog(false);
-          setUsername("");
-          setDisplayName("");
-          setEmail("");
-          setAccess(noAccess);
-          setPassword("");
-          toast(`Created user ${u.username}.`);
-        },
-      },
-    );
-  };
-
-  const submitInvite = (e: FormEvent) => {
-    e.preventDefault();
-    const hours = Number(inviteHours);
-    createInvite.mutate(
-      {
-        email: inviteEmail.trim() || undefined,
-        admin: inviteAccess.admin,
-        projects: accessRows(inviteAccess),
-        expires_in_hours: Number.isFinite(hours) && hours > 0 ? Math.round(hours) : 72,
-      },
-      {
-        onSuccess: (res) => {
-          setCreatedInviteURL(`${window.location.origin}${res.path}`);
-          setInviteEmail("");
-          setInviteAccess(noAccess);
-          setCopied(false);
-          toast("Invite link created.");
-        },
-      },
-    );
-  };
-
-  const copyInvite = async () => {
-    if (!createdInviteURL) return;
-    await navigator.clipboard.writeText(createdInviteURL);
-    setCopied(true);
-    toast("Copied invite link to clipboard.");
-  };
 
   return (
     <div className="space-y-6">
@@ -112,10 +53,10 @@ export function UsersPage() {
         sub="Manage accounts, the projects each person can see, active sessions and single-use invitations. A person who is not a deployment administrator sees only the projects they belong to."
         actions={
           <>
-            <Button variant="outline" onClick={() => { setCreatedInviteURL(null); setInviteDialog(true); }}>
+            <Button variant="outline" onClick={() => windows.open("invite", (close) => <InviteDialog close={close} />)}>
               <MailPlusIcon className="size-3.5" />Create invite
             </Button>
-            <Button onClick={() => setUserDialog(true)}>
+            <Button onClick={() => windows.open("add-user", (close) => <AddUserDialog close={close} />)}>
               <UserPlusIcon className="size-3.5" />Add user
             </Button>
           </>
@@ -271,82 +212,150 @@ export function UsersPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={userDialog} onOpenChange={(o) => { if (!createUser.isPending) setUserDialog(o); }}>
-        <DialogContent>
-          <form onSubmit={submitUser} className="grid gap-3">
+
+    </div>
+  );
+}
+
+// AddUserDialog creates an account with a local password (a window, D229).
+function AddUserDialog({ close }: { close: () => void }) {
+  const createUser = useCreateUser();
+  const [username, setUsername] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState("");
+  const [access, setAccess] = useState<Access>(noAccess);
+  const [password, setPassword] = useState("");
+
+  const submitUser = (e: FormEvent) => {
+    e.preventDefault();
+    createUser.mutate(
+      { username: username.trim(), display_name: displayName.trim(), email: email.trim(), admin: access.admin, projects: accessRows(access), password },
+      {
+        onSuccess: (u) => {
+          close();
+          toast(`Created user ${u.username}.`);
+        },
+      },
+    );
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !createUser.isPending) close(); }}>
+      <DialogContent>
+        <form onSubmit={submitUser} className="grid gap-3">
+          <DialogHeader>
+            <DialogTitle>Add user</DialogTitle>
+            <DialogDescription>Create an account with a local password.</DialogDescription>
+          </DialogHeader>
+          <label className="grid gap-1 text-[13px] font-medium">
+            Username
+            <Input autoFocus value={username} disabled={createUser.isPending} onChange={(e) => setUsername(e.target.value)} placeholder="e.g. ana" />
+          </label>
+          <label className="grid gap-1 text-[13px] font-medium">
+            Display name
+            <Input value={displayName} disabled={createUser.isPending} onChange={(e) => setDisplayName(e.target.value)} placeholder="e.g. Ana" />
+          </label>
+          <label className="grid gap-1 text-[13px] font-medium">
+            Email (optional)
+            <Input type="email" value={email} disabled={createUser.isPending} onChange={(e) => setEmail(e.target.value)} placeholder="ana@example.com" />
+          </label>
+          <AccessFields value={access} onChange={setAccess} disabled={createUser.isPending} />
+          <label className="grid gap-1 text-[13px] font-medium">
+            Initial password (at least 12 characters)
+            <Input type="password" autoComplete="new-password" value={password} disabled={createUser.isPending} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <WriteError error={createUser.error} what="create user" />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={close}>Cancel</Button>
+            <Button type="submit" disabled={createUser.isPending || username.trim() === "" || password.length < 12}>Create user</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// InviteDialog creates an invite link and shows it (a window, D229).
+function InviteDialog({ close }: { close: () => void }) {
+  const createInvite = useCreateInvite();
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteAccess, setInviteAccess] = useState<Access>(noAccess);
+  const [inviteHours, setInviteHours] = useState("72");
+  const [createdInviteURL, setCreatedInviteURL] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const submitInvite = (e: FormEvent) => {
+    e.preventDefault();
+    const hours = Number(inviteHours);
+    createInvite.mutate(
+      {
+        email: inviteEmail.trim() || undefined,
+        admin: inviteAccess.admin,
+        projects: accessRows(inviteAccess),
+        expires_in_hours: Number.isFinite(hours) && hours > 0 ? Math.round(hours) : 72,
+      },
+      {
+        onSuccess: (res) => {
+          setCreatedInviteURL(`${window.location.origin}${res.path}`);
+          setInviteEmail("");
+          setInviteAccess(noAccess);
+          setCopied(false);
+          toast("Invite link created.");
+        },
+      },
+    );
+  };
+
+  const copyInvite = async () => {
+    if (!createdInviteURL) return;
+    await navigator.clipboard.writeText(createdInviteURL);
+    setCopied(true);
+    toast("Copied invite link to clipboard.");
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !createInvite.isPending) close(); }}>
+      <DialogContent>
+        {createdInviteURL ? (
+          <div className="grid gap-4">
             <DialogHeader>
-              <DialogTitle>Add user</DialogTitle>
-              <DialogDescription>Create an account with a local password.</DialogDescription>
+              <DialogTitle>Share this invite link</DialogTitle>
+              <DialogDescription>This link is shown only once and can be used to create one account.</DialogDescription>
+            </DialogHeader>
+            <div className="flex items-center gap-2">
+              <Input readOnly value={createdInviteURL} className="mono text-xs" />
+              <Button variant="outline" onClick={() => void copyInvite()}>
+                {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+                {copied ? "Copied" : "Copy"}
+              </Button>
+            </div>
+            <DialogFooter>
+              <Button onClick={close}>Done</Button>
+            </DialogFooter>
+          </div>
+        ) : (
+          <form onSubmit={submitInvite} className="grid gap-3">
+            <DialogHeader>
+              <DialogTitle>Create invite link</DialogTitle>
+              <DialogDescription>Optionally restrict the invite to a specific email address.</DialogDescription>
             </DialogHeader>
             <label className="grid gap-1 text-[13px] font-medium">
-              Username
-              <Input autoFocus value={username} disabled={createUser.isPending} onChange={(e) => setUsername(e.target.value)} placeholder="e.g. ana" />
-            </label>
-            <label className="grid gap-1 text-[13px] font-medium">
-              Display name
-              <Input value={displayName} disabled={createUser.isPending} onChange={(e) => setDisplayName(e.target.value)} placeholder="e.g. Ana" />
-            </label>
-            <label className="grid gap-1 text-[13px] font-medium">
               Email (optional)
-              <Input type="email" value={email} disabled={createUser.isPending} onChange={(e) => setEmail(e.target.value)} placeholder="ana@example.com" />
+              <Input autoFocus type="email" value={inviteEmail} disabled={createInvite.isPending} onChange={(e) => setInviteEmail(e.target.value)} placeholder="ana@example.com" />
             </label>
-            <AccessFields value={access} onChange={setAccess} disabled={createUser.isPending} />
+            <AccessFields value={inviteAccess} onChange={setInviteAccess} disabled={createInvite.isPending} />
             <label className="grid gap-1 text-[13px] font-medium">
-              Initial password (at least 12 characters)
-              <Input type="password" autoComplete="new-password" value={password} disabled={createUser.isPending} onChange={(e) => setPassword(e.target.value)} />
+              Expires in hours (1–720)
+              <Input type="number" min={1} max={720} value={inviteHours} disabled={createInvite.isPending} onChange={(e) => setInviteHours(e.target.value)} />
             </label>
-            <WriteError error={createUser.error} what="create user" />
+            <WriteError error={createInvite.error} what="create invite" />
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setUserDialog(false)}>Cancel</Button>
-              <Button type="submit" disabled={createUser.isPending || username.trim() === "" || password.length < 12}>Create user</Button>
+              <Button type="button" variant="outline" onClick={close}>Cancel</Button>
+              <Button type="submit" disabled={createInvite.isPending}>Create invite</Button>
             </DialogFooter>
           </form>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={inviteDialog} onOpenChange={(o) => { if (!createInvite.isPending) setInviteDialog(o); }}>
-        <DialogContent>
-          {createdInviteURL ? (
-            <div className="grid gap-4">
-              <DialogHeader>
-                <DialogTitle>Share this invite link</DialogTitle>
-                <DialogDescription>This link is shown only once and can be used to create one account.</DialogDescription>
-              </DialogHeader>
-              <div className="flex items-center gap-2">
-                <Input readOnly value={createdInviteURL} className="mono text-xs" />
-                <Button variant="outline" onClick={() => void copyInvite()}>
-                  {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-                  {copied ? "Copied" : "Copy"}
-                </Button>
-              </div>
-              <DialogFooter>
-                <Button onClick={() => { setInviteDialog(false); setCreatedInviteURL(null); }}>Done</Button>
-              </DialogFooter>
-            </div>
-          ) : (
-            <form onSubmit={submitInvite} className="grid gap-3">
-              <DialogHeader>
-                <DialogTitle>Create invite link</DialogTitle>
-                <DialogDescription>Optionally restrict the invite to a specific email address.</DialogDescription>
-              </DialogHeader>
-              <label className="grid gap-1 text-[13px] font-medium">
-                Email (optional)
-                <Input autoFocus type="email" value={inviteEmail} disabled={createInvite.isPending} onChange={(e) => setInviteEmail(e.target.value)} placeholder="ana@example.com" />
-              </label>
-              <AccessFields value={inviteAccess} onChange={setInviteAccess} disabled={createInvite.isPending} />
-              <label className="grid gap-1 text-[13px] font-medium">
-                Expires in hours (1–720)
-                <Input type="number" min={1} max={720} value={inviteHours} disabled={createInvite.isPending} onChange={(e) => setInviteHours(e.target.value)} />
-              </label>
-              <WriteError error={createInvite.error} what="create invite" />
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setInviteDialog(false)}>Cancel</Button>
-                <Button type="submit" disabled={createInvite.isPending}>Create invite</Button>
-              </DialogFooter>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
-    </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

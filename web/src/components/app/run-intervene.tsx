@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { OctagonXIcon, SendIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useAbort, useSteer } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
 import { can, issueProject } from "@/auth";
 import { WriteError } from "@/components/app/states";
+import { useWindows } from "@/components/app/windows";
 import { Button } from "@/components/ui/button";
 import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
@@ -43,15 +44,22 @@ export function Intervene({ step, issueKey }: { step: Step; issueKey?: string })
 }
 
 function AbortStep({ step }: { step: Step }) {
-  const [open, setOpen] = useState(false);
+  const windows = useWindows();
+  return (
+    <Button variant="destructive" onClick={() => windows.open("abort", (close) => <AbortDialog step={step} close={close} />)}>
+      <OctagonXIcon className="size-3.5" />Abort step
+    </Button>
+  );
+}
+
+// AbortDialog asks why before it aborts the step (a window, D229).
+function AbortDialog({ step, close }: { step: Step; close: () => void }) {
+  const id = useId();
   const [reason, setReason] = useState("");
   const m = useAbort();
   const name = stepName(step);
   return (
-    <AlertDialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) m.reset(); }}>
-      <AlertDialogTrigger asChild>
-        <Button variant="destructive"><OctagonXIcon className="size-3.5" />Abort step</Button>
-      </AlertDialogTrigger>
+    <AlertDialog open onOpenChange={(o) => { if (!o && !m.isPending) close(); }}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Abort {name}?</AlertDialogTitle>
@@ -60,15 +68,15 @@ function AbortStep({ step }: { step: Step }) {
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="grid gap-1.5">
-          <label htmlFor="abort-reason" className="text-xs font-medium text-muted-fg">Reason (required; it goes in the run's failure)</label>
-          <Textarea id="abort-reason" rows={3} maxLength={4000} placeholder="Wrong approach: register the PNG decoder instead"
+          <label htmlFor={`${id}-reason`} className="text-xs font-medium text-muted-fg">Reason (required; it goes in the run's failure)</label>
+          <Textarea id={`${id}-reason`} rows={3} maxLength={4000} placeholder="Wrong approach: register the PNG decoder instead"
             value={reason} disabled={m.isPending} onChange={(e) => { setReason(e.target.value); m.reset(); }} />
           <WriteError error={m.error} what="abort" />
         </div>
         <AlertDialogFooter>
           <AlertDialogCancel>Keep running</AlertDialogCancel>
           <Button variant="destructive" disabled={m.isPending || reason.trim() === ""}
-            onClick={() => m.mutate({ stepID: step.id, reason }, { onSuccess: () => { setOpen(false); setReason(""); toast(`Abort sent to ${name}.`); } })}>
+            onClick={() => m.mutate({ stepID: step.id, reason }, { onSuccess: () => { close(); toast(`Abort sent to ${name}.`); } })}>
             <OctagonXIcon className="size-3.5" />Abort step
           </Button>
         </AlertDialogFooter>

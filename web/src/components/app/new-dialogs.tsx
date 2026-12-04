@@ -27,8 +27,8 @@ const selectClass = "h-9 w-full min-w-0 border border-edge bg-card px-2.5 text-[
 
 // NewWorkflowDialog names a workflow and picks what it starts from. Nothing
 // reaches the repository until the change request merges.
-export function NewWorkflowDialog({ open, onOpenChange, entries, onCreate }: {
-  open: boolean; onOpenChange: (open: boolean) => void; entries: FileEntry[]; onCreate: (name: string, from: string | undefined) => void;
+export function NewWorkflowDialog({ close, entries, onCreate }: {
+  close: () => void; entries: FileEntry[]; onCreate: (name: string, from: string | undefined) => void;
 }) {
   const id = useId();
   const [name, setName] = useState("");
@@ -39,9 +39,9 @@ export function NewWorkflowDialog({ open, onOpenChange, entries, onCreate }: {
   // Only the starting points this project has: a built-in it does not list is skipped.
   const starts = STARTS.filter((s) => taken.includes(s.name));
   return (
-    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) setName(""); }}>
+    <Dialog open onOpenChange={(o) => { if (!o) close(); }}>
       <DialogContent>
-        <form onSubmit={(e) => { e.preventDefault(); if (ready) { onCreate(name, from === "" ? undefined : from); setName(""); } }} className="grid gap-4">
+        <form onSubmit={(e) => { e.preventDefault(); if (ready) { onCreate(name, from === "" ? undefined : from); close(); } }} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>New workflow</DialogTitle>
             <DialogDescription>Added to your change. Nothing reaches the repository until the change request merges.</DialogDescription>
@@ -63,7 +63,7 @@ export function NewWorkflowDialog({ open, onOpenChange, entries, onCreate }: {
             <Choice name={`${id}-from`} value="" checked={from === ""} onChange={() => setFrom("")} title="Minimal" what={`${MINIMAL_WORKFLOW}, to build up from`} />
           </fieldset>
           <DialogFooter>
-            <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button variant="outline" onClick={close}>Cancel</Button>
             <Button type="submit" disabled={!ready}>Create and edit</Button>
           </DialogFooter>
         </form>
@@ -76,8 +76,8 @@ export type NewRole = { name: string; may: RoleMay; harness: string; model: stri
 
 // NewRoleDialog creates a role: who does a step. It writes the role file and its
 // prompt, which starts from a copy of another role's or from a short starter.
-export function NewRoleDialog({ open, onOpenChange, entries, harnesses, defaultHarness, models, onCreate }: {
-  open: boolean; onOpenChange: (open: boolean) => void; entries: FileEntry[]; harnesses: Harness[]; defaultHarness: string; models: ModelCatalog | null;
+export function NewRoleDialog({ close, entries, harnesses, defaultHarness, models, onCreate }: {
+  close: () => void; entries: FileEntry[]; harnesses: Harness[]; defaultHarness: string; models: ModelCatalog | null;
   onCreate: (r: NewRole) => void;
 }) {
   const id = useId();
@@ -91,11 +91,10 @@ export function NewRoleDialog({ open, onOpenChange, entries, harnesses, defaultH
   const ready = name !== "" && !error;
   const picked = harnesses.find((h) => h.name === (harness || defaultHarness));
   const copies = ["coder", "code-reviewer", ...taken.filter((r) => r !== "coder" && r !== "code-reviewer")].filter((r) => taken.includes(r));
-  const reset = () => { setName(""); setModel(""); setHarness(""); setPromptFrom(""); setMay("change"); };
   return (
-    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) reset(); }}>
+    <Dialog open onOpenChange={(o) => { if (!o) close(); }}>
       <DialogContent>
-        <form onSubmit={(e) => { e.preventDefault(); if (ready) { onCreate({ name, may, harness, model, promptFrom }); reset(); } }} className="grid gap-4">
+        <form onSubmit={(e) => { e.preventDefault(); if (ready) { onCreate({ name, may, harness, model, promptFrom }); close(); } }} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>New role</DialogTitle>
             <DialogDescription>A role is who does a step: its prompt, what it may touch, and its default harness and model.</DialogDescription>
@@ -129,7 +128,7 @@ export function NewRoleDialog({ open, onOpenChange, entries, harnesses, defaultH
             </select>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button variant="outline" onClick={close}>Cancel</Button>
             <Button type="submit" disabled={!ready}>Create and edit</Button>
           </DialogFooter>
         </form>

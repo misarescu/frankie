@@ -1,10 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLinkIcon, GitMergeIcon, GitPullRequestIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { mergeQueueQuery } from "@/api/queries";
+import { meQuery, mergeQueueQuery } from "@/api/queries";
+import { can } from "@/auth";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { IssueLink } from "@/components/app/IssueLink";
 import { PageHeader } from "@/components/app/PageHeader";
+import { QueueDoing } from "@/components/app/queue-doing";
+import { QueueMerged } from "@/components/app/queue-merged";
 import { useProject } from "@/components/app/project";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
@@ -13,15 +16,18 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { projectCrumb } from "@/crumbs";
 import { ago, formatWhen, shortSHA } from "@/format";
-import { batchTitle, checksSummary, checkTone, fillingNote, queueAction, queueSince, setNote, splitBatch, type QueueEntry, type RepoQueue } from "@/mergequeue";
+import { batchTitle, checksSummary, checkTone, doingNow, fillingNote, queueAction, queueSince, setNote, splitBatch, type QueueEntry, type RepoQueue } from "@/mergequeue";
 
 // MergeQueuePage shows a project's merge queue (D156): each change request
 // waiting to merge, in the order it merges, with what the queue is doing with
-// it or waiting on and since when. It refetches every 5 seconds.
+// it or waiting on and since when, what it does now above (D225) and what it
+// merged last below, which a person reverts from here (D228). It refetches
+// every 5 seconds.
 export function MergeQueuePage() {
   const project = useProject();
   useCrumbs([projectCrumb(project), { label: "Merge queue" }]);
   const queue = useQuery(mergeQueueQuery(project.key_prefix));
+  const canRevert = can(useQuery(meQuery()).data, project.key_prefix, "gates.changes");
 
   const header = <PageHeader title="Merge queue" sub="change requests merge in the order they arrive: branch update, gates, the repo's CI, then the merge; with merge.batch.maxSize above 1 they are tested together in batches; a change set's change requests merge together" />;
   if (queue.isPending) return <div className="space-y-5">{header}<LoadingState rows={3} /></div>;
@@ -43,9 +49,11 @@ export function MergeQueuePage() {
               <span className="mono">{rq.repo}</span>{rq.base_branch && <> into <span className="mono">{rq.base_branch}</span></>}
             </p>
             <Filling until={rq.filling_until} />
+            {rq.entries.length > 0 && <DoingNow entries={rq.entries} />}
             {rq.entries.length === 0 ? <p className="text-[13px] text-muted-fg">Empty.</p> : <QueueEntries entries={rq.entries} base={rq.base_branch} />}
           </section>
         ))}
+        <QueueMerged merged={q.merged ?? []} base={q.base_branch} canRevert={canRevert} />
       </div>
     );
   }
@@ -61,6 +69,7 @@ export function MergeQueuePage() {
         </p>
       )}
       <Filling until={q.filling_until} />
+      <DoingNow entries={q.entries} />
       {q.entries.length === 0 ? (
         <EmptyState icon={<GitMergeIcon className="size-6" />} title="The merge queue is empty">
           {q.repo ? "A change request joins it when its issue's run reaches the enqueue step." : "This project has no repository, so it has no merge queue."}
@@ -68,8 +77,14 @@ export function MergeQueuePage() {
       ) : (
         <QueueEntries entries={q.entries} base={q.base_branch} />
       )}
+      <QueueMerged merged={q.merged ?? []} base={q.base_branch} canRevert={canRevert} />
     </div>
   );
+}
+
+function DoingNow({ entries }: { entries: QueueEntry[] }) {
+  const d = doingNow(entries);
+  return d ? <QueueDoing doing={d} /> : null;
 }
 
 // QueueEntries is one repository's queue: a table, and cards at phone width.

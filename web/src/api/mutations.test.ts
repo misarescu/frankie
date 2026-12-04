@@ -75,3 +75,9 @@ test("M14 D166: a provider change refreshes the providers and the workflow edito
   expect(providersStale).toContainEqual(["model-providers"]);
   expect(providersStale).toContainEqual(["models"]);
 });
+
+test("D228: a revert refreshes the merge queue, the issue and the runs", () => {
+  expect(staleAfter("revert")).toContainEqual(["merge-queue"]);
+  expect(staleAfter("revert")).toContainEqual(["issue"]);
+  expect(staleAfter("revert")).toContainEqual(["runs"]);
+});

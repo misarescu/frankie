@@ -22,9 +22,10 @@ import { decideSpec, type SpecDecision } from "@/specs";
 import { editSpec } from "@/spec-edit";
 import { abort, steer } from "@/steps";
 import { saveChange, type ChangeFile } from "@/workflows";
+import { revertIssue } from "@/mergequeue";
 import { keys } from "./queries";
 
-export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "role" | "project-repositories" | "project-admin" | "start-plan" | "start-split" | "edit-plan" | "decide-plan" | "plan-idea" | "stop" | "backlog";
+export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "role" | "project-repositories" | "project-admin" | "start-plan" | "start-split" | "edit-plan" | "decide-plan" | "plan-idea" | "stop" | "backlog" | "revert";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -44,6 +45,8 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
       return [["issues"], ["issue"], keys.runs, keys.plans];
     case "edit-plan":
       return [keys.plans, ...issue];
+    case "revert":
+      return [["merge-queue"], ["issue"], ["issues"], keys.runs];
     case "decide-plan":
       return [keys.plans, ["issue"], ["issues"], keys.runs];
     case "decide-gate":
@@ -740,5 +743,15 @@ export function useDeleteDriverCredential() {
   return useMutation({
     mutationFn: (id: string) => jsonRequest<{ deleted: string }>(apiFetch, `/api/driver-credentials/${encodeURIComponent(id)}`, "DELETE"),
     onSuccess: () => refresh(qc, driverCredentialsStale),
+  });
+}
+
+// useRevertIssue reverts a merged issue's change request through the merge
+// queue, with why (D228).
+export function useRevertIssue() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ key, reason }: { key: string; reason: string }) => revertIssue(apiFetch, key, reason),
+    onSuccess: () => refresh(qc, staleAfter("revert"), true),
   });
 }

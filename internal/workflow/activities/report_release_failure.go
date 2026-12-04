@@ -12,7 +12,8 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 )
 
-// ReleaseFailureReport is a release whose verification failed at a stage.
+// ReleaseFailureReport is a release whose verification or deployment failed at
+// a stage.
 type ReleaseFailureReport struct {
 	ReleaseID    string
 	Repo         string
@@ -20,7 +21,11 @@ type ReleaseFailureReport struct {
 	Stage        string
 	URL          string `json:",omitempty"`
 	Verification Verification
-	RolledBack   bool
+	// Deployment is why the stage's deployment failed, as the driver reported
+	// it, including a failed rollback (M18, D224). Set, the report is of a
+	// deployment that failed before it was verified, and Verification is empty.
+	Deployment string `json:",omitempty"`
+	RolledBack bool
 	// Analysis is the release agent's answer to the failure (D129), under the
 	// release-analysis contract; the issue gets it as a section when it meets
 	// the contract.
@@ -37,7 +42,7 @@ func releaseBugMarker(releaseID uuid.UUID) string {
 }
 
 // ReportReleaseFailure opens a bug issue on the repo's provider for a release
-// whose verification failed (FR-RL-2, FR-TA-3, D115). It names the release, its
+// whose verification or deployment failed (FR-RL-2, FR-TA-3, D115). It names the release, its
 // commit, the stage and whether it was rolled back, the failing tests, and the
 // suspects: the release's issues the failing tests are tagged with, or all of
 // them when no failing test names one. It carries the intake label and `bug`,
@@ -123,6 +128,9 @@ func suspects(inRelease []string, failures []TestFailure) (suspect, earlier []st
 }
 
 func releaseBugTitle(req ReleaseFailureReport) string {
+	if req.Deployment != "" {
+		return fmt.Sprintf("Release %s failed to deploy to %s", short(req.SHA), req.Stage)
+	}
 	f := req.Verification.Failures
 	switch len(f) {
 	case 0:
@@ -139,7 +147,14 @@ func releaseBugBody(req ReleaseFailureReport, releaseID uuid.UUID, issues []doma
 	if req.RolledBack {
 		outcome = "was rolled back"
 	}
-	fmt.Fprintf(&b, "Release `%s` of %s failed verification on **%s** and %s.\n\n", short(req.SHA), req.Repo, req.Stage, outcome)
+	what := "failed verification"
+	if req.Deployment != "" {
+		what = "failed to deploy"
+	}
+	fmt.Fprintf(&b, "Release `%s` of %s %s on **%s** and %s.\n\n", short(req.SHA), req.Repo, what, req.Stage, outcome)
+	if d := strings.TrimSpace(req.Deployment); d != "" {
+		fmt.Fprintf(&b, "**Deployment error**\n\n```\n%s\n```\n\n", strings.ReplaceAll(d, "```", "'''"))
+	}
 	if s := strings.TrimSpace(req.Verification.Summary); s != "" {
 		fmt.Fprintf(&b, "%s\n\n", s)
 	}
@@ -161,6 +176,8 @@ func releaseBugBody(req ReleaseFailureReport, releaseID uuid.UUID, issues []doma
 	switch {
 	case len(keys) == 0:
 		b.WriteString("**Suspects**: the release contains no issue Frankie merged.\n\n")
+	case req.Deployment != "":
+		b.WriteString("**Suspects**: the deployment failed, so every issue the release contains is a suspect:\n\n")
 	case len(suspect) == len(keys) && !tagged(keys, req.Verification.Failures):
 		b.WriteString("**Suspects**: no failing test is tagged with an issue of this release, so every issue it contains is a suspect:\n\n")
 	default:
@@ -188,7 +205,11 @@ func releaseBugBody(req ReleaseFailureReport, releaseID uuid.UUID, issues []doma
 	if req.URL != "" {
 		fmt.Fprintf(&b, "- Stage: %s at %s\n", req.Stage, req.URL)
 	}
-	b.WriteString("\nOpened by Frankie when the release failed verification. Start it from Frankie's board to run the bug-fix workflow.\n")
+	if req.Deployment != "" {
+		b.WriteString("\nOpened by Frankie when the release failed to deploy. Start it from Frankie's board to run the bug-fix workflow.\n")
+	} else {
+		b.WriteString("\nOpened by Frankie when the release failed verification. Start it from Frankie's board to run the bug-fix workflow.\n")
+	}
 	return b.String()
 }
 

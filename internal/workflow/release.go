@@ -175,14 +175,23 @@ func runRelease(ctx workflow.Context, repo string, req ReleaseRequest) {
 		if rollout {
 			stageReq.Flags = plan.Flags
 		}
-		status, reason, failed := deployStage(ctx, stageReq, rollout)
+		status, reason, failed, deployed := deployStage(ctx, stageReq, rollout)
 		if status != domain.ReleaseSucceeded {
 			finishRelease(ctx, plan.ReleaseID, status, reason)
 			// A failed verification is a bug in what the release contains:
 			// open an issue for it (D115). Other failures are the stage's.
-			if failed != nil && workflow.GetVersion(ctx, "release-bug-issue", workflow.DefaultVersion, 1) >= 1 {
-				report := activities.ReleaseFailureReport{ReleaseID: plan.ReleaseID, Repo: repo, SHA: sha,
-					Stage: st.Name, URL: st.URL, Verification: *failed, RolledBack: status == domain.ReleaseRolledBack}
+			// So is a deployment the driver failed or found unhealthy, rolled
+			// back or not (M18, D224).
+			report := activities.ReleaseFailureReport{ReleaseID: plan.ReleaseID, Repo: repo, SHA: sha,
+				Stage: st.Name, URL: st.URL, RolledBack: status == domain.ReleaseRolledBack}
+			open := false
+			switch {
+			case failed != nil && workflow.GetVersion(ctx, "release-bug-issue", workflow.DefaultVersion, 1) >= 1:
+				report.Verification, open = *failed, true
+			case failed == nil && deployed != "" && workflow.GetVersion(ctx, "release-deployment-bug-issue", workflow.DefaultVersion, 1) >= 1:
+				report.Deployment, open = deployed, true
+			}
+			if open {
 				if agent {
 					// The agent reads the failure first, in the repository of
 					// the stage that failed; its analysis is a section of the
@@ -230,16 +239,18 @@ func stageSubject(plan activities.ReleasePlan, st activities.ReleaseStage, perRe
 }
 
 // deployStage deploys the release to one stage: succeeded, or failed or
-// rolled back with the reason. failed is the verification when it failed.
+// rolled back with the reason. failed is the verification when it failed;
+// deployment is the reason when the deployment itself failed, before it was
+// verified (M18, D224).
 // With rollout, the stage is progressive (D161): it publishes req.Flags and
 // waits for the stage to serve them, then starts a rollout per flag and
 // passes, without waiting for the rollouts: a flag chooses who sees what is
 // already deployed.
-func deployStage(ctx workflow.Context, req activities.StageRequest, rollout bool) (status domain.ReleaseStatus, reason string, failed *activities.Verification) {
+func deployStage(ctx workflow.Context, req activities.StageRequest, rollout bool) (status domain.ReleaseStatus, reason string, failed *activities.Verification, deployment string) {
 	var a *activities.Activities
 	short := workflow.WithActivityOptions(ctx, shortOptions)
 	if err := workflow.ExecuteActivity(short, a.StartDeployment, req).Get(ctx, &req.DeploymentID); err != nil {
-		return domain.ReleaseFailed, fmt.Sprintf("%s: recording the deployment failed: %v", req.Stage.Name, err), nil
+		return domain.ReleaseFailed, fmt.Sprintf("%s: recording the deployment failed: %v", req.Stage.Name, err), nil, ""
 	}
 	if err := workflow.ExecuteActivity(short, a.PublishStage, req).Get(ctx, nil); err != nil {
 		reason = "publishing failed: " + err.Error()
@@ -259,28 +270,38 @@ func deployStage(ctx workflow.Context, req activities.StageRequest, rollout bool
 			reason = "starting the flags' rollouts failed: " + err.Error()
 		}
 	}
+	if reason != "" {
+		deployment = reason
+	}
 	if reason == "" {
 		reason, failed = verifyStage(ctx, &req)
 	}
 	if reason == "" {
 		if err := workflow.ExecuteActivity(short, a.EndDeployment, activities.EndDeploymentRequest{DeploymentID: req.DeploymentID, Succeeded: true}).Get(ctx, nil); err != nil {
-			return domain.ReleaseFailed, fmt.Sprintf("%s: recording the deployment failed: %v", req.Stage.Name, err), nil
+			return domain.ReleaseFailed, fmt.Sprintf("%s: recording the deployment failed: %v", req.Stage.Name, err), nil, ""
 		}
-		return domain.ReleaseSucceeded, "", nil
+		return domain.ReleaseSucceeded, "", nil, ""
 	}
 
 	reason = req.Stage.Name + ": " + reason
+	defer func() {
+		// The deployment's error is the whole reason, with the rollback's.
+		if deployment != "" {
+			deployment = reason
+		}
+	}()
 	_ = workflow.ExecuteActivity(short, a.EndDeployment, activities.EndDeploymentRequest{DeploymentID: req.DeploymentID, Reason: reason}).Get(ctx, nil)
 	if !req.Stage.Rollback {
-		return domain.ReleaseFailed, reason, failed
+		return domain.ReleaseFailed, reason, failed, deployment
 	}
 	if why := rollbackStageFlags(ctx, req); why != "" {
 		reason += "; " + why
 	}
 	if err := workflow.ExecuteActivity(short, a.RollbackStage, req).Get(ctx, nil); err != nil {
-		return domain.ReleaseFailed, reason + "; rolling back failed: " + err.Error(), failed
+		reason += "; rolling back failed: " + err.Error()
+		return domain.ReleaseFailed, reason, failed, deployment
 	}
-	return domain.ReleaseRolledBack, reason, failed
+	return domain.ReleaseRolledBack, reason, failed, deployment
 }
 
 // approveStage waits for a person to approve the release before it deploys to

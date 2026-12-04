@@ -6,17 +6,8 @@ import (
 	"strings"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/tracker"
 )
-
-// IssueSource is the part of the IssueSource connector (docs/spec/02) intake reads.
-type IssueSource interface {
-	// ListLabeledIssues returns a repo's open issues carrying label.
-	ListLabeledIssues(ctx context.Context, repo, label string) ([]domain.ExternalIssue, error)
-	// SubIssues returns an issue's sub-issues, open or closed.
-	SubIssues(ctx context.Context, repo string, number int) ([]domain.ExternalIssue, error)
-	// BlockedBy returns the issues an issue is blocked by, open or closed.
-	BlockedBy(ctx context.Context, repo string, number int) ([]domain.ExternalIssue, error)
-}
 
 // maxTreeIssues bounds one project's tree per poll.
 const maxTreeIssues = 500
@@ -33,26 +24,27 @@ type treeNode struct {
 
 // tree is what intake syncs for a project (D60): the open issues carrying the
 // label, their open sub-issues all the way down, and the open issues of the same
-// repo any of them is blocked by (with their sub-issues and blockers in turn), so
+// scope any of them is blocked by (with their sub-issues and blockers in turn), so
 // no dependency points outside the factory's store.
 type tree struct {
 	order []string // refs in discovery order
 	nodes map[string]*treeNode
 }
 
-// collectTree walks the source from the labeled issues. It fails if any listing
+// collectTree walks the project's tracker from the labeled issues. It fails if any listing
 // fails: a partial tree would drop parents and dependencies the source still has.
-func collectTree(ctx context.Context, src IssueSource, repo, label string) (*tree, error) {
-	labeled, err := src.ListLabeledIssues(ctx, repo, label)
+func collectTree(ctx context.Context, src tracker.Tracker, label string) (*tree, error) {
+	scope := src.Scope()
+	labeled, err := src.List(ctx, tracker.Query{Label: label})
 	if err != nil {
-		return nil, fmt.Errorf("list %s issues labeled %s: %w", repo, label, err)
+		return nil, fmt.Errorf("list %s issues labeled %s: %w", scope, label, err)
 	}
 	t := &tree{nodes: map[string]*treeNode{}}
 	var queue []string
 	add := func(e domain.ExternalIssue) (string, error) {
 		if _, ok := t.nodes[e.Ref]; !ok {
 			if len(t.nodes) >= maxTreeIssues {
-				return "", fmt.Errorf("%s: more than %d issues to sync", repo, maxTreeIssues)
+				return "", fmt.Errorf("%s: more than %d issues to sync", scope, maxTreeIssues)
 			}
 			t.nodes[e.Ref] = &treeNode{issue: e}
 			t.order = append(t.order, e.Ref)
@@ -70,12 +62,12 @@ func collectTree(ctx context.Context, src IssueSource, repo, label string) (*tre
 		n := t.nodes[queue[0]]
 		queue = queue[1:]
 		if n.issue.SubIssues > 0 {
-			subs, err := src.SubIssues(ctx, repo, n.issue.Number)
+			subs, err := src.Children(ctx, n.issue)
 			if err != nil {
 				return nil, fmt.Errorf("sub-issues of %s: %w", n.issue.Ref, err)
 			}
 			for _, sub := range subs {
-				if !sameRepo(sub.Scope, repo) {
+				if !sameScope(sub.Scope, scope) {
 					continue
 				}
 				if !sub.Open {
@@ -91,13 +83,13 @@ func collectTree(ctx context.Context, src IssueSource, repo, label string) (*tre
 			}
 		}
 		if n.issue.OpenBlockers > 0 {
-			blockers, err := src.BlockedBy(ctx, repo, n.issue.Number)
+			blockers, err := src.BlockedBy(ctx, n.issue)
 			if err != nil {
 				return nil, fmt.Errorf("blockers of %s: %w", n.issue.Ref, err)
 			}
 			for _, b := range blockers {
-				// A closed blocker is done; one in another repo is not this project's.
-				if !b.Open || !sameRepo(b.Scope, repo) {
+				// A closed blocker is done; one in another scope is not this project's.
+				if !b.Open || !sameScope(b.Scope, scope) {
 					continue
 				}
 				ref, err := add(b)
@@ -123,4 +115,4 @@ func (t *tree) issueType(n *treeNode) domain.IssueType {
 	return domain.InferIssueType(n.issue.SubIssues > 0, grandchildren)
 }
 
-func sameRepo(a, b string) bool { return strings.EqualFold(a, b) }
+func sameScope(a, b string) bool { return strings.EqualFold(a, b) }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -11,27 +12,46 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/store/storetest"
+	"github.com/misarescu/frankie/internal/tracker/trackertest"
 )
 
 const gh = "https://github.com/o/r/issues/"
 
 // fakeSource is a git host: it numbers the issues it is given and echoes them back.
 type fakeSource struct {
+	trackertest.Base
 	got  []domain.NewExternalIssue
 	fail error
 	next int
 }
 
-func (f *fakeSource) CreateIssue(_ context.Context, repo string, in domain.NewExternalIssue) (domain.ExternalIssue, error) {
+func (f *fakeSource) CreateIssue(_ context.Context, in domain.NewExternalIssue) (domain.ExternalIssue, error) {
 	f.got = append(f.got, in)
 	f.next++
-	out := domain.ExternalIssue{Ref: fmt.Sprintf("%s%d", gh, 100+f.next), Scope: repo, Number: 100 + f.next, Title: in.Title, Body: in.Body, Open: true,
+	out := domain.ExternalIssue{Ref: fmt.Sprintf("%s%d", gh, 100+f.next), Scope: f.Scope(), Number: 100 + f.next, Title: in.Title, Body: in.Body, Open: true,
 		Labels: in.WithTypeLabel()}
 	if f.fail != nil {
 		return out, &domain.PartialIssueError{Issue: out, Err: f.fail}
 	}
 	return out, nil
 }
+
+// Get reads an issue of the host: the ones under gh are in its scope.
+func (f *fakeSource) Get(_ context.Context, ref string) (domain.ExternalIssue, error) {
+	if strings.HasPrefix(ref, gh) {
+		return domain.ExternalIssue{Ref: ref, Scope: f.Scope(), Open: true}, nil
+	}
+	return domain.ExternalIssue{Ref: ref, Scope: "other/r", Open: true}, nil
+}
+
+// newSource is a fake host whose scope is "o/r".
+func newSourceFailing(err error) *fakeSource {
+	f := newSource()
+	f.fail = err
+	return f
+}
+
+func newSource() *fakeSource { return &fakeSource{Base: trackertest.Base{ScopeName: "o/r"}} }
 
 func testStore(t *testing.T) (*store.Store, domain.Project) {
 	t.Helper()
@@ -64,9 +84,9 @@ func synced(t *testing.T, st *store.Store, p domain.Project, n int, typ domain.I
 func TestWrite(t *testing.T) {
 	st, p := testStore(t)
 	epic, blocker := synced(t, st, p, 1, domain.IssueEpic), synced(t, st, p, 2, domain.IssueTask)
-	src := &fakeSource{}
-	w := &Writer{Source: src, Store: st, Label: "factory"}
-	res, err := w.Write(t.Context(), Request{ProjectID: p.ID, Repo: "o/r", Type: domain.IssueStory, Title: " Add search ", Body: "Touches `web/search.ts`.",
+	src := newSource()
+	w := &Writer{Trackers: trackertest.Resolver{Tracker: src}, Store: st, Label: "factory"}
+	res, err := w.Write(t.Context(), Request{ProjectID: p.ID, Type: domain.IssueStory, Title: " Add search ", Body: "Touches `web/search.ts`.",
 		Parent: &epic, BlockedBy: []domain.Issue{blocker, blocker}, CreatedBy: "Mihai"})
 	if err != nil {
 		t.Fatal(err)
@@ -93,15 +113,15 @@ func TestWrite(t *testing.T) {
 // project reads back, once, and one written for none carries none.
 func TestWriteNamesTheRepository(t *testing.T) {
 	st, p := testStore(t)
-	src := &fakeSource{}
-	w := &Writer{Source: src, Store: st}
-	if _, err := w.Write(t.Context(), Request{ProjectID: p.ID, Repo: "o/r", Repository: "o/mobile", Type: domain.IssueTask, Title: "a", Body: "Build it.", CreatedBy: "Mihai"}); err != nil {
+	src := newSource()
+	w := &Writer{Trackers: trackertest.Resolver{Tracker: src}, Store: st}
+	if _, err := w.Write(t.Context(), Request{ProjectID: p.ID, Repository: "o/mobile", Type: domain.IssueTask, Title: "a", Body: "Build it.", CreatedBy: "Mihai"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.Write(t.Context(), Request{ProjectID: p.ID, Repo: "o/r", Repository: "o/mobile", Type: domain.IssueTask, Title: "b", Body: "Build it.\nRepo: o/mobile", CreatedBy: "Mihai"}); err != nil {
+	if _, err := w.Write(t.Context(), Request{ProjectID: p.ID, Repository: "o/mobile", Type: domain.IssueTask, Title: "b", Body: "Build it.\nRepo: o/mobile", CreatedBy: "Mihai"}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := w.Write(t.Context(), Request{ProjectID: p.ID, Repo: "o/r", Type: domain.IssueTask, Title: "c", Body: "Build it.", CreatedBy: "Mihai"})
+	res, err := w.Write(t.Context(), Request{ProjectID: p.ID, Type: domain.IssueTask, Title: "c", Body: "Build it.", CreatedBy: "Mihai"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +141,8 @@ func TestWriteNamesTheRepository(t *testing.T) {
 func TestWritePartial(t *testing.T) {
 	st, p := testStore(t)
 	epic := synced(t, st, p, 1, domain.IssueEpic)
-	src := &fakeSource{fail: errors.New("sub-issues are off")}
-	res, err := (&Writer{Source: src, Store: st, Label: "factory"}).Write(t.Context(), Request{ProjectID: p.ID, Repo: "o/r",
+	src := newSourceFailing(errors.New("sub-issues are off"))
+	res, err := (&Writer{Trackers: trackertest.Resolver{Tracker: src}, Store: st, Label: "factory"}).Write(t.Context(), Request{ProjectID: p.ID,
 		Type: domain.IssueTask, Title: "t", Parent: &epic, CreatedBy: "Mihai"})
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +161,7 @@ func TestWriteRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	elsewhere := domain.Issue{ID: uuid.New(), Key: "x-1", Type: domain.IssueEpic, SourceRef: "https://github.com/other/r/issues/1"}
-	base := Request{ProjectID: p.ID, Repo: "o/r", Type: domain.IssueTask, Title: "t", CreatedBy: "Mihai"}
+	base := Request{ProjectID: p.ID, Type: domain.IssueTask, Title: "t", CreatedBy: "Mihai"}
 	tests := []struct {
 		name string
 		mod  func(*Request)
@@ -153,16 +173,16 @@ func TestWriteRefusals(t *testing.T) {
 		{"task under a task", func(r *Request) { r.Parent = &task }, domain.ErrInvalidParent},
 		{"epic with a parent", func(r *Request) { r.Type, r.Parent = domain.IssueEpic, &epic }, domain.ErrInvalidParent},
 		{"parent without a source issue", func(r *Request) { r.Parent = &local }, ErrNoSourceRef},
-		{"parent in another repository", func(r *Request) { r.Parent = &elsewhere }, ErrOtherRepo},
-		{"blocker in another repository", func(r *Request) { r.BlockedBy = []domain.Issue{elsewhere} }, ErrOtherRepo},
+		{"parent in another scope", func(r *Request) { r.Parent = &elsewhere }, ErrOtherScope},
+		{"blocker in another scope", func(r *Request) { r.BlockedBy = []domain.Issue{elsewhere} }, ErrOtherScope},
 		{"task blocked by its own epic", func(r *Request) { r.Parent, r.BlockedBy = &epic, []domain.Issue{epic} }, domain.ErrDependencyCycle},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			src := &fakeSource{}
+			src := newSource()
 			req := base
 			tt.mod(&req)
-			_, err := (&Writer{Source: src, Store: st}).Write(t.Context(), req)
+			_, err := (&Writer{Trackers: trackertest.Resolver{Tracker: src}, Store: st}).Write(t.Context(), req)
 			if err == nil || (tt.want != nil && !errors.Is(err, tt.want)) {
 				t.Fatalf("Write = %v, want an error matching %v", err, tt.want)
 			}

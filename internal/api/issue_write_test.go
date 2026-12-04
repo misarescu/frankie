@@ -14,10 +14,12 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/issuewrite"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker/trackertest"
 )
 
 // fakeHost is the git host of the project's primary repository.
 type fakeHost struct {
+	trackertest.Base
 	mu    sync.Mutex
 	repos []string
 	got   []domain.NewExternalIssue
@@ -25,7 +27,13 @@ type fakeHost struct {
 	err   error
 }
 
-func (f *fakeHost) CreateIssue(_ context.Context, repo string, in domain.NewExternalIssue) (domain.ExternalIssue, error) {
+// Get reads an issue of the host, which is in its scope.
+func (f *fakeHost) Get(_ context.Context, ref string) (domain.ExternalIssue, error) {
+	return domain.ExternalIssue{Ref: ref, Scope: f.ScopeName, Open: true}, nil
+}
+
+func (f *fakeHost) CreateIssue(_ context.Context, in domain.NewExternalIssue) (domain.ExternalIssue, error) {
+	repo := f.ScopeName
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
@@ -41,9 +49,9 @@ func (f *fakeHost) CreateIssue(_ context.Context, repo string, in domain.NewExte
 // project (wdg) whose primary repository is acme/widgets.
 func writeServer(t *testing.T) (st *store.Store, url string, host *fakeHost, p domain.Project) {
 	t.Helper()
-	host = &fakeHost{}
+	host = &fakeHost{Base: trackertest.Base{ScopeName: queueRepo}}
 	st, srv, _, _ := testServerFull(t, nil, AuthConfig{}, func(s *Server) {
-		s.IssueWriter = &issuewrite.Writer{Source: host, Store: s.Store, Label: "factory"}
+		s.IssueWriter = &issuewrite.Writer{Trackers: trackertest.Resolver{Tracker: host}, Store: s.Store, Label: "factory"}
 	})
 	return st, srv.URL, host, queueProject(t, st)
 }

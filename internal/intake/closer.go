@@ -10,18 +10,8 @@ import (
 
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
 )
-
-// IssueWriter is the part of the IssueSource connector (docs/spec/02) the
-// write-back uses (D71).
-type IssueWriter interface {
-	// Get reads an issue; domain.ErrExternalIssueGone when the source no longer has it.
-	Get(ctx context.Context, ref string) (domain.ExternalIssue, error)
-	// UpdateStatus mirrors a factory status: merged closes as completed,
-	// canceled as not planned.
-	UpdateStatus(ctx context.Context, ref string, status domain.IssueStatus) error
-	Comment(ctx context.Context, ref, body string) error
-}
 
 // closeBatch bounds the provider calls of one pass.
 const closeBatch = 20
@@ -32,7 +22,7 @@ const closeBatch = 20
 // call is retried on the next pass.
 type Closer struct {
 	Store    *store.Store
-	Source   IssueWriter
+	Trackers tracker.Resolver
 	Interval time.Duration
 	Log      *slog.Logger
 }
@@ -70,7 +60,11 @@ func (c *Closer) Poll(ctx context.Context) error {
 // closes it as completed or not planned. A provider issue already closed (by
 // an earlier pass, or by a person) or gone is left as it is.
 func (c *Closer) close(ctx context.Context, is domain.Issue) error {
-	ext, err := c.Source.Get(ctx, is.SourceRef)
+	tr, err := c.Trackers.ForProject(ctx, is.ProjectID)
+	if err != nil {
+		return err
+	}
+	ext, err := tr.Get(ctx, is.SourceRef)
 	switch {
 	case errors.Is(err, domain.ErrExternalIssueGone):
 		c.Log.Warn("source issue is gone; nothing to close", "issue", is.Key, "ref", is.SourceRef)
@@ -85,10 +79,10 @@ func (c *Closer) close(ctx context.Context, is domain.Issue) error {
 			}
 			repo = r.FullName
 		}
-		if err := c.Source.Comment(ctx, is.SourceRef, CloseComment(is, repo)); err != nil {
+		if err := tr.Comment(ctx, is.SourceRef, CloseComment(is, repo)); err != nil {
 			return err
 		}
-		if err := c.Source.UpdateStatus(ctx, is.SourceRef, is.Status); err != nil {
+		if err := tr.UpdateStatus(ctx, is.SourceRef, is.Status); err != nil {
 			return err
 		}
 		c.Log.Info("source issue closed", "issue", is.Key, "ref", is.SourceRef, "status", is.Status, "by", is.ClosedBy)

@@ -26,7 +26,7 @@ type PlanStarter interface {
 // planWriter writes an approved plan's issues (D178); *issuewrite.Writer
 // satisfies it.
 type planWriter interface {
-	WritePlan(ctx context.Context, issues issuewrite.IssueReader, repo string, epic domain.Issue, p domain.PlanProposal, by string) ([]string, error)
+	WritePlan(ctx context.Context, issues issuewrite.IssueReader, epic domain.Issue, p domain.PlanProposal, by string) ([]string, error)
 }
 
 // maxPlanWrite bounds one approval's writes to the git host; ApprovalLease
@@ -444,7 +444,7 @@ func (s *Server) approvePlan(w http.ResponseWriter, r *http.Request, epic domain
 	// that a retry continues, but finishing is what the approver asked for.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), maxPlanWrite)
 	defer cancel()
-	warnings, werr := pw.WritePlan(ctx, s.Store, repo.FullName, claimed, proposal, by)
+	warnings, werr := pw.WritePlan(ctx, s.Store, claimed, proposal, by)
 	if werr != nil {
 		s.Log.Warn("write plan", "issue", epic.Key, "error", werr)
 		if err := s.Store.StopPlanApproval(context.WithoutCancel(r.Context()), epic.ID, werr.Error()); err != nil {
@@ -556,7 +556,7 @@ func (s *Server) planIdea(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	by := actorName(r)
-	res, err := wr.Write(ctx, issuewrite.Request{ProjectID: p.ID, Repo: repo.FullName, Type: domain.IssueEpic, Title: ideaTitle(idea), Body: idea, CreatedBy: by})
+	res, err := wr.Write(ctx, issuewrite.Request{ProjectID: p.ID, Type: domain.IssueEpic, Title: ideaTitle(idea), Body: idea, CreatedBy: by})
 	if err != nil {
 		s.Log.Warn("write idea epic", "project", p.Name, "repo", repo.FullName, "error", err)
 		http.Error(w, "could not write the epic: "+err.Error(), http.StatusBadGateway)

@@ -13,22 +13,18 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/misarescu/frankie/internal/connectors"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
 )
 
 // ErrNoSourceRef reports a parent or blocker that has no issue on the source to
 // point at (an issue Frankie made for itself).
 var ErrNoSourceRef = errors.New("the issue has no source issue")
 
-// ErrOtherRepo reports a parent or blocker outside the primary repository.
-var ErrOtherRepo = errors.New("the issue is in another repository")
-
-// Source writes an issue to the git host; the connection router satisfies it.
-type Source interface {
-	CreateIssue(ctx context.Context, repo string, in domain.NewExternalIssue) (domain.ExternalIssue, error)
-}
+// ErrOtherScope reports a parent or blocker outside the tracker's scope: the
+// primary repository on a git host.
+var ErrOtherScope = errors.New("the issue is in another scope of the tracker")
 
 // Recorder keeps the written issue; *store.Store satisfies it.
 type Recorder interface {
@@ -36,21 +32,18 @@ type Recorder interface {
 	RecordWrittenIssue(ctx context.Context, in store.WrittenIssue) (domain.Issue, bool, error)
 }
 
-// Writer writes issues. Label is the intake label every written issue carries,
+// Writer writes issues to each project's tracker (D230). Label is the intake label every written issue carries,
 // so the sync takes it in; empty writes none (intake is off).
 type Writer struct {
-	Source Source
-	Store  Recorder
-	Label  string
+	Trackers tracker.Resolver
+	Store    Recorder
+	Label    string
 }
 
 // Request is an issue to write. Nothing written starts by itself (D62): the
 // issue is a draft until someone asks for it to start.
 type Request struct {
 	ProjectID uuid.UUID
-	// Repo is the project's primary repository, "owner/name"; parent and
-	// blockers must be issues of it.
-	Repo string
 	// Repository is the repository the issue's change is made in, when it is
 	// not left to the project (D189): the issue's text then ends with the
 	// `Repo: <owner/name>` line intake and the store read back. It must be one
@@ -86,11 +79,14 @@ type Result struct {
 	Warning string
 }
 
-// Write checks the relations against the project, writes the issue to the
-// source, and records what the source reports. Every check that can fail runs
+// Write checks the relations against the project's tracker, writes the issue to it, and records what the source reports. Every check that can fail runs
 // before the source is written, so a refusal leaves nothing behind.
 func (w *Writer) Write(ctx context.Context, req Request) (Result, error) {
-	in, err := w.newIssue(req)
+	tr, err := w.Trackers.ForProject(ctx, req.ProjectID)
+	if err != nil {
+		return Result{}, fmt.Errorf("issuewrite: %w", err)
+	}
+	in, err := w.newIssue(ctx, tr, req)
 	if err != nil {
 		return Result{}, err
 	}
@@ -106,7 +102,7 @@ func (w *Writer) Write(ctx context.Context, req Request) (Result, error) {
 		return Result{}, fmt.Errorf("issuewrite: %w", err)
 	}
 
-	created, err := w.Source.CreateIssue(ctx, req.Repo, in)
+	created, err := tr.CreateIssue(ctx, in)
 	var res Result
 	var partial *domain.PartialIssueError
 	switch {
@@ -114,7 +110,7 @@ func (w *Writer) Write(ctx context.Context, req Request) (Result, error) {
 		created, res.Warning = partial.Issue, partial.Error()
 		parentID, blockerIDs = nil, nil // the source does not have them
 	case err != nil:
-		return Result{}, fmt.Errorf("issuewrite: write %s: %w", req.Repo, err)
+		return Result{}, fmt.Errorf("issuewrite: write %s: %w", tr.Scope(), err)
 	}
 
 	labels := created.Labels
@@ -135,7 +131,7 @@ func (w *Writer) Write(ctx context.Context, req Request) (Result, error) {
 }
 
 // newIssue is the issue as the source is asked to write it.
-func (w *Writer) newIssue(req Request) (domain.NewExternalIssue, error) {
+func (w *Writer) newIssue(ctx context.Context, tr tracker.Tracker, req Request) (domain.NewExternalIssue, error) {
 	in := domain.NewExternalIssue{Title: strings.TrimSpace(req.Title), Body: domain.WithRepoLine(req.Body, req.Repository), Type: req.Type, Labels: slices.Clone(req.Labels)}
 	if !req.Type.Valid() {
 		return in, fmt.Errorf("issuewrite: unknown issue type %q", req.Type)
@@ -153,7 +149,7 @@ func (w *Writer) newIssue(req Request) (domain.NewExternalIssue, error) {
 		if req.Parent.SourceRef == "" {
 			return in, fmt.Errorf("issuewrite: parent %s: %w", req.Parent.Key, ErrNoSourceRef)
 		}
-		if err := inRepo(req.Repo, req.Parent); err != nil {
+		if err := inScope(ctx, tr, req.Parent); err != nil {
 			return in, err
 		}
 		in.ParentRef = req.Parent.SourceRef
@@ -162,7 +158,7 @@ func (w *Writer) newIssue(req Request) (domain.NewExternalIssue, error) {
 		if b.SourceRef == "" {
 			return in, fmt.Errorf("issuewrite: blocker %s: %w", b.Key, ErrNoSourceRef)
 		}
-		if err := inRepo(req.Repo, &b); err != nil {
+		if err := inScope(ctx, tr, &b); err != nil {
 			return in, err
 		}
 		if !slices.Contains(in.BlockedBy, b.SourceRef) {
@@ -172,12 +168,17 @@ func (w *Writer) newIssue(req Request) (domain.NewExternalIssue, error) {
 	return in, in.Validate()
 }
 
-// inRepo checks a related issue lives in the repository: intake only follows
-// relations inside it (D60).
-func inRepo(repo string, is *domain.Issue) error {
-	r, _, ok := connectors.ParseIssueRef(is.SourceRef)
-	if !ok || !strings.EqualFold(r, repo) {
-		return fmt.Errorf("issuewrite: %w: %s is not an issue of %s", ErrOtherRepo, is.Key, repo)
+// inScope checks a related issue lives in the tracker's scope: intake only
+// follows relations inside it (D60). The tracker says where the issue is.
+func inScope(ctx context.Context, tr tracker.Tracker, is *domain.Issue) error {
+	ext, err := tr.Get(ctx, is.SourceRef)
+	switch {
+	case errors.Is(err, domain.ErrExternalIssueGone):
+		return fmt.Errorf("issuewrite: %w: %s is gone from %s", ErrOtherScope, is.Key, tr.Scope())
+	case err != nil:
+		return fmt.Errorf("issuewrite: read %s: %w", is.Key, err)
+	case !strings.EqualFold(ext.Scope, tr.Scope()):
+		return fmt.Errorf("issuewrite: %w: %s is not an issue of %s", ErrOtherScope, is.Key, tr.Scope())
 	}
 	return nil
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/issuewrite"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
 )
 
 const (
@@ -32,8 +33,11 @@ func (s *Server) writer() issueWriter {
 	if s.IssueWriter != nil {
 		return s.IssueWriter
 	}
+	if s.Trackers != nil {
+		return &issuewrite.Writer{Trackers: s.Trackers, Store: s.Store, Label: s.IntakeLabel}
+	}
 	if s.Router != nil {
-		return &issuewrite.Writer{Source: s.Router, Store: s.Store, Label: s.IntakeLabel}
+		return &issuewrite.Writer{Trackers: &tracker.HostResolver{Repos: s.Store, Hosts: s.Router}, Store: s.Store, Label: s.IntakeLabel}
 	}
 	return nil
 }
@@ -116,7 +120,7 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	in := issuewrite.Request{ProjectID: p.ID, Repo: repo.FullName, Type: typ, Title: title, Body: req.Body, Labels: labels, CreatedBy: actorName(r)}
+	in := issuewrite.Request{ProjectID: p.ID, Type: typ, Title: title, Body: req.Body, Labels: labels, CreatedBy: actorName(r)}
 	if name := strings.TrimSpace(req.Repository); name != "" {
 		linked, err := s.Store.ListProjectRepos(ctx, p.ID)
 		if err != nil {
@@ -166,7 +170,7 @@ func (s *Server) createIssue(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this project's git host cannot keep a parent or blockers on an issue; write the issue without them", http.StatusUnprocessableEntity)
 		return
 	case errors.Is(err, domain.ErrInvalidParent), errors.Is(err, domain.ErrInvalidDependency), errors.Is(err, domain.ErrDependencyCycle),
-		errors.Is(err, issuewrite.ErrNoSourceRef), errors.Is(err, issuewrite.ErrOtherRepo):
+		errors.Is(err, issuewrite.ErrNoSourceRef), errors.Is(err, issuewrite.ErrOtherScope):
 		http.Error(w, strings.TrimPrefix(err.Error(), "issuewrite: "), http.StatusBadRequest)
 		return
 	default:

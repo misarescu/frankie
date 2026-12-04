@@ -117,7 +117,7 @@ func (a *Activities) writeAgentIssue(ctx context.Context, in IssueRunInput, run 
 		a.Log.Warn("read parent of an open-issue request", "issue", in.IssueKey, "error", err)
 		return fail("the issue this step works on could not be read; try again")
 	}
-	wr := issuewrite.Request{ProjectID: current.ProjectID, Repo: in.Repo, Type: r.Type, Title: r.Title, Body: a.agentIssueBody(in, run, r.Body),
+	wr := issuewrite.Request{ProjectID: current.ProjectID, Type: r.Type, Title: r.Title, Body: a.agentIssueBody(in, run, r.Body),
 		Labels: []string{domain.AgentProposedLabel}, Parent: parent, CreatedBy: agentName(run),
 		Origin: &store.AgentOrigin{StepRunID: stepID, RunID: runID, RequestID: req.RequestID}}
 	res, err := a.IssueWriter.Write(ctx, wr)
@@ -159,7 +159,7 @@ func (a *Activities) agentIssueParent(ctx context.Context, typ domain.IssueType,
 // losesParent reports a refusal that writing the issue without its parent
 // answers: nothing was written yet when these are returned (D174).
 func losesParent(err error) bool {
-	return errors.Is(err, domain.ErrIssueRelationUnsupported) || errors.Is(err, issuewrite.ErrNoSourceRef) || errors.Is(err, issuewrite.ErrOtherRepo)
+	return errors.Is(err, domain.ErrIssueRelationUnsupported) || errors.Is(err, issuewrite.ErrNoSourceRef) || errors.Is(err, issuewrite.ErrOtherScope)
 }
 
 // agentIssueBody is the agent's text with a link back to the run and step that

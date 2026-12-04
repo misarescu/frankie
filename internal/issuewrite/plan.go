@@ -25,7 +25,7 @@ type IssueReader interface {
 // (p.Written) and never writes one twice. It returns the sources' warnings, for
 // relations they refused after taking an issue, and stops at the first item
 // that cannot be written.
-func (w *Writer) WritePlan(ctx context.Context, issues IssueReader, repo string, epic domain.Issue, p domain.PlanProposal, by string) ([]string, error) {
+func (w *Writer) WritePlan(ctx context.Context, issues IssueReader, epic domain.Issue, p domain.PlanProposal, by string) ([]string, error) {
 	split := p.Kind == domain.PlanSplit
 	var order []domain.PlanItem
 	var err error
@@ -50,7 +50,7 @@ func (w *Writer) WritePlan(ctx context.Context, issues IssueReader, repo string,
 		if _, done := byItem[it.ID]; done {
 			continue
 		}
-		req := Request{ProjectID: epic.ProjectID, Repo: repo, Type: it.Type, Title: it.Title, Body: itemBody(it), Parent: &epic,
+		req := Request{ProjectID: epic.ProjectID, Type: it.Type, Title: it.Title, Body: itemBody(it), Parent: &epic,
 			CreatedBy: by, Plan: &store.PlanTag{EpicID: epic.ID, ItemID: it.ID}}
 		if split {
 			req.Body, req.Repository, req.Labels = splitItemBody(it, epic), strings.TrimSpace(it.Repository), splitLabels(it, epic)

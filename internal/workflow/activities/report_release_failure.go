@@ -10,6 +10,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/tracker"
 )
 
 // ReleaseFailureReport is a release whose verification or deployment failed at
@@ -62,7 +63,11 @@ func (a *Activities) ReportReleaseFailure(ctx context.Context, req ReleaseFailur
 		return rel.BugIssueRef, nil
 	}
 	marker := releaseBugMarker(rel.ID)
-	open, err := a.GitHub.ListLabeledIssues(ctx, req.Repo, bugLabel)
+	tr, err := a.Trackers.ForProject(ctx, rel.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	open, err := tr.List(ctx, tracker.Query{Label: bugLabel})
 	if err != nil {
 		return "", err
 	}
@@ -88,7 +93,7 @@ func (a *Activities) ReportReleaseFailure(ctx context.Context, req ReleaseFailur
 	if a.GitHub != nil {
 		commitURL = a.GitHub.CommitURL(req.Repo, req.SHA)
 	}
-	created, err := a.GitHub.CreateIssue(ctx, req.Repo, domain.NewExternalIssue{
+	created, err := tr.CreateIssue(ctx, domain.NewExternalIssue{
 		Title: releaseBugTitle(req), Body: releaseBugBody(req, rel.ID, issues, commitURL) + "\n" + marker + "\n", Labels: labels,
 	})
 	if err != nil {

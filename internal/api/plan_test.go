@@ -12,6 +12,7 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/issuewrite"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker/trackertest"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
 
@@ -42,9 +43,9 @@ var testBreakdown = domain.IssueBreakdown{Summary: "search in two steps", Items:
 // a project (wdg) whose primary repository is acme/widgets.
 func planServer(t *testing.T) (st *store.Store, url string, host *fakeHost, planner *fakePlanner, p domain.Project) {
 	t.Helper()
-	host, planner = &fakeHost{}, &fakePlanner{}
+	host, planner = &fakeHost{Base: trackertest.Base{ScopeName: queueRepo}}, &fakePlanner{}
 	st, srv, _, _ := testServerFull(t, nil, AuthConfig{}, func(s *Server) {
-		w := &issuewrite.Writer{Source: host, Store: s.Store, Label: "factory"}
+		w := &issuewrite.Writer{Trackers: trackertest.Resolver{Tracker: host}, Store: s.Store, Label: "factory"}
 		s.IssueWriter, s.PlanWriter, s.Planner = w, w, planner
 	})
 	return st, srv.URL, host, planner, queueProject(t, st)

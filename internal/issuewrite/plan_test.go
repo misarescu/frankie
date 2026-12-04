@@ -11,6 +11,7 @@ import (
 
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker/trackertest"
 )
 
 // stopSource is a git host that stops answering on its failOn-th write.
@@ -19,11 +20,11 @@ type stopSource struct {
 	failOn int
 }
 
-func (s *stopSource) CreateIssue(ctx context.Context, repo string, in domain.NewExternalIssue) (domain.ExternalIssue, error) {
+func (s *stopSource) CreateIssue(ctx context.Context, in domain.NewExternalIssue) (domain.ExternalIssue, error) {
 	if s.failOn > 0 && s.next+1 == s.failOn {
 		return domain.ExternalIssue{}, errors.New("the host is down")
 	}
-	return s.fakeSource.CreateIssue(ctx, repo, in)
+	return s.fakeSource.CreateIssue(ctx, in)
 }
 
 var breakdown = domain.IssueBreakdown{Summary: "search in two steps", Items: []domain.PlanItem{
@@ -66,10 +67,10 @@ func claim(t *testing.T, st *store.Store, epic domain.Issue) domain.PlanProposal
 // recorded as it goes.
 func TestWritePlan(t *testing.T) {
 	st, epic, plan := approving(t)
-	src := &stopSource{}
-	w := &Writer{Source: src, Store: st, Label: "factory"}
+	src := &stopSource{fakeSource: *newSource()}
+	w := &Writer{Trackers: trackertest.Resolver{Tracker: src}, Store: st, Label: "factory"}
 
-	warnings, err := w.WritePlan(t.Context(), st, "o/r", epic, plan, "ana")
+	warnings, err := w.WritePlan(t.Context(), st, epic, plan, "ana")
 	if err != nil || len(warnings) != 0 {
 		t.Fatalf("WritePlan = %v, %v", warnings, err)
 	}
@@ -144,9 +145,9 @@ func TestWriteSplit(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := claim(t, st, story)
-	src := &stopSource{}
-	w := &Writer{Source: src, Store: st, Label: "factory"}
-	if warnings, err := w.WritePlan(t.Context(), st, "o/r", story, plan, "ana"); err != nil || len(warnings) != 0 {
+	src := &stopSource{fakeSource: *newSource()}
+	w := &Writer{Trackers: trackertest.Resolver{Tracker: src}, Store: st, Label: "factory"}
+	if warnings, err := w.WritePlan(t.Context(), st, story, plan, "ana"); err != nil || len(warnings) != 0 {
 		t.Fatalf("WritePlan = %v, %v", warnings, err)
 	}
 
@@ -217,10 +218,10 @@ func TestWriteSplitFlags(t *testing.T) {
 // retrying it never writes one twice.
 func TestWritePlanContinuesAfterAStop(t *testing.T) {
 	st, epic, plan := approving(t)
-	src := &stopSource{failOn: 3}
-	w := &Writer{Source: src, Store: st}
+	src := &stopSource{fakeSource: *newSource(), failOn: 3}
+	w := &Writer{Trackers: trackertest.Resolver{Tracker: src}, Store: st}
 
-	_, err := w.WritePlan(t.Context(), st, "o/r", epic, plan, "ana")
+	_, err := w.WritePlan(t.Context(), st, epic, plan, "ana")
 	if err == nil || !strings.Contains(err.Error(), "Search box") || !strings.Contains(err.Error(), "the host is down") {
 		t.Fatalf("WritePlan = %v, want the stopped item and the host's reason", err)
 	}
@@ -234,7 +235,7 @@ func TestWritePlanContinuesAfterAStop(t *testing.T) {
 
 	src.failOn = 0
 	retry := claim(t, st, epic)
-	if _, err := w.WritePlan(t.Context(), st, "o/r", epic, retry, "bo"); err != nil {
+	if _, err := w.WritePlan(t.Context(), st, epic, retry, "bo"); err != nil {
 		t.Fatal(err)
 	}
 	if len(src.got) != 4 {
@@ -262,8 +263,8 @@ func TestWritePlanContinuesAfterAStop(t *testing.T) {
 // the rest of the plan is still written.
 func TestWritePlanWarnings(t *testing.T) {
 	st, epic, plan := approving(t)
-	src := &fakeSource{fail: errors.New("sub-issues are off")}
-	warnings, err := (&Writer{Source: src, Store: st}).WritePlan(t.Context(), st, "o/r", epic, plan, "ana")
+	src := newSourceFailing(errors.New("sub-issues are off"))
+	warnings, err := (&Writer{Trackers: trackertest.Resolver{Tracker: src}, Store: st}).WritePlan(t.Context(), st, epic, plan, "ana")
 	if err != nil || len(warnings) != 4 || len(src.got) != 4 {
 		t.Fatalf("warnings %v, written %d, err %v", warnings, len(src.got), err)
 	}
@@ -276,8 +277,8 @@ func TestWritePlanNeedsASourceEpic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := &stopSource{}
-	_, err = (&Writer{Source: src, Store: st}).WritePlan(t.Context(), st, "o/r", local, domain.PlanProposal{Items: breakdown.Items}, "ana")
+	src := &stopSource{fakeSource: *newSource()}
+	_, err = (&Writer{Trackers: trackertest.Resolver{Tracker: src}, Store: st}).WritePlan(t.Context(), st, local, domain.PlanProposal{Items: breakdown.Items}, "ana")
 	if !errors.Is(err, ErrNoSourceRef) || len(src.got) != 0 {
 		t.Fatalf("WritePlan = %v, host got %d", err, len(src.got))
 	}

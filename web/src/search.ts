@@ -56,6 +56,13 @@ export const loginSearch = (s: Raw): LoginSearch => ({
   error: typeof s.error === "string" && s.error !== "" ? s.error : undefined,
 });
 
+// TrackersSearch is what the OAuth round trip returns with (D232).
+export type TrackersSearch = { connected?: string; error?: string };
+export const trackersSearch = (s: Raw): TrackersSearch => ({
+  connected: typeof s.connected === "string" && s.connected !== "" ? s.connected : undefined,
+  error: typeof s.error === "string" && s.error !== "" ? s.error : undefined,
+});
+
 export type AccountSearch = { linked?: string; error?: string };
 export const accountSearch = (s: Raw): AccountSearch => ({
   linked: typeof s.linked === "string" && s.linked !== "" ? s.linked : undefined,

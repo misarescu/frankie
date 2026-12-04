@@ -23,6 +23,7 @@ import (
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/tracker"
+	"github.com/misarescu/frankie/internal/trackerconn"
 	"github.com/misarescu/frankie/internal/webhookreg"
 	"github.com/misarescu/frankie/internal/workflow"
 	"github.com/misarescu/frankie/internal/workflow/activities"
@@ -95,6 +96,9 @@ type Server struct {
 	IntakeLabel string
 	// Secrets encrypts and decrypts git connection credentials at rest (M11).
 	Secrets *secrets.Box
+	// TrackerConns resolves tracker connections and runs their OAuth flow (M19,
+	// D213, D232); nil without a credentials key.
+	TrackerConns *trackerconn.Service
 	// Webhooks keeps connections' webhook secrets and registers their
 	// repositories' webhooks (M12, D155); nil without a credentials key.
 	Webhooks *webhookreg.Registrar
@@ -205,6 +209,25 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/connections/{id}/webhook-secret", s.requireAdmin(s.rotateWebhookSecret))
 	mux.HandleFunc("POST /api/connections/{id}/webhooks/register", s.requireAdmin(s.registerWebhooks))
 	mux.HandleFunc("GET /api/repositories", s.requireAdmin(s.listRepositories))
+
+	// Issue tracker connections, their OAuth apps and a project's tracker (M19,
+	// D213, D232). A tracker's tokens reach every project that names it, so like
+	// git connections it stays with the administrator (D187). The OAuth
+	// callback is a signed-in route that answers with redirects.
+	mux.HandleFunc("GET /api/trackers", s.requireAdmin(s.listTrackers))
+	mux.HandleFunc("POST /api/trackers", s.requireAdmin(s.createTracker))
+	mux.HandleFunc("PATCH /api/trackers/{id}", s.requireAdmin(s.updateTracker))
+	mux.HandleFunc("DELETE /api/trackers/{id}", s.requireAdmin(s.deleteTracker))
+	mux.HandleFunc("POST /api/trackers/{id}/test", s.requireAdmin(s.testTracker))
+	mux.HandleFunc("GET /api/trackers/{id}/scopes", s.requireAdmin(s.listTrackerScopes))
+	mux.HandleFunc("GET /api/trackers/{id}/oauth/start", s.requireAdmin(s.startTrackerOAuth))
+	mux.HandleFunc("GET /api/trackers/oauth/callback", s.trackerOAuthCallback)
+	mux.HandleFunc("GET /api/tracker-oauth-apps", s.requireAdmin(s.listTrackerOAuthApps))
+	mux.HandleFunc("GET /api/tracker-oauth-apps/{kind}", s.requireAdmin(s.getTrackerOAuthApp))
+	mux.HandleFunc("PUT /api/tracker-oauth-apps/{kind}", s.requireAdmin(s.putTrackerOAuthApp))
+	mux.HandleFunc("DELETE /api/tracker-oauth-apps/{kind}", s.requireAdmin(s.deleteTrackerOAuthApp))
+	mux.HandleFunc("GET /api/projects/{project}/tracker", s.requireProject(domain.PermViewProject, locateByPrefix, s.getProjectTracker))
+	mux.HandleFunc("PUT /api/projects/{project}/tracker", s.requireAdmin(s.putProjectTracker))
 	mux.HandleFunc("POST /api/repositories", s.requireAdmin(s.createRepository))
 	mux.HandleFunc("PATCH /api/repositories/{id}", s.requireAdmin(s.updateRepository))
 	mux.HandleFunc("DELETE /api/repositories/{id}", s.requireAdmin(s.deleteRepository))

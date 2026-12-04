@@ -280,15 +280,18 @@ type PreviewCheck struct {
 }
 
 type Project struct {
-	ID              uuid.UUID
-	Name            string
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	KeyPrefix       string
-	NextIssueNumber int32
-	SpecApproval    bool
-	FlagsEnabled    bool
-	FlagCleanupDays int32
+	ID                  uuid.UUID
+	Name                string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	KeyPrefix           string
+	NextIssueNumber     int32
+	SpecApproval        bool
+	FlagsEnabled        bool
+	FlagCleanupDays     int32
+	TrackerConnectionID *uuid.UUID
+	TrackerScope        string
+	TrackerFilter       string
 }
 
 type ProjectMember struct {
@@ -479,6 +482,45 @@ type ToolchainImage struct {
 	Tag        string
 	Digest     string
 	BuiltAt    time.Time
+}
+
+type TrackerConnection struct {
+	ID                      uuid.UUID
+	Name                    string
+	Kind                    string
+	BaseUrl                 string
+	AuthType                string
+	Username                string
+	CredentialCiphertext    []byte
+	RefreshTokenCiphertext  []byte
+	TokenExpiresAt          *time.Time
+	CloudID                 string
+	CredentialHint          string
+	ActsAs                  string
+	NeedsReauth             bool
+	WebhookSecretCiphertext []byte
+	WebhookExpiresAt        *time.Time
+	WebhookError            string
+	CreatedBy               string
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+}
+
+type TrackerOauthApp struct {
+	Kind                   string
+	ClientID               string
+	ClientSecretCiphertext []byte
+	CreatedBy              string
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+}
+
+type TrackerOauthState struct {
+	State        string
+	UserID       uuid.UUID
+	ConnectionID uuid.UUID
+	ExpiresAt    time.Time
+	CreatedAt    time.Time
 }
 
 type User struct {

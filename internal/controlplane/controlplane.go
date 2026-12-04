@@ -30,6 +30,8 @@ import (
 	"github.com/misarescu/frankie/internal/providers"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
+	"github.com/misarescu/frankie/internal/trackerconn"
 	"github.com/misarescu/frankie/internal/webhookreg"
 	"github.com/misarescu/frankie/internal/workflow"
 	"github.com/misarescu/frankie/internal/workflow/activities"
@@ -196,6 +198,12 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 			log.Info("webhook registration", "publicURL", cfg.WebhooksPublicURL, "interval", webhookReconcileInterval)
 		}
 	}
+	// Tracker connections (M19): the connectors for Jira and Linear register
+	// here as they land; without the credentials key there are no connections.
+	var trackerConns *trackerconn.Service
+	if credBox != nil {
+		trackerConns = &trackerconn.Service{Store: st, Box: credBox, Connectors: map[tracker.Kind]tracker.Connector{}}
+	}
 	var signaler api.Signaler // stays nil without Temporal: decisions are refused
 	var canceler api.Canceler // nil without Temporal: an issue cannot be stopped
 	var queries workflow.QueueQuerier
@@ -223,7 +231,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	apiSrv := &api.Server{
 		Store: st, Hub: hub, Log: log, Signaler: signaler, Canceler: canceler, Auth: authCfg,
 		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
-		Router: connRouter, IntakeLabel: cfg.IntakeLabel, Secrets: credBox, Webhooks: registrar, Queries: queries, Checks: connRouter, Rollouts: rollouts, Planner: planner, Reverter: reverter,
+		Router: connRouter, IntakeLabel: cfg.IntakeLabel, Secrets: credBox, TrackerConns: trackerConns, Webhooks: registrar, Queries: queries, Checks: connRouter, Rollouts: rollouts, Planner: planner, Reverter: reverter,
 		Providers: provSvc, Catalog: catalog, DefaultModel: cfg.Models.Default,
 		// The workflow and role editor (D169) reads and writes through the
 		// project's connection, and checks models against the providers in

@@ -25,6 +25,8 @@
     {"path": "/settings/account", "name": "account"},
     {"path": "/settings/projects", "name": "settings-projects"},
     {"path": "/settings/connections", "name": "connections"},
+    {"path": "/settings/trackers", "name": "trackers"},
+    {"path": "/settings/trackers?error=denied", "name": "trackers-denied"},
     {"path": "/settings/providers", "name": "providers"},
     {"path": "/settings/driver-credentials", "name": "driver-credentials"},
     {"path": "/settings/users", "name": "users"},

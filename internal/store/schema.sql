@@ -824,6 +824,70 @@ CREATE TABLE driver_credentials (
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
 
+-- OAuth apps an administrator registers once per tracker kind (M19, D232). The
+-- secret is sealed with the credentials key (D148) and never returned.
+CREATE TABLE tracker_oauth_apps (
+  kind                     text        PRIMARY KEY CHECK (kind IN ('jira', 'linear')),
+  client_id                text        NOT NULL,
+  client_secret_ciphertext bytea       NOT NULL,
+  created_by               text        NOT NULL DEFAULT '',
+  created_at               timestamptz NOT NULL DEFAULT now(),
+  updated_at               timestamptz NOT NULL DEFAULT now()
+);
+
+-- Issue tracker connections (M19, D213, D230): Jira Cloud and Linear, with an
+-- API token or OAuth. Secrets are sealed like git_connections' (D148). An OAuth
+-- connection holds no credential until its person has authorized it.
+CREATE TABLE tracker_connections (
+  id                        uuid        PRIMARY KEY,
+  name                      text        NOT NULL UNIQUE,
+  kind                      text        NOT NULL CHECK (kind IN ('jira', 'linear')),
+  -- The Jira site (https://<site>.atlassian.net); empty on Linear.
+  base_url                  text        NOT NULL DEFAULT '',
+  auth_type                 text        NOT NULL CHECK (auth_type IN ('token', 'oauth')),
+  -- The Jira account email of an API token.
+  username                  text        NOT NULL DEFAULT '',
+  -- The API token or key, or the OAuth access token.
+  credential_ciphertext     bytea       NOT NULL DEFAULT '',
+  refresh_token_ciphertext  bytea,
+  token_expires_at          timestamptz,
+  -- The Atlassian site id OAuth calls go through.
+  cloud_id                  text        NOT NULL DEFAULT '',
+  credential_hint           text        NOT NULL DEFAULT '',
+  -- Who the credential acts as, as the last test or authorization said.
+  acts_as                   text        NOT NULL DEFAULT '',
+  -- A refresh failed or the grant was revoked: a person must authorize again.
+  needs_reauth              boolean     NOT NULL DEFAULT false,
+  webhook_secret_ciphertext bytea,
+  webhook_expires_at        timestamptz,
+  webhook_error             text        NOT NULL DEFAULT '',
+  created_by                text        NOT NULL DEFAULT '',
+  created_at                timestamptz NOT NULL DEFAULT now(),
+  updated_at                timestamptz NOT NULL DEFAULT now()
+);
+
+-- A started OAuth authorization (M19, D232): the state the tracker returns,
+-- bound to the person who clicked Connect and the connection it fills. Used
+-- once, valid for 10 minutes.
+CREATE TABLE tracker_oauth_states (
+  state         text        PRIMARY KEY,
+  user_id       uuid        NOT NULL,
+  connection_id uuid        NOT NULL REFERENCES tracker_connections (id) ON DELETE CASCADE,
+  expires_at    timestamptz NOT NULL,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX tracker_oauth_states_expires_at_idx ON tracker_oauth_states (expires_at);
+
+-- A project's tracker (M19, D213 (1), D231 (4)): none means its primary
+-- repository's git host. The scope is a Jira project key or a Linear team key;
+-- the filter a JQL clause or a Linear IssueFilter. A connection and scope belong
+-- to one project at most.
+ALTER TABLE projects ADD COLUMN tracker_connection_id uuid REFERENCES tracker_connections (id) ON DELETE RESTRICT;
+ALTER TABLE projects ADD COLUMN tracker_scope text NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN tracker_filter text NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX projects_tracker_scope_idx ON projects (tracker_connection_id, tracker_scope) WHERE tracker_connection_id IS NOT NULL;
+
 -- One-time startup seeds (e.g. migrating Helm controlPlane.repos once in M11).
 CREATE TABLE bootstrap_markers (
   key        text        PRIMARY KEY,

@@ -19,6 +19,7 @@ import { IssuePage } from "@/pages/IssuePage";
 import { LoginPage } from "@/pages/LoginPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { DriverCredentialsPage } from "@/pages/DriverCredentialsPage";
+import { TrackersPage } from "@/pages/TrackersPage";
 import { ProvidersPage } from "@/pages/ProvidersPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { ProjectSettingsPage } from "@/pages/ProjectSettingsPage";
@@ -32,7 +33,7 @@ import { UsersPage } from "@/pages/UsersPage";
 import { WorkflowsPage } from "@/pages/WorkflowsPage";
 import { loadLastProject, startProject } from "@/prefs";
 import { legacyPath } from "@/routes";
-import { accountSearch, approvalsSearch, boardSearch, issueSearch, loginSearch, runSearch, runsSearch, workflowsSearch } from "@/search";
+import { accountSearch, approvalsSearch, boardSearch, issueSearch, loginSearch, runSearch, runsSearch, trackersSearch, workflowsSearch } from "@/search";
 
 export type RouterContext = { queryClient: QueryClient };
 
@@ -105,6 +106,7 @@ const approvalsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/ap
 const accountRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/account", validateSearch: accountSearch, component: AccountPage });
 const projectsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/projects", component: ProjectsPage });
 const connectionsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/connections", component: ConnectionsPage });
+const trackersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/trackers", validateSearch: trackersSearch, component: TrackersPage });
 const providersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/providers", component: ProvidersPage });
 const driverCredentialsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/driver-credentials", component: DriverCredentialsPage });
 const usersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/users", component: UsersPage });
@@ -122,6 +124,7 @@ const routeTree = rootRoute.addChildren([
   accountRoute,
   projectsRoute,
   connectionsRoute,
+  trackersRoute,
   providersRoute,
   driverCredentialsRoute,
   usersRoute,

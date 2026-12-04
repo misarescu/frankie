@@ -7,6 +7,7 @@ import { can } from "@/auth";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { ProjectMembers } from "@/components/app/project-members";
+import { ProjectTrackerCard } from "@/components/app/project-tracker";
 import { useProject } from "@/components/app/project";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
@@ -61,6 +62,8 @@ export function ProjectSettingsPage() {
       {header}
       {settings.isError && <Alert tone="warn">Could not refresh the settings: {settings.error.message}. Showing what loaded last.</Alert>}
       <RepositoriesCard project={project.key_prefix} repositories={project.repositories ?? []} admin={admin} canOrder={writable} />
+
+      <ProjectTrackerCard project={project.key_prefix} admin={admin} />
 
       <Card>
         <CardHeader>

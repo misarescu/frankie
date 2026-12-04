@@ -126,7 +126,7 @@ function Backlog({ project }: { project: Project }) {
       )}
       {total === 0 ? (
         <EmptyState icon={<InboxIcon className="size-6" />} title="No drafts">
-          Every issue of {project.name} is ready, running or finished. New issues from the git host arrive here as drafts; <AppLink href={paths.board(project.key_prefix)} className="text-primary hover:underline">the board</AppLink> shows the rest.
+          Every issue of {project.name} is ready, running or finished. New issues from the git host arrive here as drafts; <AppLink href={paths.board(project.key_prefix)} className="text-primary underline underline-offset-2">the board</AppLink> shows the rest.
         </EmptyState>
       ) : (
         <>

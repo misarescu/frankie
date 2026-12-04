@@ -32,6 +32,25 @@ The live factory serves it too: `https://frankie.xmischu.org/login` in a browser
 
 frankie-cd#71 put `3d747d5` on Kapsule, and every page answered an empty 200: `index.html` named the new `./favicon.svg`, which `deploy/images/web/Dockerfile` did not copy, so Bun's production bundle failed. The verify instance serves the checkout, so it could not see this. frankie-cd#72 took Kapsule back to `d880587` a few minutes later (#71 merged at 03:54 UTC, #72 at 03:57, rolled out by 03:59); #281 copies the file and adds a test that every local file `index.html` names is copied by the Dockerfile (it fails on the old Dockerfile), and the image built from it serves the page. `0f58ef5` (frankie-cd#73) then went live.
 
+## The published mock's UX (D225-D228)
+
+The theme PRs ported an earlier copy of the mock; the published one Mihai validated also changes the layout and adds actions. #283 brought the frame, the windows and the controls (D225), #284 the API for Stop (D226) and the backlog's actions (D227), #285 the board's lanes, Stop and the Backlog page, #286 the revert from the merge queue page (D228). Merged at `d7edae3`; not yet on Kapsule.
+
+On a seeded control plane launched at `d7edae3`, `features/m18-pages.json` now has 28 pages (the board's list, the backlog and an empty backlog added; the queue shows Doing now and Recently merged): `walk.mjs` and `theme-check.mjs` each pass 112 of 112 loads. The first theme check failed 4 loads, both fixed in the docs PR: at phone width the lane buttons above the board (Ready, Running, In queue) kept their 1px edge as the focus ring, and the empty backlog's link to the board was underlined only on hover (axe `link-in-text-block`).
+
+Driven in the browser as `verifier` (evidence under `~/.frankie-verify/evidence/20261204-131242-76291` and `20261204-134403-83415`):
+
+| Journey | Result |
+|---|---|
+| Board lanes at desktop and phone | Ready, Running, In queue and Merged with their counts; at phone width one lane at a time with buttons to jump between them |
+| Stop | selecting vfy-11 and vfy-12 shows Stop (2), which asks "Stop 2 issues?"; without Temporal it answers "Could not stop the issues: workflows are not running" and records nothing (D226: 503 before anything is recorded) |
+| Backlog: Mark ready | vfy-23 marked ready, its spec approved by `verifier` |
+| Backlog: Merge duplicates | vfy-31 merged into vfy-24 after "Merge 2 drafts?" |
+| Backlog: Archive | vfy-18 archived after a confirmation |
+| Revert | the merged vfy-15 shows Revert in Recently merged; the dialog keeps Open revert disabled until a reason is typed; without Temporal it answers "workflows are not running" and no `revert@1` run is recorded |
+
+Not verified: a Stop and a revert that reach a workflow. The verify instance has no Temporal, and a live revert opens a change request on a real repository, so it waits for Mihai.
+
 ## A rolled-back deployment opens a bug issue
 
 dum's `main` still holds dum-36's move of `GET /version` to `GET /api/version`, which the staging readiness probe cannot read (M17), so its next release could not become ready. dum-37 (frankie-dummy#193, add `GET /api/ping`, $0.62) was started from the API at 04:21 UTC and merged through the queue as frankie-dummy#194. Release `01a23f64` of `f10d4f3`:

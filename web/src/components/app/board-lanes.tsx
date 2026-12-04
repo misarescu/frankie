@@ -100,7 +100,7 @@ export function BoardLanes({ project, issues, runnable, pending, onRun, onStop }
             aria-current={current === n ? "true" : undefined}
             onClick={() => jump(n)}
             className={cn(
-              "mono inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 px-3 text-[11.5px] font-semibold tracking-[0.05em] uppercase outline-1 -outline-offset-1",
+              "mono inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 px-3 text-[11.5px] font-semibold tracking-[0.05em] uppercase outline-1 -outline-offset-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
               current === n ? "bg-primary-soft text-primary outline-primary" : "text-fg outline-edge",
             )}
           >

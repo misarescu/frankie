@@ -96,3 +96,39 @@ func TestClientCoreOperations(t *testing.T) {
 		t.Fatalf("ListFiles = %+v, %v, %v", paths, complete, err)
 	}
 }
+
+// D239: git over HTTPS authenticates as the user each credential kind needs,
+// while REST keeps the configured username.
+func TestAuthorizerGitUser(t *testing.T) {
+	tests := []struct {
+		name, username, wantGit, wantREST string
+	}{
+		{"access token", "", "x-token-auth", ""},
+		{"API token with email", "me@example.com", "x-bitbucket-api-token-auth", "me@example.com"},
+		{"app password", "bbuser", "bbuser", "bbuser"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := NewClient(tt.username, "secret", "", "")
+			auth, err := c.Authorizer(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://bitbucket.org/ws/repo.git/info/refs", nil)
+			auth(req)
+			if u, p, _ := req.BasicAuth(); u != tt.wantGit || p != "secret" {
+				t.Errorf("git auth = %q/%q, want %q/secret", u, p, tt.wantGit)
+			}
+			rest := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://api.bitbucket.org/2.0/user", nil)
+			c.setAuth(rest)
+			u, _, ok := rest.BasicAuth()
+			if tt.wantREST == "" {
+				if ok || rest.Header.Get("Authorization") != "Bearer secret" {
+					t.Errorf("REST auth = %q, want Bearer", rest.Header.Get("Authorization"))
+				}
+			} else if u != tt.wantREST {
+				t.Errorf("REST user = %q, want %q", u, tt.wantREST)
+			}
+		})
+	}
+}

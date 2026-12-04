@@ -73,10 +73,7 @@ func (c *Client) Authorizer(_ context.Context) (func(*http.Request), error) {
 	if c.token == "" {
 		return nil, nil
 	}
-	user := c.username
-	if user == "" {
-		user = "x-token-auth"
-	}
+	user := gitUsername(c.username)
 	tok := c.token
 	return func(r *http.Request) {
 		r.SetBasicAuth(user, tok)
@@ -384,4 +381,19 @@ func (c *Client) ListFiles(ctx context.Context, repo, sha string) ([]string, boo
 		}
 	}
 	return paths, complete, nil
+}
+
+// gitUsername is the user git over HTTPS authenticates as (D239). An access
+// token authenticates as x-token-auth. An Atlassian API token signs REST calls
+// with the account's email, but git refuses the email and takes the fixed
+// user x-bitbucket-api-token-auth; an app password keeps its username.
+func gitUsername(username string) string {
+	switch {
+	case username == "":
+		return "x-token-auth"
+	case strings.Contains(username, "@"):
+		return "x-bitbucket-api-token-auth"
+	default:
+		return username
+	}
 }

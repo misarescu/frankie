@@ -785,19 +785,9 @@ func (it *interpreter) awaitQueue(ctx workflow.Context, stepID string, attempt i
 // queueGates are the definition's blocking command gates, which the queue
 // re-runs on a commit its update changed (FR-MQ-2).
 func (it *interpreter) queueGates() []QueueGate {
-	var gates []QueueGate
-	for _, s := range it.in.Snapshot.Workflow.Steps {
-		g := s.Gate
-		// A gate that must fail checked the bug before its fix; the queue
-		// checks the fixed change.
-		if g == nil || g.Type != domain.GateCommand || g.Policy == domain.GateAdvisory || g.Expect == config.ExpectFail {
-			continue
-		}
-		qg := QueueGate{StepID: s.ID, Commands: g.Run, Timeout: time.Duration(g.Timeout)}
-		if g.Repos == config.GateReposPrimary && it.multi() {
-			qg.Repo = it.in.Issue.Repo
-		}
-		gates = append(gates, qg)
+	var primary string
+	if it.multi() {
+		primary = it.in.Issue.Repo
 	}
-	return gates
+	return activities.QueueGatesOf(it.in.Snapshot.Workflow, primary)
 }

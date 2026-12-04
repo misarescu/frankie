@@ -1,6 +1,9 @@
 package activities
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -148,6 +151,39 @@ func TestRevertMerged(t *testing.T) {
 	}
 	if e.Issue.BaseBranch != "main" || e.Issue.Repos != nil {
 		t.Errorf("entry issue = %+v", e.Issue)
+	}
+}
+
+// D228: a person's revert belongs to no change set: its change request
+// stands alone, its entry reports to the revert's workflow, and the person's
+// words end its commit message and its change request's text.
+func TestRevertMergedOfAPerson(t *testing.T) {
+	f := newRevertFixture(t)
+	f.req.SetID, f.req.WorkflowID, f.req.Coordinator = "", "revert-x", "revert-x"
+	f.req.Why = "Reverted from Frankie by mihai: search by ISBN broke the catalogue."
+	branch := RevertBranch(f.run.Branch, mergedAt)
+	out, err := f.revert(t, 0, "reverted "+revertHead+" "+queuedBase, func() { f.prov.branches[branch] = revertHead })
+	if err != nil || out.Outcome != RevertEnqueued {
+		t.Fatalf("revert = %+v, %v", out, err)
+	}
+	env := map[string]string{}
+	for _, e := range f.pods[0].Spec.Containers[0].Env {
+		env[e.Name] = e.Value
+	}
+	if !strings.HasSuffix(env["REVERT_MESSAGE"], f.req.Why) || strings.Contains(env["REVERT_MESSAGE"], "change set") {
+		t.Errorf("commit message = %q", env["REVERT_MESSAGE"])
+	}
+	if body := fmt.Sprint(f.prov.opened[0]["body"]); !strings.HasSuffix(body, f.req.Why) || strings.Contains(body, "change set") {
+		t.Errorf("change request text = %q", body)
+	}
+	crs, _ := f.a.Store.ListChangeRequestsForIssue(t.Context(), f.cr.IssueID)
+	i := slices.IndexFunc(crs, func(c domain.ChangeRequest) bool { return c.Number == 10 })
+	if i < 0 || crs[i].ChangeSetID != nil || crs[i].RevertOf == nil || *crs[i].RevertOf != f.cr.ID {
+		t.Fatalf("revert change request = %+v", crs)
+	}
+	e := f.q.calls[0].arg.(QueueEntry)
+	if e.SetID != "" || !e.Revert || e.Hold || e.OutcomeTarget() != "revert-x" {
+		t.Errorf("entry = %+v", e)
 	}
 }
 

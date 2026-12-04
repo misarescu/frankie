@@ -164,3 +164,29 @@ func finishChangeRequest(ctx context.Context, q *db.Queries, id uuid.UUID, statu
 	return cr, true, appendStateChange(ctx, q, &cr.RunID, nil, domain.StateChange{Entity: "change_request", ID: id,
 		From: string(domain.ChangeRequestOpen), To: string(status)})
 }
+
+// MergedChangeRequest is a change request an issue's run merged, with its
+// issue, and whether a person's revert of it is in flight (D228).
+type MergedChangeRequest struct {
+	domain.ChangeRequest
+	IssueKey    string
+	IssueTitle  string
+	IssueStatus domain.IssueStatus
+	Reverting   bool
+}
+
+// ListRecentMergedChangeRequests lists up to limit of a project's change
+// requests that merged, or were reverted since, newest first (D228). Reverts
+// are not listed.
+func (s *Store) ListRecentMergedChangeRequests(ctx context.Context, projectID uuid.UUID, limit int) ([]MergedChangeRequest, error) {
+	rows, err := s.q.ListRecentMergedChangeRequests(ctx, db.ListRecentMergedChangeRequestsParams{ProjectID: projectID, MaxRows: int32(limit)})
+	if err != nil {
+		return nil, mapErr("list recent merged change requests", err)
+	}
+	out := make([]MergedChangeRequest, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, MergedChangeRequest{ChangeRequest: changeRequestFromRow(r.ChangeRequest), IssueKey: r.IssueKey, IssueTitle: r.IssueTitle,
+			IssueStatus: domain.IssueStatus(r.IssueStatus), Reverting: r.Reverting})
+	}
+	return out, nil
+}

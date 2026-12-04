@@ -19,8 +19,10 @@ import (
 	"github.com/misarescu/frankie/internal/store"
 )
 
-// RevertRequest takes one merged member of a change set back out (D179).
+// RevertRequest takes one merged member of a change set back out (D179), or
+// the merged change request of an issue a person reverts (D228).
 type RevertRequest struct {
+	// SetID is the change set the member merged with; empty for a person's revert.
 	SetID string
 	// Issue is the issue as the member's repository alone sees it.
 	Issue      IssueRunInput
@@ -42,6 +44,9 @@ type RevertRequest struct {
 	Gates  []QueueGate
 	Method domain.MergeMethod
 	CILogs domain.CILogLimits `json:",omitzero"`
+	// Why is who reverts the change and why, for a person's revert (D228):
+	// it ends the revert's commit message and its change request's text.
+	Why string `json:",omitempty"`
 }
 
 // Revert outcomes.
@@ -79,7 +84,11 @@ func RevertBranch(branch, mergeSHA string) string {
 // finds the change request it made.
 func (a *Activities) RevertMerged(ctx context.Context, req RevertRequest) (RevertResult, error) {
 	stepID, err1 := uuid.Parse(req.StepRunID)
-	setID, err2 := uuid.Parse(req.SetID)
+	var setID uuid.UUID
+	var err2 error
+	if req.SetID != "" {
+		setID, err2 = uuid.Parse(req.SetID)
+	}
 	memberID, err3 := uuid.Parse(req.Member.ChangeRequestID)
 	issueID, err4 := uuid.Parse(req.Issue.IssueID)
 	runID, err5 := uuid.Parse(req.RunID)
@@ -112,8 +121,8 @@ func (a *Activities) RevertMerged(ctx context.Context, req RevertRequest) (Rever
 	}
 	head := r.HeadSHA
 	title := fmt.Sprintf("Revert %s: %s (#%d)", req.Issue.IssueKey, req.Issue.Title, req.Number)
-	body := fmt.Sprintf("Reverts #%d, which merged %s into `%s`.\n\nThe change was one of a change set across several repositories, and a later member of "+
-		"the set did not merge, so Frankie takes this one back out; the run goes back to the coder.", req.Number, req.Member.MergeSHA, req.Issue.BaseBranch)
+	body := fmt.Sprintf("Reverts #%d, which merged %s into `%s`.\n\n%s", req.Number, req.Member.MergeSHA, req.Issue.BaseBranch, revertWhy(req,
+		"The change was one of a change set across several repositories, and a later member of the set did not merge, so Frankie takes this one back out; the run goes back to the coder."))
 	pr, err := a.GitHub.OpenPullRequest(ctx, repo, branch, req.Issue.BaseBranch, title, body)
 	if err != nil {
 		return RevertResult{}, err
@@ -139,6 +148,15 @@ func (a *Activities) RevertMerged(ctx context.Context, req RevertRequest) (Rever
 		return RevertResult{}, err
 	}
 	return RevertResult{Outcome: RevertEnqueued, ChangeRequestID: cr.ID.String(), Number: pr.Number}, nil
+}
+
+// revertWhy is why a change is reverted: the person's words (D228), or else
+// what a change set's revert says (D179).
+func revertWhy(req RevertRequest, set string) string {
+	if req.SetID == "" && req.Why != "" {
+		return req.Why
+	}
+	return set
 }
 
 // revertUnknown is the outcome of a revert Frankie cannot even try: Missing says why.
@@ -182,8 +200,8 @@ func (a *Activities) prepareRevert(ctx context.Context, req RevertRequest, stepI
 	pod, err := sandbox.BranchRevertPod(sandbox.BranchRevertPodSpec{
 		GitPodSpec: a.gitPodSpec(stepPodName(req.Issue.IssueKey, req.StepID, req.StepRunID), req.Issue, req.RunID, req.StepRunID, token),
 		Branch:     branch, BaseBranch: req.Issue.BaseBranch, MergeSHA: req.Member.MergeSHA, BeforeSHA: req.Member.BaseSHA,
-		Message: fmt.Sprintf("Revert %s: %s (#%d)\n\nThis reverts commit %s, which merged %s. A later member of its change set did not merge.",
-			req.Issue.IssueKey, req.Issue.Title, req.Number, req.Member.MergeSHA, req.Branch),
+		Message: fmt.Sprintf("Revert %s: %s (#%d)\n\nThis reverts commit %s, which merged %s. %s",
+			req.Issue.IssueKey, req.Issue.Title, req.Number, req.Member.MergeSHA, req.Branch, revertWhy(req, "A later member of its change set did not merge.")),
 	})
 	if err != nil {
 		return sandbox.BranchRevert{}, temporal.NewNonRetryableApplicationError("invalid revert pod spec", "config", err)

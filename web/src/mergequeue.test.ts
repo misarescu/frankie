@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { batchTitle, checksSummary, checkTone, fillingNote, queueAction, queueSince, setNote, shortRepo, splitBatch, type QueueEntry } from "./mergequeue";
+import { batchTitle, checksSummary, checkTone, doingNow, fillingNote, mergedState, queueAction, queueSince, revertIssue, revertNote, setNote, shortRepo, splitBatch, type QueueEntry } from "./mergequeue";
 
 test("D156: each state says what the queue does or waits on", () => {
   expect(queueAction({ state: "waiting" })).toBe("Waiting for the entries ahead");
@@ -61,4 +61,48 @@ test("M16: batch states say what the entry waits on", () => {
   expect(queueAction({ state: "syncing" }, "main")).toBe("Syncing the branch with main after the entries before it");
   expect(queueAction({ state: "resetting" })).toBe("Putting the branch back after its commit turned red");
   expect(fillingNote("14:05")).toBe("Waiting for more change requests to fill a batch, until 14:05");
+});
+
+test("D225: the panel above the queue shows the stages of the entry worked on", () => {
+  const e = (over: Partial<QueueEntry>): QueueEntry => ({ position: 1, issue_key: "gc-110", issue_title: "Import CSV", change_request_number: 205, state: "waiting", ...over });
+  expect(doingNow([])).toBeNull();
+  expect(doingNow([e({ state: "waiting" })])).toBeNull();
+  const ci = doingNow([e({ state: "ci" }), e({ position: 2, issue_key: "gc-111" })])!;
+  expect(ci.title).toBe("gc-110 · Import CSV");
+  expect(ci.steps.map((s) => s.state)).toEqual(["ok", "ok", "run", "idle"]);
+  expect(ci.steps[2]!.detail).toBe("Waiting for the repo's CI");
+  expect(ci.value).toBe(63);
+  const held = doingNow([e({ state: "held" })])!;
+  expect(held.steps.map((s) => s.state)).toEqual(["ok", "ok", "ok", "idle"]);
+});
+
+test("M16, D225: a batch shows each candidate as a step", () => {
+  const e = (n: number, state: QueueEntry["state"]): QueueEntry => ({ position: n, issue_key: `gc-${n}`, issue_title: `T${n}`, change_request_number: n, state, batch_position: n, batch_size: 3 });
+  const d = doingNow([e(1, "green"), e(2, "gates"), e(3, "waiting")])!;
+  expect(d.title).toBe("testing a batch");
+  expect(d.steps.map((s) => s.state)).toEqual(["ok", "run", "idle"]);
+  expect(d.steps[0]!.detail).toBe("candidate 1 · green");
+  expect(d.steps[2]!.detail).toBe("candidate 3 · waiting");
+  expect(d.value).toBe(50);
+});
+
+test("D228: a merged change request says whether it was reverted or is being reverted", () => {
+  expect(mergedState({ status: "merged", reverting: false })).toEqual({ label: "merged", tone: "ok" });
+  expect(mergedState({ status: "merged", reverting: true })).toEqual({ label: "reverting", tone: "warn" });
+  expect(mergedState({ status: "reverted", reverting: false })).toEqual({ label: "reverted", tone: "neutral" });
+  expect(revertNote({ number: 201, issue_title: "Search by ISBN" }, "main"))
+    .toBe("Frankie opens a change request that reverts #201 (Search by ISBN) on main. It goes through the merge queue like any other change.");
+});
+
+test("D228: a revert posts the reason and reads the reply; a refusal says why", async () => {
+  const sent: { url: string; init?: RequestInit }[] = [];
+  const ok = async (url: string, init?: RequestInit) => {
+    sent.push({ url, init });
+    return new Response(JSON.stringify({ key: "gc-109", number: 201, provider_ref: "u", repo: "acme/app" }), { status: 202 });
+  };
+  expect(await revertIssue(ok, "gc-109", "breaks search")).toEqual({ key: "gc-109", number: 201, provider_ref: "u", repo: "acme/app" });
+  expect(sent[0]!.url).toBe("/api/issues/gc-109/revert");
+  expect(JSON.parse(String(sent[0]!.init?.body))).toEqual({ reason: "breaks search" });
+  const refused = async () => new Response("cannot revert gc-109: change request #201 was reverted already\n", { status: 409 });
+  expect(revertIssue(refused, "gc-109", "x")).rejects.toThrow("cannot revert gc-109: change request #201 was reverted already");
 });

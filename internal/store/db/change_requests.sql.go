@@ -208,6 +208,72 @@ func (q *Queries) ListChangeRequestsForIssue(ctx context.Context, issueID uuid.U
 	return items, nil
 }
 
+const listRecentMergedChangeRequests = `-- name: ListRecentMergedChangeRequests :many
+SELECT c.id, c.issue_id, c.run_id, c.repo, c.number, c.provider_ref, c.branch, c.head_sha, c.status, c.created_at, c.updated_at, c.merge_sha, c.merged_at, c.change_set_id, c.revert_of, i.key AS issue_key, i.title AS issue_title, i.status AS issue_status,
+  EXISTS (SELECT 1 FROM runs r WHERE r.issue_id = i.id AND r.workflow_version = 'revert@1' AND r.status IN ('pending', 'running'))::bool AS reverting
+FROM change_requests c
+JOIN issues i ON i.id = c.issue_id
+WHERE i.project_id = $1 AND c.revert_of IS NULL AND c.status IN ('merged', 'reverted')
+ORDER BY c.merged_at DESC NULLS LAST, c.updated_at DESC
+LIMIT $2
+`
+
+type ListRecentMergedChangeRequestsParams struct {
+	ProjectID uuid.UUID
+	MaxRows   int32
+}
+
+type ListRecentMergedChangeRequestsRow struct {
+	ChangeRequest ChangeRequest
+	IssueKey      string
+	IssueTitle    string
+	IssueStatus   string
+	Reverting     bool
+}
+
+// A project's change requests that merged through an issue's run, or were
+// reverted since, newest first, with their issue and whether a person's revert
+// of the issue is in flight (D228).
+func (q *Queries) ListRecentMergedChangeRequests(ctx context.Context, arg ListRecentMergedChangeRequestsParams) ([]ListRecentMergedChangeRequestsRow, error) {
+	rows, err := q.db.Query(ctx, listRecentMergedChangeRequests, arg.ProjectID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRecentMergedChangeRequestsRow
+	for rows.Next() {
+		var i ListRecentMergedChangeRequestsRow
+		if err := rows.Scan(
+			&i.ChangeRequest.ID,
+			&i.ChangeRequest.IssueID,
+			&i.ChangeRequest.RunID,
+			&i.ChangeRequest.Repo,
+			&i.ChangeRequest.Number,
+			&i.ChangeRequest.ProviderRef,
+			&i.ChangeRequest.Branch,
+			&i.ChangeRequest.HeadSha,
+			&i.ChangeRequest.Status,
+			&i.ChangeRequest.CreatedAt,
+			&i.ChangeRequest.UpdatedAt,
+			&i.ChangeRequest.MergeSha,
+			&i.ChangeRequest.MergedAt,
+			&i.ChangeRequest.ChangeSetID,
+			&i.ChangeRequest.RevertOf,
+			&i.IssueKey,
+			&i.IssueTitle,
+			&i.IssueStatus,
+			&i.Reverting,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markChangeRequestReverted = `-- name: MarkChangeRequestReverted :one
 UPDATE change_requests SET status = 'reverted', updated_at = now() WHERE id = $1 AND status = 'merged' RETURNING id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at, change_set_id, revert_of
 `

@@ -74,12 +74,14 @@ const (
 	InterventionStop = "stop"
 	// InterventionAnswer answers a question the agent asked (D55).
 	InterventionAnswer = "answer"
+	// InterventionRevert is a person reverting a merged issue, with why (D228).
+	InterventionRevert = "revert"
 )
 
 // Intervention is the payload of an EventIntervention: who did what to a
 // running agent step, and whether its session still accepted it.
 type Intervention struct {
-	Action string `json:"action"` // InterventionSteer, InterventionAbort or InterventionAnswer
+	Action string `json:"action"` // one of the Intervention actions
 	By     string `json:"by"`
 	// Text is the steering message, the reason for an abort, or the answer.
 	Text string `json:"text"`

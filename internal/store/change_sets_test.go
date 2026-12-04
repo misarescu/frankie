@@ -124,6 +124,20 @@ func TestUpsertRevertChangeRequest(t *testing.T) {
 	}
 }
 
+// D228: a revert a person asks for belongs to no change set.
+func TestUpsertRevertChangeRequestOfAPerson(t *testing.T) {
+	f := newSetFixture(t)
+	in := NewRevertChangeRequest{NewChangeRequest: f.newRequest("misarescu/api", 9), RevertOf: f.api.ID}
+	in.Branch = "agent/p-1/revert-x-2"
+	cr, err := f.s.UpsertRevertChangeRequest(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.ChangeSetID != nil || cr.RevertOf == nil || *cr.RevertOf != f.api.ID {
+		t.Fatalf("revert = %+v", cr)
+	}
+}
+
 // A merged change request that a revert took back out is marked reverted, once;
 // one that never merged cannot be.
 func TestRecordChangeRequestReverted(t *testing.T) {

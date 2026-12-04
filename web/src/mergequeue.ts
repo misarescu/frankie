@@ -58,7 +58,72 @@ export type MergeQueue = {
   filling_until?: string;
   // Every repository's queue, in the project's declared order; entries are the primary's.
   queues?: RepoQueue[];
+  // The change requests the queue merged last, newest first (D228).
+  merged?: MergedChange[];
 };
+
+// MergedChange is a change request an issue's run merged (D228): reverted once
+// a revert took it back out, reverting while one is under way. revert_refusal
+// says why it cannot be reverted from Frankie; absent when it can.
+export type MergedChange = {
+  issue_key: string;
+  issue_title: string;
+  issue_status: string;
+  repo: string;
+  number: number;
+  url: string;
+  merge_sha?: string;
+  merged_at?: string;
+  status: "merged" | "reverted";
+  reverting: boolean;
+  revert_refusal?: string;
+};
+
+// mergedState is what the merged list says of a change request.
+export function mergedState(m: Pick<MergedChange, "status" | "reverting">): { label: string; tone: "ok" | "warn" | "neutral" } {
+  if (m.status === "reverted") return { label: "reverted", tone: "neutral" };
+  if (m.reverting) return { label: "reverting", tone: "warn" };
+  return { label: "merged", tone: "ok" };
+}
+
+// revertNote is what the revert dialog says Frankie does (D228).
+export const revertNote = (m: Pick<MergedChange, "number" | "issue_title">, base = "the base branch"): string =>
+  `Frankie opens a change request that reverts #${m.number} (${m.issue_title}) on ${base}. It goes through the merge queue like any other change.`;
+
+// DoingStep is a step of what the queue does now: done, running, waiting or failed.
+export type DoingStep = { label: string; detail: string; state: "ok" | "run" | "idle" | "bad" };
+
+// Doing is what the queue does now, for the panel above it: its steps, and how
+// far it got (0 to 100).
+export type Doing = { title: string; steps: DoingStep[]; value: number };
+
+const stages = ["Update the branch", "Re-run the gates", "Wait for the repo's CI", "Merge"] as const;
+const stageOf: Partial<Record<QueueState, number>> = { starting: 0, updating: 0, syncing: 0, resetting: 0, gates: 1, ci: 2, merging: 3, held: 3, green: 3 };
+
+// doingNow is what the queue is doing now (D225): the batch it tests, each
+// entry a step, or the stages of the entry it works on; null while it waits.
+export function doingNow(entries: QueueEntry[]): Doing | null {
+  const { batch } = splitBatch(entries);
+  if (batch.length > 1) {
+    const steps = batch.map((e): DoingStep => ({
+      label: `${e.issue_key} · ${e.issue_title}`,
+      detail: `candidate ${e.batch_position} · ${e.state === "green" ? "green" : e.state === "waiting" ? "waiting" : queueAction(e).toLowerCase()}`,
+      state: e.state === "green" ? "ok" : e.state === "waiting" ? "idle" : "run",
+    }));
+    const green = steps.filter((s) => s.state === "ok").length;
+    return { title: "testing a batch", steps, value: Math.round(((green + 0.5 * steps.filter((s) => s.state === "run").length) / steps.length) * 100) };
+  }
+  const e = entries[0];
+  if (!e || e.state === "waiting") return null;
+  const at = stageOf[e.state] ?? 0;
+  const held = e.state === "held";
+  const steps = stages.map((label, i): DoingStep => ({
+    label,
+    detail: i === at ? queueAction(e) : i < at ? "done" : "",
+    state: i < at ? "ok" : i === at ? (held ? "idle" : "run") : "idle",
+  }));
+  return { title: `${e.issue_key} · ${e.issue_title}`, steps, value: Math.round(((at + (held ? 1 : 0.5)) / stages.length) * 100) };
+}
 
 // queueAction says what the queue is doing with an entry, or waiting on.
 export function queueAction(e: Pick<QueueEntry, "state" | "step" | "tries" | "waiting_for">, base = "the base branch"): string {
@@ -116,4 +181,19 @@ export function checkTone(state: string): "ok" | "bad" | "warn" | "neutral" {
 export function checksSummary(checks: QueueCheck[]): string {
   const passed = checks.filter((c) => c.state === "success").length;
   return `${passed} of ${checks.length} check${checks.length === 1 ? "" : "s"} passed`;
+}
+
+type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+// RevertReply names the change request a revert takes out (D228).
+export type RevertReply = { key: string; number: number; provider_ref: string; repo: string };
+
+// revertIssue asks Frankie to revert a merged issue's change request, with why
+// (D228); a refusal throws with the control plane's reason.
+export async function revertIssue(fetchFn: Fetch, key: string, reason: string): Promise<RevertReply> {
+  const r = await fetchFn(`/api/issues/${encodeURIComponent(key)}/revert`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }),
+  });
+  if (r.status !== 202) throw new Error((await r.text()).trim() || `status ${r.status}`);
+  return (await r.json()) as RevertReply;
 }

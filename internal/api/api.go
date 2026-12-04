@@ -101,6 +101,9 @@ type Server struct {
 	Rollouts activities.RolloutStarter
 	// Planner starts an epic's planning (D178); nil without Temporal.
 	Planner PlanStarter
+	// Reverter starts a person's revert of a merged issue (D228); nil
+	// without Temporal.
+	Reverter RevertStarter
 	// Providers registers saved model providers' models with the gateway
 	// (D166); nil leaves a save unregistered, which it reports.
 	Providers ProviderSync
@@ -258,6 +261,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/issues/{key}/cancel", s.requireProject(domain.PermRunIssues, locateByIssueKey, s.cancelIssue))
 	mux.HandleFunc("POST /api/issues/{key}/spec", s.requireProject(domain.PermEditSpecs, locateByIssueKey, s.decideSpec))
 	mux.HandleFunc("PUT /api/issues/{key}/spec", s.requireProject(domain.PermEditSpecs, locateByIssueKey, s.editSpec))
+	mux.HandleFunc("POST /api/issues/{key}/revert", s.requireProject(domain.PermDecideChanges, locateByIssueKey, s.revertIssue))
 	mux.HandleFunc("POST /api/issues/{key}/plan", s.requireProject(domain.PermWriteIssues, locateByIssueKey, s.startPlan))
 	mux.HandleFunc("POST /api/issues/{key}/split", s.requireProject(domain.PermWriteIssues, locateByIssueKey, s.startSplit))
 	mux.HandleFunc("PUT /api/issues/{key}/plan", s.requireProject(domain.PermWriteIssues, locateByIssueKey, s.editPlan))

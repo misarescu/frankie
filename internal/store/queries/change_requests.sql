@@ -65,3 +65,15 @@ SET status     = @status::text,
     updated_at = now()
 WHERE id = @id AND status = 'open'
 RETURNING *;
+
+-- A project's change requests that merged through an issue's run, or were
+-- reverted since, newest first, with their issue and whether a person's revert
+-- of the issue is in flight (D228).
+-- name: ListRecentMergedChangeRequests :many
+SELECT sqlc.embed(c), i.key AS issue_key, i.title AS issue_title, i.status AS issue_status,
+  EXISTS (SELECT 1 FROM runs r WHERE r.issue_id = i.id AND r.workflow_version = 'revert@1' AND r.status IN ('pending', 'running'))::bool AS reverting
+FROM change_requests c
+JOIN issues i ON i.id = c.issue_id
+WHERE i.project_id = @project_id AND c.revert_of IS NULL AND c.status IN ('merged', 'reverted')
+ORDER BY c.merged_at DESC NULLS LAST, c.updated_at DESC
+LIMIT @max_rows;

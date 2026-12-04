@@ -205,3 +205,67 @@ func TestRecordChangeRequestMergedWaitsForTheRunsOtherChangeRequests(t *testing.
 		t.Errorf("with the closed one replaced and merged: %v, %v; want merged", got.Status, err)
 	}
 }
+
+// D228: the project's merged change requests, and those reverted since,
+// newest first with their issue; a revert's own change request, an open one
+// and another project's are not listed. One whose issue has a revert run going
+// says so.
+func TestListRecentMergedChangeRequests(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	p := mustProject(t, s)
+	open := func(n int) (domain.Issue, domain.Run, domain.ChangeRequest) {
+		is := mustIssue(t, s, p.ID, domain.IssueQueued)
+		r := mustRun(t, s, is.ID)
+		for _, to := range []domain.ExecStatus{domain.ExecRunning, domain.ExecSucceeded} {
+			from := map[domain.ExecStatus]domain.ExecStatus{domain.ExecRunning: domain.ExecPending, domain.ExecSucceeded: domain.ExecRunning}[to]
+			if _, err := s.TransitionRun(ctx, r.ID, from, to); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cr, err := s.UpsertChangeRequest(ctx, NewChangeRequest{IssueID: is.ID, RunID: r.ID, Repo: "misarescu/toy", Number: n,
+			ProviderRef: "https://github.com/misarescu/toy/pull/1", Branch: "agent/p-1/x", HeadSHA: "aaa"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is, r, cr
+	}
+	_, _, first := open(1)
+	second, _, crTwo := open(2)
+	open(3) // stays open
+	for _, cr := range []domain.ChangeRequest{first, crTwo} {
+		if _, err := s.RecordChangeRequestMerged(ctx, cr.ID, "m"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.RecordChangeRequestReverted(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	revertRun, err := s.CreateRun(ctx, NewRun{IssueID: second.ID, WorkflowSnapshot: json.RawMessage(`{}`), WorkflowVersion: domain.RevertRunVersion,
+		TemporalWorkflowID: "revert-x", TemporalRunID: "revert-x-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpsertRevertChangeRequest(ctx, NewRevertChangeRequest{NewChangeRequest: NewChangeRequest{IssueID: second.ID, RunID: revertRun.ID,
+		Repo: "misarescu/toy", Number: 4, ProviderRef: "https://github.com/misarescu/toy/pull/4", Branch: "agent/p-1/revert", HeadSHA: "r"}, RevertOf: crTwo.ID}); err != nil {
+		t.Fatal(err)
+	}
+	mustChangeRequest(t, s, domain.IssueQueued, 5) // another project's
+
+	got, err := s.ListRecentMergedChangeRequests(ctx, p.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Number != 2 || got[1].Number != 1 {
+		t.Fatalf("listed %+v", got)
+	}
+	if got[0].IssueKey != second.Key || got[0].IssueStatus != domain.IssueMerged || !got[0].Reverting || got[0].Status != string(domain.ChangeRequestMerged) {
+		t.Errorf("second = %+v", got[0])
+	}
+	if got[1].Reverting || got[1].Status != string(domain.ChangeRequestReverted) {
+		t.Errorf("first = %+v", got[1])
+	}
+	if one, _ := s.ListRecentMergedChangeRequests(ctx, p.ID, 1); len(one) != 1 {
+		t.Errorf("limit 1 listed %d", len(one))
+	}
+}

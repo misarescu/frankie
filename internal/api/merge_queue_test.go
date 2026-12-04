@@ -547,3 +547,38 @@ func TestGetMergeQueueBatchPasses(t *testing.T) {
 		}
 	}
 }
+
+// D228: the queue view lists the change requests it merged last, newest
+// first, and says of each whether a person can revert it, and if not why.
+func TestGetMergeQueueMerged(t *testing.T) {
+	st, _, _, _ := testServer(t)
+	ctx := t.Context()
+	p := queueProject(t, st)
+	merge := func(title string, number int, sha string) string {
+		e, _ := queuedIssue(t, st, p.ID, title, number)
+		is, _ := st.GetIssueByKey(ctx, e.IssueKey)
+		crs, _ := st.ListChangeRequestsForIssue(ctx, is.ID)
+		if _, err := st.RecordChangeRequestMerged(ctx, crs[0].ID, sha); err != nil {
+			t.Fatal(err)
+		}
+		return e.IssueKey
+	}
+	byHand := merge("Fix login", 1, "")
+	search := merge("Search by ISBN", 2, "m3rge")
+	queuedIssue(t, st, p.ID, "Author bios", 3)
+
+	var got mergeQueueJSON
+	if code := getJSON(t, queueServer(t, st, nil, nil).URL+"/api/projects/wdg/merge-queue", &got); code != http.StatusOK {
+		t.Fatalf("GET = %d", code)
+	}
+	if len(got.Merged) != 2 || len(got.Entries) != 1 {
+		t.Fatalf("merged %+v, entries %d", got.Merged, len(got.Entries))
+	}
+	m := got.Merged[0]
+	if m.IssueKey != search || m.Number != 2 || m.Status != "merged" || m.MergeSHA != "m3rge" || m.MergedAt == nil || m.RevertRefusal != "" || m.Reverting {
+		t.Errorf("newest = %+v", m)
+	}
+	if h := got.Merged[1]; h.IssueKey != byHand || !strings.Contains(h.RevertRefusal, "merged on the git host") {
+		t.Errorf("merged by hand = %+v", h)
+	}
+}

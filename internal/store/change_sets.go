@@ -112,21 +112,23 @@ func (s *Store) MergeChangeSetIssues(ctx context.Context, setID uuid.UUID) ([]uu
 // NewRevertChangeRequest is the input for UpsertRevertChangeRequest.
 type NewRevertChangeRequest struct {
 	NewChangeRequest
+	// ChangeSetID is the set the reverted change request merged with, or
+	// uuid.Nil for a revert a person asked for (D228).
 	ChangeSetID uuid.UUID
 	// RevertOf is the merged change request the new one takes back out.
 	RevertOf uuid.UUID
 }
 
 // UpsertRevertChangeRequest records the change request that reverts a merged
-// one of a change set (D179). Recording the same (repo, number) again updates
-// its head.
+// one of a change set (D179), or one a person reverts (D228). Recording the
+// same (repo, number) again updates its head.
 func (s *Store) UpsertRevertChangeRequest(ctx context.Context, in NewRevertChangeRequest) (domain.ChangeRequest, error) {
 	if in.Repo == "" || in.Number < 1 || in.ProviderRef == "" || in.Branch == "" || in.HeadSHA == "" {
 		return domain.ChangeRequest{}, errors.New("store: revert change request needs repo, number, provider ref, branch and head")
 	}
 	row, err := s.q.UpsertRevertChangeRequest(ctx, db.UpsertRevertChangeRequestParams{
 		ID: domain.NewID(), IssueID: in.IssueID, RunID: in.RunID, Repo: in.Repo, Number: int32(in.Number),
-		ProviderRef: in.ProviderRef, Branch: in.Branch, HeadSha: in.HeadSHA, ChangeSetID: &in.ChangeSetID, RevertOf: &in.RevertOf,
+		ProviderRef: in.ProviderRef, Branch: in.Branch, HeadSha: in.HeadSHA, ChangeSetID: optionalID(in.ChangeSetID), RevertOf: &in.RevertOf,
 	})
 	if err != nil {
 		return domain.ChangeRequest{}, mapErr("upsert revert change request", err)

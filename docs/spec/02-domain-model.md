@@ -81,10 +81,10 @@ Every status change (Issue, Run, StepRun) is a compare-and-set on the expected c
 ### ChangeRequest
 `id, issue_id, repo_id, provider_ref, branch (agent/<issue-key>/...), head_sha, status, preview_env?`.
 
-A change request also has `change_set_id?` and `revert_of?`, and its status can be `reverted` (D179).
+A change request also has `change_set_id?` and `revert_of?`, and its status can be `reverted` (D179). A run of an issue with version `revert@1` is a person's revert of its merged change request (D228).
 
 ### ChangeSet
-`id, project_id, issue_id, run_id, story_id?, status (pending|admitted|ready|merging|merged|released|reverted|broken), reason?`. The change requests of one run in several repositories, which merge as one in the project's declared order, and are reverted when a later merge fails (D165, D179). A set across issues (D199) has `story_id`, the story whose `together` sub-issues' change requests it holds; its `issue_id` and `run_id` are the first member's. A revert change request is a change request with `revert_of` set, in the same set.
+`id, project_id, issue_id, run_id, story_id?, status (pending|admitted|ready|merging|merged|released|reverted|broken), reason?`. The change requests of one run in several repositories, which merge as one in the project's declared order, and are reverted when a later merge fails (D165, D179). A set across issues (D199) has `story_id`, the story whose `together` sub-issues' change requests it holds; its `issue_id` and `run_id` are the first member's. A revert change request is a change request with `revert_of` set, in the same set; a person's revert of a merged issue (D228) belongs to no set.
 
 ### MergeQueueEntry
 `id, change_request_id, position, state (waiting|rebasing|testing|merging|returned|merged), reason?`.

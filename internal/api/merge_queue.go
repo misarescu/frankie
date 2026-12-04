@@ -127,6 +127,31 @@ type mergeQueueJSON struct {
 	// declared order, the primary's included (M15, D179); Entries are the
 	// primary's.
 	Queues []mergeQueueRepoJSON `json:"queues"`
+	// Merged are the change requests the queue merged last, newest first,
+	// each with whether a person can revert it (D228).
+	Merged []mergedJSON `json:"merged"`
+}
+
+// recentMerged is how many merged change requests the queue view lists.
+const recentMerged = 8
+
+// mergedJSON is a change request an issue's run merged (D228).
+type mergedJSON struct {
+	IssueKey    string     `json:"issue_key"`
+	IssueTitle  string     `json:"issue_title"`
+	IssueStatus string     `json:"issue_status"`
+	Repo        string     `json:"repo"`
+	Number      int        `json:"number"`
+	URL         string     `json:"url"`
+	MergeSHA    string     `json:"merge_sha,omitempty"`
+	MergedAt    *time.Time `json:"merged_at,omitempty"`
+	// Status is merged, or reverted once a revert took it back out.
+	Status string `json:"status"`
+	// Reverting is set while a person's revert of it is in flight.
+	Reverting bool `json:"reverting"`
+	// RevertRefusal says why it cannot be reverted from Frankie; empty when it
+	// can (by a person who decides change gates).
+	RevertRefusal string `json:"revert_refusal,omitempty"`
 }
 
 // getMergeQueue returns a project's merge queue:
@@ -174,7 +199,39 @@ func (s *Server) getMergeQueue(w http.ResponseWriter, r *http.Request) {
 		out.Queues = append(out.Queues, q)
 	}
 	groupChangeSets(out.Queues)
+	if out.Merged, err = s.recentMerged(ctx, p.ID); err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
 	writeJSON(w, out)
+}
+
+// recentMerged lists the project's last merged change requests and whether a
+// person can revert each (D228).
+func (s *Server) recentMerged(ctx context.Context, projectID uuid.UUID) ([]mergedJSON, error) {
+	rows, err := s.Store.ListRecentMergedChangeRequests(ctx, projectID, recentMerged)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]mergedJSON, 0, len(rows))
+	for _, m := range rows {
+		j := mergedJSON{IssueKey: m.IssueKey, IssueTitle: m.IssueTitle, IssueStatus: string(m.IssueStatus), Repo: m.Repo, Number: m.Number,
+			URL: m.ProviderRef, MergeSHA: m.MergeSHA, MergedAt: m.MergedAt, Status: m.Status, Reverting: m.Reverting}
+		switch {
+		case m.Reverting:
+			j.RevertRefusal = "a revert of it is under way"
+		case m.Status == string(domain.ChangeRequestMerged):
+			crs, err := s.Store.ListChangeRequestsForIssue(ctx, m.IssueID)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := domain.CheckRevert(domain.Issue{Key: m.IssueKey, Status: m.IssueStatus}, crs, "why"); err != nil {
+				j.RevertRefusal = strings.TrimPrefix(err.Error(), domain.ErrCannotRevert.Error()+" "+m.IssueKey+": ")
+			}
+		}
+		out = append(out, j)
+	}
+	return out, nil
 }
 
 // groupChangeSets says, for each entry of a change set, which repositories hold

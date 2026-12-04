@@ -69,7 +69,6 @@ function measure() {
   document.body.appendChild(probe);
   const token = (n) => { probe.style.color = `var(${n})`; return parse(getComputedStyle(probe).color); };
   const gridC = token("--grid");
-  probe.remove();
   function bgOf(el) {
     const layers = []; let grid = false; let n = el;
     while (n && n.nodeType === 1) {
@@ -126,9 +125,15 @@ function measure() {
   for (const el of document.querySelectorAll("[data-slot=button].border")) if (visible(el)) edge(el, parse(getComputedStyle(el).borderTopColor), "button edge");
   for (const el of document.querySelectorAll(".rail")) if (visible(el)) {
     const fill = el.querySelector(".rail-fill"), head = el.querySelector(".rail-head");
-    if (fill.getBoundingClientRect().width > 0) edge(el, parse(getComputedStyle(fill).backgroundColor) ?? token("--ok"), "rail fill", el.parentElement);
+    if (fill.getBoundingClientRect().width > 0) {
+      // A finished rail's fill is a gradient from --ok through --ok-hi: measure both.
+      const c = parse(getComputedStyle(fill).backgroundColor);
+      if (c && c[3] > 0) edge(el, c, "rail fill", el.parentElement);
+      else for (const t of ["--ok", "--ok-hi"]) edge(el, token(t), "rail fill " + t, el.parentElement);
+    }
     edge(el, parse(getComputedStyle(head).backgroundColor), "rail head", el.parentElement);
   }
+  probe.remove();
   res.reflow = { scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth };
   res.fonts = [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family);
   return res;

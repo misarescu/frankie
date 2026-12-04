@@ -409,3 +409,56 @@ func TestTrackerRunReconcilesOnStart(t *testing.T) {
 	}
 	t.Fatalf("Run did not register the webhooks on start: %+v", r.fake.callList())
 }
+
+// A Linear OAuth connection authorizes as the app and cannot create webhooks:
+// the administrator sets the URL in Linear's app settings and pastes the
+// signing secret into Frankie (D241).
+func TestTrackerRegisterLinearOAuthIsSetInTheAppSettings(t *testing.T) {
+	r := newTrackerRig(t, "https://hooks.example.com")
+	c, err := r.st.CreateTrackerConnection(t.Context(), store.NewTrackerConnection{Name: "linear-oauth", Kind: "linear", AuthType: "oauth", SealedCredential: []byte("sealed")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.fake.kindOf[c.ID] = tracker.KindLinear
+	p, err := r.st.CreateProject(t.Context(), "app project", "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.st.SetProjectTracker(t.Context(), p.ID, store.ProjectTracker{ConnectionID: &c.ID, Scope: "FL"}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.SetTrackerWebhookResult(t.Context(), c.ID, nil, "FL: left over from an earlier attempt"); err != nil {
+		t.Fatal(err)
+	}
+	rec := r.record(t, c.ID)
+	if !AppManaged(rec) || AppManaged(r.linear) || AppManaged(r.oauth) {
+		t.Fatalf("AppManaged: linear oauth %v, linear token %v, jira oauth %v; want only the first", AppManaged(rec), AppManaged(r.linear), AppManaged(r.oauth))
+	}
+
+	res, err := r.reg.Register(t.Context(), rec)
+	if err != nil {
+		t.Fatalf("register: %v, want none", err)
+	}
+	if len(res) != 1 || res[0].Scope != "FL" || res[0].Status != StatusAppManaged || res[0].Message != AppManagedMessage {
+		t.Errorf("results = %+v", res)
+	}
+	for _, call := range r.fake.callList() {
+		if call.conn == c.ID {
+			t.Errorf("EnsureWebhook called for an app-managed connection: %+v", call)
+		}
+	}
+	got := r.record(t, c.ID)
+	if got.WebhookError != "" || len(got.SealedWebhookSecret) != 0 {
+		t.Errorf("after registering: error %q, secret set %v; want a cleared error and no generated secret", got.WebhookError, len(got.SealedWebhookSecret) > 0)
+	}
+
+	// A pass leaves it alone too, with the other connections registered as before.
+	if err := r.reg.Reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range r.fake.callList() {
+		if call.conn == c.ID {
+			t.Errorf("a reconcile pass registered an app-managed connection: %+v", call)
+		}
+	}
+}

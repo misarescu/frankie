@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/tracker"
 )
 
 func tr(id, name, cat string) string {
@@ -143,5 +144,43 @@ func TestCancelNames(t *testing.T) {
 		if cancelLike(name) != want {
 			t.Errorf("cancelLike(%q) = %v", name, !want)
 		}
+	}
+}
+
+func TestWithStatusNames(t *testing.T) { // M19, D233 (3), D241
+	ts := []string{tr("11", "In Progress", doingCt), tr("12", "Building", doingCt), tr("31", "Done", doneCat), tr("32", "Shipped", doneCat), tr("33", "Duplicate", doneCat)}
+	opts := Options{Retry: fastRetry, Statuses: map[string]string{"running": "building"}}
+	for _, tt := range []struct {
+		status    domain.IssueStatus
+		wantMoved string
+	}{
+		{domain.IssueRunning, "12"},  // the connector's name stays when the project names none
+		{domain.IssueMerged, "32"},   // the project's name
+		{domain.IssueReleased, "32"}, // completion is written for released too
+		{domain.IssueCanceled, "33"}, // the project's name
+	} {
+		s := &statusServer{t: t, cur: todoCat, ts: ts}
+		base, err := New(opts).Tracker(testConn(t, s), "FS")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var namer tracker.StatusNamer = base.(*Tracker)
+		named := namer.WithStatusNames(map[domain.IssueStatus]string{domain.IssueMerged: "shipped", domain.IssueCanceled: "Duplicate"})
+		if named.Kind() != tracker.KindJira || named.Scope() != "FS" {
+			t.Fatalf("named tracker = %s %s", named.Kind(), named.Scope())
+		}
+		if err := named.UpdateStatus(t.Context(), "jira:10042", tt.status); err != nil || s.moved != tt.wantMoved {
+			t.Errorf("%s: moved %q err %v, want %q", tt.status, s.moved, err, tt.wantMoved)
+		}
+	}
+	// The tracker it came from is unchanged.
+	s := &statusServer{t: t, cur: todoCat, ts: ts}
+	base, err := New(opts).Tracker(testConn(t, s), "FS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base.(*Tracker).WithStatusNames(map[domain.IssueStatus]string{domain.IssueMerged: "Shipped"})
+	if err := base.UpdateStatus(t.Context(), "jira:10042", domain.IssueMerged); err != nil || s.moved != "31" {
+		t.Errorf("the unnamed tracker moved %q err %v, want 31", s.moved, err)
 	}
 }

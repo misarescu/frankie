@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import {
   blankTrackerForm, connectBlocker, connectionStatus, deleteOAuthAppConfirmation, deleteTrackerConfirmation, oauthNotice, oauthStartHref,
-  projectTrackerChanged, projectTrackerProblem, projectTrackerRequest, registerWebhooksBlocker, requestOf, trackerWebhookStatus,
+  projectTrackerChanged, projectTrackerProblem, projectTrackerRequest, registerWebhooksBlocker, requestOf, trackerWebhookStatus, webhookSecretProblem,
   type ProjectTracker, type TrackerConnection,
 } from "./trackers";
 
 const conn = (over: Partial<TrackerConnection> = {}): TrackerConnection => ({
   id: "c1", name: "Linear", kind: "linear", auth: "token", credential_hint: "••••1234", authorized: true, needs_reauth: false, project_count: 0,
-  oauth_app: false, connector: true, webhook_secret_set: false, created_at: "2026-12-04T10:00:00Z", updated_at: "2026-12-04T10:00:00Z", ...over,
+  oauth_app: false, connector: true, webhook_secret_set: false, webhook_app_managed: false, created_at: "2026-12-04T10:00:00Z", updated_at: "2026-12-04T10:00:00Z", ...over,
 });
 
 test("requestOf validates a Linear key and a Jira token as the server does", () => {
@@ -99,4 +99,21 @@ test("a project's tracker form saves what changed and says what cannot change wi
 
   expect(projectTrackerRequest(host)).toEqual({ connection_id: null, scope: "", filter: "" });
   expect(projectTrackerRequest({ connection: "c1", scope: "FL", filter: " {} " })).toEqual({ connection_id: "c1", scope: "FL", filter: "{}" });
+});
+
+test("an app-managed webhook says it is set in Linear, whether or not the secret is saved", () => {
+  const managed = { webhook_app_managed: true, webhook_secret_set: false };
+  expect(trackerWebhookStatus(managed)).toMatchObject({ label: "Set up in Linear", tone: "warn" });
+  expect(trackerWebhookStatus({ ...managed, webhook_secret_set: true })).toMatchObject({ label: "Set in Linear", tone: "ok" });
+  // Never a registered or failed label: Frankie registers nothing for it.
+  expect(trackerWebhookStatus({ ...managed, webhook_error: "left over" }).label).toBe("Set up in Linear");
+  expect(registerWebhooksBlocker(conn({ auth: "oauth", webhook_app_managed: true, webhook_url: "https://f.example/hooks/c1" }))).toContain("OAuth app's settings in Linear");
+});
+
+test("webhookSecretProblem refuses what the server refuses", () => {
+  expect(webhookSecretProblem("lin_wh_abc")).toBe("");
+  expect(webhookSecretProblem("  lin_wh_abc ")).toBe("");
+  expect(webhookSecretProblem("   ")).not.toBe("");
+  expect(webhookSecretProblem("two words")).not.toBe("");
+  expect(webhookSecretProblem("a".repeat(501))).not.toBe("");
 });

@@ -3,7 +3,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { CheckCircle2Icon, CheckIcon, CopyIcon, ListChecksIcon, PencilIcon, PlusIcon, Trash2Icon, XCircleIcon } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import {
-  useCreateTracker, useDeleteTracker, useDeleteTrackerOAuthApp, useRegisterTrackerWebhooks, useSaveTrackerOAuthApp, useTestTracker, useUpdateTracker,
+  useCreateTracker, useDeleteTracker, useDeleteTrackerOAuthApp, useRegisterTrackerWebhooks, useSaveTrackerOAuthApp, useSetTrackerWebhookSecret, useTestTracker, useUpdateTracker,
 } from "@/api/mutations";
 import { meQuery, trackerOAuthAppsQuery, trackersQuery } from "@/api/queries";
 import { useConfirm } from "@/components/app/ConfirmDestructive";
@@ -21,7 +21,7 @@ import { toast } from "@/components/ui/toast";
 import { ago } from "@/format";
 import {
   authLabel, blankTrackerForm, connectBlocker, connectionStatus, credentialLabel, deleteOAuthAppConfirmation, deleteTrackerConfirmation,
-  kindLabel, oauthNotice, oauthStartHref, registerWebhooksBlocker, requestOf, trackerKinds, trackerWebhookStatus,
+  kindLabel, oauthNotice, oauthStartHref, registerWebhooksBlocker, requestOf, trackerKinds, trackerWebhookStatus, webhookSecretProblem,
   type TrackerAuth, type TrackerConnection, type TrackerForm, type TrackerKind, type TrackerOAuthApp, type TrackerTestResult, type TrackerWebhookResult,
 } from "@/trackers";
 
@@ -124,10 +124,12 @@ export function TrackersPage() {
                         title={c.connector ? "Check the credential and say who it acts as" : "This control plane has no connector for the kind yet"}>
                         Test
                       </Button>
-                      <Button size="sm" variant="outline" disabled={registerHooks.isPending || hookBlocker !== ""} onClick={() => runRegister(c)}
-                        title={hookBlocker || "Create or refresh the tracker's webhooks so changes reach Frankie at once"}>
-                        Register webhooks
-                      </Button>
+                      {!c.webhook_app_managed && (
+                        <Button size="sm" variant="outline" disabled={registerHooks.isPending || hookBlocker !== ""} onClick={() => runRegister(c)}
+                          title={hookBlocker || "Create or refresh the tracker's webhooks so changes reach Frankie at once"}>
+                          Register webhooks
+                        </Button>
+                      )}
                       <Button size="sm" variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => openEdit(c)}><PencilIcon className="size-3.5" /></Button>
                       <Button size="sm" variant="ghost" aria-label={`Delete ${c.name}`} disabled={deleteTracker.isPending}
                         onClick={() => confirm(deleteTrackerConfirmation(c), () => deleteTracker.mutate(c.id, { onSuccess: () => toast(`Deleted tracker ${c.name}.`) }))}>
@@ -156,11 +158,12 @@ export function TrackersPage() {
                     {c.webhook_last_delivery_at && (<><dt>Last delivery</dt><dd>{ago(c.webhook_last_delivery_at)}</dd></>)}
                     <dt>Projects</dt><dd>{c.project_count}</dd>
                   </dl>
+                  {c.webhook_app_managed && <AppWebhookSetup c={c} />}
                   {registerHooks.isError && registerHooks.variables === c.id && <WriteError error={registerHooks.error} what="register webhooks" />}
                   {hookResult && (
                     <ul aria-label="Webhook registration" className="space-y-0.5">
                       {hookResult.scopes.map((sc) => (
-                        <li key={sc.scope} className={sc.status === "registered" ? "text-ok" : "text-bad"}>
+                        <li key={sc.scope} className={sc.status === "registered" ? "text-ok" : sc.status === "app_managed" ? "text-muted-fg" : "text-bad"}>
                           <span className="mono">{sc.scope}</span>: {sc.status === "registered" ? "registered" : sc.message}
                         </li>
                       ))}
@@ -176,6 +179,64 @@ export function TrackersPage() {
       )}
 
       <OAuthApps apps={apps} trackers={list} />
+    </div>
+  );
+}
+
+// AppWebhookSetup is a Linear OAuth connection's webhook (D241): Frankie cannot
+// register it, so the administrator sets its URL on the OAuth app in Linear and
+// pastes Linear's signing secret here.
+function AppWebhookSetup({ c }: { c: TrackerConnection }) {
+  const id = useId();
+  const save = useSetTrackerWebhookSecret();
+  const [secret, setSecret] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [formError, setFormError] = useState("");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(c.webhook_url ?? "");
+      setCopied(true);
+      toast("Copied the webhook URL.");
+    } catch {
+      toast("Could not copy: select the URL and copy it.");
+    }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const problem = webhookSecretProblem(secret);
+    setFormError(problem);
+    if (problem) return;
+    save.mutate({ id: c.id, secret: secret.trim() }, {
+      onSuccess: () => { setSecret(""); toast(`Saved the webhook signing secret of ${c.name}.`); },
+    });
+  };
+  return (
+    <div className="space-y-2 border border-line p-3" role="group" aria-label="Webhook setup in Linear">
+      <p>
+        Linear cannot register this webhook for an OAuth app. In Linear: Settings &gt; API &gt; OAuth applications, open the app, enable its webhook
+        for Issues, set its URL to the one below, then paste the signing secret Linear shows.
+      </p>
+      {c.webhook_url ? (
+        <div className="flex items-center gap-2">
+          <code className="mono min-w-0 flex-1 border border-line bg-hover px-2 py-1 text-[12px] text-fg [overflow-wrap:anywhere]" data-testid="webhook-url">{c.webhook_url}</code>
+          <Button type="button" size="sm" variant="ghost" aria-label="Copy the webhook URL" onClick={() => void copy()}>
+            {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+          </Button>
+        </div>
+      ) : (
+        <p className="text-warn">Set webhooks.publicURL to get the URL Linear delivers to.</p>
+      )}
+      <form onSubmit={submit} className="space-y-1">
+        <WriteError error={save.error} what="save the signing secret" />
+        {formError && <p role="alert" className="text-bad">{formError}</p>}
+        <label className="font-medium text-fg" htmlFor={`${id}-secret`}>Signing secret</label>
+        <div className="flex items-center gap-2">
+          <Input id={`${id}-secret`} type="password" autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)}
+            placeholder={c.webhook_secret_set ? "Saved; paste a new one to replace it" : "Paste Linear's signing secret"} />
+          <Button type="submit" size="sm" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save secret"}</Button>
+        </div>
+        <p>Stored encrypted. It cannot be read back.</p>
+      </form>
     </div>
   );
 }

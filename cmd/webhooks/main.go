@@ -23,6 +23,8 @@ import (
 	"github.com/misarescu/frankie/internal/connectors"
 	"github.com/misarescu/frankie/internal/connectors/github"
 	"github.com/misarescu/frankie/internal/connectors/gitlab"
+	"github.com/misarescu/frankie/internal/connectors/jira"
+	"github.com/misarescu/frankie/internal/connectors/linear"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
@@ -68,10 +70,7 @@ func run(args []string) error {
 			domain.GitProviderGitHub: github.DecodeWebhook,
 			domain.GitProviderGitLab: gitlab.DecodeWebhook,
 		},
-		// Issue trackers (M19, D238): one line per kind as its connector lands,
-		// e.g. tracker.KindLinear: linear.DecodeWebhook. A kind with no decoder
-		// has no endpoint.
-		TrackerDecoders: map[tracker.Kind]tracker.Decoder{},
+		TrackerDecoders: trackerDecoders(),
 	}
 	go rec.Prune(ctx)
 
@@ -95,6 +94,16 @@ func run(args []string) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdown)
+}
+
+// trackerDecoders are the issue trackers' webhook decoders (M19, D238, D241),
+// the same connectors the control plane registers. A kind with no decoder has
+// no endpoint.
+func trackerDecoders() map[tracker.Kind]tracker.Decoder {
+	return map[tracker.Kind]tracker.Decoder{
+		tracker.KindJira:   jira.New(jira.Options{}).Decoder(),
+		tracker.KindLinear: linear.Connector{}.Decoder(),
+	}
 }
 
 // openStore retries until Postgres accepts connections: in a cluster the

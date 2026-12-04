@@ -223,6 +223,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/trackers/{id}", s.requireAdmin(s.deleteTracker))
 	mux.HandleFunc("POST /api/trackers/{id}/test", s.requireAdmin(s.testTracker))
 	mux.HandleFunc("POST /api/trackers/{id}/webhooks/register", s.requireAdmin(s.registerTrackerWebhooks))
+	mux.HandleFunc("PUT /api/trackers/{id}/webhook-secret", s.requireAdmin(s.setTrackerWebhookSecret))
 	mux.HandleFunc("GET /api/trackers/{id}/scopes", s.requireAdmin(s.listTrackerScopes))
 	mux.HandleFunc("GET /api/trackers/{id}/oauth/start", s.requireAdmin(s.startTrackerOAuth))
 	mux.HandleFunc("GET /api/trackers/oauth/callback", s.trackerOAuthCallback)

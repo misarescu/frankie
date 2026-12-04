@@ -9,15 +9,18 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/misarescu/frankie/internal/connectors"
 	"github.com/misarescu/frankie/internal/connectors/github"
 	"github.com/misarescu/frankie/internal/connectors/gitlab"
+	"github.com/misarescu/frankie/internal/connectors/linear"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
@@ -479,5 +482,74 @@ func TestJiraOAuthDeliveryIsCheckedWithTheAppSecret(t *testing.T) {
 	}
 	if got := r.post(t, r.jiraOAuth, jiraAppSecret, "o-3", "OPS"); got != http.StatusNotFound {
 		t.Errorf("without an OAuth app: status = %d, want 404", got)
+	}
+}
+
+// A Linear OAuth connection's webhook is configured on its OAuth app in
+// Linear; its deliveries verify with the signing secret pasted into Frankie,
+// through the real Linear decoder (M19, D241).
+func TestLinearOAuthDeliveryIsCheckedWithThePastedSecret(t *testing.T) {
+	st := storetest.New(t)
+	box, err := secrets.NewBox(bytes.Repeat([]byte("k"), 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := st.CreateTrackerConnection(t.Context(), store.NewTrackerConnection{Name: "linear-app", Kind: "linear", AuthType: "oauth", SealedCredential: []byte("enc")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := st.CreateProject(t.Context(), "linear app", "la")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetProjectTracker(t.Context(), p.ID, store.ProjectTracker{ConnectionID: &c.ID, Scope: "FL"}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	rec := &Receiver{Store: st, Secrets: box, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Decoders:        map[domain.GitProviderKind]connectors.WebhookDecoder{},
+		TrackerDecoders: map[tracker.Kind]tracker.Decoder{tracker.KindLinear: linear.Connector{}.Decoder()}}
+	srv := httptest.NewServer(rec.Handler())
+	t.Cleanup(srv.Close)
+
+	post := func(secret, delivery string) int {
+		t.Helper()
+		body := `{"action":"update","type":"Issue","webhookTimestamp":` + strconv.FormatInt(time.Now().UnixMilli(), 10) +
+			`,"data":{"identifier":"FL-7","team":{"key":"FL"}}}`
+		m := hmac.New(sha256.New, []byte(secret))
+		m.Write([]byte(body))
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/hooks/"+c.ID.String(), strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Linear-Signature", hex.EncodeToString(m.Sum(nil)))
+		req.Header.Set("Linear-Delivery", delivery)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	// Until the secret is pasted the connection answers like an unknown one.
+	if got := post("lin_wh_pasted", "l-0"); got != http.StatusNotFound {
+		t.Errorf("before a secret is saved: status = %d, want 404", got)
+	}
+	sealed, err := box.Encrypt([]byte("lin_wh_pasted"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetTrackerWebhookSecret(t.Context(), c.ID, sealed); err != nil {
+		t.Fatal(err)
+	}
+	if got := post("lin_wh_other", "l-1"); got != http.StatusUnauthorized {
+		t.Errorf("signed with another secret: status = %d, want 401", got)
+	}
+	if got := post("lin_wh_pasted", "l-2"); got != http.StatusOK {
+		t.Fatalf("signed with the pasted secret: status = %d, want 200", got)
+	}
+	hints, err := st.ListTrackerProviderHints(t.Context(), c.ID)
+	if err != nil || len(hints) != 1 || hints[0].Scope != "FL" || hints[0].Kind != domain.HintIssue {
+		t.Errorf("hints = %+v, %v; want one issue hint for FL", hints, err)
 	}
 }

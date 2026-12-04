@@ -30,6 +30,24 @@ const (
 	trackerCallTimeout  = 30 * time.Second
 )
 
+// StatusAppManaged is the result of a scope whose webhook Frankie does not
+// register: a Linear OAuth connection's is set on the OAuth app in Linear's
+// settings (D241).
+const StatusAppManaged = "app_managed"
+
+// AppManaged reports whether the webhook of a tracker connection is configured
+// on the tracker's OAuth app by an administrator, not registered by Frankie
+// (D241): Linear's webhookCreate needs the admin scope, which an OAuth
+// connection authorizing as the app (actor=app, D232) cannot hold, so the URL
+// and the signing secret are set in Linear's app settings and the secret is
+// pasted into Frankie.
+func AppManaged(c store.TrackerConnectionRecord) bool {
+	return tracker.Kind(c.Kind) == tracker.KindLinear && c.AuthType == "oauth"
+}
+
+// AppManagedMessage is what an app-managed scope's result says.
+const AppManagedMessage = "Set in the OAuth app's settings in Linear, not registered by Frankie: set its webhook URL to the delivery URL and save the signing secret in Frankie."
+
 // ErrTrackerNoConnector means the control plane has no connector for the
 // tracker connection's kind, so there is no way to register its webhooks.
 var ErrTrackerNoConnector = errors.New("webhooks: no connector is registered for the tracker kind")
@@ -70,7 +88,7 @@ type trackerPass struct {
 // TrackerScopeResult is what registering one scope's webhook did.
 type TrackerScopeResult struct {
 	Scope string `json:"scope"`
-	// Status is store.WebhookRegistered or store.WebhookError.
+	// Status is store.WebhookRegistered, store.WebhookError or StatusAppManaged.
 	Status  string     `json:"status"`
 	Expires *time.Time `json:"expires_at,omitempty"`
 	Message string     `json:"message,omitempty"`
@@ -158,6 +176,18 @@ func (r *TrackerRegistrar) register(ctx context.Context, c store.TrackerConnecti
 	if err != nil {
 		return nil, err
 	}
+	if AppManaged(c) {
+		// Nothing to register and nothing to fail: clear what an earlier
+		// registration recorded, and say where the webhook is set (D241).
+		if err := r.Store.SetTrackerWebhookResult(ctx, c.ID, nil, ""); err != nil {
+			return nil, err
+		}
+		results := make([]TrackerScopeResult, 0, len(scopes))
+		for _, scope := range scopes {
+			results = append(results, TrackerScopeResult{Scope: scope, Status: StatusAppManaged, Message: AppManagedMessage})
+		}
+		return results, nil
+	}
 	fail := func(err error) ([]TrackerScopeResult, error) {
 		r.Log.Warn("tracker webhooks: register", "connection", c.Name, "error", err)
 		if serr := r.Store.SetTrackerWebhookResult(ctx, c.ID, nil, truncate(err.Error(), 400)); serr != nil {
@@ -242,7 +272,7 @@ func (r *TrackerRegistrar) Reconcile(ctx context.Context) error {
 	defer r.mu.Unlock()
 	var errs []error
 	for _, c := range conns {
-		if c.ProjectCount == 0 || !c.Authorized() || c.NeedsReauth {
+		if c.ProjectCount == 0 || !c.Authorized() || c.NeedsReauth || AppManaged(c) {
 			continue
 		}
 		if _, err := r.Conns.Connector(tracker.Kind(c.Kind)); err != nil {

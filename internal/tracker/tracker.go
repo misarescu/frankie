@@ -138,6 +138,8 @@ type OAuth struct {
 	// Params are extra authorize parameters (Linear actor=app; Atlassian
 	// audience=api.atlassian.com and prompt=consent).
 	Params url.Values
+	// TokenJSON sends token requests as JSON (Atlassian) instead of a form.
+	TokenJSON bool
 }
 
 // Token is an OAuth token pair.
@@ -146,4 +148,32 @@ type Token struct {
 	Refresh string
 	// Expiry is zero when the token does not expire.
 	Expiry time.Time
+}
+
+// Scope is a place a tracker connection can take issues from: a Jira project
+// or a Linear team, by key, offered when a project picks its tracker.
+type Scope struct {
+	Key  string
+	Name string
+}
+
+// Connector builds and inspects one kind's trackers (connectors/jira,
+// connectors/linear). The control plane keeps one per kind.
+type Connector interface {
+	Kind() Kind
+	// Tracker builds the tracker of one scope on conn.
+	Tracker(conn Connection, scope string) (Tracker, error)
+	// Test checks conn's credentials and says who they act as.
+	Test(ctx context.Context, conn Connection) (string, error)
+	// Scopes lists the scopes conn can read.
+	Scopes(ctx context.Context, conn Connection) ([]Scope, error)
+	// OAuth is the kind's authorization code flow.
+	OAuth() OAuth
+	// Authorized fills what an OAuth connection learns once it holds an access
+	// token: Jira's BaseURL and CloudID from the token's accessible site.
+	Authorized(ctx context.Context, conn Connection) (Connection, error)
+	// Decoder verifies the kind's webhook deliveries.
+	Decoder() Decoder
+	// Registrar registers webhooks with conn's credentials.
+	Registrar(conn Connection) Registrar
 }

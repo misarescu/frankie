@@ -280,6 +280,64 @@ The drivers are `flux`, `flux-preview` and `flagd` (`06-delivery.md`); the relea
 - **Done when:** a project deploys a release to a stage through `argocd` and rolls it back; a release is promoted through `registry` and a GitLab repository's release is published as a GitLab Release; the release agent uses the MCP server to read a stage's status and propose a rollout step that a gate then decides.
 - **Done (2026-12-03):** on Kapsule at `38be116` to `53abeb9`. Project `mp` on GitLab published `v0.1.0` as a GitLab Release through `gitlab-releases` (mp-4). Project `dum` deployed release `93f7a4a` to its homelab staging through `argocd` (Argo CD on the homelab, application `dummy-stg` `Synced` and `Healthy` at the new tag) and promoted it through `registry` to `ghcr.io/misarescu/frankie-dummy-released:v0.1.0` with the same digest; dum-36's release `e3ffac0` left the application `Degraded` and the driver rolled it back by committing the previous tag. On Goodreads-Clone the release agent advised the `test-pool` and `percentage-25` steps of the flag `version-footer` after reading the flag, the `rollout` stage and the release over the MCP server, and Mihai approved each gate with the advice on it. The run found an agent pod left running when its launch was canceled (#276). Notes: `docs/notes/m17-acceptance.md`.
 
+## M18 - Franky theme and M17 loose ends
+
+The UI uses shadcn/ui's neutral tokens (D141). The theme takes its colors from Franky, the One Piece shipwright whose name Frankie's echoes, and takes inspiration only: no character art or artwork from the series.
+
+- **Palette.** Dark mode on a navy base, a star-tattoo blue primary, a hibiscus magenta accent, gold and lime for highlights and states; light mode on parchment with a sky-blue primary. Two or three variants are mocked as HTML pages and Mihai picks one before `web/` changes.
+- **Type and details.** A bold display font for headings and a clean sans for text, bundled as files in `web/` (no font CDN, since deployments may be offline); an original star mark beside the "Frankie" wordmark, also the favicon; a few signature details (star-shaped status badges, a chain-link divider). Layout stays.
+- **Loose ends from M17.** A rollback after a failed deployment opens a bug issue, as a failed verification does; Argo CD's ApplicationSet controller stops running on the homelab when the chart disables it.
+- **Done when:** every page renders in the new theme in light and dark at desktop and phone width (`verify-frankie` walk), contrast passes WCAG AA for text and status colors, and both loose ends are fixed and shown.
+
+## M19 - Issue trackers
+
+Issues come from the primary repository's host (D60, D149); Bitbucket was deferred because its repository uses Jira (M11).
+
+- **Trackers as connections (D213).** `github`, `gitlab`, `jira` (Cloud) and `linear`; a project names one, and with none uses its primary repository's host. API token or OAuth, with OAuth apps registered in Settings.
+- **Full parity.** Sync with parents, children, blockers and labels; start, completion and cancel written back by status category or state type; comments; issues written from the board, the planner and `open_issue`; webhooks with Jira's daily refresh; intake by label, or JQL and a Linear filter.
+- **Keys.** The tracker's own key on Jira and Linear (`abc-123`); GitHub and GitLab unchanged.
+- **Types optional (D214).** Hierarchy by parents; `bug` is the only type with behavior; the flag rule names leaf issues.
+- **Done when:** a project on a GitHub repository with Linear issues and a project on the Bitbucket repository with Jira issues each sync an issue tree, run a parent through to merge with its children, write back start, completion and a cancel, take an issue written from the board, and react to a tracker webhook; both auth methods are proven on at least one tracker each.
+
+## M20 - Test suites and Verify runs
+
+Command gates run fixed commands (`mise run lint`, `mise run test`, `e2e:local`), and the only end-to-end check per change request is the preview gate (D126), off for Frankie (D204).
+
+- **Named suites (D215).** `checks` in `.factory/config.yaml` with phases (`run`, `queue`), path filters in the run, per-suite results and commit statuses; built-in workflows, release verification and `bug-fix` refer to suites; the old fields stay as aliases.
+- **Object store (D216).** S3-compatible, with a PVC implementation for the concrete profile; resolves open question 12.
+- **Verify runs (D217).** A verify pod drives a target from the repository's feature map (`.factory/verify/`) and records evidence; started on demand, on a cron schedule per target, or after a release; one bug issue per finding, updated rather than duplicated; custom verifier images and tools; a `verifier` role; budgets per target. The built-in `verify-map` writes the first map, and `verify-maintain` keeps it current on a configurable schedule. The production gate shows the latest staging result.
+- **Frankie staging (D218).** A second factory on the homelab, deployed by Frankie's releases from `misarescu/frankie-cd`, verified nightly with a write journey on the dummy.
+- **Done when:** Goodreads-Clone runs its suites by name with path filters; `verify-map` writes Goodreads-Clone's map; a scheduled Verify run on its staging files a bug for a planted defect with evidence, and the next run comments on that bug instead of opening a second; a Verify run of an API or CLI journey passes; Frankie's release reaches its staging and the nightly Verify run there passes.
+
+## M20.1 - Previews as environments
+
+Previews live only for their check (D126).
+
+- **Long-lived previews (D219).** Created when a change request opens, redeployed on each green head, removed on merge, close or TTL, with a queue when `maxPreviews` are in use and a seed command; per-repository roles (entry point with a URL, deployed without a URL, never deployed); one preview per change set.
+- **Reach.** A wildcard Ingress, Traefik by default, behind a forward-auth endpoint that admits Frankie sessions with access to the project; our cloudflared route lives in `misarescu/frankie-cd`.
+- **Frankie's preview.** The web UI, control plane and Postgres with seed data.
+- **Gate.** The built-in workflows drop the `preview` gate in a new version; the gate type stays for projects that want it.
+- **Done when:** a Goodreads-Clone change request touching only its API gets a preview whose frontend URL shows the change, which a signed-in member opens and a person without access to the project cannot; it updates on a new push, is removed on merge, and an idle one goes at its TTL; a Frankie change request gets a seeded UI preview.
+
+## M21 - Triage, playbooks, delegation and density
+
+Every issue runs its project's one workflow, or `bug-fix` for bugs; a planner writes sub-issues on request (D178); pod sizes were measured on Goodreads-Clone and Frankie (D103, D106).
+
+- **Triage (D220).** A read-only step on `gemini/gemini-4-neon` by default picks a `selectable` workflow with its reason; `triage: confirm` waits for a person; a label skips it.
+- **Playbooks.** `feature` (renamed from `default-build`, alias kept), `bug-fix`, `refactor`, `investigate`, `perf`.
+- **Delegation (D221).** Any parent splits its work into real sub-issues that run in parallel and complete it when they merge.
+- **Sizing and density.** Recorded peak usage per step, per-project sizes per role with suggestions from recent runs, then measured changes for startup time and issues per node.
+- **Done when:** triage picks `refactor`, `investigate` and `bug-fix` for three issues written for them and a person overrides one under `triage: confirm`; a parent story splits into three children that run in parallel and merge; a project's settings suggest sizes from its runs; startup time and issues per node are measured before and after, with each kept change beating noise.
+
+## M22 - Install anywhere
+
+The chart bundles every dependency and the deployments carry our own setup (tunnel, node pools).
+
+- **External dependencies (D222).** Postgres, Temporal, the object store and the container registry may be external, each with `existingSecret`; LiteLLM, the egress proxy and the Go module proxy stay bundled.
+- **Generic ingress.** Traefik by default, any class, for the web UI, webhooks and previews.
+- **Install docs** for a fresh cluster, separate from our own GitOps repository.
+- **Done when:** a fresh cluster with an external Postgres and Temporal and an external registry installs Frankie from the chart and the docs alone and runs an issue to merge; the concrete profile still installs with everything bundled.
+
 ## Later
 
-PVC-per-issue workspaces; external executors (`runsOn:`); git hosts with no API (open question 24); Cursor as a harness, once its CLI can send model traffic to the gateway (M14); Unleash/GrowthBook behind OpenFeature; npm, PyPI and Go module drivers; full-profile services (NATS, Nexus, Harbor/Zot, Tempo/Loki). Preview visibility (from M15.2, paused with Frankie's previews, D204): a Frankie preview check shows on its run page each test of the factory e2e check with its reason, the preview's URL, the dummy issue and its run, and the setup job's log.
+PVC-per-issue workspaces; external executors (`runsOn:`); git hosts with no API (open question 24); Cursor as a harness, once its CLI can send model traffic to the gateway (M14); Unleash/GrowthBook behind OpenFeature; npm, PyPI and Go module drivers; full-profile services (NATS, Nexus, Harbor/Zot, Tempo/Loki). External runners and mobile verification (open questions 31 and 32); preview artifacts for mobile, an APK or an Expo link (open question 33); hillclimb and multi-phase playbooks and generated workflow definitions (open question 35). Preview visibility (from M15.2) is replaced by M20.1's previews.

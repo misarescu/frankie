@@ -510,11 +510,12 @@ func (t *Tracker) CreateIssue(ctx context.Context, in domain.NewExternalIssue) (
 	for _, b := range in.BlockedBy {
 		bid, err := idOf(b)
 		if err == nil {
-			// The blocker is the outward issue: it "blocks" the new one.
+			// Jira reads the link as "<inwardIssue> blocks <outwardIssue>": the
+			// blocker goes in inwardIssue (checked live on FS, D236).
 			err = t.c.do(ctx, "POST", "/rest/api/3/issueLink", map[string]any{
 				"type":         map[string]string{"name": "Blocks"},
-				"inwardIssue":  map[string]string{"id": created.ID},
-				"outwardIssue": map[string]string{"id": bid},
+				"inwardIssue":  map[string]string{"id": bid},
+				"outwardIssue": map[string]string{"id": created.ID},
 			}, nil)
 		}
 		if err != nil {

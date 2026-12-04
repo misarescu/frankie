@@ -410,7 +410,7 @@ func TestCreateIssueLinksBlockers(t *testing.T) {
 		t.Fatalf("links %v, err %v", s.links, err)
 	}
 	l := s.links[0]
-	if l["type"].(map[string]any)["name"] != "Blocks" || l["outwardIssue"].(map[string]any)["id"] != "7" || l["inwardIssue"].(map[string]any)["id"] != "10042" {
+	if l["type"].(map[string]any)["name"] != "Blocks" || l["inwardIssue"].(map[string]any)["id"] != "7" || l["outwardIssue"].(map[string]any)["id"] != "10042" {
 		t.Errorf("link = %v", l)
 	}
 }

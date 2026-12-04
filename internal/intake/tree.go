@@ -31,13 +31,15 @@ type tree struct {
 	nodes map[string]*treeNode
 }
 
-// collectTree walks the project's tracker from the labeled issues. It fails if any listing
-// fails: a partial tree would drop parents and dependencies the source still has.
-func collectTree(ctx context.Context, src tracker.Tracker, label string) (*tree, error) {
+// collectTree walks the project's tracker from the issues q selects: the ones
+// carrying the intake label, or the project's filter (D213 (5)). It fails if any
+// listing fails: a partial tree would drop parents and dependencies the source
+// still has.
+func collectTree(ctx context.Context, src tracker.Tracker, q tracker.Query) (*tree, error) {
 	scope := src.Scope()
-	labeled, err := src.List(ctx, tracker.Query{Label: label})
+	labeled, err := src.List(ctx, q)
 	if err != nil {
-		return nil, fmt.Errorf("list %s issues labeled %s: %w", scope, label, err)
+		return nil, fmt.Errorf("list %s issues %s: %w", scope, describeQuery(q), err)
 	}
 	t := &tree{nodes: map[string]*treeNode{}}
 	var queue []string
@@ -101,6 +103,14 @@ func collectTree(ctx context.Context, src tracker.Tracker, label string) (*tree,
 		}
 	}
 	return t, nil
+}
+
+// describeQuery says what a query selects, for an error.
+func describeQuery(q tracker.Query) string {
+	if q.Filter != "" {
+		return "matching its filter"
+	}
+	return "labeled " + q.Label
 }
 
 // issueType is the node's type: from the source, else from its place in the tree (D60).

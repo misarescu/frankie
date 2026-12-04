@@ -60,6 +60,11 @@ type Request struct {
 	// ones (D198), by the blocker's ID. The source is told of every blocker the
 	// same way; only the store keeps the mode.
 	BlockModes map[uuid.UUID]domain.DependencyMode
+	// AcceptanceCriteria and FileHints are kept with the issue as Frankie's own
+	// copy; the tracker holds neither. The file hints add to the paths the text
+	// names.
+	AcceptanceCriteria []string
+	FileHints          []string
 	// CreatedBy is who the issue is attributed to: the person's name, or the
 	// agent's.
 	CreatedBy string
@@ -117,10 +122,15 @@ func (w *Writer) Write(ctx context.Context, req Request) (Result, error) {
 	if len(labels) == 0 {
 		labels = in.WithTypeLabel()
 	}
+	// A tracker that numbers its own issues gives this one its key (D231).
+	number := 0
+	if tr.Capabilities().OwnKeys {
+		number = created.Number
+	}
 	written := store.WrittenIssue{
 		NewIssue: store.NewIssue{ProjectID: req.ProjectID, ParentID: parentID, Type: req.Type, Title: cmpOr(created.Title, req.Title),
-			Spec: created.Body, SourceRef: created.Ref, Labels: labels, CreatedBy: req.CreatedBy,
-			FileHints: domain.ExtractFileHints(created.Body)},
+			Spec: created.Body, SourceRef: created.Ref, Number: number, Labels: labels, CreatedBy: req.CreatedBy,
+			AcceptanceCriteria: req.AcceptanceCriteria, FileHints: mergeHints(domain.ExtractFileHints(created.Body), req.FileHints)},
 		BlockedBy: blockerIDs, BlockModes: req.BlockModes, SourceUpdatedAt: created.UpdatedAt, Plan: req.Plan, Origin: req.Origin,
 	}
 	res.Issue, _, err = w.Store.RecordWrittenIssue(ctx, written)
@@ -181,6 +191,17 @@ func inScope(ctx context.Context, tr tracker.Tracker, is *domain.Issue) error {
 		return fmt.Errorf("issuewrite: %w: %s is not an issue of %s", ErrOtherScope, is.Key, tr.Scope())
 	}
 	return nil
+}
+
+// mergeHints is the paths the text names followed by the ones the writer adds.
+func mergeHints(fromText, added []string) []string {
+	out := slices.Clone(fromText)
+	for _, h := range added {
+		if !slices.Contains(out, h) {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 func cmpOr(a, b string) string {

@@ -842,6 +842,10 @@ func (s *Server) putProjectTracker(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, msg, code)
 			return
 		}
+		if err := s.checkConfigAgainstTracker(r.Context(), p, conn, in.Scope); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 	before, err := s.Store.GetProjectTracker(r.Context(), p.ID)
 	if err != nil {
@@ -871,6 +875,43 @@ func (s *Server) putProjectTracker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, out)
+}
+
+// checkConfigAgainstTracker checks what the project's primary repository's
+// config uses of issue relations against the tracker the project would take its
+// issues from, as linking the repository checks it against the git host (D213
+// (1), D234 (7)). A config or tracker that cannot be read here checks nothing.
+func (s *Server) checkConfigAgainstTracker(ctx context.Context, p domain.Project, conn store.TrackerConnectionRecord, scope string) error {
+	connection, err := s.TrackerConns.Connection(ctx, conn.ID)
+	if err != nil {
+		return nil
+	}
+	c, err := s.TrackerConns.Connector(connection.Kind)
+	if err != nil {
+		return nil
+	}
+	tr, err := c.Tracker(connection, scope)
+	if err != nil || tr == nil {
+		return nil
+	}
+	repos, err := s.Store.ListProjectRepos(ctx, p.ID)
+	if err != nil {
+		return nil
+	}
+	for _, repo := range repos {
+		if !repo.Primary {
+			continue
+		}
+		gc, err := s.Store.GetGitConnection(ctx, repo.ConnectionID)
+		if err != nil {
+			return nil
+		}
+		u := s.readRepoUsage(ctx, gc, repo.FullName, repo.BaseBranch)
+		_, err = domain.CheckProjectUsage(repo.Provider, &domain.TrackerRelations{Name: string(tr.Kind()), SubIssues: tr.Capabilities().SubIssues},
+			u.mergeMethod, u.workflowTypes, u.releaseAgent)
+		return err
+	}
+	return nil
 }
 
 // reasonAfter is the text a store error adds after its sentinel ("... by Name").

@@ -56,9 +56,14 @@ type NewIssue struct {
 	Status             domain.IssueStatus
 	Priority           int
 	SourceRef          string
-	Labels             []string
-	CreatedBy          string
-	FileHints          []string // paths the issue is expected to touch (D63)
+	// Number, when positive, is the number the project's tracker gave the issue
+	// and the key takes it (D231) instead of the next number the project
+	// allocates; zero allocates. The number belongs to one issue of the project
+	// (ErrConflict otherwise).
+	Number    int
+	Labels    []string
+	CreatedBy string
+	FileHints []string // paths the issue is expected to touch (D63)
 	// FlagName is the issue's feature flag (D159); when empty, the first
 	// `Flag: <key>` line of Spec names it. A bug has none.
 	FlagName string
@@ -99,15 +104,15 @@ func createIssue(ctx context.Context, q *db.Queries, in NewIssue) (db.Issue, err
 			return db.Issue{}, fmt.Errorf("store: create issue: %w", err)
 		}
 	}
-	alloc, err := q.AllocateIssueNumber(ctx, in.ProjectID)
+	number, prefix, err := issueNumber(ctx, q, in)
 	if err != nil {
-		return db.Issue{}, mapErr("allocate issue number", err)
+		return db.Issue{}, err
 	}
 	row, err := q.CreateIssue(ctx, db.CreateIssueParams{
 		ID:                 domain.NewID(),
 		ProjectID:          in.ProjectID,
-		Number:             alloc.Number,
-		Key:                domain.IssueKey(alloc.KeyPrefix, int(alloc.Number)),
+		Number:             int32(number),
+		Key:                domain.IssueKey(prefix, number),
 		ParentID:           in.ParentID,
 		Type:               string(in.Type),
 		Title:              in.Title,
@@ -125,6 +130,24 @@ func createIssue(ctx context.Context, q *db.Queries, in NewIssue) (db.Issue, err
 		return db.Issue{}, mapErr("create issue", err)
 	}
 	return syncIssueRepository(ctx, q, row)
+}
+
+// issueNumber is the number and key prefix of a new issue: the tracker's number
+// when it gave one (D231), moving the project's counter past it, else the next
+// number the project allocates.
+func issueNumber(ctx context.Context, q *db.Queries, in NewIssue) (int, string, error) {
+	if in.Number > 0 {
+		prefix, err := q.ReserveIssueNumber(ctx, db.ReserveIssueNumberParams{ID: in.ProjectID, Number: int32(in.Number)})
+		if err != nil {
+			return 0, "", mapErr("reserve issue number", err)
+		}
+		return in.Number, prefix, nil
+	}
+	alloc, err := q.AllocateIssueNumber(ctx, in.ProjectID)
+	if err != nil {
+		return 0, "", mapErr("allocate issue number", err)
+	}
+	return int(alloc.Number), alloc.KeyPrefix, nil
 }
 
 // GetIssueByKey returns an issue by its key, e.g. "frk-42".

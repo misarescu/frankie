@@ -357,6 +357,8 @@ func TestClosedSourceNumber(t *testing.T) {
 		{"case is ignored", activities.IssueRunInput{Repo: "Acme/App", SourceURL: "https://github.com/acme/app/issues/7"}, 7},
 		{"another repository", activities.IssueRunInput{Repo: "acme/mobile", SourceURL: "https://github.com/acme/app/issues/7"}, 0},
 		{"a native issue", activities.IssueRunInput{Repo: "acme/app"}, 0},
+		{"a Jira issue", activities.IssueRunInput{Repo: "acme/app", SourceURL: "jira:10042"}, 0},
+		{"a Linear issue", activities.IssueRunInput{Repo: "acme/app", SourceURL: "linear:8f1c2d"}, 0},
 	}
 	for _, tt := range tests {
 		if got := closedSourceNumber(tt.in); got != tt.want {

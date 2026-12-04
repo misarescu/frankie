@@ -160,18 +160,47 @@ func CapabilitiesFor(p GitProviderKind) ProviderCapabilities {
 	}
 }
 
+// TrackerRelations is what a project's issue tracker keeps of issue relations
+// when the project takes its issues from a tracker connection (M19, D213) and
+// not from its primary repository's git host.
+type TrackerRelations struct {
+	// Name is the tracker, for a message: "linear" or "jira".
+	Name string
+	// SubIssues says whether it keeps sub-issues.
+	SubIssues bool
+}
+
 // CheckProviderProjectUsage validates what a project's config uses against the
 // provider's capabilities at save time (M11). Hard incompatibilities are
 // returned as errors; softer gaps are returned as warnings.
 func CheckProviderProjectUsage(p GitProviderKind, mergeMethod MergeMethod, workflowTypes []string, releaseAgent bool) (warnings []string, err error) {
+	return CheckProjectUsage(p, nil, mergeMethod, workflowTypes, releaseAgent)
+}
+
+// CheckProjectUsage is CheckProviderProjectUsage for a project that may take
+// its issues from a tracker connection: p still decides the merge method and
+// the releases, but tracker, when set, decides what issue relations the
+// project's workflows may use (D213 (1), D234 (7)).
+func CheckProjectUsage(p GitProviderKind, tracker *TrackerRelations, mergeMethod MergeMethod, workflowTypes []string, releaseAgent bool) (warnings []string, err error) {
 	caps := CapabilitiesFor(p)
-	warnings = append(warnings, caps.Notes...)
+	if tracker == nil {
+		warnings = append(warnings, caps.Notes...)
+	}
 
 	var errs []error
 	if mergeMethod != "" && !slices.Contains(caps.MergeMethods, mergeMethod) {
 		errs = append(errs, fmt.Errorf("%s does not support merge.method %q", p, mergeMethod))
 	}
-	if !caps.SubIssues {
+	switch {
+	case tracker != nil:
+		if !tracker.SubIssues {
+			for _, t := range workflowTypes {
+				if t == string(IssueEpic) || t == string(IssueStory) {
+					errs = append(errs, fmt.Errorf("%s does not support sub-issues (workflows.%s is unsupported)", tracker.Name, t))
+				}
+			}
+		}
+	case !caps.SubIssues:
 		for _, t := range workflowTypes {
 			if t == string(IssueEpic) {
 				if p == GitProviderGitLab {

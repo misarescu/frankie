@@ -216,6 +216,7 @@ type Issue struct {
 	ReleaseNotNeededAt *time.Time
 	StoppedAt          *time.Time
 	StoppedBy          *string
+	SourceStartedAt    *time.Time
 }
 
 type IssueDependency struct {
@@ -292,6 +293,7 @@ type Project struct {
 	TrackerConnectionID *uuid.UUID
 	TrackerScope        string
 	TrackerFilter       string
+	TrackerStatuses     []byte
 }
 
 type ProjectMember struct {

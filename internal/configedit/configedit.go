@@ -22,6 +22,7 @@ import (
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/snapshot"
+	"github.com/misarescu/frankie/internal/tracker"
 	"github.com/misarescu/frankie/roles"
 	"github.com/misarescu/frankie/workflows"
 )
@@ -59,6 +60,11 @@ type Models struct {
 type Editor struct {
 	Repo   Repo
 	Issues Issues
+	// Trackers and Writer put the issue that carries a change on the project's
+	// tracker first when it numbers its own issues (D231); without them every
+	// issue is a native one.
+	Trackers tracker.Resolver
+	Writer   IssueWriter
 	// Models says what the platform serves, read at each validation so a
 	// provider added in the UI (D166) validates at once; nil, or a catalog
 	// without providers, leaves the model checks out, with a warning. An error

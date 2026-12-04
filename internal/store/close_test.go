@@ -392,3 +392,95 @@ func TestCompleteSplitParentsOfAnyType(t *testing.T) {
 		}
 	}
 }
+
+// D233: in a project that takes its issues from a tracker connection every
+// merged or released issue is still to close, since no change request closes
+// it; one that never started is not yet to start, one that runs is.
+func TestIssuesToWriteBackInTrackerProject(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	ctx := t.Context()
+	lin := mustTracker(t, s, "linear", "linear")
+	if _, err := s.SetProjectTracker(ctx, p.ID, ProjectTracker{ConnectionID: &lin.ID, Scope: "FL"}, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(ref string, number int) domain.Issue {
+		t.Helper()
+		is, err := s.CreateIssue(ctx, NewIssue{ProjectID: p.ID, Type: domain.IssueGeneric, Title: "t", CreatedBy: "t", SourceRef: ref, Number: number})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is
+	}
+	merged := walk(t, s, mk("linear:a", 1), toMerged...)
+	running := walk(t, s, mk("linear:b", 2), domain.IssueReady, domain.IssueRunning)
+	ready := mk("linear:c", 3)
+	keys := func(list func() ([]domain.Issue, error)) []string {
+		t.Helper()
+		got, err := list()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, is := range got {
+			out = append(out, is.Key)
+		}
+		return out
+	}
+	toClose := func() []string {
+		return keys(func() ([]domain.Issue, error) { return s.ListIssuesToCloseAtSource(ctx, 10) })
+	}
+	toStart := func() []string {
+		return keys(func() ([]domain.Issue, error) { return s.ListIssuesToStartAtSource(ctx, 10) })
+	}
+	if got := toClose(); !slices.Equal(got, []string{merged.Key}) {
+		t.Errorf("to close = %v, want %s", got, merged.Key)
+	}
+	if got := toStart(); !slices.Equal(got, []string{running.Key}) {
+		t.Errorf("to start = %v, want %s (not %s, which waits)", got, running.Key, ready.Key)
+	}
+	if err := s.MarkSourceStarted(ctx, running.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := toStart(); len(got) != 0 {
+		t.Errorf("after marking: to start = %v, want none", got)
+	}
+	if is, _ := s.GetIssue(ctx, running.ID); is.SourceClosedAt != nil {
+		t.Error("starting must not close")
+	}
+	if err := s.MarkSourceClosed(ctx, merged.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := toClose(); len(got) != 0 {
+		t.Errorf("after closing: to close = %v, want none", got)
+	}
+}
+
+// D233: in a git host project a merged issue in the primary repository is
+// closed by its change request (D71), so it is not to close, but its start is
+// still to mark.
+func TestMergedIssueInGitHostProjectIsNotToClose(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	ctx := t.Context()
+	is, err := s.CreateIssue(ctx, NewIssue{ProjectID: p.ID, Type: domain.IssueTask, Title: "t", CreatedBy: "t", SourceRef: "https://github.com/o/r/issues/1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	walk(t, s, is, domain.IssueReady, domain.IssueRunning)
+	if got, err := s.ListIssuesToStartAtSource(ctx, 10); err != nil || len(got) != 1 {
+		t.Fatalf("to start = %v, %v; want the running issue", got, err)
+	}
+	if _, err := s.TransitionIssue(ctx, is.ID, domain.IssueRunning, domain.IssueAwaitingHuman); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TransitionIssue(ctx, is.ID, domain.IssueAwaitingHuman, domain.IssueMerged); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.ListIssuesToCloseAtSource(ctx, 10); err != nil || len(got) != 0 {
+		t.Errorf("to close = %v, %v; want none", got, err)
+	}
+	if got, err := s.ListIssuesToStartAtSource(ctx, 10); err != nil || len(got) != 0 {
+		t.Errorf("to start after merge = %v, %v; want none", got, err)
+	}
+}

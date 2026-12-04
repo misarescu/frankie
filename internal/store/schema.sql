@@ -77,6 +77,9 @@ CREATE TABLE issues (
   -- When the provider issue was closed to match (D71); null while that is
   -- still to do for an issue a person closed.
   source_closed_at    timestamptz,
+  -- When the tracker took the issue's start (D233): set once its run started,
+  -- null while that is still to write.
+  source_started_at   timestamptz,
   -- The provider issue's own updated_at as of the last sync or edit of a draft
   -- (D153, D157): the precondition of writing a draft's body back to the provider.
   source_updated_at   timestamptz,
@@ -887,6 +890,10 @@ ALTER TABLE projects ADD COLUMN tracker_connection_id uuid REFERENCES tracker_co
 ALTER TABLE projects ADD COLUMN tracker_scope text NOT NULL DEFAULT '';
 ALTER TABLE projects ADD COLUMN tracker_filter text NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX projects_tracker_scope_idx ON projects (tracker_connection_id, tracker_scope) WHERE tracker_connection_id IS NOT NULL;
+-- The status names the repo's .factory/config.yaml gives the tracker to write
+-- (tracker.statuses, D233 (3)), keyed start, complete and cancel; synced by
+-- intake like the project's other settings.
+ALTER TABLE projects ADD COLUMN tracker_statuses jsonb NOT NULL DEFAULT '{}';
 
 -- Tracker webhooks (M19, D238): a delivery or a hint belongs to a git
 -- connection or to a tracker connection, exactly one. A hint of a tracker names

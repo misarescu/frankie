@@ -106,6 +106,11 @@ func (t temporalStarter) StartIssueRun(ctx context.Context, in activities.IssueR
 // issue number, which would be that repository's; Frankie closes the issue
 // itself when the issue is done (D71). 0 is none.
 func closedSourceNumber(in activities.IssueRunInput) int {
+	// A Jira or Linear issue ("jira:<id>", "linear:<id>") is completed by
+	// Frankie, never by a magic word (D233).
+	if strings.HasPrefix(in.SourceURL, "jira:") || strings.HasPrefix(in.SourceURL, "linear:") {
+		return 0
+	}
 	repo, n, ok := connectors.ParseIssueRef(in.SourceURL)
 	if !ok || !strings.EqualFold(repo, in.Repo) {
 		return 0
@@ -258,7 +263,7 @@ func withEgress(snap snapshot.Snapshot, in activities.IssueRunInput, allowed boo
 
 // startWorkflows connects to Temporal, runs the worker and the intake loop. It
 // returns the client, which the API uses to signal human gate decisions.
-func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gitproxy.Signer, prov *router.Router, hintBus *hints.Bus, creds drivers.Credentials, log *slog.Logger) (client.Client, func(), error) {
+func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gitproxy.Signer, prov *router.Router, hintBus *hints.Bus, creds drivers.Credentials, trackers tracker.Resolver, log *slog.Logger) (client.Client, func(), error) {
 	if cfg.Kube == nil {
 		return nil, nil, errors.New("controlplane: workflows need Kubernetes access to launch agent pods")
 	}
@@ -328,9 +333,6 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 			return nil, nil, fmt.Errorf("controlplane: egress key: %w", err)
 		}
 	}
-	// Each project's issues come through its tracker: the git host of its
-	// primary repository (D230).
-	trackers := &tracker.HostResolver{Repos: st, Hosts: prov}
 	acts := &activities.Activities{Store: st, Kube: cfg.Kube, Gateway: gw, Signer: signer, GitHub: prov, Trackers: trackers, Toolchain: toolchain, Agent: cfg.Agent, Gate: cfg.Gate, Services: cfg.Services, Providers: cfg.Models.Providers,
 		Egress: egressSigner, Queue: c, Rollouts: flagRolloutStarter{c: c}, TaskQueue: workflow.TaskQueue, IntakeLabel: cfg.IntakeLabel,
 		IssueWriter: &issuewrite.Writer{Trackers: trackers, Store: st, Label: cfg.IntakeLabel}, FactoryDriver: &factorydriver.Driver{Store: st}, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}

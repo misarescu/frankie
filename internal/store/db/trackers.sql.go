@@ -164,19 +164,25 @@ func (q *Queries) DeleteTrackerOAuthApp(ctx context.Context, kind string) (int64
 }
 
 const getProjectTracker = `-- name: GetProjectTracker :one
-SELECT tracker_connection_id, tracker_scope, tracker_filter FROM projects WHERE id = $1
+SELECT tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses FROM projects WHERE id = $1
 `
 
 type GetProjectTrackerRow struct {
 	TrackerConnectionID *uuid.UUID
 	TrackerScope        string
 	TrackerFilter       string
+	TrackerStatuses     []byte
 }
 
 func (q *Queries) GetProjectTracker(ctx context.Context, id uuid.UUID) (GetProjectTrackerRow, error) {
 	row := q.db.QueryRow(ctx, getProjectTracker, id)
 	var i GetProjectTrackerRow
-	err := row.Scan(&i.TrackerConnectionID, &i.TrackerScope, &i.TrackerFilter)
+	err := row.Scan(
+		&i.TrackerConnectionID,
+		&i.TrackerScope,
+		&i.TrackerFilter,
+		&i.TrackerStatuses,
+	)
 	return i, err
 }
 
@@ -230,7 +236,7 @@ func (q *Queries) GetTrackerOAuthApp(ctx context.Context, kind string) (TrackerO
 }
 
 const listOtherProjectsUsingTrackerScope = `-- name: ListOtherProjectsUsingTrackerScope :many
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter FROM projects
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses FROM projects
 WHERE tracker_connection_id = $1 AND tracker_scope = $2 AND id <> $3
 ORDER BY name
 `
@@ -264,6 +270,7 @@ func (q *Queries) ListOtherProjectsUsingTrackerScope(ctx context.Context, arg Li
 			&i.TrackerConnectionID,
 			&i.TrackerScope,
 			&i.TrackerFilter,
+			&i.TrackerStatuses,
 		); err != nil {
 			return nil, err
 		}
@@ -276,7 +283,7 @@ func (q *Queries) ListOtherProjectsUsingTrackerScope(ctx context.Context, arg Li
 }
 
 const listProjectsOfTrackerConnection = `-- name: ListProjectsOfTrackerConnection :many
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter FROM projects WHERE tracker_connection_id = $1 ORDER BY name
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses FROM projects WHERE tracker_connection_id = $1 ORDER BY name
 `
 
 // The projects that use a connection.
@@ -302,6 +309,7 @@ func (q *Queries) ListProjectsOfTrackerConnection(ctx context.Context, id *uuid.
 			&i.TrackerConnectionID,
 			&i.TrackerScope,
 			&i.TrackerFilter,
+			&i.TrackerStatuses,
 		); err != nil {
 			return nil, err
 		}
@@ -472,6 +480,22 @@ func (q *Queries) SetProjectTracker(ctx context.Context, arg SetProjectTrackerPa
 		arg.TrackerFilter,
 		arg.ID,
 	)
+	return err
+}
+
+const setProjectTrackerStatuses = `-- name: SetProjectTrackerStatuses :exec
+UPDATE projects SET tracker_statuses = $1, updated_at = now()
+WHERE id = $2 AND tracker_statuses IS DISTINCT FROM $1::jsonb
+`
+
+type SetProjectTrackerStatusesParams struct {
+	TrackerStatuses []byte
+	ID              uuid.UUID
+}
+
+// tracker.statuses of the repo's config, synced by intake (D233).
+func (q *Queries) SetProjectTrackerStatuses(ctx context.Context, arg SetProjectTrackerStatusesParams) error {
+	_, err := q.db.Exec(ctx, setProjectTrackerStatuses, arg.TrackerStatuses, arg.ID)
 	return err
 }
 

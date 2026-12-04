@@ -12,6 +12,7 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/store/storetest"
+	"github.com/misarescu/frankie/internal/tracker"
 	"github.com/misarescu/frankie/internal/tracker/trackertest"
 )
 
@@ -205,5 +206,34 @@ func TestWriteRefusals(t *testing.T) {
 				t.Errorf("the host was written: %+v", src.got)
 			}
 		})
+	}
+}
+
+// D231: on a tracker that numbers its own issues the written issue takes the
+// tracker's number as its key, so nothing Postgres allocates can collide with
+// the numbers the tracker hands out; a git host's issue gets Frankie's own.
+func TestWriteTakesTheTrackersNumber(t *testing.T) {
+	st, p := testStore(t)
+	src := newSource()
+	src.Caps = tracker.Capabilities{OwnKeys: true}
+	w := &Writer{Trackers: trackertest.Resolver{Tracker: src}, Store: st}
+	res, err := w.Write(t.Context(), Request{ProjectID: p.ID, Type: domain.IssueGeneric, Title: "a", Body: "Build `web/a.ts`.", CreatedBy: "Mihai",
+		AcceptanceCriteria: []string{"it builds"}, FileHints: []string{"web/b.ts"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Issue.Number != 101 || res.Issue.Key != domain.IssueKey(p.KeyPrefix, 101) {
+		t.Errorf("issue = number %d key %s, want the tracker's 101", res.Issue.Number, res.Issue.Key)
+	}
+	if len(res.Issue.AcceptanceCriteria) != 1 || len(res.Issue.FileHints) != 2 {
+		t.Errorf("criteria %v, hints %v; want Frankie's copy kept", res.Issue.AcceptanceCriteria, res.Issue.FileHints)
+	}
+	// Without OwnKeys the project allocates.
+	host := newSource()
+	host.next = 50
+	w2 := &Writer{Trackers: trackertest.Resolver{Tracker: host}, Store: st}
+	res, err = w2.Write(t.Context(), Request{ProjectID: p.ID, Type: domain.IssueTask, Title: "b", CreatedBy: "Mihai"})
+	if err != nil || res.Issue.Number != 102 {
+		t.Errorf("git host issue = %+v, %v; want the next number past the tracker's, 102", res.Issue, err)
 	}
 }

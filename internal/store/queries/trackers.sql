@@ -101,7 +101,7 @@ RETURNING *;
 DELETE FROM tracker_oauth_states WHERE expires_at <= @now;
 
 -- name: GetProjectTracker :one
-SELECT tracker_connection_id, tracker_scope, tracker_filter FROM projects WHERE id = @id;
+SELECT tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses FROM projects WHERE id = @id;
 
 -- name: SetProjectTracker :exec
 UPDATE projects
@@ -120,3 +120,8 @@ ORDER BY name;
 -- The projects that use a connection.
 -- name: ListProjectsOfTrackerConnection :many
 SELECT * FROM projects WHERE tracker_connection_id = @id ORDER BY name;
+
+-- tracker.statuses of the repo's config, synced by intake (D233).
+-- name: SetProjectTrackerStatuses :exec
+UPDATE projects SET tracker_statuses = @tracker_statuses, updated_at = now()
+WHERE id = @id AND tracker_statuses IS DISTINCT FROM @tracker_statuses::jsonb;

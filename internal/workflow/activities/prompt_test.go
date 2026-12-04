@@ -265,3 +265,16 @@ func TestPromptsTellWhatTheDependencyModesAsk(t *testing.T) {
 		t.Errorf("an issue with no dependency modes is told about them:\n%s", plain)
 	}
 }
+
+// D233: the change request of a Jira or Linear issue names its tracker key and
+// never a "Closes" line, since Frankie completes the issue itself.
+func TestPRBodyNamesTheTrackerKey(t *testing.T) {
+	in := IssueRunInput{IssueKey: "fl-12", Title: "Add search", SourceURL: "linear:8f1c2d", TrackerKey: "FL-12", BaseBranch: "main"}
+	body := PRBody(in, SessionResult{Result: "Done.", CommitSHA: "abc"}, "")
+	if !strings.Contains(body, "Tracker issue: FL-12") || strings.Contains(body, "Closes") {
+		t.Errorf("PR body:\n%s", body)
+	}
+	if body := PRBody(IssueRunInput{IssueKey: "gc-1"}, SessionResult{}, ""); strings.Contains(body, "Tracker issue") {
+		t.Errorf("a git host issue names a tracker key:\n%s", body)
+	}
+}

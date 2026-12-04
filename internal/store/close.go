@@ -164,6 +164,18 @@ func (s *Store) MarkSourceClosed(ctx context.Context, id uuid.UUID) error {
 	return mapErr("mark source closed", s.q.MarkSourceClosed(ctx, id))
 }
 
+// ListIssuesToStartAtSource returns up to limit issues whose run started and
+// whose tracker has not been told (D233), oldest first.
+func (s *Store) ListIssuesToStartAtSource(ctx context.Context, limit int) ([]domain.Issue, error) {
+	rows, err := s.q.ListIssuesToStartAtSource(ctx, int32(limit))
+	return issuesFromRows("list issues to start at the source", rows, err)
+}
+
+// MarkSourceStarted records that the tracker took the issue's start (D233).
+func (s *Store) MarkSourceStarted(ctx context.Context, id uuid.UUID) error {
+	return mapErr("mark source started", s.q.MarkSourceStarted(ctx, id))
+}
+
 // ListDraftsOutsideSource returns a project's drafts with a source ref that is
 // not in reported, the refs the last sync saw (D176), by number.
 func (s *Store) ListDraftsOutsideSource(ctx context.Context, projectID uuid.UUID, reported []string) ([]domain.Issue, error) {

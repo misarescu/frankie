@@ -333,3 +333,31 @@ func TestSyncRestoresTheParentOfAFinishedClosedSubIssue(t *testing.T) {
 		t.Errorf("closed draft's parent = %q, want none", got)
 	}
 }
+
+// D231: a tracker that keys issues with its own numbers gives each new issue
+// its number and key; an issue already stored keeps its key whatever the
+// tracker reports now.
+func TestSyncIssuesTakesTheTrackersNumbers(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	in := func(ref string, n int) SourceIssue {
+		return SourceIssue{Ref: ref, Type: domain.IssueGeneric, Title: ref, CreatedBy: "linear:ana", Status: domain.IssueDraft, Number: n}
+	}
+	res := mustSync(t, s, p, in("linear:a", 12), in("linear:b", 7))
+	if got, want := res.Issues["linear:a"].Key, domain.IssueKey(p.KeyPrefix, 12); got != want {
+		t.Errorf("key = %s, want %s", got, want)
+	}
+	if got, want := res.Issues["linear:b"].Number, 7; got != want {
+		t.Errorf("number = %d, want %d", got, want)
+	}
+	// The issue moved to another team and got another number: the key stays.
+	again := mustSync(t, s, p, in("linear:a", 3))
+	if got, want := again.Issues["linear:a"].Key, domain.IssueKey(p.KeyPrefix, 12); got != want || len(again.Created) != 0 {
+		t.Errorf("after a move: key %s created %v, want %s and nothing created", got, again.Created, want)
+	}
+	// Without a number (a git host) the project allocates, past the tracker's.
+	native := mustSync(t, s, p, in("linear:c", 0))
+	if got := native.Issues["linear:c"].Number; got != 13 {
+		t.Errorf("allocated number = %d, want 13", got)
+	}
+}

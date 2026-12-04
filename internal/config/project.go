@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/yaml"
@@ -75,6 +76,61 @@ type Project struct {
 	// Flags opts the project in to feature flags (D159). Enable them when the
 	// project starts: issues that start while they are off have none.
 	Flags FlagSettings `json:"flags,omitempty"`
+	// Tracker configures what Frankie writes to the project's issue tracker
+	// (D233).
+	Tracker TrackerSettings `json:"tracker,omitempty"`
+}
+
+// MaxTrackerStatusLength bounds a status name in tracker.statuses.
+const MaxTrackerStatusLength = 100
+
+// TrackerSettings configures the project's issue tracker (D233 (3)).
+type TrackerSettings struct {
+	// Statuses name the tracker status each write moves an issue to, instead of
+	// the one the tracker's status categories pick (D213 (4)).
+	Statuses TrackerStatuses `json:"statuses,omitempty"`
+}
+
+// TrackerStatuses are the tracker status names of a project's write-back; an
+// empty one leaves the choice to the tracker.
+type TrackerStatuses struct {
+	// Start is where an issue goes when its run starts.
+	Start string `json:"start,omitempty"`
+	// Complete is where it goes once its change merged.
+	Complete string `json:"complete,omitempty"`
+	// Cancel is where it goes when it is canceled.
+	Cancel string `json:"cancel,omitempty"`
+}
+
+// Names returns the names that are set, keyed start, complete and cancel; nil
+// when none is.
+func (t TrackerStatuses) Names() map[string]string {
+	var out map[string]string
+	for k, v := range map[string]string{"start": t.Start, "complete": t.Complete, "cancel": t.Cancel} {
+		if v != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func (t TrackerStatuses) validate() []error {
+	var errs []error
+	for _, f := range []struct{ key, name string }{{"start", t.Start}, {"complete", t.Complete}, {"cancel", t.Cancel}} {
+		switch {
+		case f.name == "":
+		case strings.TrimSpace(f.name) != f.name:
+			errs = append(errs, fmt.Errorf("tracker.statuses.%s: %q has leading or trailing spaces", f.key, f.name))
+		case len(f.name) > MaxTrackerStatusLength:
+			errs = append(errs, fmt.Errorf("tracker.statuses.%s: the name is longer than %d bytes", f.key, MaxTrackerStatusLength))
+		case strings.ContainsFunc(f.name, unicode.IsControl):
+			errs = append(errs, fmt.Errorf("tracker.statuses.%s: %q has a control character", f.key, f.name))
+		}
+	}
+	return errs
 }
 
 // FlagSettings configures a project's feature flags (D159).
@@ -406,6 +462,7 @@ func ParseProject(raw []byte, maxServices int) (Project, error) {
 			errs = append(errs, fmt.Errorf("merge.batch.wait: %s needs merge.batch.maxSize above 1", w))
 		}
 	}
+	errs = append(errs, p.Tracker.Statuses.validate()...)
 	if b := p.Budgets.IssueUSD; b < 0 || b > MaxIssueBudgetUSD {
 		errs = append(errs, fmt.Errorf("budgets.issueUSD: %v must be between 0 (the platform's default) and %d", b, MaxIssueBudgetUSD))
 	}

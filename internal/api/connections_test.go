@@ -18,6 +18,8 @@ import (
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/store/storetest"
+	"github.com/misarescu/frankie/internal/tracker"
+	"github.com/misarescu/frankie/internal/tracker/trackertest"
 )
 
 func TestConnectionsAndRepositoriesAPI(t *testing.T) {
@@ -304,5 +306,28 @@ func TestConnectionsShowLastWebhookDelivery(t *testing.T) {
 		if (r.FullName == "acme/hit") != (r.Last != nil) {
 			t.Errorf("repository %s last delivery = %v", r.FullName, r.Last)
 		}
+	}
+}
+
+// linearTracker is a tracker connection's tracker that keeps sub-issues.
+type linearTracker struct{ trackertest.Base }
+
+func (linearTracker) Kind() tracker.Kind { return tracker.KindLinear }
+
+// D213 (1), D234 (7): a project that takes its issues from a tracker connection
+// is checked against that tracker's issue relations; a git host project is not.
+func TestTrackerRelationsOfAProject(t *testing.T) {
+	srv := &Server{Trackers: trackertest.Resolver{Tracker: linearTracker{trackertest.Base{ScopeName: "FL", Caps: tracker.Capabilities{SubIssues: true}}}}}
+	got := srv.trackerRelations(t.Context(), uuid.New())
+	if got == nil || got.Name != "linear" || !got.SubIssues {
+		t.Errorf("relations = %+v, want linear with sub-issues", got)
+	}
+	srv = &Server{Trackers: trackertest.Resolver{Tracker: trackertest.Base{ScopeName: "o/r"}}}
+	if got := srv.trackerRelations(t.Context(), uuid.New()); got != nil {
+		t.Errorf("a git host project has relations %+v, want none: the host's own check applies", got)
+	}
+	srv = &Server{}
+	if got := srv.trackerRelations(t.Context(), uuid.New()); got != nil {
+		t.Errorf("without a tracker: %+v, want none", got)
 	}
 }

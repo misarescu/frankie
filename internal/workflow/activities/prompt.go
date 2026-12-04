@@ -303,6 +303,10 @@ func PRBody(in IssueRunInput, s SessionResult, findings string) string {
 		fmt.Fprintf(&b, "Closes #%d\n\n", in.SourceNumber)
 	}
 	fmt.Fprintf(&b, "Implemented by a Frankie agent for issue **%s**.\n\n", in.IssueKey)
+	if in.TrackerKey != "" {
+		// No magic word: Frankie completes the issue itself (D233).
+		fmt.Fprintf(&b, "Tracker issue: %s\n\n", in.TrackerKey)
+	}
 	if f := strings.TrimSpace(findings); f != "" {
 		b.WriteString("### What the investigation found\n\n")
 		b.WriteString(f)

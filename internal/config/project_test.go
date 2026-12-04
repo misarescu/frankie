@@ -345,3 +345,29 @@ func TestParseProjectFlags(t *testing.T) {
 		}
 	}
 }
+
+// D233 (3): tracker.statuses names a tracker status per write, checked at save
+// time.
+func TestParseProjectTrackerStatuses(t *testing.T) {
+	p, err := ParseProject([]byte("tracker:\n  statuses:\n    start: In Progress\n    cancel: \"Won't do\"\n"), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Tracker.Statuses.Names(); len(got) != 2 || got["start"] != "In Progress" || got["cancel"] != "Won't do" || got["complete"] != "" {
+		t.Errorf("Names = %v, want start and cancel only", got)
+	}
+	if none, _ := ParseProject([]byte(""), 2); none.Tracker.Statuses.Names() != nil {
+		t.Errorf("no statuses: Names = %v, want nil", none.Tracker.Statuses.Names())
+	}
+	for name, tt := range map[string]struct{ raw, want string }{
+		"unknown status":    {"tracker: {statuses: {finish: Done}}\n", "finish"},
+		"unknown tracker":   {"tracker: {board: x}\n", "board"},
+		"padded name":       {"tracker: {statuses: {start: \" Doing\"}}\n", "tracker.statuses.start"},
+		"control character": {"tracker: {statuses: {complete: \"Do\\tne\"}}\n", "tracker.statuses.complete"},
+		"too long":          {"tracker: {statuses: {cancel: " + strings.Repeat("x", 101) + "}}\n", "tracker.statuses.cancel"},
+	} {
+		if _, err := ParseProject([]byte(tt.raw), 2); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: err = %v, want containing %q", name, err, tt.want)
+		}
+	}
+}

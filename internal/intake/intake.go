@@ -191,6 +191,9 @@ func (in *Intake) syncConfig(ctx context.Context, p Project) {
 	if err := in.Store.SetProjectFlagsEnabled(ctx, p.ID, pc.Flags.Enabled); err != nil {
 		in.Log.Warn("store project flags", "project", p.Repo, "error", err)
 	}
+	if err := in.Store.SetProjectTrackerStatuses(ctx, p.ID, pc.Tracker.Statuses.Names()); err != nil {
+		in.Log.Warn("store project tracker statuses", "project", p.Repo, "error", err)
+	}
 }
 
 func (in *Intake) syncProject(ctx context.Context, p Project) error {
@@ -201,19 +204,27 @@ func (in *Intake) syncProject(ctx context.Context, p Project) error {
 	if err != nil {
 		return fmt.Errorf("tracker of %s: %w", p.Repo, err)
 	}
-	t, err := collectTree(ctx, tr, in.Label)
+	pt, err := in.Store.GetProjectTracker(ctx, p.ID)
+	if err != nil {
+		return fmt.Errorf("tracker setting of %s: %w", p.Repo, err)
+	}
+	t, err := collectTree(ctx, tr, tracker.Query{Label: in.Label, Filter: pt.Filter})
 	if err != nil {
 		return err
 	}
-	providerPrefix := string(p.Provider)
-	if providerPrefix == "" {
-		providerPrefix = string(domain.GitProviderGitHub)
-	}
+	// The author carries where the issue lives: github, gitlab or bitbucket for
+	// the primary repository's host, jira or linear for a tracker connection.
+	providerPrefix := providerName(p, tr)
+	ownKeys := tr.Capabilities().OwnKeys
 	src := make([]store.SourceIssue, 0, len(t.order))
 	for _, ref := range t.order {
 		n := t.nodes[ref]
 		typ := t.issueType(n)
-		src = append(src, store.SourceIssue{Ref: ref, Type: typ, Title: n.issue.Title, Spec: n.issue.Body,
+		number := 0
+		if ownKeys { // the issue's key takes the tracker's number (D231)
+			number = n.issue.Number
+		}
+		src = append(src, store.SourceIssue{Ref: ref, Number: number, Type: typ, Title: n.issue.Title, Spec: n.issue.Body,
 			Labels: n.issue.Labels, CreatedBy: providerPrefix + ":" + n.issue.Author, ParentRef: n.parent,
 			BlockedBy: n.blockedBy, ClosedChildRefs: n.closed, Status: domain.IssueDraft, FileHints: domain.ExtractFileHints(n.issue.Body), UpdatedAt: n.issue.UpdatedAt})
 	}

@@ -84,6 +84,28 @@ type Tracker interface {
 	UpdateIssueBody(ctx context.Context, ref, body string, ifUpdatedAt time.Time) (domain.ExternalIssue, error)
 }
 
+// IsGitHost reports whether k is a git host's issue tracker: its issues are
+// closed by a change request's "Closes #n" and live in the project's own
+// repository host (D213 (1)), unlike a tracker connection's (D233).
+func IsGitHost(k Kind) bool {
+	switch k {
+	case KindGitHub, KindGitLab, KindBitbucket:
+		return true
+	}
+	return false
+}
+
+// StatusNamer is a Tracker that writes the status names a project's config
+// gives it (D233 (3)) in place of the ones its status categories pick. The
+// resolver applies them when the tracker implements it.
+type StatusNamer interface {
+	// WithStatusNames returns the tracker writing names[domain.IssueRunning]
+	// when an issue starts, names[domain.IssueMerged] when it completes (merged
+	// and released) and names[domain.IssueCanceled] when it is canceled; a
+	// status without a name keeps the tracker's own choice.
+	WithStatusNames(names map[domain.IssueStatus]string) Tracker
+}
+
 // Resolver finds a project's tracker: its tracker connection and scope, or
 // its primary repository's git host when it names none (D213 (1)).
 type Resolver interface {

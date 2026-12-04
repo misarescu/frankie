@@ -21,7 +21,7 @@ func (q *Queries) ClearPlanProposal(ctx context.Context, id uuid.UUID) error {
 }
 
 const listIssuesWithPlan = `-- name: ListIssuesWithPlan :many
-SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at, stopped_at, stopped_by FROM issues
+SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at, stopped_at, stopped_by, source_started_at FROM issues
 WHERE plan_proposal IS NOT NULL AND plan_proposal->>'state' IN ('proposed', 'approving')
 ORDER BY updated_at, number
 `
@@ -74,6 +74,7 @@ func (q *Queries) ListIssuesWithPlan(ctx context.Context) ([]Issue, error) {
 			&i.ReleaseNotNeededAt,
 			&i.StoppedAt,
 			&i.StoppedBy,
+			&i.SourceStartedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -87,7 +88,7 @@ func (q *Queries) ListIssuesWithPlan(ctx context.Context) ([]Issue, error) {
 
 const lockIssue = `-- name: LockIssue :one
 
-SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at, stopped_at, stopped_by FROM issues WHERE id = $1 FOR UPDATE
+SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at, stopped_at, stopped_by, source_started_at FROM issues WHERE id = $1 FOR UPDATE
 `
 
 // Plan proposals (D178): the planner's breakdown of an epic, kept on the epic.
@@ -134,6 +135,7 @@ func (q *Queries) LockIssue(ctx context.Context, id uuid.UUID) (Issue, error) {
 		&i.ReleaseNotNeededAt,
 		&i.StoppedAt,
 		&i.StoppedBy,
+		&i.SourceStartedAt,
 	)
 	return i, err
 }
@@ -141,7 +143,7 @@ func (q *Queries) LockIssue(ctx context.Context, id uuid.UUID) (Issue, error) {
 const setPlanProposal = `-- name: SetPlanProposal :one
 UPDATE issues SET plan_proposal = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at, stopped_at, stopped_by
+RETURNING id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at, stopped_at, stopped_by, source_started_at
 `
 
 type SetPlanProposalParams struct {
@@ -190,6 +192,7 @@ func (q *Queries) SetPlanProposal(ctx context.Context, arg SetPlanProposalParams
 		&i.ReleaseNotNeededAt,
 		&i.StoppedAt,
 		&i.StoppedBy,
+		&i.SourceStartedAt,
 	)
 	return i, err
 }

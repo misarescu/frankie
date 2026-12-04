@@ -35,8 +35,12 @@ type IssueRunInput struct {
 	AcceptanceCriteria []string
 	SourceURL          string // the GitHub issue
 	SourceNumber       int
-	Repo               string // factory repo, also the GitHub owner/name in M1
-	BaseBranch         string
+	// TrackerKey is the issue's key on its tracker ("FL-12" on Jira and Linear),
+	// named in the change request so the tracker's own integration links it
+	// (D233); empty on a git host, and filled in when the change request opens.
+	TrackerKey string `json:",omitempty"`
+	Repo       string // factory repo, also the GitHub owner/name in M1
+	BaseBranch string
 	// SpecFeedback is why a person sent the issue's last refined spec back, or
 	// why the last refinement failed; only refinement passes it (D66).
 	SpecFeedback string `json:",omitempty"`

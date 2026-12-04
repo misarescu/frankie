@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
 	"github.com/misarescu/frankie/internal/webhookreg"
 )
 
@@ -779,29 +781,89 @@ func (s *Server) listSettingsChanges(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(out)
 }
 
-func (s *Server) validateRepoCapabilities(ctx context.Context, conn store.GitConnectionRecord, fullName, baseBranch string) ([]string, error) {
-	var mergeMethod domain.MergeMethod
-	var workflowTypes []string
-	var releaseAgent, previewChecks bool
+// repoUsage is what a repository's .factory/config.yaml uses of its provider.
+type repoUsage struct {
+	mergeMethod   domain.MergeMethod
+	workflowTypes []string
+	releaseAgent  bool
+	previewChecks bool
+}
 
-	if s.Router != nil {
-		if prov, err := s.Router.ProviderForRecord(conn); err == nil {
-			checkCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-			defer cancel()
-			if raw, found, err := prov.FileAt(checkCtx, fullName, config.ProjectConfigPath, baseBranch); err == nil && found {
-				if pc, err := config.ParseProject(raw, math.MaxInt); err == nil {
-					mergeMethod = pc.Merge.Method
-					releaseAgent = pc.Release.Agent
-					previewChecks = len(pc.Stages) > 0 && pc.PreviewChecksMode() != config.PreviewChecksOff
-					for issueType := range pc.Workflows {
-						workflowTypes = append(workflowTypes, issueType)
-					}
-				}
+// readRepoUsage reads the repository's config when it is reachable; a repository
+// without one, or one that cannot be read or parsed here, uses nothing.
+func (s *Server) readRepoUsage(ctx context.Context, conn store.GitConnectionRecord, fullName, baseBranch string) repoUsage {
+	var u repoUsage
+	if s.Router == nil {
+		return u
+	}
+	prov, err := s.Router.ProviderForRecord(conn)
+	if err != nil {
+		return u
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	raw, found, err := prov.FileAt(checkCtx, fullName, config.ProjectConfigPath, baseBranch)
+	if err != nil || !found {
+		return u
+	}
+	pc, err := config.ParseProject(raw, math.MaxInt)
+	if err != nil {
+		return u
+	}
+	u.mergeMethod = pc.Merge.Method
+	u.releaseAgent = pc.Release.Agent
+	u.previewChecks = len(pc.Stages) > 0 && pc.PreviewChecksMode() != config.PreviewChecksOff
+	for issueType := range pc.Workflows {
+		u.workflowTypes = append(u.workflowTypes, issueType)
+	}
+	return u
+}
+
+// trackerRelations is what the tracker a project names with a tracker
+// connection keeps of issue relations (D213 (1)); nil for a project that takes
+// its issues from its primary repository's git host, or whose tracker cannot be
+// built here (no connector, a connection to authorize again).
+func (s *Server) trackerRelations(ctx context.Context, projectID uuid.UUID) *domain.TrackerRelations {
+	tr, err := s.trackerOf(ctx, projectID)
+	if err != nil || tracker.IsGitHost(tr.Kind()) {
+		return nil
+	}
+	return &domain.TrackerRelations{Name: string(tr.Kind()), SubIssues: tr.Capabilities().SubIssues}
+}
+
+// validateRepoCapabilities checks what the repository's config uses against its
+// provider's capabilities and, for each project that links it and takes its
+// issues from a tracker connection, against that tracker's issue relations
+// (D213 (1)).
+func (s *Server) validateRepoCapabilities(ctx context.Context, conn store.GitConnectionRecord, fullName, baseBranch string) ([]string, error) {
+	u := s.readRepoUsage(ctx, conn, fullName, baseBranch)
+	var trackers []*domain.TrackerRelations // one entry per way the repository's issues are kept
+	if projects, err := s.Store.ProjectsForRepo(ctx, fullName); err == nil {
+		for _, p := range projects {
+			rel := s.trackerRelations(ctx, p.ID)
+			if !slices.ContainsFunc(trackers, func(o *domain.TrackerRelations) bool { return (o == nil) == (rel == nil) && (o == nil || *o == *rel) }) {
+				trackers = append(trackers, rel)
 			}
 		}
 	}
-	warnings, err := domain.CheckProviderProjectUsage(conn.Provider, mergeMethod, workflowTypes, releaseAgent)
-	if previewChecks && !domain.CapabilitiesFor(conn.Provider).PreviewChecks {
+	if len(trackers) == 0 {
+		trackers = []*domain.TrackerRelations{nil}
+	}
+	var warnings []string
+	var errs []error
+	for _, rel := range trackers {
+		w, err := domain.CheckProjectUsage(conn.Provider, rel, u.mergeMethod, u.workflowTypes, u.releaseAgent)
+		for _, m := range w {
+			if !slices.Contains(warnings, m) {
+				warnings = append(warnings, m)
+			}
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	err := errors.Join(errs...)
+	if u.previewChecks && !domain.CapabilitiesFor(conn.Provider).PreviewChecks {
 		warnings = append(warnings, fmt.Sprintf("%s cannot list open change requests or set commit statuses, so previewChecks has no effect (set it to off to say so)", conn.Provider))
 	}
 	return warnings, err

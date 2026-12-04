@@ -294,17 +294,34 @@ FROM sub JOIN runs r ON r.issue_id = sub.sub_id JOIN step_runs s ON s.run_id = r
 -- Issues whose provider issue is still to close (D71), oldest first: those a
 -- person completed or canceled, and those that merged or were released in a
 -- repository other than the project's primary, whose change request carries no
--- "Closes #n" (D195, the number would be the primary's). The second kind has no
--- closed_at, so it is ordered by when it last changed.
+-- "Closes #n" (D195, the number would be the primary's), and, in a project
+-- that takes its issues from a tracker connection, every one that merged or was
+-- released: no change request closes a Jira or Linear issue (D233). The last
+-- two kinds have no closed_at, so they are ordered by when they last changed.
 -- name: ListIssuesToCloseAtSource :many
 SELECT * FROM issues
 WHERE source_ref IS NOT NULL AND source_ref <> '' AND source_closed_at IS NULL
   AND ((closed_at IS NOT NULL AND status IN ('merged', 'canceled'))
     OR (status IN ('merged', 'released') AND repository_id IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM project_repositories pr
-                        WHERE pr.project_id = issues.project_id AND pr.repository_id = issues.repository_id AND pr.is_primary)))
+                        WHERE pr.project_id = issues.project_id AND pr.repository_id = issues.repository_id AND pr.is_primary))
+    OR (status IN ('merged', 'released')
+        AND EXISTS (SELECT 1 FROM projects p WHERE p.id = issues.project_id AND p.tracker_connection_id IS NOT NULL)))
 ORDER BY coalesce(closed_at, updated_at), number
 LIMIT @max_issues;
+
+-- Issues whose run started and whose tracker has not been told (D233), oldest
+-- first. One that finished or was canceled before the write is left to its
+-- completion.
+-- name: ListIssuesToStartAtSource :many
+SELECT * FROM issues
+WHERE source_ref IS NOT NULL AND source_ref <> '' AND source_started_at IS NULL AND source_closed_at IS NULL
+  AND status IN ('running', 'awaiting_human', 'queued')
+ORDER BY updated_at, number
+LIMIT @max_issues;
+
+-- name: MarkSourceStarted :exec
+UPDATE issues SET source_started_at = now() WHERE id = @id AND source_started_at IS NULL;
 
 -- name: MarkSourceClosed :exec
 UPDATE issues SET source_closed_at = now() WHERE id = @id AND source_closed_at IS NULL;

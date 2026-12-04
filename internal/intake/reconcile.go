@@ -67,16 +67,21 @@ func closedReason(ctx context.Context, tr tracker.Tracker, p Project, is domain.
 	ext, err := tr.Get(ctx, is.SourceRef)
 	switch {
 	case errors.Is(err, domain.ErrExternalIssueGone):
-		return fmt.Sprintf("deleted on %s", providerName(p)), nil
+		return fmt.Sprintf("deleted on %s", providerName(p, tr)), nil
 	case err != nil:
 		return "", err
 	case ext.Open:
 		return "", nil
 	}
-	return fmt.Sprintf("closed on %s", providerName(p)), nil
+	return fmt.Sprintf("closed on %s", providerName(p, tr)), nil
 }
 
-func providerName(p Project) string {
+// providerName is where the issue lives, for a message: the tracker's name for a
+// tracker connection (Jira, Linear), else the primary repository's git host.
+func providerName(p Project, tr tracker.Tracker) string {
+	if !tracker.IsGitHost(tr.Kind()) {
+		return string(tr.Kind())
+	}
 	if p.Provider == "" {
 		return string(domain.GitProviderGitHub)
 	}

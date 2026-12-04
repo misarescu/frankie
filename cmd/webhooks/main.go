@@ -23,6 +23,7 @@ import (
 	"github.com/misarescu/frankie/internal/connectors"
 	"github.com/misarescu/frankie/internal/connectors/github"
 	"github.com/misarescu/frankie/internal/connectors/gitlab"
+	"github.com/misarescu/frankie/internal/connectors/jira"
 	"github.com/misarescu/frankie/internal/connectors/linear"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/secrets"
@@ -100,6 +101,7 @@ func run(args []string) error {
 // no endpoint.
 func trackerDecoders() map[tracker.Kind]tracker.Decoder {
 	return map[tracker.Kind]tracker.Decoder{
+		tracker.KindJira:   jira.New(jira.Options{}).Decoder(),
 		tracker.KindLinear: linear.Connector{}.Decoder(),
 	}
 }

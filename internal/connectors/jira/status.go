@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/tracker"
 )
 
 // canceledComment is written when an issue is canceled by completing it,
@@ -40,6 +41,28 @@ func cancelName(name string) bool {
 		return true
 	}
 	return false
+}
+
+var _ tracker.StatusNamer = (*Tracker)(nil)
+
+// WithStatusNames returns a tracker moving issues to the named statuses: names
+// for running, merged (also written for released) and canceled, as
+// Options.Statuses does for every project (D233 (3), D241). A status without a
+// name keeps the connector's name for it, else the status category's choice.
+func (t *Tracker) WithStatusNames(names map[domain.IssueStatus]string) tracker.Tracker {
+	own := make(map[string]string, len(t.statuses)+len(names)+1)
+	for status, name := range t.statuses {
+		own[status] = name
+	}
+	for status, name := range names {
+		if name != "" {
+			own[string(status)] = name
+		}
+	}
+	if name := names[domain.IssueMerged]; name != "" {
+		own[string(domain.IssueReleased)] = name
+	}
+	return &Tracker{c: t.c, project: t.project, statuses: own}
 }
 
 // UpdateStatus writes a Frankie status back (D233 (3)): running moves the

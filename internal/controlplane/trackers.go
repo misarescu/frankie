@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/misarescu/frankie/internal/connectors/jira"
 	"github.com/misarescu/frankie/internal/connectors/linear"
 	"github.com/misarescu/frankie/internal/connectors/router"
 	"github.com/misarescu/frankie/internal/store"
@@ -22,6 +23,7 @@ const trackerCallTimeout = 30 * time.Second
 func trackerConnectors() map[tracker.Kind]tracker.Connector {
 	hc := &http.Client{Timeout: trackerCallTimeout}
 	return map[tracker.Kind]tracker.Connector{
+		tracker.KindJira:   jira.New(jira.Options{HTTPClient: hc}),
 		tracker.KindLinear: linear.Connector{HTTP: hc},
 	}
 }

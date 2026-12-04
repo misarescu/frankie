@@ -765,6 +765,8 @@ func mergeApprovalSnapshot(t *testing.T) snapshot.Snapshot {
 // releaseStub answers for the release Activities in a recording.
 type releaseStub struct {
 	failVerify bool
+	// failDeploy makes staging never become healthy (M18, D224).
+	failDeploy bool
 	// agent turns the release agent on (D129).
 	agent bool
 	// awaitFor makes waiting for a stage take this long, so signals arrive
@@ -849,6 +851,9 @@ func (s *releaseStub) PublishStage(context.Context, activities.StageRequest) err
 
 func (s *releaseStub) AwaitStage(context.Context, activities.StageRequest) (activities.StageStatus, error) {
 	time.Sleep(s.awaitFor)
+	if s.failDeploy {
+		return activities.StageStatus{Reason: "the Application is Degraded"}, nil
+	}
 	return activities.StageStatus{Ready: true}, nil
 }
 
@@ -977,6 +982,9 @@ func TestRecordReleaseHistories(t *testing.T) {
 		{"release_verify_failed_rolled_back.json", &releaseStub{failVerify: true}, nil, nil},
 		{"release_batched.json", &releaseStub{awaitFor: 2 * time.Second}, []string{sha(2), sha(3)}, nil},
 		{"release_bug_issue.json", &releaseStub{failVerify: true}, nil, nil},
+		// release-deployment-bug-issue version (M18, D224): a deployment that
+		// fails and is rolled back opens a bug issue too.
+		{"release_deployment_bug_issue.json", &releaseStub{failDeploy: true}, nil, nil},
 		// release-agent version (D129): notes while the stages deploy, then
 		// the version; and the analysis of a failed verification.
 		{"release_agent_versioned.json", &releaseStub{agent: true}, nil, nil},

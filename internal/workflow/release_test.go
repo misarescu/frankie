@@ -322,6 +322,9 @@ func TestReleaseFailures(t *testing.T) {
 		wantCalls  []string
 		wantStatus domain.ReleaseStatus
 		wantReason string
+		// wantDeployment is the reason the bug issue gives for a deployment
+		// that failed (M18, D224); empty opens none.
+		wantDeployment string
 	}{
 		{
 			name: "not ready, no rollback",
@@ -336,7 +339,7 @@ func TestReleaseFailures(t *testing.T) {
 				}
 			},
 			wantCalls:  []string{"start staging", "publish staging", "await staging"},
-			wantStatus: domain.ReleaseFailed, wantReason: "staging: staging did not run aaaaaaa within 15m0s",
+			wantStatus: domain.ReleaseFailed, wantReason: "staging: staging did not run aaaaaaa within 15m0s", wantDeployment: "staging: staging did not run aaaaaaa within 15m0s",
 		},
 		{
 			name: "publishing fails",
@@ -346,7 +349,7 @@ func TestReleaseFailures(t *testing.T) {
 				}
 			},
 			wantCalls:  []string{"start staging", "publish staging", "rollback staging"},
-			wantStatus: domain.ReleaseRolledBack, wantReason: "staging: publishing failed",
+			wantStatus: domain.ReleaseRolledBack, wantReason: "staging: publishing failed", wantDeployment: "staging: publishing failed",
 		},
 		{
 			name: "verification inconclusive",
@@ -369,7 +372,7 @@ func TestReleaseFailures(t *testing.T) {
 				}
 			},
 			wantCalls:  []string{"start staging", "publish staging", "await staging", "rollback staging"},
-			wantStatus: domain.ReleaseFailed, wantReason: "staging: health check failed; rolling back failed",
+			wantStatus: domain.ReleaseFailed, wantReason: "staging: health check failed; rolling back failed", wantDeployment: "staging: health check failed; rolling back failed",
 		},
 		{
 			name: "the second stage fails",
@@ -383,7 +386,7 @@ func TestReleaseFailures(t *testing.T) {
 			},
 			wantCalls: []string{"start staging", "publish staging", "await staging", "verify staging",
 				"start production", "publish production", "await production", "rollback production"},
-			wantStatus: domain.ReleaseRolledBack, wantReason: "production: health check failed",
+			wantStatus: domain.ReleaseRolledBack, wantReason: "production: health check failed", wantDeployment: "production: health check failed",
 		},
 	}
 	for _, tt := range tests {
@@ -396,9 +399,18 @@ func TestReleaseFailures(t *testing.T) {
 			if len(f.finished) != 1 || f.finished[0].Status != tt.wantStatus || !strings.HasPrefix(f.finished[0].Reason, tt.wantReason) {
 				t.Errorf("finished = %+v, want %s: %s", f.finished, tt.wantStatus, tt.wantReason)
 			}
-			// D115: only a failed verification is a bug in the release.
-			if len(f.reported) != 0 {
+			// D115, D224: a failed verification or deployment is a bug in
+			// the release; a verification that could not judge it is not.
+			switch {
+			case tt.wantDeployment == "" && len(f.reported) != 0:
 				t.Errorf("reported %+v, want no bug issue", f.reported)
+			case tt.wantDeployment != "" && len(f.reported) != 1:
+				t.Errorf("reported %+v, want one bug issue", f.reported)
+			case tt.wantDeployment != "":
+				r := f.reported[0]
+				if !strings.HasPrefix(r.Deployment, tt.wantDeployment) || r.RolledBack != (tt.wantStatus == domain.ReleaseRolledBack) || len(r.Verification.Failures) != 0 || r.Verification.Summary != "" {
+					t.Errorf("report = %+v, want deployment %q, rolled back %v", r, tt.wantDeployment, tt.wantStatus == domain.ReleaseRolledBack)
+				}
 			}
 		})
 	}
@@ -469,7 +481,7 @@ func TestReleaseBatchesRequests(t *testing.T) {
 func TestReleaseReplaysRecordedHistories(t *testing.T) {
 	r := worker.NewWorkflowReplayer()
 	r.RegisterWorkflow(Release)
-	for _, f := range []string{"release_succeeded.json", "release_verify_failed_rolled_back.json", "release_batched.json", "release_bug_issue.json",
+	for _, f := range []string{"release_succeeded.json", "release_verify_failed_rolled_back.json", "release_batched.json", "release_bug_issue.json", "release_deployment_bug_issue.json",
 		"release_agent_versioned.json", "release_agent_analysis.json", "release_gate_approved.json", "release_flag_rollout.json",
 		"release_flag_states.json", "release_flag_states_failed.json", "release_several_repositories.json", "release_member_only.json",
 		"release_repository_versions.json", "release_unchanged_repository.json", "release_github_releases.json"} {

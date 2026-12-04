@@ -56,6 +56,47 @@ func (f *releaseFixture) report(t *testing.T, req ReleaseFailureReport) string {
 	return ref
 }
 
+// M18, D224: a deployment that failed and was rolled back opens a bug issue
+// that says so, with the driver's message and no failing tests table.
+func TestReportReleaseFailureOfADeployment(t *testing.T) {
+	f := newReleaseFixture(t, stagesOK)
+	plan := f.prepare(t)
+	tracker := &issueTracker{}
+	f.a.GitHub, f.a.IntakeLabel = tracker.client(t), "factory"
+	req := ReleaseFailureReport{ReleaseID: plan.ReleaseID, Repo: relRepo, SHA: relSHA, Stage: "staging", URL: "https://goodreads-stg.example.ts.net",
+		RolledBack: true, Deployment: "staging: the Application is Degraded"}
+
+	f.report(t, req)
+	if len(tracker.created) != 1 {
+		t.Fatalf("created %d issues", len(tracker.created))
+	}
+	got := tracker.created[0]
+	if got["title"] != "Release ccccccc failed to deploy to staging" {
+		t.Errorf("title = %q", got["title"])
+	}
+	if labels, _ := got["labels"].([]any); !slices.Equal(labels, []any{"factory", "bug"}) {
+		t.Errorf("labels = %v", got["labels"])
+	}
+	body, _ := got["body"].(string)
+	for _, want := range []string{
+		"failed to deploy on **staging** and was rolled back",
+		"the Application is Degraded",
+		"the deployment failed, so every issue the release contains is a suspect",
+		"- " + f.issue.Key + ": Add search",
+		"Opened by Frankie when the release failed to deploy",
+		releaseBugMarker(uuid.MustParse(plan.ReleaseID)),
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q:\n%s", want, body)
+		}
+	}
+	for _, not := range []string{"Failing tests", "failed verification"} {
+		if strings.Contains(body, not) {
+			t.Errorf("body has %q:\n%s", not, body)
+		}
+	}
+}
+
 // M7, FR-RL-2, FR-TA-3, D115: a failed verification opens one bug issue that
 // links the release, the failing tests and the suspect issues.
 func TestReportReleaseFailure(t *testing.T) {

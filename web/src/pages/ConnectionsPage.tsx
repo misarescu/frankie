@@ -564,8 +564,8 @@ function ConnectionDialog({ editing, close }: { editing: GitConnection | null; c
 
           {connProvider === "bitbucket" && (
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-username`}>Username (optional)</label>
-              <Input id={`${id}-username`} value={connUsername} onChange={(e) => setConnUsername(e.target.value)} placeholder="Set for App Password; leave blank for Repository/Workspace Access Token" />
+              <label className="text-xs font-medium" htmlFor={`${id}-username`}>Username or email (optional)</label>
+              <Input id={`${id}-username`} value={connUsername} onChange={(e) => setConnUsername(e.target.value)} placeholder="Your Atlassian email for an API token, your username for an app password; blank for an access token" />
             </div>
           )}
 

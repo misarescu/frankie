@@ -14,6 +14,7 @@ import (
 // FinishRun records the outcome on the run and the issue, and on IssueRun's
 // single agent step (Interpret ends its steps itself and passes no StepRunID).
 // Without a merge queue (M6) a successful issue waits for a human on its PR.
+// A run a person stopped (D226) ends canceled, with its issue back at ready.
 func (a *Activities) FinishRun(ctx context.Context, in FinishInput) error {
 	issueID, _ := uuid.Parse(in.IssueID)
 	runID, _ := uuid.Parse(in.RunID)
@@ -28,6 +29,14 @@ func (a *Activities) FinishRun(ctx context.Context, in FinishInput) error {
 	}
 	if in.AgentSucceeded {
 		stepStatus = domain.ExecSucceeded
+	}
+	r, err := a.Store.GetRun(ctx, runID)
+	if err != nil {
+		return err
+	}
+	stopped := r.StopRequestedAt != nil && !in.Succeeded && !in.Merged
+	if stopped {
+		stepStatus, runStatus, issueStatus = domain.ExecCanceled, domain.ExecCanceled, domain.IssueReady
 	}
 	if stepRef != nil {
 		if step, err := a.Store.GetStepRun(ctx, stepID); err == nil && !step.Status.Terminal() {
@@ -61,6 +70,14 @@ func (a *Activities) FinishRun(ctx context.Context, in FinishInput) error {
 		if _, err := a.Store.TransitionIssue(ctx, issueID, from, issueStatus); err != nil {
 			return err
 		}
+	}
+	if stopped {
+		if r.Status.Terminal() { // a retry: the stop is recorded already
+			return nil
+		}
+		payload, _ := json.Marshal(domain.Intervention{Action: domain.InterventionStop, By: r.StopRequestedBy, Text: "stopped the run", Delivered: true})
+		_, err := a.Store.AppendEvent(ctx, store.NewEvent{RunID: &runID, StepRunID: stepRef, Type: domain.EventIntervention, Payload: payload})
+		return err
 	}
 	if !in.Succeeded {
 		a.Log.Warn("run failed", "run", in.RunID, "reason", in.Reason)

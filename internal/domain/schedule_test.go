@@ -346,3 +346,18 @@ func TestPlanScheduleMixesModes(t *testing.T) {
 		t.Fatalf("start = %q, want b", got)
 	}
 }
+
+// D226: a stopped issue does not start again under its requested epic until
+// someone starts it; the others still do.
+func TestPlanScheduleLeavesAStoppedIssue(t *testing.T) {
+	f := newSchedFixture()
+	f.deps = nil
+	f.byKey["a"].Stopped = true
+	p := f.plan(5)
+	if got := startKeys(p); got != "b,c" {
+		t.Fatalf("start = %q, want b,c", got)
+	}
+	if r := waitReason(p, "a"); !strings.Contains(r, "stopped") {
+		t.Errorf("a waits because %q", r)
+	}
+}

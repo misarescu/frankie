@@ -197,6 +197,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		}
 	}
 	var signaler api.Signaler // stays nil without Temporal: decisions are refused
+	var canceler api.Canceler // nil without Temporal: an issue cannot be stopped
 	var queries workflow.QueueQuerier
 	var rollouts activities.RolloutStarter // nil without Temporal: a rollout cannot be resumed
 	var planner api.PlanStarter            // nil without Temporal: an epic cannot be planned
@@ -210,7 +211,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 			return err
 		}
 		defer stop()
-		signaler, queries, rollouts = c, c, flagRolloutStarter{c: c}
+		signaler, canceler, queries, rollouts = c, c, c, flagRolloutStarter{c: c}
 		planner = planStarter{c: c, files: connRouter, egressAllowed: cfg.EgressProjectAllow}
 	}
 
@@ -218,7 +219,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	go hub.Run(ctx)
 	mux := http.NewServeMux()
 	apiSrv := &api.Server{
-		Store: st, Hub: hub, Log: log, Signaler: signaler, Auth: authCfg,
+		Store: st, Hub: hub, Log: log, Signaler: signaler, Canceler: canceler, Auth: authCfg,
 		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
 		Router: connRouter, IntakeLabel: cfg.IntakeLabel, Secrets: credBox, Webhooks: registrar, Queries: queries, Checks: connRouter, Rollouts: rollouts, Planner: planner,
 		Providers: provSvc, Catalog: catalog, DefaultModel: cfg.Models.Default,

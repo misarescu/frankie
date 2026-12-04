@@ -214,6 +214,8 @@ type Issue struct {
 	PlanProposal       []byte
 	RepositoryID       *uuid.UUID
 	ReleaseNotNeededAt *time.Time
+	StoppedAt          *time.Time
+	StoppedBy          *string
 }
 
 type IssueDependency struct {
@@ -432,6 +434,8 @@ type Run struct {
 	ReleaseID          *uuid.UUID
 	PreviewCheckID     *uuid.UUID
 	FlagID             *uuid.UUID
+	StopRequestedAt    *time.Time
+	StopRequestedBy    *string
 }
 
 type Session struct {

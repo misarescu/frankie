@@ -35,6 +35,10 @@ func TestCanTransitionIssue(t *testing.T) {
 		{IssueAwaitingHuman, IssueMerged, true},
 		// D70: a person gives up on a failed issue.
 		{IssueFailed, IssueCanceled, true},
+		// D226: a person stops a run; the issue waits to be started again.
+		{IssueRunning, IssueReady, true},
+		{IssueAwaitingHuman, IssueReady, true},
+		{IssueQueued, IssueReady, false},
 		// D70: completing a parent goes through CheckComplete, not this table.
 		{IssueDraft, IssueMerged, false},
 		{IssueReady, IssueMerged, false},

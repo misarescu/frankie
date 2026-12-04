@@ -102,7 +102,7 @@ func (q *Queries) HoldFlag(ctx context.Context, arg HoldFlagParams) (Flag, error
 }
 
 const listFlagRuns = `-- name: ListFlagRuns :many
-SELECT id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id FROM runs WHERE flag_id = $1 ORDER BY created_at DESC, id DESC
+SELECT id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id, stop_requested_at, stop_requested_by FROM runs WHERE flag_id = $1 ORDER BY created_at DESC, id DESC
 `
 
 // A flag's rollout runs, newest first.
@@ -131,6 +131,8 @@ func (q *Queries) ListFlagRuns(ctx context.Context, flagID *uuid.UUID) ([]Run, e
 			&i.ReleaseID,
 			&i.PreviewCheckID,
 			&i.FlagID,
+			&i.StopRequestedAt,
+			&i.StopRequestedBy,
 		); err != nil {
 			return nil, err
 		}

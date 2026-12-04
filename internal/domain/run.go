@@ -68,10 +68,13 @@ type Run struct {
 	TemporalRunID      string // one execution; unique
 	Status             ExecStatus
 	LoopCounts         map[string]int // step ID -> loops taken
-	StartedAt          *time.Time
-	FinishedAt         *time.Time
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	// StopRequestedAt and StopRequestedBy: a person stopped the run (D226).
+	StopRequestedAt *time.Time
+	StopRequestedBy string
+	StartedAt       *time.Time
+	FinishedAt      *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // StepKind is the kind of workflow step a StepRun executes.

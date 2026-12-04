@@ -70,6 +70,8 @@ type ImageBuild struct {
 const (
 	InterventionSteer = "steer"
 	InterventionAbort = "abort"
+	// InterventionStop is a person stopping the issue's whole run (D226).
+	InterventionStop = "stop"
 	// InterventionAnswer answers a question the agent asked (D55).
 	InterventionAnswer = "answer"
 )

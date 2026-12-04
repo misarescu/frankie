@@ -61,7 +61,7 @@ func (q *Queries) AddStepRunUsage(ctx context.Context, arg AddStepRunUsageParams
 const createRun = `-- name: CreateRun :one
 INSERT INTO runs (id, issue_id, release_id, preview_check_id, flag_id, workflow_snapshot, workflow_version, temporal_workflow_id, temporal_run_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id
+RETURNING id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id, stop_requested_at, stop_requested_by
 `
 
 type CreateRunParams struct {
@@ -105,6 +105,8 @@ func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (Run, erro
 		&i.ReleaseID,
 		&i.PreviewCheckID,
 		&i.FlagID,
+		&i.StopRequestedAt,
+		&i.StopRequestedBy,
 	)
 	return i, err
 }
@@ -153,7 +155,7 @@ func (q *Queries) CreateStepRun(ctx context.Context, arg CreateStepRunParams) (S
 }
 
 const getActiveRunForIssue = `-- name: GetActiveRunForIssue :one
-SELECT id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id FROM runs WHERE issue_id = $1::uuid AND status IN ('pending', 'running')
+SELECT id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id, stop_requested_at, stop_requested_by FROM runs WHERE issue_id = $1::uuid AND status IN ('pending', 'running')
 `
 
 func (q *Queries) GetActiveRunForIssue(ctx context.Context, issueID uuid.UUID) (Run, error) {
@@ -175,12 +177,14 @@ func (q *Queries) GetActiveRunForIssue(ctx context.Context, issueID uuid.UUID) (
 		&i.ReleaseID,
 		&i.PreviewCheckID,
 		&i.FlagID,
+		&i.StopRequestedAt,
+		&i.StopRequestedBy,
 	)
 	return i, err
 }
 
 const getRun = `-- name: GetRun :one
-SELECT id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id FROM runs WHERE id = $1
+SELECT id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id, stop_requested_at, stop_requested_by FROM runs WHERE id = $1
 `
 
 func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (Run, error) {
@@ -202,12 +206,14 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (Run, error) {
 		&i.ReleaseID,
 		&i.PreviewCheckID,
 		&i.FlagID,
+		&i.StopRequestedAt,
+		&i.StopRequestedBy,
 	)
 	return i, err
 }
 
 const getRunByTemporalRunID = `-- name: GetRunByTemporalRunID :one
-SELECT id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id FROM runs WHERE temporal_run_id = $1
+SELECT id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id, stop_requested_at, stop_requested_by FROM runs WHERE temporal_run_id = $1
 `
 
 func (q *Queries) GetRunByTemporalRunID(ctx context.Context, temporalRunID *string) (Run, error) {
@@ -229,6 +235,8 @@ func (q *Queries) GetRunByTemporalRunID(ctx context.Context, temporalRunID *stri
 		&i.ReleaseID,
 		&i.PreviewCheckID,
 		&i.FlagID,
+		&i.StopRequestedAt,
+		&i.StopRequestedBy,
 	)
 	return i, err
 }
@@ -528,7 +536,7 @@ func (q *Queries) ListRecentRuns(ctx context.Context, maxRuns int32) ([]ListRece
 }
 
 const listReleaseRuns = `-- name: ListReleaseRuns :many
-SELECT id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id FROM runs WHERE release_id = $1 ORDER BY created_at DESC, id DESC
+SELECT id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id, stop_requested_at, stop_requested_by FROM runs WHERE release_id = $1 ORDER BY created_at DESC, id DESC
 `
 
 // A release's agent runs (D129), newest first.
@@ -557,6 +565,8 @@ func (q *Queries) ListReleaseRuns(ctx context.Context, releaseID *uuid.UUID) ([]
 			&i.ReleaseID,
 			&i.PreviewCheckID,
 			&i.FlagID,
+			&i.StopRequestedAt,
+			&i.StopRequestedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -680,12 +690,52 @@ func (q *Queries) ReleaseSpend(ctx context.Context, releaseID *uuid.UUID) (float
 	return spent, err
 }
 
+const requestRunStop = `-- name: RequestRunStop :one
+UPDATE runs
+SET stop_requested_at = coalesce(stop_requested_at, now()),
+    stop_requested_by = coalesce(stop_requested_by, $1::text),
+    updated_at = now()
+WHERE id = $2 AND status IN ('pending', 'running')
+RETURNING id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id, stop_requested_at, stop_requested_by
+`
+
+type RequestRunStopParams struct {
+	RequestedBy string
+	ID          uuid.UUID
+}
+
+// A person asked to stop the run (D226); the first request is kept.
+func (q *Queries) RequestRunStop(ctx context.Context, arg RequestRunStopParams) (Run, error) {
+	row := q.db.QueryRow(ctx, requestRunStop, arg.RequestedBy, arg.ID)
+	var i Run
+	err := row.Scan(
+		&i.ID,
+		&i.IssueID,
+		&i.WorkflowSnapshot,
+		&i.WorkflowVersion,
+		&i.TemporalWorkflowID,
+		&i.Status,
+		&i.LoopCounts,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TemporalRunID,
+		&i.ReleaseID,
+		&i.PreviewCheckID,
+		&i.FlagID,
+		&i.StopRequestedAt,
+		&i.StopRequestedBy,
+	)
+	return i, err
+}
+
 const setRunLoopCount = `-- name: SetRunLoopCount :one
 UPDATE runs
 SET loop_counts = jsonb_set(loop_counts, ARRAY[$1::text], to_jsonb($2::integer)),
     updated_at  = now()
 WHERE id = $3
-RETURNING id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id
+RETURNING id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id, stop_requested_at, stop_requested_by
 `
 
 type SetRunLoopCountParams struct {
@@ -714,6 +764,8 @@ func (q *Queries) SetRunLoopCount(ctx context.Context, arg SetRunLoopCountParams
 		&i.ReleaseID,
 		&i.PreviewCheckID,
 		&i.FlagID,
+		&i.StopRequestedAt,
+		&i.StopRequestedBy,
 	)
 	return i, err
 }
@@ -789,7 +841,7 @@ SET status      = $1::text,
     finished_at = CASE WHEN $1::text IN ('succeeded', 'failed', 'canceled') THEN now() ELSE finished_at END,
     updated_at  = now()
 WHERE id = $2 AND status = $3::text
-RETURNING id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id
+RETURNING id, issue_id, workflow_snapshot, workflow_version, temporal_workflow_id, status, loop_counts, started_at, finished_at, created_at, updated_at, temporal_run_id, release_id, preview_check_id, flag_id, stop_requested_at, stop_requested_by
 `
 
 type TransitionRunParams struct {
@@ -818,6 +870,8 @@ func (q *Queries) TransitionRun(ctx context.Context, arg TransitionRunParams) (R
 		&i.ReleaseID,
 		&i.PreviewCheckID,
 		&i.FlagID,
+		&i.StopRequestedAt,
+		&i.StopRequestedBy,
 	)
 	return i, err
 }

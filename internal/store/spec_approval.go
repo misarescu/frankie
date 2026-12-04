@@ -29,61 +29,67 @@ func (s *Store) ApproveSpec(ctx context.Context, id uuid.UUID, by string) (domai
 	}
 	var out domain.Issue
 	err := s.inTx(ctx, func(q *db.Queries) error {
-		cur, err := q.GetIssue(ctx, id)
-		if err != nil {
-			return mapErr("get issue", err)
-		}
-		from := domain.IssueStatus(cur.Status)
-		switch {
-		case from == domain.IssueRefining && cur.SpecProposal == nil:
-			return fmt.Errorf("store: approve spec of %s: %w: the refiner has not returned a spec yet", cur.Key, ErrConflict)
-		case from == domain.IssueRefining:
-			p := proposalFromRow(cur.SpecProposal)
-			if cur.RepositoryID != nil {
-				// The refiner rewrites the text; the repository the issue is
-				// made in stays, and its line with it (D189).
-				repo, err := q.GetRepository(ctx, *cur.RepositoryID)
-				if err != nil {
-					return mapErr("get repository", err)
-				}
-				p.Spec = domain.WithRepoLine(p.Spec, repo.FullName)
-			}
-			if _, err := q.ApplySpecProposal(ctx, db.ApplySpecProposalParams{ID: id, Spec: p.Spec,
-				AcceptanceCriteria: nonNil(p.AcceptanceCriteria), FileHints: nonNil(p.FileHints), FlagName: p.Flag}); err != nil {
-				return mapErr("apply spec proposal", err)
-			}
-		case from != domain.IssueDraft:
-			return fmt.Errorf("store: approve spec of %s: %w: it is %s", cur.Key, ErrConflict, from)
-		}
-		// The text just approved decides the repository (D195): the column
-		// follows it, and a repository the project does not link refuses the
-		// approval, so the issue is not made ready to fail at its start.
-		cur, err = q.GetIssue(ctx, id)
-		if err != nil {
-			return mapErr("get issue", err)
-		}
-		if cur, err = syncIssueRepository(ctx, q, cur); err != nil {
-			return err
-		}
-		if name := domain.ExtractRepo(cur.Spec); name != "" && cur.RepositoryID == nil {
-			p, err := q.GetProject(ctx, cur.ProjectID)
-			if err != nil {
-				return mapErr("get project", err)
-			}
-			return fmt.Errorf("store: approve spec of %s: %w: it names the repository %q, which project %s does not link: link it in the project's settings, or fix its `Repo: <owner/name>` line",
-				cur.Key, ErrConflict, name, p.Name)
-		}
-		if err := transitionIssueTx(ctx, q, id, from, domain.IssueReady); err != nil {
-			return err
-		}
-		row, err := q.SetSpecApproved(ctx, db.SetSpecApprovedParams{ID: id, ApprovedBy: &by})
-		if err != nil {
-			return mapErr("set spec approved", err)
-		}
-		out = issueFromRow(row)
-		return nil
+		var err error
+		out, err = approveSpecTx(ctx, q, id, by)
+		return err
 	})
 	return out, err
+}
+
+// approveSpecTx is ApproveSpec inside the caller's transaction.
+func approveSpecTx(ctx context.Context, q *db.Queries, id uuid.UUID, by string) (domain.Issue, error) {
+	cur, err := q.GetIssue(ctx, id)
+	if err != nil {
+		return domain.Issue{}, mapErr("get issue", err)
+	}
+	from := domain.IssueStatus(cur.Status)
+	switch {
+	case from == domain.IssueRefining && cur.SpecProposal == nil:
+		return domain.Issue{}, fmt.Errorf("store: approve spec of %s: %w: the refiner has not returned a spec yet", cur.Key, ErrConflict)
+	case from == domain.IssueRefining:
+		p := proposalFromRow(cur.SpecProposal)
+		if cur.RepositoryID != nil {
+			// The refiner rewrites the text; the repository the issue is
+			// made in stays, and its line with it (D189).
+			repo, err := q.GetRepository(ctx, *cur.RepositoryID)
+			if err != nil {
+				return domain.Issue{}, mapErr("get repository", err)
+			}
+			p.Spec = domain.WithRepoLine(p.Spec, repo.FullName)
+		}
+		if _, err := q.ApplySpecProposal(ctx, db.ApplySpecProposalParams{ID: id, Spec: p.Spec,
+			AcceptanceCriteria: nonNil(p.AcceptanceCriteria), FileHints: nonNil(p.FileHints), FlagName: p.Flag}); err != nil {
+			return domain.Issue{}, mapErr("apply spec proposal", err)
+		}
+	case from != domain.IssueDraft:
+		return domain.Issue{}, fmt.Errorf("store: approve spec of %s: %w: it is %s", cur.Key, ErrConflict, from)
+	}
+	// The text just approved decides the repository (D195): the column
+	// follows it, and a repository the project does not link refuses the
+	// approval, so the issue is not made ready to fail at its start.
+	cur, err = q.GetIssue(ctx, id)
+	if err != nil {
+		return domain.Issue{}, mapErr("get issue", err)
+	}
+	if cur, err = syncIssueRepository(ctx, q, cur); err != nil {
+		return domain.Issue{}, err
+	}
+	if name := domain.ExtractRepo(cur.Spec); name != "" && cur.RepositoryID == nil {
+		p, err := q.GetProject(ctx, cur.ProjectID)
+		if err != nil {
+			return domain.Issue{}, mapErr("get project", err)
+		}
+		return domain.Issue{}, fmt.Errorf("store: approve spec of %s: %w: it names the repository %q, which project %s does not link: link it in the project's settings, or fix its `Repo: <owner/name>` line",
+			cur.Key, ErrConflict, name, p.Name)
+	}
+	if err := transitionIssueTx(ctx, q, id, from, domain.IssueReady); err != nil {
+		return domain.Issue{}, err
+	}
+	row, err := q.SetSpecApproved(ctx, db.SetSpecApprovedParams{ID: id, ApprovedBy: &by})
+	if err != nil {
+		return domain.Issue{}, mapErr("set spec approved", err)
+	}
+	return issueFromRow(row), nil
 }
 
 // RejectSpec records why a person rejected an issue's spec: a draft's as written,

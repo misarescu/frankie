@@ -54,8 +54,8 @@ Allowed transitions (enforced in `internal/domain`; anything not listed is rejec
 | `draft` | `refining`, `ready` (approved without refinement) |
 | `refining` | `ready`, `draft` (refined spec rejected, or refinement failed, D66) |
 | `ready` | `running` |
-| `running` | `awaiting_human`, `queued` |
-| `awaiting_human` | `running`, `merged` (a person merged the change request on the provider, D61) |
+| `running` | `awaiting_human`, `queued`, `ready` (a person stopped it, D226) |
+| `awaiting_human` | `running`, `merged` (a person merged the change request on the provider, D61), `ready` (a person stopped it, D226) |
 | `queued` | `merged`, `running` (merge queue sends a conflict back to the coder) |
 | `merged` | `released` |
 | any state before `merged` | `failed`, `canceled` |
@@ -64,7 +64,7 @@ Allowed transitions (enforced in `internal/domain`; anything not listed is rejec
 
 `merged` is not failed or canceled: the code is already on `main`; a bad release produces a new bug issue instead. `released` and `canceled` are terminal.
 
-Closing (D70): parents do not run, so they stay `draft` (or `ready`) while their sub-issues work, and stay open by default because issues may be added later; the issue page shows their progress. A person **completes** a parent once every sub-issue is finished (`merged`, `released` or `canceled`) and at least one was not canceled: it moves to `merged`, which also counts it done for its dependents. Frankie itself completes, as `frankie`, a story it split across repositories (its sub-issues are tasks in one repository each, D198) once they are finished (D203). A started or finished issue keeps its parent whatever the source reports. A person **cancels** any unfinished issue with a reason: it and every unfinished issue under it move to `canceled`; finished ones keep their status. Canceling is refused while a run under the issue is in progress: end it first (abort its agent step or decide its gate). Both record `closed_at`, `closed_by` and (for a cancel) `close_reason`, with a `state_change` event per issue.
+Closing (D70): parents do not run, so they stay `draft` (or `ready`) while their sub-issues work, and stay open by default because issues may be added later; the issue page shows their progress. A person **completes** a parent once every sub-issue is finished (`merged`, `released` or `canceled`) and at least one was not canceled: it moves to `merged`, which also counts it done for its dependents. Frankie itself completes, as `frankie`, a story it split across repositories (its sub-issues are tasks in one repository each, D198) once they are finished (D203). A started or finished issue keeps its parent whatever the source reports. A person **cancels** any unfinished issue with a reason: it and every unfinished issue under it move to `canceled`; finished ones keep their status. Canceling is refused while a run under the issue is in progress: end it first (abort its agent step or decide its gate). A person **stops** a running issue instead when it should run again later (D226): its run is canceled and ends `canceled`, the issue goes back to `ready` with `stopped_at`/`by`, and the scheduler leaves it until someone starts it or something above it again. The backlog's bulk actions on drafts (Mark ready, Merge duplicates, Archive) are D227. Both record `closed_at`, `closed_by` and (for a cancel) `close_reason`, with a `state_change` event per issue.
 
 ### Run / StepRun / AgentSession
 Run and StepRun share one status machine: `pending -> running -> succeeded | failed | canceled`, plus `pending -> failed | canceled`. Entering `running` stamps `started_at`; a terminal status stamps `finished_at`. An issue has at most one active (`pending` or `running`) Run, enforced by a partial unique index.

@@ -69,14 +69,16 @@ func (s IssueStatus) Valid() bool {
 // an issue for a new Run. awaiting_human -> merged records a change request merged on the
 // provider by a person (D61), until the merge queue (M6) merges them itself.
 // refining -> draft is a rejected or failed refinement (D66). failed -> canceled
-// is a person giving up on an issue (D70). Completing a parent (draft or ready
+// is a person giving up on an issue (D70). running and awaiting_human -> ready
+// is a person stopping the run (D226): the issue waits to be started again.
+// Completing a parent (draft or ready
 // -> merged) is not in this table: only CheckComplete allows it, for parents.
 var issueTransitions = map[IssueStatus][]IssueStatus{
 	IssueDraft:         {IssueRefining, IssueReady, IssueFailed, IssueCanceled},
 	IssueRefining:      {IssueReady, IssueDraft, IssueFailed, IssueCanceled},
 	IssueReady:         {IssueRunning, IssueFailed, IssueCanceled},
-	IssueRunning:       {IssueAwaitingHuman, IssueQueued, IssueFailed, IssueCanceled},
-	IssueAwaitingHuman: {IssueRunning, IssueMerged, IssueFailed, IssueCanceled},
+	IssueRunning:       {IssueAwaitingHuman, IssueQueued, IssueReady, IssueFailed, IssueCanceled},
+	IssueAwaitingHuman: {IssueRunning, IssueMerged, IssueReady, IssueFailed, IssueCanceled},
 	IssueQueued:        {IssueRunning, IssueMerged, IssueFailed, IssueCanceled},
 	IssueMerged:        {IssueReleased},
 	IssueReleased:      {},
@@ -142,6 +144,10 @@ type Issue struct {
 	ClosedAt    *time.Time
 	ClosedBy    string
 	CloseReason string
+	// StoppedAt is set when a person stopped the issue's run (D226), StoppedBy
+	// says who: the scheduler leaves it until someone starts it again.
+	StoppedAt *time.Time
+	StoppedBy string
 	// SourceClosedAt is when the provider issue was closed to match (D71).
 	SourceClosedAt *time.Time
 	// SourceUpdatedAt is the provider issue's updated_at as of the last sync or

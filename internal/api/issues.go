@@ -40,6 +40,12 @@ type issueSummaryJSON struct {
 	StartRequestedAt *time.Time `json:"start_requested_at,omitempty"`
 	// TotalCostUSD is CostUSD plus what every issue under it spent (D142).
 	TotalCostUSD float64 `json:"total_cost_usd"`
+	// HasSpec says the issue has text beyond its title; the backlog shows a
+	// draft's spec as written or not (D227).
+	HasSpec   bool      `json:"has_spec"`
+	CreatedAt time.Time `json:"created_at"`
+	// StoppedAt is set while a person's stop holds the issue back (D226).
+	StoppedAt *time.Time `json:"stopped_at,omitempty"`
 }
 
 type crRefJSON struct {
@@ -95,7 +101,8 @@ func (s *Server) listIssues(w http.ResponseWriter, r *http.Request) {
 	for i, is := range issues {
 		js := issueSummaryJSON{Key: is.Key, Number: is.Number, Type: string(is.Type), Title: is.Title, Status: string(is.Status),
 			Priority: is.Priority, DependsOn: []string{}, Labels: nonNilStrings(is.Labels),
-			SourceRef: is.SourceRef, CostUSD: is.CostUSD, StartRequestedAt: is.StartRequestedAt, TotalCostUSD: is.TotalCostUSD}
+			SourceRef: is.SourceRef, CostUSD: is.CostUSD, StartRequestedAt: is.StartRequestedAt, TotalCostUSD: is.TotalCostUSD,
+			HasSpec: strings.TrimSpace(is.Spec) != "", CreatedAt: is.CreatedAt, StoppedAt: is.StoppedAt}
 		if js.Repository, err = s.repositoryName(r.Context(), repoNames, is.RepositoryID); err != nil {
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
@@ -213,16 +220,20 @@ type issueDetailJSON struct {
 	SpecEdit  specEditJSON      `json:"spec_edit"`
 	SpecEdits []specEditLogJSON `json:"spec_edits"`
 	// Who completed or canceled the issue, when, and why (D70).
-	ClosedAt    *time.Time     `json:"closed_at,omitempty"`
-	ClosedBy    string         `json:"closed_by,omitempty"`
-	CloseReason string         `json:"close_reason,omitempty"`
-	CreatedAt   time.Time      `json:"created_at"`
-	UpdatedAt   time.Time      `json:"updated_at"`
-	Parent      *issueRefJSON  `json:"parent,omitempty"`
-	Children    []issueRefJSON `json:"children"`
-	DependsOn   []issueRefJSON `json:"depends_on"`
-	Dependents  []issueRefJSON `json:"dependents"`
-	Runs        []issueRunJSON `json:"runs"`
+	ClosedAt    *time.Time `json:"closed_at,omitempty"`
+	ClosedBy    string     `json:"closed_by,omitempty"`
+	CloseReason string     `json:"close_reason,omitempty"`
+	// StoppedAt and StoppedBy: a person stopped the issue's run (D226) and it
+	// waits until someone starts it again.
+	StoppedAt  *time.Time     `json:"stopped_at,omitempty"`
+	StoppedBy  string         `json:"stopped_by,omitempty"`
+	CreatedAt  time.Time      `json:"created_at"`
+	UpdatedAt  time.Time      `json:"updated_at"`
+	Parent     *issueRefJSON  `json:"parent,omitempty"`
+	Children   []issueRefJSON `json:"children"`
+	DependsOn  []issueRefJSON `json:"depends_on"`
+	Dependents []issueRefJSON `json:"dependents"`
+	Runs       []issueRunJSON `json:"runs"`
 	// LiveRuns are the active runs of the issue and of every issue under it,
 	// oldest first, for the issue page's live view (M5.1).
 	LiveRuns       []liveRunJSON       `json:"live_runs"`
@@ -275,7 +286,8 @@ func (s *Server) issueDetail(ctx context.Context, is domain.Issue) (issueDetailJ
 		SourceRef: is.SourceRef, Flag: is.FlagName, CreatedBy: is.CreatedBy, CreatedAt: is.CreatedAt, UpdatedAt: is.UpdatedAt,
 		StartRequestedAt: is.StartRequestedAt, StartRequestedBy: is.StartRequestedBy,
 		SpecApprovedAt: is.SpecApprovedAt, SpecApprovedBy: is.SpecApprovedBy, SpecFeedback: is.SpecFeedback,
-		SpecRejectedAt: is.SpecRejectedAt, SpecProposal: is.SpecProposal, Plan: planOf(is.PlanProposal), ClosedAt: is.ClosedAt, ClosedBy: is.ClosedBy, CloseReason: is.CloseReason}
+		SpecRejectedAt: is.SpecRejectedAt, SpecProposal: is.SpecProposal, Plan: planOf(is.PlanProposal), ClosedAt: is.ClosedAt, ClosedBy: is.ClosedBy, CloseReason: is.CloseReason,
+		StoppedAt: is.StoppedAt, StoppedBy: is.StoppedBy}
 	p, err := s.Store.GetProject(ctx, is.ProjectID)
 	if err != nil {
 		return out, err

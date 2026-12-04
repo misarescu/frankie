@@ -92,10 +92,10 @@ Write-back, read from each tracker's history:
   - Linear: the app actor "Frankie" moved FL-9 and FL-10 Backlog → In Progress at 22:09:54 and 22:09:57, then FL-11, FL-12 and FL-13.
 - **Completion.**
   - Jira: "frankie factory" moved each of FS-6 to FS-10 In Progress → Done within seconds of its merge, and FS-5 To Do → Done when the parent was completed (22:05:26).
-  - Linear: FL-8, the parent, which has no change request, went to Done by "Frankie" at 22:25:30. Linear's own GitHub integration moved each child to Done ("GitHub → Done") a few seconds after its merge, before Frankie's write-back pass; Frankie found them done and left them. The integration acts because Linear links a pull request that names the issue key, and Frankie's body does (D240). The two agree, so nothing fights. A team that wants only Frankie's writes turns off the integration's merge automation in Linear.
+  - Linear: FL-8, the parent, which has no change request, went to Done by "Frankie" at 22:25:30. Linear's own GitHub integration moved each child to Done ("GitHub → Done") a few seconds after its merge, before Frankie's write-back pass; Frankie found them done and left them. The integration acts because Linear links a pull request that names the issue key, and Frankie's body does (D240). The two agree, so nothing fights. A team that wants only Frankie's writes turns off the integration's merge automation in Linear. Frankie's completion of a merged child was therefore not seen live on Linear: the write is the same `UpdateStatus(merged)` the parent took, and the trigger after a merge is the one Jira shows.
 - **Cancel.**
-  - Jira: `fs-11` ("Import logins from a CSV file", written from the board) was canceled with a reason. "frankie factory" moved FS-11 To Do → Canceled (resolution Done) and commented "Canceled in Frankie by Admin (fs-11): <reason>".
-  - Linear: `fl-14` went to Canceled (`canceledAt` 22:10:29), with the same comment by "Frankie". Linear shows no history entry for it, because the change came 34 seconds after the same actor created the issue and Linear folds such changes into the creation.
+  - Jira: `fs-11` ("Import logins from a CSV file", written from the board) was canceled with a reason. "frankie factory" moved FS-11 To Do → Canceled (Jira sets the resolution Done for any status in the done category) and commented "Canceled in Frankie by Admin (fs-11): <reason>".
+  - Linear: `fl-14` went to Canceled (`canceledAt` 22:10:29), with the same comment by "Frankie". Linear's history has no entry for the change; most likely Linear folds a change the same actor makes 34 seconds after creating the issue into the creation (not confirmed). The cancel is shown by the state, `canceledAt` and the comment.
 
 ## Issues written from the board
 

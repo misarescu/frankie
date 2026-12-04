@@ -37,3 +37,8 @@ CLAUDE.local.md
 # Local dev cluster artifacts
 kubeconfig
 *.kubeconfig
+
+# Local agent working files: milestone plans, worktrees and MCP servers
+/.audit/
+/.claude/worktrees/
+/.mcp.json

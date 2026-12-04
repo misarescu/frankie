@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -19,6 +22,7 @@ import (
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/tracker"
 	"github.com/misarescu/frankie/internal/trackerconn"
+	"github.com/misarescu/frankie/internal/webhookreg"
 )
 
 // fakeTrackerConnector answers for a tracker kind without a network.
@@ -26,6 +30,7 @@ type fakeTrackerConnector struct {
 	kind   tracker.Kind
 	oauth  tracker.OAuth
 	scopes []tracker.Scope
+	reg    tracker.Registrar
 }
 
 func (f *fakeTrackerConnector) Kind() tracker.Kind { return f.kind }
@@ -46,13 +51,29 @@ func (f *fakeTrackerConnector) Authorized(_ context.Context, c tracker.Connectio
 	return c, nil
 }
 func (f *fakeTrackerConnector) Decoder() tracker.Decoder                       { return nil }
-func (f *fakeTrackerConnector) Registrar(tracker.Connection) tracker.Registrar { return nil }
+func (f *fakeTrackerConnector) Registrar(tracker.Connection) tracker.Registrar { return f.reg }
+
+// hookRecorder is a tracker's webhook API: it records what it was asked to
+// register and fails for the scope in fail.
+type hookRecorder struct {
+	calls []string // "scope url"
+	fail  string
+}
+
+func (h *hookRecorder) EnsureWebhook(_ context.Context, scope, url, _ string) (time.Time, error) {
+	h.calls = append(h.calls, scope+" "+url)
+	if scope == h.fail {
+		return time.Time{}, errors.New("403 forbidden")
+	}
+	return time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC), nil
+}
 
 type trackerEnv struct {
 	st     *store.Store
 	srv    *httptest.Server
 	tokens *httptest.Server
 	member string
+	hooks  *hookRecorder
 }
 
 func newTrackerEnv(t *testing.T) *trackerEnv {
@@ -70,14 +91,16 @@ func newTrackerEnv(t *testing.T) *trackerEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := &trackerEnv{tokens: tokens}
+	env := &trackerEnv{tokens: tokens, hooks: &hookRecorder{}}
 	st, srv, _, _ := testServerFull(t, nil, AuthConfig{}, func(s *Server) {
 		s.Secrets = box
 		s.TrackerConns = &trackerconn.Service{Store: s.Store, Box: box, Connectors: map[tracker.Kind]tracker.Connector{
-			tracker.KindLinear: &fakeTrackerConnector{kind: tracker.KindLinear, scopes: []tracker.Scope{{Key: "FL", Name: "Frankie"}, {Key: "OPS", Name: "Ops"}},
+			tracker.KindLinear: &fakeTrackerConnector{kind: tracker.KindLinear, reg: env.hooks, scopes: []tracker.Scope{{Key: "FL", Name: "Frankie"}, {Key: "OPS", Name: "Ops"}},
 				oauth: tracker.OAuth{AuthorizeURL: "https://linear.example/oauth/authorize", TokenURL: tokens.URL, Scopes: []string{"read", "write"}, ScopeSeparator: ",",
 					Params: url.Values{"actor": {"app"}}}},
 		}}
+		s.TrackerWebhooks = &webhookreg.TrackerRegistrar{Store: s.Store, Conns: s.TrackerConns, Secrets: box, PublicURL: "https://frankie.example",
+			Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	})
 	env.st, env.srv = st, srv
 	_, env.member = createUserWithToken(t, st, "member", "secret-pass-2", domain.PresetMember)
@@ -489,5 +512,61 @@ func TestProjectTrackerAPI(t *testing.T) { // M19, D213 (1), D231 (4)
 	// Reading is for the project's members; writing is the administrator's.
 	if code, _ := e.do(t, e.member, "PUT", "/api/projects/bet/tracker", `{"connection_id":null}`); code != http.StatusForbidden {
 		t.Errorf("member put = %d, want 403", code)
+	}
+}
+
+func TestTrackerWebhooksAPI(t *testing.T) { // M19, D238
+	e := newTrackerEnv(t)
+	code, out := e.do(t, testToken, "POST", "/api/trackers", `{"name":"Linear main","kind":"linear","auth":"token","credential":"lin_api_key_9876"}`)
+	var lin trackerJSON
+	if code != http.StatusCreated || json.Unmarshal(out, &lin) != nil {
+		t.Fatalf("create = %d %s", code, out)
+	}
+	path := "/api/trackers/" + lin.ID.String() + "/webhooks/register"
+	if code, _ := e.do(t, e.member, "POST", path, ""); code != http.StatusForbidden {
+		t.Errorf("a member registering = %d, want 403", code)
+	}
+	if code, _ := e.do(t, testToken, "POST", "/api/trackers/"+uuid.NewString()+"/webhooks/register", ""); code != http.StatusNotFound {
+		t.Errorf("an unknown connection = %d, want 404", code)
+	}
+	if code, _ := e.do(t, testToken, "POST", "/api/trackers/nope/webhooks/register", ""); code != http.StatusBadRequest {
+		t.Errorf("a bad id = %d, want 400", code)
+	}
+
+	// Two projects take issues from the connection's scopes ENG and OPS.
+	for i, scope := range []string{"ENG", "OPS"} {
+		p, err := e.st.CreateProject(t.Context(), "proj "+scope, "pj"+string(rune('a'+i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.st.SetProjectTracker(t.Context(), p.ID, store.ProjectTracker{ConnectionID: &lin.ID, Scope: scope}, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.hooks.fail = "OPS"
+	code, out = e.do(t, testToken, "POST", path, "")
+	var res trackerWebhookResponse
+	if code != http.StatusOK || json.Unmarshal(out, &res) != nil || len(res.Scopes) != 2 {
+		t.Fatalf("register = %d %s", code, out)
+	}
+	wantURL := "https://frankie.example/hooks/" + lin.ID.String()
+	if res.DeliveryURL != wantURL || res.Scopes[0].Scope != "ENG" || res.Scopes[0].Status != store.WebhookRegistered || res.Scopes[1].Status != store.WebhookError || res.Scopes[1].Message != "403 forbidden" {
+		t.Errorf("response = %+v", res)
+	}
+	if len(e.hooks.calls) != 2 || e.hooks.calls[0] != "ENG "+wantURL {
+		t.Errorf("tracker calls = %v", e.hooks.calls)
+	}
+
+	// The list shows the error, the expiry and the URL, so a person can act on them.
+	code, out = e.do(t, testToken, "GET", "/api/trackers", "")
+	var list []trackerJSON
+	if code != http.StatusOK || json.Unmarshal(out, &list) != nil || len(list) != 1 {
+		t.Fatalf("list = %d %s", code, out)
+	}
+	if got := list[0]; got.WebhookError != "OPS: 403 forbidden" || got.WebhookExpiresAt == nil || !got.WebhookSecretSet || got.WebhookURL != wantURL {
+		t.Errorf("listed webhook state = %+v", got)
+	}
+	if strings.Contains(string(out), "secret\":\"") {
+		t.Error("the list carries a webhook secret")
 	}
 }

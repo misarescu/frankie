@@ -32,6 +32,10 @@ export type TrackerConnection = {
   webhook_secret_set: boolean;
   webhook_expires_at?: string;
   webhook_error?: string;
+  /** Where the tracker delivers; absent until webhooks.publicURL is set. */
+  webhook_url?: string;
+  /** When a delivery that reported something Frankie uses was last accepted (7 days kept). */
+  webhook_last_delivery_at?: string;
   created_by?: string;
   created_at: string;
   updated_at: string;
@@ -120,11 +124,38 @@ export function connectionStatus(c: TrackerConnection): StatusLabel {
   return { label: "Connected", tone: "ok" };
 }
 
-/** The webhook state of a connection: what the control plane registered or last failed at. */
-export function trackerWebhookStatus(c: Pick<TrackerConnection, "webhook_secret_set" | "webhook_error" | "webhook_expires_at">): StatusLabel & { detail?: string } {
+/** What registering a connection's webhooks did, per scope (a Jira project or Linear team). */
+export type TrackerWebhookResult = {
+  delivery_url: string;
+  scopes: { scope: string; status: "registered" | "error"; expires_at?: string; message?: string }[];
+};
+
+/**
+ * The webhook state of a connection: what the control plane registered or last
+ * failed at. Polling continues either way (D238), so a failure or an expiry
+ * costs latency only; the detail says so.
+ */
+export function trackerWebhookStatus(
+  c: Pick<TrackerConnection, "webhook_secret_set" | "webhook_error" | "webhook_expires_at">,
+  now: number = Date.now(),
+): StatusLabel & { detail?: string } {
   if (c.webhook_error) return { label: "Failed", tone: "bad", detail: c.webhook_error };
-  if (c.webhook_secret_set) return { label: "Registered", tone: "ok", detail: c.webhook_expires_at ? `Expires ${c.webhook_expires_at.slice(0, 10)}` : undefined };
+  if (c.webhook_expires_at) {
+    const day = c.webhook_expires_at.slice(0, 10);
+    if (Date.parse(c.webhook_expires_at) <= now) return { label: "Expired", tone: "bad", detail: `Expired ${day}; register again` };
+    return { label: "Registered", tone: "ok", detail: `Expires ${day}` };
+  }
+  if (c.webhook_secret_set) return { label: "Registered", tone: "ok" };
   return { label: "Not registered", tone: "neutral" };
+}
+
+/** Why Register webhooks cannot run for a connection, or empty. */
+export function registerWebhooksBlocker(c: TrackerConnection): string {
+  if (!c.connector) return `This control plane has no ${kindLabel(c.kind)} connector yet.`;
+  if (!c.webhook_url) return "Set webhooks.publicURL to register webhooks.";
+  if (c.auth === "oauth" && !c.authorized) return "Connect the tracker first.";
+  if (c.project_count === 0) return "No project uses this connection yet.";
+  return "";
 }
 
 /** The sentence under the Connect button: why it cannot be used, or empty. */

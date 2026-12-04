@@ -68,7 +68,7 @@ type WebhookDelivery struct {
 // connection does not have are dropped.
 func (s *Store) RecordWebhookDelivery(ctx context.Context, d WebhookDelivery) (recorded bool, err error) {
 	err = s.inTx(ctx, func(q *db.Queries) error {
-		n, err := q.InsertWebhookDelivery(ctx, db.InsertWebhookDeliveryParams{Provider: string(d.Provider), DeliveryID: d.DeliveryID, ConnectionID: d.ConnectionID})
+		n, err := q.InsertWebhookDelivery(ctx, db.InsertWebhookDeliveryParams{Provider: string(d.Provider), DeliveryID: d.DeliveryID, ConnectionID: &d.ConnectionID})
 		if err != nil {
 			return mapErr("record webhook delivery", err)
 		}
@@ -97,7 +97,7 @@ func (s *Store) RecordWebhookDelivery(ctx context.Context, d WebhookDelivery) (r
 			if h.SHA != "" {
 				sha = &h.SHA
 			}
-			row, err := q.InsertProviderHint(ctx, db.InsertProviderHintParams{ConnectionID: d.ConnectionID, Repo: h.Repo, Kind: string(h.Kind), Number: number, Sha: sha})
+			row, err := q.InsertProviderHint(ctx, db.InsertProviderHintParams{ConnectionID: &d.ConnectionID, Repo: h.Repo, Kind: string(h.Kind), Number: number, Sha: sha})
 			if err != nil {
 				return mapErr("record provider hint", err)
 			}
@@ -122,7 +122,7 @@ func (s *Store) RecordWebhookDelivery(ctx context.Context, d WebhookDelivery) (r
 
 // ListProviderHints lists the hints recorded for a connection, oldest first.
 func (s *Store) ListProviderHints(ctx context.Context, connectionID uuid.UUID) ([]domain.ProviderHint, error) {
-	rows, err := s.q.ListProviderHints(ctx, connectionID)
+	rows, err := s.q.ListProviderHints(ctx, &connectionID)
 	if err != nil {
 		return nil, mapErr("list provider hints", err)
 	}
@@ -219,7 +219,9 @@ func (s *Store) LastWebhookDeliveries(ctx context.Context) (byConnection, byRepo
 	}
 	byConnection = make(map[uuid.UUID]time.Time, len(conns))
 	for _, c := range conns {
-		byConnection[c.ConnectionID] = c.LastAt
+		if c.ConnectionID != nil {
+			byConnection[*c.ConnectionID] = c.LastAt
+		}
 	}
 	byRepository = make(map[uuid.UUID]time.Time, len(repos))
 	for _, r := range repos {

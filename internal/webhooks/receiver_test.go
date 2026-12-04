@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ import (
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/store/storetest"
+	"github.com/misarescu/frankie/internal/tracker"
 )
 
 const (
@@ -306,5 +308,176 @@ func TestHealth(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Errorf("%s = %d, want 200", p, resp.StatusCode)
 		}
+	}
+}
+
+// Tracker connections (M19, D238). The decoders are fakes: a delivery is
+// signed when its X-Test-Secret header is the secret the receiver passes, its
+// body is the comma-separated scopes it changed, and "bad" is unreadable.
+const (
+	jiraTokenSecret = "jira-token-secret"
+	jiraAppSecret   = "jira-oauth-app-secret"
+)
+
+type trackerRig struct {
+	st                                              *store.Store
+	srv                                             *httptest.Server
+	jiraToken, jiraOAuth, linearNoDecoder, noSecret uuid.UUID
+}
+
+func newTrackerRig(t *testing.T) *trackerRig {
+	t.Helper()
+	st := storetest.New(t)
+	box, err := secrets.NewBox(bytes.Repeat([]byte("k"), 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seal := func(v string) []byte {
+		enc, err := box.Encrypt([]byte(v))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return enc
+	}
+	mk := func(name, kind, auth, secret, projectKey, scope string) uuid.UUID {
+		c, err := st.CreateTrackerConnection(t.Context(), store.NewTrackerConnection{Name: name, Kind: kind, AuthType: auth, SealedCredential: []byte("enc")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if secret != "" {
+			if err := st.SetTrackerWebhookSecret(t.Context(), c.ID, seal(secret)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if scope != "" {
+			p, err := st.CreateProject(t.Context(), name, projectKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.SetProjectTracker(t.Context(), p.ID, store.ProjectTracker{ConnectionID: &c.ID, Scope: scope}, "test"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return c.ID
+	}
+	r := &trackerRig{st: st}
+	r.jiraToken = mk("jira-token", "jira", "token", jiraTokenSecret, "jt", "FS")
+	r.jiraOAuth = mk("jira-oauth", "jira", "oauth", "", "jo", "OPS") // signed with the OAuth app's client secret
+	r.linearNoDecoder = mk("linear", "linear", "token", "linear-secret", "ln", "ENG")
+	r.noSecret = mk("jira-nosecret", "jira", "token", "", "jn", "NOS")
+	if _, err := st.UpsertTrackerOAuthApp(t.Context(), "jira", "client-id", seal(jiraAppSecret), "test"); err != nil {
+		t.Fatal(err)
+	}
+	decode := func(secret []byte, h http.Header, body []byte) (tracker.Delivery, error) {
+		if h.Get("X-Test-Secret") != string(secret) {
+			return tracker.Delivery{}, connectors.ErrBadSignature
+		}
+		switch string(body) {
+		case "bad":
+			return tracker.Delivery{}, connectors.ErrMalformedWebhook
+		case "ping":
+			return tracker.Delivery{ID: h.Get("X-Delivery")}, nil
+		}
+		return tracker.Delivery{ID: h.Get("X-Delivery"), Scopes: strings.Split(string(body), ",")}, nil
+	}
+	rec := &Receiver{Store: st, Secrets: box, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Decoders:        map[domain.GitProviderKind]connectors.WebhookDecoder{},
+		TrackerDecoders: map[tracker.Kind]tracker.Decoder{tracker.KindJira: decode}}
+	r.srv = httptest.NewServer(rec.Handler())
+	t.Cleanup(r.srv.Close)
+	return r
+}
+
+func (r *trackerRig) post(t *testing.T, conn uuid.UUID, secret, delivery, body string) int {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, r.srv.URL+"/hooks/"+conn.String(), strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Test-Secret", secret)
+	req.Header.Set("X-Delivery", delivery)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return resp.StatusCode
+}
+
+func (r *trackerRig) hints(t *testing.T, conn uuid.UUID) []domain.ProviderHint {
+	t.Helper()
+	h, err := r.st.ListTrackerProviderHints(t.Context(), conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func TestTrackerDeliveryRecordsAHintForTheScope(t *testing.T) {
+	r := newTrackerRig(t)
+	if got := r.post(t, r.jiraToken, jiraTokenSecret, "d-1", "FS,UNUSED"); got != http.StatusOK {
+		t.Fatalf("status = %d, want 200", got)
+	}
+	hints := r.hints(t, r.jiraToken)
+	if len(hints) != 1 || hints[0].Scope != "FS" || hints[0].Kind != domain.HintIssue || hints[0].TrackerConnection != r.jiraToken.String() {
+		t.Errorf("hints = %+v; want one issue hint for FS (a scope no project uses is dropped)", hints)
+	}
+	// A replay is answered 200 and recorded once.
+	if got := r.post(t, r.jiraToken, jiraTokenSecret, "d-1", "FS"); got != http.StatusOK {
+		t.Errorf("replay status = %d, want 200", got)
+	}
+	if hints := r.hints(t, r.jiraToken); len(hints) != 1 {
+		t.Errorf("a replay recorded hints: %+v", hints)
+	}
+}
+
+func TestTrackerDeliveryAnswers(t *testing.T) {
+	r := newTrackerRig(t)
+	tests := []struct {
+		name   string
+		conn   uuid.UUID
+		secret string
+		body   string
+		want   int
+	}{
+		{"bad signature", r.jiraToken, "wrong", "FS", http.StatusUnauthorized},
+		{"malformed", r.jiraToken, jiraTokenSecret, "bad", http.StatusBadRequest},
+		{"a ping or an event Frankie does not use", r.jiraToken, jiraTokenSecret, "ping", http.StatusOK},
+		{"unknown connection", uuid.New(), jiraTokenSecret, "FS", http.StatusNotFound},
+		{"a kind with no decoder", r.linearNoDecoder, "linear-secret", "ENG", http.StatusNotFound},
+		{"no secret yet", r.noSecret, "", "NOS", http.StatusNotFound},
+	}
+	for i, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := r.post(t, tc.conn, tc.secret, "a-"+string(rune('a'+i)), tc.body); got != tc.want {
+				t.Errorf("status = %d, want %d", got, tc.want)
+			}
+		})
+	}
+	for _, c := range []uuid.UUID{r.jiraToken, r.linearNoDecoder, r.noSecret} {
+		if hints := r.hints(t, c); len(hints) != 0 {
+			t.Errorf("hints recorded for a refused delivery: %+v", hints)
+		}
+	}
+}
+
+// Atlassian signs the webhooks of an OAuth app with the app's client secret, so
+// a Jira OAuth connection is checked with that and not with a secret of its own.
+func TestJiraOAuthDeliveryIsCheckedWithTheAppSecret(t *testing.T) {
+	r := newTrackerRig(t)
+	if got := r.post(t, r.jiraOAuth, jiraTokenSecret, "o-1", "OPS"); got != http.StatusUnauthorized {
+		t.Errorf("signed with a connection secret: status = %d, want 401", got)
+	}
+	if got := r.post(t, r.jiraOAuth, jiraAppSecret, "o-2", "OPS"); got != http.StatusOK {
+		t.Fatalf("signed with the app secret: status = %d, want 200", got)
+	}
+	if hints := r.hints(t, r.jiraOAuth); len(hints) != 1 || hints[0].Scope != "OPS" {
+		t.Errorf("hints = %+v, want one for OPS", hints)
+	}
+	if err := r.st.DeleteTrackerOAuthApp(t.Context(), "jira"); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.post(t, r.jiraOAuth, jiraAppSecret, "o-3", "OPS"); got != http.StatusNotFound {
+		t.Errorf("without an OAuth app: status = %d, want 404", got)
 	}
 }

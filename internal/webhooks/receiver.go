@@ -22,6 +22,7 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
+	"github.com/misarescu/frankie/internal/tracker"
 )
 
 // MaxBody caps a delivery's body. GitHub caps its own at 25 MiB; the receiver
@@ -36,7 +37,10 @@ type Receiver struct {
 	// Decoders check and read a delivery, by provider. A provider with none
 	// (Bitbucket) has no endpoint.
 	Decoders map[domain.GitProviderKind]connectors.WebhookDecoder
-	Log      *slog.Logger
+	// TrackerDecoders do the same for tracker connections (Jira, Linear), by
+	// kind (M19, D238). A kind with none has no endpoint.
+	TrackerDecoders map[tracker.Kind]tracker.Decoder
+	Log             *slog.Logger
 }
 
 // Handler returns the receiver's routes, including /healthz and /readyz.
@@ -62,7 +66,7 @@ func (r *Receiver) deliver(w http.ResponseWriter, req *http.Request) {
 	}
 	sec, err := r.Store.GetWebhookSecret(req.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
-		http.NotFound(w, req)
+		r.deliverTracker(w, req, id)
 		return
 	}
 	if err != nil {
@@ -145,4 +149,104 @@ func (r *Receiver) Prune(ctx context.Context) {
 		case <-time.After(time.Hour):
 		}
 	}
+}
+
+// deliverTracker answers a delivery for a connection that is not a git
+// connection: a tracker connection's, or nobody's (D238). Checks and answers
+// are as for git hosts: 401 for a bad signature, 400 for an unreadable body,
+// 200 for a replay.
+func (r *Receiver) deliverTracker(w http.ResponseWriter, req *http.Request, id uuid.UUID) {
+	sec, err := r.Store.GetTrackerWebhookSecret(req.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, req)
+		return
+	}
+	if err != nil {
+		r.Log.Error("webhook: read tracker secret", "connection", id, "error", err)
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	kind := tracker.Kind(sec.Kind)
+	decode, ok := r.TrackerDecoders[kind]
+	if !ok {
+		http.NotFound(w, req)
+		return
+	}
+	secret, found, err := r.trackerSecret(req.Context(), sec)
+	if err != nil {
+		r.Log.Error("webhook: tracker secret", "connection", id, "error", err)
+		http.Error(w, "secret unreadable", http.StatusInternalServerError)
+		return
+	}
+	if !found {
+		// No secret yet: answered like an unknown connection.
+		http.NotFound(w, req)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, req.Body, MaxBody))
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, "unreadable body", http.StatusBadRequest)
+		return
+	}
+	delivery, err := decode(secret, req.Header, body)
+	switch {
+	case errors.Is(err, connectors.ErrBadSignature):
+		r.Log.Info("webhook: bad signature, dropped", "connection", id, "tracker", kind)
+		http.Error(w, "bad signature", http.StatusUnauthorized)
+		return
+	case errors.Is(err, connectors.ErrMalformedWebhook):
+		http.Error(w, "malformed delivery", http.StatusBadRequest)
+		return
+	case err != nil:
+		r.Log.Error("webhook: decode", "connection", id, "error", err)
+		http.Error(w, "decode error", http.StatusInternalServerError)
+		return
+	}
+	if len(delivery.Scopes) == 0 {
+		w.WriteHeader(http.StatusOK) // a ping, or an event Frankie does not use
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 10*time.Second)
+	defer cancel()
+	recorded, err := r.Store.RecordTrackerWebhookDelivery(ctx, store.TrackerWebhookDelivery{
+		ConnectionID: id, Kind: sec.Kind, DeliveryID: delivery.ID, Scopes: delivery.Scopes})
+	if err != nil {
+		r.Log.Error("webhook: record", "connection", id, "error", err)
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	if !recorded {
+		r.Log.Info("webhook: replay, dropped", "connection", id, "delivery", delivery.ID)
+	} else {
+		r.Log.Info("webhook: recorded", "connection", id, "tracker", kind, "delivery", delivery.ID, "scopes", delivery.Scopes)
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// trackerSecret returns the secret a tracker connection's deliveries are
+// signed with: the connection's own, except that Atlassian signs the webhooks
+// of an OAuth app with the app's client secret (D238). found is false when
+// there is none yet.
+func (r *Receiver) trackerSecret(ctx context.Context, sec store.TrackerWebhookSecret) (secret []byte, found bool, err error) {
+	sealed := sec.Encrypted
+	if tracker.Kind(sec.Kind) == tracker.KindJira && sec.AuthType == "oauth" {
+		app, err := r.Store.GetTrackerOAuthApp(ctx, sec.Kind)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		sealed = app.SealedClientSecret
+	}
+	if len(sealed) == 0 {
+		return nil, false, nil
+	}
+	secret, err = r.Secrets.Decrypt(sealed)
+	return secret, err == nil, err
 }

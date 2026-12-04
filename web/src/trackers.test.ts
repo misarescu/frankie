@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   blankTrackerForm, connectBlocker, connectionStatus, deleteOAuthAppConfirmation, deleteTrackerConfirmation, oauthNotice, oauthStartHref,
-  projectTrackerChanged, projectTrackerProblem, projectTrackerRequest, requestOf, trackerWebhookStatus,
+  projectTrackerChanged, projectTrackerProblem, projectTrackerRequest, registerWebhooksBlocker, requestOf, trackerWebhookStatus,
   type ProjectTracker, type TrackerConnection,
 } from "./trackers";
 
@@ -46,6 +46,20 @@ test("trackerWebhookStatus reads the webhook fields", () => {
   expect(trackerWebhookStatus({ webhook_secret_set: false })).toEqual({ label: "Not registered", tone: "neutral" });
   expect(trackerWebhookStatus({ webhook_secret_set: true, webhook_expires_at: "2026-12-30T00:00:00Z" })).toEqual({ label: "Registered", tone: "ok", detail: "Expires 2026-12-30" });
   expect(trackerWebhookStatus({ webhook_secret_set: true, webhook_error: "needs site admin" })).toEqual({ label: "Failed", tone: "bad", detail: "needs site admin" });
+  // A Jira OAuth connection signs with the OAuth app's secret: it has no secret of its own, only an expiry.
+  expect(trackerWebhookStatus({ webhook_secret_set: false, webhook_expires_at: "2026-12-30T00:00:00Z" }, Date.parse("2026-12-05T00:00:00Z")))
+    .toEqual({ label: "Registered", tone: "ok", detail: "Expires 2026-12-30" });
+  expect(trackerWebhookStatus({ webhook_secret_set: false, webhook_expires_at: "2026-12-30T00:00:00Z" }, Date.parse("2027-01-02T00:00:00Z")))
+    .toEqual({ label: "Expired", tone: "bad", detail: "Expired 2026-12-30; register again" });
+});
+
+test("registerWebhooksBlocker says why registering cannot run", () => {
+  const ready = conn({ webhook_url: "https://frankie.example/hooks/c1", project_count: 1 });
+  expect(registerWebhooksBlocker(ready)).toBe("");
+  expect(registerWebhooksBlocker({ ...ready, connector: false })).toContain("no Linear connector");
+  expect(registerWebhooksBlocker({ ...ready, webhook_url: undefined })).toContain("webhooks.publicURL");
+  expect(registerWebhooksBlocker({ ...ready, auth: "oauth", authorized: false })).toBe("Connect the tracker first.");
+  expect(registerWebhooksBlocker({ ...ready, project_count: 0 })).toContain("No project");
 });
 
 test("deleting a connection a project names is blocked, as the server refuses it", () => {

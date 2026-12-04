@@ -30,4 +30,9 @@ type ProviderHint struct {
 	Number int `json:"number,omitempty"`
 	// SHA is the commit a CI hint or change request hint is about; empty if unknown.
 	SHA string `json:"sha,omitempty"`
+	// TrackerConnection is the tracker connection's ID when an issue tracker
+	// (Jira, Linear) reported the change instead of a git host, and Scope the
+	// Jira project or Linear team it is in; Repo is then empty (D238).
+	TrackerConnection string `json:"tracker_connection,omitempty"`
+	Scope             string `json:"scope,omitempty"`
 }

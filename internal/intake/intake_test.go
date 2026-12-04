@@ -333,6 +333,56 @@ func TestRunSyncsTheHintedProjectBeforeTheInterval(t *testing.T) {
 	}
 }
 
+// M19, D238: a tracker's hint names the connection and scope, and syncs the
+// projects that take their issues from it and no others.
+func TestRunSyncsTheProjectOfAHintedTrackerScope(t *testing.T) {
+	ctx := t.Context()
+	s := storetest.New(t)
+	conn, err := s.CreateTrackerConnection(ctx, store.NewTrackerConnection{Name: "jira", Kind: "jira", AuthType: "token", SealedCredential: []byte("x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.CreateTrackerConnection(ctx, store.NewTrackerConnection{Name: "jira2", Kind: "jira", AuthType: "token", SealedCredential: []byte("x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(name, prefix string, c store.TrackerConnectionRecord, scope string) domain.Project {
+		p, err := s.CreateProject(ctx, name, prefix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.SetProjectTracker(ctx, p.ID, store.ProjectTracker{ConnectionID: &c.ID, Scope: scope}, "test"); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	a, b := mk("acme/a", "aa", conn, "FS"), mk("acme/b", "bb", conn, "OPS")
+	c := mk("acme/c", "cc", other, "FS") // the same key on another connection
+	src := newRepoSource(a, b, c)
+	for _, r := range []string{"acme/a", "acme/b", "acme/c"} {
+		src.add(r, 1)
+	}
+	bus := hints.NewBus()
+	in := &Intake{Store: s, Trackers: src, Label: "factory", Interval: time.Hour, Hints: bus, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Projects: []Project{{ID: a.ID, Repo: "acme/a", BaseBranch: "main"}, {ID: b.ID, Repo: "acme/b", BaseBranch: "main"}, {ID: c.ID, Repo: "acme/c", BaseBranch: "main"}}}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go in.Run(runCtx)
+	eventually(t, "the first poll", func() bool {
+		return hasIssue(s, a, "acme/a", 1) && hasIssue(s, b, "acme/b", 1) && hasIssue(s, c, "acme/c", 1)
+	})
+
+	for _, r := range []string{"acme/a", "acme/b", "acme/c"} {
+		src.add(r, 2)
+	}
+	bus.Publish(domain.ProviderHint{Kind: domain.HintIssue, TrackerConnection: conn.ID.String(), Scope: "fs"})
+	eventually(t, "the project of the hinted scope to sync", func() bool { return hasIssue(s, a, "acme/a", 2) })
+	time.Sleep(200 * time.Millisecond)
+	if hasIssue(s, b, "acme/b", 2) || hasIssue(s, c, "acme/c", 2) {
+		t.Error("a hint for FS on one connection synced another scope or another connection's project")
+	}
+}
+
 // D155: a provider's issue list can lag its webhook by seconds, so a hint
 // syncs the hinted project once more shortly after, which takes in an issue
 // the first sync did not see yet.

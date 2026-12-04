@@ -201,8 +201,16 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	// Tracker connections (M19): the connectors for Jira and Linear register
 	// here as they land; without the credentials key there are no connections.
 	var trackerConns *trackerconn.Service
+	var trackerHooks *webhookreg.TrackerRegistrar
 	if credBox != nil {
 		trackerConns = &trackerconn.Service{Store: st, Box: credBox, Connectors: map[tracker.Kind]tracker.Connector{}}
+		// Tracker webhooks (D238): register with webhooks.publicURL set, on
+		// start, hourly, and refresh the ones about to expire.
+		trackerHooks = &webhookreg.TrackerRegistrar{Store: st, Conns: trackerConns, Secrets: credBox, PublicURL: cfg.WebhooksPublicURL,
+			Log: log.With("component", "tracker-webhooks")}
+		if cfg.WebhooksPublicURL != "" {
+			go trackerHooks.Run(ctx, webhookReconcileInterval)
+		}
 	}
 	var signaler api.Signaler // stays nil without Temporal: decisions are refused
 	var canceler api.Canceler // nil without Temporal: an issue cannot be stopped
@@ -231,7 +239,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	apiSrv := &api.Server{
 		Store: st, Hub: hub, Log: log, Signaler: signaler, Canceler: canceler, Auth: authCfg,
 		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
-		Router: connRouter, IntakeLabel: cfg.IntakeLabel, Secrets: credBox, TrackerConns: trackerConns, Webhooks: registrar, Queries: queries, Checks: connRouter, Rollouts: rollouts, Planner: planner, Reverter: reverter,
+		Router: connRouter, IntakeLabel: cfg.IntakeLabel, Secrets: credBox, TrackerConns: trackerConns, Webhooks: registrar, TrackerWebhooks: trackerHooks, Queries: queries, Checks: connRouter, Rollouts: rollouts, Planner: planner, Reverter: reverter,
 		Providers: provSvc, Catalog: catalog, DefaultModel: cfg.Models.Default,
 		// The workflow and role editor (D169) reads and writes through the
 		// project's connection, and checks models against the providers in

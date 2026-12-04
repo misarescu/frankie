@@ -76,7 +76,7 @@ func (in *Intake) Run(ctx context.Context) {
 			in.Log.Warn("intake poll", "error", err)
 		}
 		deadline := time.Now().Add(in.Interval)
-		var recheck []string
+		var recheck []domain.ProviderHint
 		var recheckAt time.Time
 		for {
 			wait := time.Until(deadline)
@@ -91,20 +91,16 @@ func (in *Intake) Run(ctx context.Context) {
 				if recheck == nil || time.Now().After(deadline) {
 					break
 				}
-				if err := in.pollRepos(ctx, recheck); err != nil {
+				if err := in.pollHinted(ctx, recheck); err != nil {
 					in.Log.Warn("intake poll after a hint", "error", err)
 				}
 				recheck = nil
 				continue
 			}
-			repos := make([]string, len(got))
-			for i, h := range got {
-				repos[i] = h.Repo
-			}
-			if err := in.pollRepos(ctx, repos); err != nil {
+			if err := in.pollHinted(ctx, got); err != nil {
 				in.Log.Warn("intake poll after a hint", "error", err)
 			}
-			recheck, recheckAt = append(recheck, repos...), time.Now().Add(cmp.Or(in.HintRecheck, 10*time.Second))
+			recheck, recheckAt = append(recheck, got...), time.Now().Add(cmp.Or(in.HintRecheck, 10*time.Second))
 		}
 	}
 }
@@ -116,6 +112,42 @@ func (in *Intake) Poll(ctx context.Context) error { return in.pollRepos(ctx, nil
 // pollRepos syncs the projects of the named repositories (case-insensitively),
 // or every project when none are named.
 func (in *Intake) pollRepos(ctx context.Context, repos []string) error {
+	return in.poll(ctx, func(_ context.Context, p Project) bool {
+		return len(repos) == 0 || slices.ContainsFunc(repos, func(r string) bool { return strings.EqualFold(r, p.Repo) })
+	})
+}
+
+// pollHinted syncs the projects the hints name: a git host's hint names a
+// repository, a tracker's (D238) the connection and scope a project takes its
+// issues from.
+func (in *Intake) pollHinted(ctx context.Context, hs []domain.ProviderHint) error {
+	return in.poll(ctx, func(ctx context.Context, p Project) bool {
+		var pt *store.ProjectTracker // read once, and only when a tracker hint is there
+		for _, h := range hs {
+			if h.TrackerConnection == "" {
+				if strings.EqualFold(h.Repo, p.Repo) {
+					return true
+				}
+				continue
+			}
+			if pt == nil {
+				got, err := in.Store.GetProjectTracker(ctx, p.ID)
+				if err != nil {
+					in.Log.Warn("read project tracker", "project", p.Repo, "error", err)
+					return false
+				}
+				pt = &got
+			}
+			if pt.ConnectionID != nil && pt.ConnectionID.String() == h.TrackerConnection && strings.EqualFold(pt.Scope, h.Scope) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// poll syncs the projects for which match is true.
+func (in *Intake) poll(ctx context.Context, match func(context.Context, Project) bool) error {
 	projects := in.Projects
 	if in.ListProjects != nil {
 		var err error
@@ -126,7 +158,7 @@ func (in *Intake) pollRepos(ctx context.Context, repos []string) error {
 	}
 	var errs []error
 	for _, p := range projects {
-		if len(repos) > 0 && !slices.ContainsFunc(repos, func(r string) bool { return strings.EqualFold(r, p.Repo) }) {
+		if !match(ctx, p) {
 			continue
 		}
 		if err := in.syncProject(ctx, p); err != nil {

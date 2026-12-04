@@ -52,10 +52,51 @@ UPDATE webhook_deliveries SET repo = $3 WHERE provider = $1 AND delivery_id = $2
 -- Frankie uses (ping and ignored events are not recorded). Deliveries are kept
 -- 7 days, so a connection with none in the window has no row.
 SELECT connection_id, max(received_at)::timestamptz AS last_at
-FROM webhook_deliveries GROUP BY connection_id;
+FROM webhook_deliveries WHERE connection_id IS NOT NULL GROUP BY connection_id;
 
 -- name: LastWebhookDeliveryPerRepository :many
 SELECT r.id AS repository_id, max(d.received_at)::timestamptz AS last_at
 FROM webhook_deliveries d
 JOIN repositories r ON r.connection_id = d.connection_id AND lower(r.full_name) = lower(d.repo)
 GROUP BY r.id;
+
+-- Tracker webhooks (M19, D238).
+
+-- name: GetTrackerConnectionWebhookSecret :one
+SELECT kind, auth_type, webhook_secret_ciphertext FROM tracker_connections WHERE id = $1;
+
+-- name: SetTrackerConnectionWebhookSecret :execrows
+UPDATE tracker_connections SET webhook_secret_ciphertext = $2 WHERE id = $1;
+
+-- name: SetTrackerConnectionWebhookResult :execrows
+UPDATE tracker_connections SET webhook_expires_at = $2, webhook_error = $3 WHERE id = $1;
+
+-- Whether a project takes its issues from the connection's scope; a Jira key
+-- or a Linear team key is compared without regard to case.
+-- name: TrackerScopeInUse :one
+SELECT EXISTS (
+  SELECT 1 FROM projects WHERE tracker_connection_id = $1 AND lower(tracker_scope) = lower($2)
+);
+
+-- The scopes projects take issues from on a connection.
+-- name: ListTrackerConnectionScopes :many
+SELECT DISTINCT tracker_scope FROM projects
+WHERE tracker_connection_id = $1 AND tracker_scope <> ''
+ORDER BY tracker_scope;
+
+-- name: InsertTrackerWebhookDelivery :execrows
+INSERT INTO webhook_deliveries (provider, delivery_id, tracker_connection_id)
+VALUES ($1, $2, $3)
+ON CONFLICT (provider, delivery_id) DO NOTHING;
+
+-- name: InsertTrackerProviderHint :one
+INSERT INTO provider_hints (tracker_connection_id, scope, kind)
+VALUES ($1, $2, $3)
+RETURNING id, received_at;
+
+-- name: ListTrackerProviderHints :many
+SELECT * FROM provider_hints WHERE tracker_connection_id = $1 ORDER BY id;
+
+-- name: LastWebhookDeliveryPerTrackerConnection :many
+SELECT tracker_connection_id, max(received_at)::timestamptz AS last_at
+FROM webhook_deliveries WHERE tracker_connection_id IS NOT NULL GROUP BY tracker_connection_id;

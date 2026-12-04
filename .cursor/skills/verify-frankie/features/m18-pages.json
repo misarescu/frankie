@@ -1,5 +1,5 @@
 {
-  "auth": {"username": "$ADMIN_USER", "password": "$ADMIN_PASSWORD"},
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
   "paths": [
     {"path": "/login", "name": "login", "auth": null, "expect": [{"url": "/api/auth/me", "status": 401}]},
     {"path": "/projects/vfy/board", "name": "board"},

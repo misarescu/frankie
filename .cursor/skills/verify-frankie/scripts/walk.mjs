@@ -10,7 +10,7 @@
 //   node walk.mjs --flow <base-url> <flow.json>[,<flow.json>...] [--out <dir>] [--viewports desktop,phone] [--themes light,dark]
 //
 // paths.json is an array of paths, or an object:
-//   { "auth":    {"username": "verifier", "password": "..."},  sign in via /api/auth/login before loading (M10); per-path "auth": null skips
+//   { "auth":    {"username": "verifier", "password": "..."},  sign in via /api/auth/login before loading (M10), ${NAME} from the environment; per-path "auth": null skips
 //     "storage": {"frankie.project": "vfy"},                   localStorage set before every load
 //     "expect":  [{"url": "/api/gates/", "status": 503}],      /api failures allowed on every page
 //     "ignoreConsole": ["regex"],                              console errors to ignore
@@ -175,6 +175,7 @@ function watch(page, expect, ignoreConsole) {
 const authCookieCache = new Map();
 
 async function authCookies(browser, base, auth) {
+  auth = expand(auth);
   if (!auth || !auth.username || !auth.password) return [];
   const key = base + "\0" + auth.username;
   if (authCookieCache.has(key)) return authCookieCache.get(key);

@@ -11,11 +11,11 @@ export function AlertDialogContent({ className, onOpenAutoFocus, onCloseAutoFocu
   const focus = useReturnFocus({ onOpenAutoFocus, onCloseAutoFocus });
   return (
     <AlertDialogPrimitive.Portal>
-      <AlertDialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40" />
+      <AlertDialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/30" />
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border border-line bg-card p-5 text-fg shadow-2xl outline-none",
+          "fixed top-16 left-1/2 z-50 grid max-h-[calc(100dvh-80px)] w-[min(460px,calc(100%-24px))] -translate-x-1/2 gap-3 overflow-y-auto bg-card p-4 text-fg shadow-[0_14px_36px_rgba(0,0,0,0.24)] outline-1 -outline-offset-1 outline-edge",
           className,
         )}
         {...props}
@@ -30,11 +30,11 @@ export function AlertDialogHeader({ className, ...props }: ComponentProps<"div">
 }
 
 export function AlertDialogFooter({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)} {...props} />;
+  return <div className={cn("mt-1 flex flex-wrap justify-end gap-2", className)} {...props} />;
 }
 
 export function AlertDialogTitle({ className, ...props }: ComponentProps<typeof AlertDialogPrimitive.Title>) {
-  return <AlertDialogPrimitive.Title className={cn("text-[15px] font-semibold", className)} {...props} />;
+  return <AlertDialogPrimitive.Title className={cn("display text-[17px] leading-tight", className)} {...props} />;
 }
 
 export function AlertDialogDescription({ className, ...props }: ComponentProps<typeof AlertDialogPrimitive.Description>) {

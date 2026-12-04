@@ -1,7 +1,8 @@
 import { Command as CommandPrimitive } from "cmdk";
 import { SearchIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog as DialogPrimitive } from "radix-ui";
+import { Dialog, DialogDescription, DialogOverlay, DialogPortal, DialogTitle, useReturnFocus } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 export function Command({ className, ...props }: ComponentProps<typeof CommandPrimitive>) {
@@ -11,13 +12,20 @@ export function Command({ className, ...props }: ComponentProps<typeof CommandPr
 export function CommandDialog({ title, description, children, open, onOpenChange }: {
   title: string; description: string; children: ReactNode; open: boolean; onOpenChange: (open: boolean) => void;
 }) {
+  const focus = useReturnFocus({});
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showClose={false} className="top-[12vh] max-w-lg translate-y-0 gap-0 overflow-hidden p-0">
-        <DialogTitle className="sr-only">{title}</DialogTitle>
-        <DialogDescription className="sr-only">{description}</DialogDescription>
-        {children}
-      </DialogContent>
+    <Dialog modal open={open} onOpenChange={onOpenChange}>
+      <DialogPortal>
+        <DialogOverlay className="bg-black/25" />
+        <DialogPrimitive.Content
+          {...focus}
+          className="fixed top-[12vh] left-1/2 z-50 flex max-h-[76dvh] w-[min(540px,calc(100%-24px))] -translate-x-1/2 flex-col overflow-hidden bg-card text-fg shadow-[0_14px_36px_rgba(0,0,0,0.24)] outline-1 -outline-offset-1 outline-edge"
+        >
+          <DialogTitle className="sr-only">{title}</DialogTitle>
+          <DialogDescription className="sr-only">{description}</DialogDescription>
+          {children}
+        </DialogPrimitive.Content>
+      </DialogPortal>
     </Dialog>
   );
 }

@@ -55,10 +55,10 @@ Preconditions: fresh launch (name and token set for the steer, abort and gate jo
     {"path": "/runs/00000000-0000-7000-8000-000000002113", "name": "run-outside-list", "absent": ["Live"], "present": ["vfy-13", "Finished"],
      "mock": [{"url": "/\\/api\\/runs(\\?|$)/", "json": []}]},
     {"path": "/runs/00000000-0000-7000-8000-000000002403", "name": "run-outside-list-project", "viewports": ["desktop"],
-     "mock": [{"url": "/\\/api\\/runs(\\?|$)/", "json": []}], "present": ["oth-3", {"role": "button", "name": "Project: other. Switch project"}]} ] }
+     "mock": [{"url": "/\\/api\\/runs(\\?|$)/", "json": []}], "present": ["oth-3", {"role": "button", "name": "oth · other project, change"}]} ] }
   ```
 
-  It passes; a page that finds its run only in the list fails with `never showed "vfy-13"` and `never showed {"role":"button","name":"Project: other. Switch project"}`. The sidebar is a closed sheet at phone width, so the project check names `"viewports": ["desktop"]`. Report that these paths used a mock.
+  It passes; a page that finds its run only in the list fails with `never showed "vfy-13"` and `never showed {"role":"button","name":"oth · other project, change"}`. The sidebar is a closed sheet at phone width, so the project check names `"viewports": ["desktop"]`. Report that these paths used a mock.
 - **Request budget.** Every `walk.mjs` load fails when one GET `/api` URL is asked for more than 4 times before the page settles. The run pages are the ones a stream replays into: walk `/runs/…2111`, `…2112`, `…2113`, `…2115` and `…0207`; each asks at most 3 times for any URL. A page that refreshes per replayed event asks 5-10 times and fails with `GET /api/runs/<id>/steps <n> times (budget 4)`; `report.json` lists every URL asked for more than once under `requests`.
 - **Back, forward, reload.** A `walk.mjs --history` file with `{"goto": "/projects/vfy/runs"}`, `{"click": {"role": "radio", "name": "Failed"}}`, `{"click": {"role": "radio", "name": "All"}}`, `{"click": {"role": "link", "name": "run 00002111"}}`, `{"click": {"role": "link", "name": "scope"}}`, `{"click": {"role": "link", "name": "implement (attempt 2)"}}` passes: `?status=failed`, then `?step=…311011` and `?step=…311032`.
 - **Proof.** Screenshots of the list and the run pages under `$EVIDENCE_DIR/runs/`, `history/history.json`, plus `curl -s $API/api/runs/<id>` and `curl -s $API/api/runs/<id>/steps`.

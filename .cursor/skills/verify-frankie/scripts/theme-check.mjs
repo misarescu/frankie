@@ -121,7 +121,12 @@ function measure() {
     const r = ratio(over(color, b), b);
     res.nontext.push({ ok: r >= 3, r: +r.toFixed(2), what, text: short(el.textContent || el.getAttribute("aria-label") || el.tagName) });
   };
-  for (const el of document.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select,[data-slot=checkbox]")) if (visible(el)) edge(el, parse(getComputedStyle(el).borderTopColor), "input edge");
+  for (const el of document.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select")) if (visible(el)) edge(el, parse(getComputedStyle(el).borderTopColor), "input edge");
+  // A checkbox draws its frame as an outline (D225).
+  for (const el of document.querySelectorAll("[data-slot=checkbox]")) if (visible(el)) {
+    const cs = getComputedStyle(el);
+    edge(el, parse(cs.outlineStyle !== "none" ? cs.outlineColor : cs.borderTopColor), "checkbox edge");
+  }
   for (const el of document.querySelectorAll("[data-slot=button].border")) if (visible(el)) edge(el, parse(getComputedStyle(el).borderTopColor), "button edge");
   for (const el of document.querySelectorAll(".rail")) if (visible(el)) {
     const fill = el.querySelector(".rail-fill"), head = el.querySelector(".rail-head");
@@ -183,7 +188,7 @@ function motion() {
     names[n] = { props: [...props], dur: a.effect.getTiming().duration, swing: +(hi - lo).toFixed(2) };
     if (n === "hb") {
       const t = a.effect.target;
-      const host = t.closest("[aria-label$=waiting]") ? "approvals count" : t.closest("[data-slot=badge]") ? "badge: " + t.closest("[data-slot=badge]").textContent.trim() : "other: " + (t.parentElement?.textContent ?? "").trim().slice(0, 40);
+      const host = t.closest("[aria-label$=waiting],[data-slot=waiting-count]") ? "approvals count" : t.closest("[data-slot=badge]") ? "badge: " + t.closest("[data-slot=badge]").textContent.trim() : "other: " + (t.parentElement?.textContent ?? "").trim().slice(0, 40);
       blinkers.push(host);
     }
   }
@@ -232,6 +237,11 @@ for (const raw of spec.paths) {
         if (viewport === "phone" && m.reflow.scrollWidth > m.reflow.clientWidth + 1) fails.push(`scrolls sideways by ${m.reflow.scrollWidth - m.reflow.clientWidth}px`);
         r.reflow = m.reflow;
         await page.addScriptTag({ content: AXE });
+        // The frame's pinned bars (the phone's top bar and tab bar, the
+        // sidebar) cover whatever scrolled under them; axe then counts those
+        // controls as obscured. Unpin them for the rules, as the mock's own
+        // checks do (D225).
+        await page.addStyleTag({ content: ".sticky{position:static!important}" });
         const axe = await page.evaluate(async () => {
           const res = await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }, resultTypes: ["violations"] });
           return res.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.length, targets: v.nodes.slice(0, 3).map((n) => n.target.join(" ")) }));

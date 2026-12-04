@@ -4,6 +4,7 @@ import { ModelListbox } from "@/components/app/model-listbox";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Stepper } from "@/components/ui/stepper";
 import { Textarea } from "@/components/ui/textarea";
 import { setStepIn, type StepOutline } from "@/workflow-yaml";
 import type { Harness, ModelCatalog } from "@/workflows";
@@ -193,9 +194,8 @@ export function StepInspector({ step, parent, text, onText, roles, roleDefault, 
               {loop.goto && !earlier.includes(loop.goto) && <option value={loop.goto}>Go back to {loop.goto}</option>}
             </select>
             {loop.goto && (
-              <div className="w-24 shrink-0">
-                <Input aria-label="Loops at most" type="number" min={1} max={10} value={loop.maxLoops ?? ""} disabled={dis} onChange={(e) => set([...loopPath, "maxLoops"], e.target.value === "" ? undefined : Number(e.target.value))} />
-              </div>
+              <Stepper aria-label="Loops at most" className="w-36 shrink-0" min={1} max={10} value={String(loop.maxLoops ?? "")} disabled={dis} less="Fewer loops" more="More loops"
+                onChange={(v) => set([...loopPath, "maxLoops"], v === "" ? undefined : Number(v))} />
             )}
           </div>
           {loop.goto && <p className="text-xs text-muted-fg">Goes back at most this many times, then asks a person.</p>}

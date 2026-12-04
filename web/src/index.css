@@ -121,9 +121,11 @@
 }
 
 /* Buttons with a frame read as [ LABEL ]. */
+/* The brackets are decoration: the empty alt text keeps them out of the
+   button's accessible name ("Approve", not "[ Approve ]"). */
 @utility bracketed {
-  &::before { content: "[\00a0"; opacity: 0.6; }
-  &::after { content: "\00a0]"; opacity: 0.6; }
+  &::before { content: "[\00a0"; content: "[\00a0" / ""; opacity: 0.6; }
+  &::after { content: "\00a0]"; content: "\00a0]" / ""; opacity: 0.6; }
 }
 
 /* The tick rail: a 1.5px line with a tick every 20px. */

@@ -132,6 +132,15 @@ export function displayUserName(user: Pick<User, "display_name" | "username">): 
   return user.display_name.trim() || user.username;
 }
 
+// initials are what a person's avatar shows (D225): the first letters of the
+// first two words of their name, or the first two letters of a one-word name.
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "?";
+  const pick = words.length > 1 ? [...words[0]!].slice(0, 1).concat([...words[1]!].slice(0, 1)) : [...words[0]!].slice(0, 2);
+  return pick.join("").toUpperCase();
+}
+
 // safeNextPath ensures ?next= stays on this origin and never loops onto auth pages.
 export function safeNextPath(raw: string | undefined): string {
   if (!raw) return "/";

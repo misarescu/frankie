@@ -24,6 +24,24 @@ export function setTheme(t: Theme): void {
   apply();
 }
 
+// ThemeChoice is what a person picks (D225): a theme, or the system's.
+export type ThemeChoice = Theme | "system";
+
+export const themeChoices: { value: ThemeChoice; label: string }[] = [
+  { value: "system", label: "System" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" },
+];
+
+export const currentChoice = (): ThemeChoice => loadTheme() ?? "system";
+
+export function setThemeChoice(c: ThemeChoice): void {
+  saveTheme(c === "system" ? null : c);
+  apply();
+}
+
+// nextChoice is the choice the sidebar's theme button moves to: system,
+// light, dark, then system again.
+export const nextChoice = (c: ThemeChoice): ThemeChoice => (c === "system" ? "light" : c === "light" ? "dark" : "system");
+
 export function subscribeTheme(l: () => void): () => void {
   listeners.add(l);
   return () => { listeners.delete(l); };

@@ -37,6 +37,14 @@ export function DropdownMenuCheckboxItem({ className, children, ...props }: Comp
   );
 }
 
+export const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup;
+
+// DropdownMenuRadioItem is one choice of a radio group; the caller styles
+// how the checked one shows (data-[state=checked]).
+export function DropdownMenuRadioItem({ className, ...props }: ComponentProps<typeof DropdownMenuPrimitive.RadioItem>) {
+  return <DropdownMenuPrimitive.RadioItem className={cn(item, className)} {...props} />;
+}
+
 export function DropdownMenuLabel({ className, ...props }: ComponentProps<typeof DropdownMenuPrimitive.Label>) {
   return <DropdownMenuPrimitive.Label className={cn("px-2 py-1.5 text-xs text-muted-fg", className)} {...props} />;
 }

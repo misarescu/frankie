@@ -40,3 +40,9 @@ export function pageTitle(crumbs: Crumb[]): string {
   const within = prev && (prev.startsWith("Run ") || prev === "Releases" || projectPages.has(last)) ? [prev] : [];
   return [last, ...within, "Frankie"].join(" · ");
 }
+
+// kickerCrumbs are the crumbs a page's kicker shows (D225): the links above
+// the page, less its project's board, which the sidebar names.
+export function kickerCrumbs(crumbs: Crumb[]): Crumb[] {
+  return crumbs.slice(0, -1).filter((c, n) => c.href && !(n === 0 && /^\/projects\/[^/]+\/board$/.test(c.href)));
+}

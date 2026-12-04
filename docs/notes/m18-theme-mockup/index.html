@@ -1,3 +1,4 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Frankie Blueprint</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -39,7 +40,7 @@ body{background:var(--pg);color:var(--pink);font:15px/1.55 Geist,system-ui,sans-
 .chk summary{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:4px 14px;padding:12px 2px;cursor:pointer;list-style:none;align-items:baseline}
 .chk summary::-webkit-details-marker{display:none}
 .chk summary:focus-visible{outline:2px solid var(--pacc);outline-offset:2px}
-.res{font:600 13px Geist,sans-serif;border-left:3px solid currentColor;padding-left:7px}
+.cres{font:600 13px Geist,sans-serif;border-left:3px solid currentColor;padding-left:7px}
 .cn{font-weight:600}.cs{font-size:13px;color:var(--psub)}.cr{font-size:13px;color:var(--psub);text-align:right}
 .chk .body{padding:0 2px 14px 78px;font-size:14px}
 .chk ul{margin:6px 0 0;padding-left:18px}.chk li{margin:2px 0;overflow-wrap:anywhere}
@@ -54,32 +55,73 @@ table.tok td.n{text-align:right;font-variant-numeric:tabular-nums}
 
 /* ===== The mocked app (Frankie, M18 Blueprint theme) ===== */
 .app{container:app / inline-size;font:13.5px/1.45 Geist,system-ui,sans-serif;color:var(--fg);background:var(--bg)}
-.app.light{--bg:#f6f0dc;--card:#fffaf0;--fg:#1b2350;--muted:#645e48;--border:#d9cca1;--edge:#8a7f5c;--primary:#1a5fad;--pfg:#ffffff;--psoft:#dde9f7;--accent:#b8185a;--afg:#ffffff;--ok:#3f6b0e;--oksoft:#e6efcf;--warn:#855409;--warnsoft:#f6e7c2;--bad:#a82c17;--badsoft:#f8ddd5;--gold:#9c7414;--hi:#cfe8ff;--okhi:#5a8a1c;--grid:rgba(26,95,173,.08);--ring:#b8185a}
-.app.dark{--bg:#111838;--card:#172048;--fg:#edf1ff;--muted:#98a2c8;--border:#2b3567;--edge:#5d6bab;--primary:#4ea9f2;--pfg:#0a1330;--psoft:#1b3463;--accent:#ff5a9e;--afg:#22071a;--ok:#bcdc4f;--oksoft:#26341a;--warn:#f2c14e;--warnsoft:#3b3016;--bad:#ff7a5c;--badsoft:#3e1f22;--gold:#e2b33c;--hi:#f2faff;--okhi:#e4f59a;--grid:rgba(78,169,242,.07);--ring:#ff5a9e}
+.app.light{--bg:#f6f0dc;--card:#fffaf0;--fg:#1b2350;--muted:#645e48;--border:#d9cca1;--edge:#8a7f5c;--primary:#1a5fad;--pfg:#ffffff;--psoft:#dde9f7;--accent:#b8185a;--afg:#ffffff;--ok:#3f6b0e;--oksoft:#e6efcf;--warn:#855409;--warnsoft:#f6e7c2;--bad:#a82c17;--badsoft:#f8ddd5;--gold:#9c7414;--hi:#cfe8ff;--okhi:#5a8a1c;--grid:rgba(26,95,173,.08);--ring:#1a5fad}
+.app.dark{--bg:#111838;--card:#172048;--fg:#edf1ff;--muted:#98a2c8;--border:#2b3567;--edge:#5d6bab;--primary:#4ea9f2;--pfg:#0a1330;--psoft:#1b3463;--accent:#ff5a9e;--afg:#22071a;--ok:#bcdc4f;--oksoft:#26341a;--warn:#f2c14e;--warnsoft:#3b3016;--bad:#ff7a5c;--badsoft:#3e1f22;--gold:#e2b33c;--hi:#f2faff;--okhi:#e4f59a;--grid:rgba(78,169,242,.07);--ring:#4ea9f2}
 .app *{box-sizing:border-box}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .app :focus-visible,.app.kbd :focus{outline:2px solid var(--ring);outline-offset:2px}
 .shell{display:grid;grid-template-columns:212px minmax(0,1fr);min-height:640px}
-.side{background:var(--card);border-right:1px solid var(--border);padding:14px 12px;display:flex;flex-direction:column;gap:12px}
+.side{position:sticky;top:0;z-index:4;align-self:start;height:100vh;max-height:100%;background:var(--card);border-right:1px solid var(--border);padding:14px 12px;display:flex;flex-direction:column;gap:12px}
+.shell{align-items:stretch}
 .brand{display:flex;align-items:center;gap:8px;font:400 19px/1 "Russo One",Geist,sans-serif;color:var(--fg)}
 .brand svg{width:24px;height:24px;flex:none}
-.proj{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:36px;padding:6px 10px;background:var(--psoft);color:var(--primary);border:0;font:600 11.5px "Geist Mono",monospace;text-transform:uppercase;letter-spacing:.04em;cursor:pointer;text-align:left}
+.head{display:flex;align-items:center;gap:8px}
+.head .logo{display:grid;place-items:center;width:34px;height:36px;flex:none}
+.head .logo svg{width:26px;height:26px}
+.proj{display:flex;justify-content:space-between;align-items:center;flex:1;min-height:36px;padding:6px 10px;background:var(--psoft);color:var(--primary);border:0;font:600 11.5px "Geist Mono",monospace;text-transform:uppercase;letter-spacing:.04em;cursor:pointer;text-align:left}
 .nav{display:flex;flex-direction:column;gap:2px}
 .nav button{display:flex;align-items:center;gap:8px;width:100%;min-height:34px;padding:6px 10px;border:0;background:transparent;color:var(--fg);font:500 13.5px Geist,sans-serif;cursor:pointer;text-align:left}
 .nav button[aria-current=page]{background:var(--psoft);color:var(--primary);box-shadow:inset 3px 0 0 var(--primary)}
 .nav .sp{flex:1}
+.nav .tm{display:none}
+.nav .ml{display:none}
+.nav .mt{display:none}
+.lnk{display:block;width:100%;min-height:24px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.lnk:hover{color:var(--primary);text-decoration:underline}
+.lnk.il{display:inline-flex;align-items:center;width:auto;text-decoration:underline;text-decoration-color:var(--edge);text-underline-offset:3px}
+.ctl select{font:600 13px Geist,sans-serif;padding:8px 10px;min-height:40px;border:1px solid var(--pline);background:var(--pcard);color:var(--pink)}
 .cnt{position:relative;display:inline-grid;place-items:center;min-width:20px;height:18px;padding:0 5px;background:var(--accent);color:var(--afg);font:600 12px "Geist Mono",monospace}
-.cnt::after{content:"";position:absolute;inset:-3px;outline:2px solid var(--accent);animation:hb 770ms linear infinite}
+
 .main{display:flex;flex-direction:column;min-width:0}
 .bar{display:flex;align-items:center;gap:10px;padding:10px 18px;border-bottom:1px solid var(--border);background:var(--bg)}
 .crumbs{flex:1;font:500 11.5px "Geist Mono",monospace;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .crumbs b{color:var(--fg);font-weight:600}
-.search{display:flex;align-items:center;gap:10px;min-height:34px;padding:6px 10px;border:1px solid var(--edge);background:var(--card);color:var(--muted);font:500 13px Geist,sans-serif;cursor:pointer}
+.nav .search{display:flex;align-items:center;justify-content:space-between;width:100%;gap:10px;min-height:34px;padding:6px 10px;margin-bottom:8px;border:1px solid var(--edge);background:var(--bg);color:var(--muted);font:500 13px Geist,sans-serif;cursor:pointer}
+.nav .search{justify-content:flex-start}
+.nav .search svg{width:16px;height:16px;flex:none;color:var(--primary)}
+.nav .search span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app{position:relative}
+.sdlg{position:absolute;z-index:5;left:50%;top:64px;width:min(540px,calc(100% - 24px));max-height:calc(100% - 80px);transform:translateX(-50%);display:flex;flex-direction:column;background:var(--card);outline:1px solid var(--edge);outline-offset:-1px;box-shadow:0 14px 36px rgba(0,0,0,.24)}
+.sdlg.moved{transform:none}
+.dd{position:absolute;z-index:20;width:300px;max-width:calc(100vw - 16px);display:grid;gap:4px;padding:6px;background:var(--card);outline:1px solid var(--edge);outline-offset:-1px;box-shadow:0 10px 28px rgba(0,0,0,.22)}
+.dd.wide{width:380px}
+.dd .ddh{display:grid;padding:6px 8px 8px;border-bottom:1px solid var(--border);margin-bottom:2px}
+.dd .ddh b{font-weight:600}.dd .ddh span{font-size:12.5px;color:var(--muted)}
+.dd .ddf{border-top:1px solid var(--border);padding-top:4px;margin-top:2px}
+.wtb{display:flex;align-items:center;gap:8px;padding:4px 4px 4px 12px;background:var(--psoft);border-bottom:1px solid var(--edge);cursor:move;touch-action:none;user-select:none;-webkit-user-select:none}
+.wtb .dh{flex:1;margin:0!important;font:400 15px/1.2 "Russo One",Geist,sans-serif;color:var(--fg)}
+.wtb .grip{color:var(--muted);font-size:12px;letter-spacing:-2px}
+.wx{display:grid;place-items:center;width:34px;height:34px;flex:none;border:0;background:transparent;color:var(--fg);font-size:20px;line-height:1;cursor:pointer}
+.wx:hover{background:var(--bad);color:#fff}
+.wb{display:grid;gap:10px;padding:12px;overflow:auto}
+:is(.sdlg,.dd) .hint{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--muted)}
+:is(.sdlg,.dd) kbd{font:600 12px "Geist Mono",monospace;color:var(--fg);border:1px solid var(--edge);padding:1px 5px;margin-right:4px}
+:is(.sdlg,.dd) .res{display:grid;gap:2px}
+@media (hover:none) and (pointer:coarse){:is(.sdlg,.dd) .hint{display:none}}
+:is(.sdlg,.dd) .res button{display:flex;gap:10px;align-items:baseline;min-height:34px;padding:6px 8px;border:0;background:transparent;color:var(--fg);font:500 13.5px Geist,sans-serif;text-align:left;cursor:pointer}
+:is(.sdlg,.dd) .res button:hover{background:var(--psoft)}
+.av{flex:none}
+.head .av{display:none}
+.acct{display:flex;flex:1;align-items:center;gap:10px;width:100%;min-height:40px;padding:5px 8px;border:0;background:transparent;color:var(--fg);font:500 13.5px Geist,sans-serif;cursor:pointer;text-align:left}
+.acct .av{pointer-events:none}
+.app.nosticky .nav,.app.nosticky .head{position:static}
 .search kbd{font:600 12px "Geist Mono",monospace;color:var(--fg);border:1px solid var(--edge);padding:1px 5px}
 .av{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--afg);font:600 12px Geist,sans-serif;border:0}
 .canvas{flex:1;padding:18px;background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/16px 16px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/16px 16px,var(--bg)}
 .ph{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 16px;margin-bottom:14px}
-.ph h1{font:400 24px/1.15 "Russo One",Geist,sans-serif;margin:0;flex:1 1 280px}
+.ph h1{font:400 24px/1.15 "Russo One",Geist,sans-serif;margin:0}
+.pht{flex:1 1 280px;min-width:0}
+.sub{margin:4px 0 0!important;color:var(--muted);font-size:13.5px}
 .ph .acts{display:flex;flex-wrap:wrap;gap:8px}
 .app h2{font:400 15px/1.2 "Russo One",Geist,sans-serif;margin:0 0 10px}
 .lbl{font:600 11px "Geist Mono",monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
@@ -91,14 +133,17 @@ table.tok td.n{text-align:right;font-variant-numeric:tabular-nums}
 .ttl{font-weight:600;margin:2px 0 6px}
 .meta{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted)}
 .meta b{color:var(--fg);font-weight:600}
-.app p{margin:0 0 8px;max-width:68ch}
+b.add{color:var(--ok)}b.del{color:var(--bad)}
+.app p{margin:0 0 8px;max-width:min(68ch,44em)}
 .bdg{display:inline-flex;align-items:center;gap:6px;font:600 11px "Geist Mono",monospace;text-transform:uppercase;letter-spacing:.03em;padding:2px 8px 2px 6px;border-left:3px solid currentColor;white-space:nowrap}
 .s-run{color:var(--primary);background:var(--psoft)}.s-ok{color:var(--ok);background:var(--oksoft)}.s-warn{color:var(--warn);background:var(--warnsoft)}.s-bad{color:var(--bad);background:var(--badsoft)}.s-idle{color:var(--muted);background:transparent;border-left-color:var(--edge)}
-.s-wait .dot{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor;animation:hb 770ms linear infinite}
+.s-wait .dot{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor;animation:mz 733ms linear infinite}
 .b{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:7px 12px;border:0;font:600 11.5px "Geist Mono",monospace;text-transform:uppercase;letter-spacing:.05em;cursor:pointer;white-space:nowrap}
 .b::before{content:"[\00a0";opacity:.6}.b::after{content:"\00a0]";opacity:.6}
 .b-p{background:var(--primary);color:var(--pfg)}.b-a{background:var(--accent);color:var(--afg)}
-.b-g{background:transparent;color:var(--fg);outline:1px dashed var(--edge);outline-offset:-1px}
+.b-g{background:transparent;color:var(--fg);outline:1px solid var(--edge);outline-offset:-1px}
+.b.sm{min-height:28px;padding:4px 9px;font-size:11px}
+.b-g:hover:not(:disabled),.thm:hover{outline-color:var(--primary);color:var(--primary)}
 .b-d{background:transparent;color:var(--bad);outline:1px solid var(--bad);outline-offset:-1px}
 .app .b-g:focus-visible,.app .b-d:focus-visible,.app.kbd .b-g:focus,.app.kbd .b-d:focus{outline:2px solid var(--ring);outline-offset:2px}
 .fld{display:grid;gap:4px}
@@ -106,10 +151,29 @@ table.tok td.n{text-align:right;font-variant-numeric:tabular-nums}
 .app input,.app select,.app textarea{font:14px Geist,sans-serif;color:var(--fg);background:var(--card);border:1px solid var(--edge);border-radius:0;padding:7px 10px;min-height:36px;width:100%}
 .app input::placeholder,.app textarea::placeholder{color:var(--muted);opacity:1}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.cols{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(220px,1fr);gap:12px;overflow-x:auto;padding-bottom:6px}
-.col h2{display:flex;justify-content:space-between;align-items:baseline}
-.col h2 span{font:500 12px "Geist Mono",monospace;color:var(--muted)}
+.cols{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(240px,1fr);gap:12px;overflow-x:auto;padding-bottom:6px}
+.lanes{display:none}
+.colh{display:flex;align-items:center;gap:8px;min-height:36px;margin-bottom:10px}
+.colh h2{display:flex;align-items:baseline;gap:8px;flex:1;margin:0;white-space:nowrap}
+.colh h2 span{font:500 12px "Geist Mono",monospace;color:var(--muted)}
+.colh .b{padding:7px 9px}
 .card{padding:9px 10px;background:var(--card);outline:1px solid var(--border);outline-offset:-1px;margin-bottom:8px}
+.card.selc{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start}
+.card.selc:has(input:checked){outline:2px solid var(--primary);outline-offset:-2px}
+.app input[type=checkbox]{-webkit-appearance:none;appearance:none;display:inline-grid;place-content:center;width:24px;height:24px;min-height:0;padding:0;margin:0;flex:none;border:0;background:transparent;outline:1px solid var(--edge);outline-offset:-1px;cursor:pointer}
+.app input[type=checkbox]:disabled{outline-style:dashed;cursor:not-allowed}
+.app input[type=checkbox]::before{content:"";width:9px;height:9px;transform:rotate(45deg) scale(0);background:var(--pfg)}
+.app input[type=checkbox]:hover{outline-color:var(--primary)}
+.app input[type=checkbox]:checked,.app input[type=checkbox]:indeterminate{background:var(--primary);outline:1px solid var(--primary)}
+.app input[type=checkbox]:checked::before{transform:rotate(45deg) scale(1)}
+.app input[type=checkbox]:indeterminate::before{width:11px;height:2px;transform:none}
+.app input[type=checkbox]:focus-visible,.app.kbd input[type=checkbox]:focus{outline:2px solid var(--ring);outline-offset:2px}
+.seltb{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px}
+.seltb label{display:inline-flex;align-items:center;gap:8px;font:600 11.5px "Geist Mono",monospace;text-transform:uppercase;letter-spacing:.05em;color:var(--fg);cursor:pointer}
+.seltb .b{margin-left:auto}
+.srow .b{min-height:36px}
+@container app (max-width:700px){.srow .b{min-height:44px}}
+.app .b:disabled{background:transparent;color:var(--muted);outline:1px dashed var(--edge);outline-offset:-1px;cursor:not-allowed}
 .div{position:relative;height:12px;margin:14px 0;border:0}
 .div::before,.div::after{content:"";position:absolute;inset:0}
 .div::before{background:var(--primary);opacity:.5;-webkit-mask:linear-gradient(#000,#000) left center/100% 1.5px no-repeat,linear-gradient(90deg,#000 1.5px,#0000 1.5px) left center/20px 8px repeat-x;mask:linear-gradient(#000,#000) left center/100% 1.5px no-repeat,linear-gradient(90deg,#000 1.5px,#0000 1.5px) left center/20px 8px repeat-x}
@@ -123,15 +187,13 @@ table.tok td.n{text-align:right;font-variant-numeric:tabular-nums}
 .rail .cur2{left:-70px;background:repeating-linear-gradient(90deg,transparent 0 28px,color-mix(in srgb,var(--hi) 60%,transparent) 35px,transparent 42px 70px);animation:cur2 4.2s linear infinite}
 @keyframes cur{to{transform:translateX(110px)}}
 @keyframes cur2{to{transform:translateX(70px)}}
-.rail .gl{position:absolute;left:0;top:6.5px;height:3px;width:var(--d);box-shadow:0 0 9px 2px var(--primary);opacity:0;animation:crackle 4.2s steps(1) infinite}
-@keyframes crackle{0%{opacity:0}23%{opacity:.7}26%{opacity:0}71%{opacity:.5}73%{opacity:0}}
+.rail .gl{position:absolute;left:0;top:6.5px;height:3px;width:var(--d);box-shadow:0 0 9px 2px var(--primary);opacity:0}
 .rail .hd{position:absolute;top:4px;left:calc(var(--d) - 4px);width:8px;height:8px;background:var(--gold);transform:rotate(45deg)}
 .rail.done .fl{background:linear-gradient(90deg,var(--ok),var(--okhi) 50%,var(--ok));box-shadow:none}
 .rail.done .gl{box-shadow:0 0 12px 3px var(--ok);animation:rest 3.6s ease-in-out infinite alternate}
 @keyframes rest{from{opacity:.05}to{opacity:.75}}
 .rail.done .hd{background:var(--ok)}
 .rail.bad .fl{background:var(--bad);box-shadow:none}.rail.bad .hd{background:var(--bad)}
-.rail.idle .hd{background:var(--edge)}
 .steps{display:grid;gap:6px}
 .stp{position:relative;overflow:hidden;display:flex;align-items:center;gap:10px;padding:7px 10px;background:var(--card);outline:1px solid var(--border);outline-offset:-1px}
 .stp .c{margin-left:auto;font:500 12px "Geist Mono",monospace;color:var(--muted);white-space:nowrap}
@@ -157,20 +219,184 @@ table.tok td.n{text-align:right;font-variant-numeric:tabular-nums}
 .node.gate::before{background:var(--gold)}
 .node.sel{outline:2px solid var(--primary)}
 .advice{border-left:3px solid var(--gold);padding:8px 10px;background:var(--bg);font-size:13px;margin:8px 0}
+
+/* ---- added: shell parts from Frankie ---- */
+.ni{width:16px;height:16px;flex:none}
+.nav button .ni,.nav2 button .ni{color:var(--muted)}
+.nav button[aria-current=page] .ni,.nav2 button[aria-current=page] .ni{color:var(--primary)}
+.ico{display:inline-flex}
+.nav2{display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--border);padding-top:10px}
+.navh{font:600 11px "Geist Mono",monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:0 10px 4px}
+.nav2 button{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:5px 10px;border:0;background:transparent;color:var(--fg);font:500 13.5px Geist,sans-serif;cursor:pointer;text-align:left}
+.nav2 button[aria-current=page]{background:var(--psoft);color:var(--primary);box-shadow:inset 3px 0 0 var(--primary)}
+.foot{margin-top:auto;display:flex;align-items:center;gap:6px}
+.thm{display:grid;place-items:center;width:36px;height:36px;flex:none;border:0;outline:1px solid var(--edge);outline-offset:-1px;background:transparent;color:var(--fg);font-size:16px;cursor:pointer}
+.shell.bare{display:block;min-height:640px}
+.shell.bare .canvas{min-height:640px;padding-top:40px}
+.dh{font:400 18px/1.2 "Russo One",Geist,sans-serif;margin:0 0 4px}
+.dacts{justify-content:flex-end;margin-top:6px}
+:is(.sdlg,.dd) .res button[aria-current=page]{background:var(--psoft);color:var(--primary);box-shadow:inset 3px 0 0 var(--primary)}
+.acct.on{background:var(--psoft);color:var(--primary);box-shadow:inset 3px 0 0 var(--primary)}
+:is(.sdlg,.dd) .navh{padding:6px 8px 2px}
+.thsg{margin:2px 0 8px}.thsg button{display:inline-flex;align-items:center;gap:6px}
+:is(.sdlg,.dd) .res button .ni{color:var(--primary)}
+:is(.sdlg,.dd) .res button span.ni{width:16px;text-align:center}
+/* ---- added: page parts ---- */
+.sg{display:inline-flex;align-items:center;gap:0;flex-wrap:wrap}
+.sg .lbl{margin-right:8px}
+.sg button,.tabs button{min-height:34px;padding:6px 12px;border:1px solid var(--edge);margin-left:0;background:var(--card);color:var(--fg);font:600 11.5px "Geist Mono",monospace;text-transform:uppercase;letter-spacing:.05em;cursor:pointer}
+.sg button + button{border-left:0}
+.sg button[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--pfg)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--edge);margin:0 0 14px;overflow-x:auto}
+.tabs button{border:0;margin:0;background:transparent;box-shadow:inset 0 -3px 0 transparent}
+.tabs button[aria-pressed=true]{color:var(--primary);box-shadow:inset 0 -3px 0 var(--primary)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-bottom:14px;outline:1px solid var(--border);outline-offset:-1px;background:var(--card)}
+.stat{display:grid;gap:2px;padding:10px 14px;border:0;border-left:1px solid var(--border);background:transparent;color:var(--fg);font:inherit;text-align:left}
+.stat:first-child{border-left:0}
+button.stat{cursor:pointer}button.stat:hover{background:var(--psoft)}
+.sv{font:400 22px/1.1 "Russo One",Geist,sans-serif}.sv.pri{color:var(--primary)}.sv.warn{color:var(--warn)}
+.ss{font-size:12.5px;color:var(--muted)}
+.mu{color:var(--muted)}
+.note{color:var(--muted);font-size:13px;line-height:1.5;margin:8px 0 0}
+.tblp{padding:0}
+.tblp table{margin:0}
+.tbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 10px;border-bottom:1px solid var(--border)}
+.tbar .sp{flex:1}
+.chk2{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--fg);cursor:pointer;min-height:24px}
+.tn{display:flex;align-items:center;gap:8px;padding-left:calc(var(--i) * 20px);white-space:nowrap}
+.tw2{color:var(--muted);width:10px}
+.tree tr.fin .tn .lnk{text-decoration:line-through;text-decoration-thickness:1.5px;color:var(--muted)}
+.tree tr.fin .tn .k{text-decoration:line-through}
+.tree tr.fin td{background:color-mix(in srgb,var(--bg) 40%,transparent)}
+.tt{font:600 11px "Geist Mono",monospace;text-transform:uppercase;letter-spacing:.04em;padding:1px 5px;outline:1px solid currentColor;outline-offset:-1px}
+.t-epic{color:var(--accent)}.t-story{color:var(--primary)}.t-issue{color:var(--muted)}
+.graph{position:relative;width:100%;min-height:240px;overflow-x:auto}
+.graph svg{display:block}
+.gn{position:absolute;display:grid;gap:1px;width:170px;min-height:40px;padding:5px 9px;border:0;background:var(--card);outline:1px solid var(--edge);outline-offset:-1px;color:var(--fg);font:500 13px Geist,sans-serif;text-align:left;cursor:pointer;box-shadow:inset 3px 0 0 var(--edge)}
+.gn.s-run{box-shadow:inset 3px 0 0 var(--primary)}.gn.s-ok{box-shadow:inset 3px 0 0 var(--ok)}
+.gn:hover{outline-color:var(--primary)}
+.dl{display:grid;grid-template-columns:minmax(110px,auto) minmax(0,1fr);gap:6px 14px;margin:0;font-size:13.5px}
+.dl dt{color:var(--muted)}.dl dd{margin:0;overflow-wrap:anywhere;min-width:0}
+.ul{overflow-wrap:anywhere}
+.pht .k{overflow-wrap:anywhere}
+.ul{margin:0;padding-left:18px}.ul li{margin:3px 0}
+.det{margin:10px 0}.det summary{cursor:pointer;color:var(--primary);font-size:13px;min-height:24px}
+.pipe{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--muted)}
+.wfgrid{display:grid;grid-template-columns:190px minmax(0,1fr);gap:14px;align-items:start}
+.wfgrid.solo{grid-template-columns:minmax(0,1fr)}
+.wfbar{margin-bottom:12px}.wfbar .tabs{margin:0;flex:1}
+.grid2.code{grid-template-columns:220px minmax(0,1fr)}
+.ed{padding:0;overflow:auto}
+.edh{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:12.5px}
+.code-lines{margin:0;padding:8px 0;list-style:none;counter-reset:ln;font:500 13px/1.65 "Geist Mono",monospace;min-height:340px}
+.code-lines li{counter-increment:ln;display:block;padding:0 12px 0 52px;position:relative;white-space:pre}
+.code-lines li::before{content:counter(ln);position:absolute;left:0;width:38px;text-align:right;color:var(--muted)}
+.code-lines code{font:inherit}
+.y-k{color:var(--primary);font-weight:600}.y-p{color:var(--muted)}.y-n{color:var(--warn)}.y-s{color:var(--accent)}.y-q{color:var(--ok)}
+.code-lines li.wl{background:var(--warnsoft)}
+.code-lines li.wl::after{content:"";position:absolute;left:42px;top:7px;width:6px;height:6px;background:var(--warn);transform:rotate(45deg)}
+.sq{text-decoration:underline wavy var(--warn);text-decoration-thickness:1.5px;text-underline-offset:4px}
+.dg{white-space:normal;margin:2px 0 4px;padding:6px 8px;border-left:3px solid var(--warn);background:var(--card);font:500 13px/1.45 Geist,sans-serif;color:var(--fg)}
+.dg b{color:var(--warn);text-transform:uppercase;font:600 11.5px "Geist Mono",monospace;letter-spacing:.05em;margin-right:4px}
+.dgi{color:var(--warn);margin-right:6px;font-size:11px}
+
+@container app (max-width:700px){.grid2.code{grid-template-columns:minmax(0,1fr)}}
+.wfl{display:grid;gap:2px}
+.wfi{display:flex;justify-content:space-between;gap:8px;width:100%;min-height:30px;padding:4px 8px;border:0;background:transparent;color:var(--fg);font:500 13px Geist,sans-serif;text-align:left;cursor:pointer}
+.wfi .mu{font-size:12px}
+.wfi[aria-current=true]{background:var(--psoft);color:var(--primary);box-shadow:inset 3px 0 0 var(--primary)}
+.okline{margin-left:auto}
+.fs{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px 14px}.fs legend{margin-bottom:6px;padding:0}
+.ftree{list-style:none;margin:6px 0 0;padding:0;font:500 12.5px "Geist Mono",monospace}.ftree ul{list-style:none;padding-left:14px;margin:2px 0 6px}
+.ftree .wfi{font:inherit}
+.rlist{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:6px}
+.rlist li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:6px 0;border-bottom:1px solid var(--border)}
+.rlist li .b{margin-left:auto}
+.app .sech{font:400 16px/1.2 "Russo One",Geist,sans-serif;margin:16px 0 8px}
+.tl{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(--edge);display:grid;gap:8px}
+.tx{display:grid;gap:8px;max-height:460px;overflow:auto;font-size:13px}
+.ev{padding:6px 8px;background:var(--bg);outline:1px solid var(--border);outline-offset:-1px;overflow-wrap:anywhere}
+.ev .t{font:500 12px "Geist Mono",monospace;color:var(--muted);margin-right:8px}
+.ev .r{font:600 12px "Geist Mono",monospace;color:var(--primary);text-transform:uppercase;letter-spacing:.04em;margin-right:8px}
+.diff,.out{margin:6px 0 0;padding:6px 8px;background:var(--card);font:500 12.5px/1.55 "Geist Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.d-add{color:var(--ok)}.d-del{color:var(--bad)}.d-ctx{color:var(--muted)}
 .login{max-width:380px;margin:20px auto}
+.bulk{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}.bulk .sp{flex:1}
+.app table.bl{min-width:620px}
+.bl td.cb,.bl th.cb{width:40px}
+.bl td.k{white-space:nowrap}
+.srt{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer}
+.srt span{color:var(--primary);font-size:10px}
+.app th.n{text-align:right}
+.stepper{display:flex;max-width:180px}
+.stepper input{min-width:56px;text-align:center;font-family:"Geist Mono",monospace;font-weight:600;-moz-appearance:textfield;appearance:textfield}
+.stepper input::-webkit-inner-spin-button,.stepper input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.stepper button{flex:none;width:38px;min-height:36px;padding:0;border:1px solid var(--edge);background:var(--psoft);color:var(--primary);font:600 16px "Geist Mono",monospace;cursor:pointer}
+.stepper button:first-child{border-right:0}.stepper button:last-child{border-left:0}
+.stepper button:hover:not(:disabled){background:var(--primary);color:var(--pfg)}
+.stepper button:disabled{color:var(--muted);background:transparent;cursor:not-allowed}
+/* provider mark slot: drop each provider's official sign-in mark in here (18px) */
+.lg{display:inline-block;width:18px;height:18px;margin-right:10px;flex:none;outline:1px dashed var(--edge);outline-offset:-1px;background:var(--bg)}
+@keyframes mz{0%{opacity:.2;transform:scale(1)}4.5%{opacity:1;transform:scale(1.12)}22.7%{opacity:.97;transform:scale(1.12)}27.3%{opacity:.75;transform:scale(1.09)}31.8%{opacity:.6;transform:scale(1.07)}36.4%{opacity:.52;transform:scale(1.05)}40.9%{opacity:.37;transform:scale(1.03)}50%{opacity:.29;transform:scale(1.01)}59%{opacity:.26;transform:scale(1)}68.2%,100%{opacity:.2;transform:scale(1)}}
 @keyframes hb{0%{opacity:.25;transform:scale(1)}3.25%{opacity:1;transform:scale(1.15)}25.97%{opacity:1;transform:scale(1.15)}31.17%{opacity:.81;transform:scale(1.11)}42.86%{opacity:.61;transform:scale(1.07)}57.14%{opacity:.57;transform:scale(1.06)}62.34%{opacity:.52;transform:scale(1.05)}64.29%,100%{opacity:.25;transform:scale(1)}}
 @container app (max-width:700px){
   .shell{grid-template-columns:minmax(0,1fr)}
-  .side{border-right:0;border-bottom:1px solid var(--border);padding:10px 12px;gap:8px}
-  .nav{flex-direction:row;overflow-x:auto;gap:4px;padding-bottom:2px}
-  .nav button{width:auto;flex:none;white-space:nowrap;min-height:44px}
+  .shell{display:flex;flex-direction:column}
+  .side{display:contents}
+  .head{order:0;position:sticky;top:0;z-index:3;background:var(--card);border-bottom:1px solid var(--border);padding:8px 12px}
+  .side{position:static;height:auto;overflow:visible}
+  .main{order:1;flex:1}
+  .nav{order:2;position:sticky;bottom:0;z-index:2;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;background:var(--card);border-top:1px solid var(--border)}
+  .nav button{flex-direction:column;justify-content:center;gap:5px;width:auto;min-height:56px;padding:6px 2px;font-size:12px;text-align:center}
+  .nav button.xt,.nav .dl{display:none}
+  .nav .ml{display:inline}
+  .nav button.on{background:var(--psoft);color:var(--primary);box-shadow:inset 0 3px 0 var(--primary)}
   .nav .sp{display:none}
+  .nav .on .ni{color:var(--primary)}
+  .nav .cnt{order:-1}
+  :is(.sdlg,.dd) .hint{display:none}
+  .sdlg{top:56px}
+  .wx{width:44px;height:44px}
+  .stepper button{width:44px;min-height:44px}
+  .lanes{display:flex;gap:6px;overflow-x:auto;margin:0 -14px 12px;padding:0 14px 2px;scrollbar-width:none}
+  .lanes button{display:inline-flex;align-items:center;gap:6px;flex:none;min-height:44px;padding:0 12px;border:0;background:transparent;color:var(--fg);outline:1px solid var(--edge);outline-offset:-1px;font:600 11.5px "Geist Mono",monospace;text-transform:uppercase;letter-spacing:.05em;cursor:pointer}
+  .lanes button span{color:var(--muted);font-weight:500}
+  .lanes button[aria-current=true]{background:var(--psoft);color:var(--primary);outline:1px solid var(--primary)}
+  .lanes button[aria-current=true] span{color:var(--primary)}
+  .cols{grid-auto-columns:86%;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scroll-padding-left:0}
+  .col{scroll-snap-align:start}
+  .head .av{display:none}
+  .nav .mt{display:flex}
+  .app input[type=checkbox]{width:44px;height:44px;padding:10px;background-clip:content-box;outline-offset:-11px}
+  .app input[type=checkbox]:focus-visible,.app.kbd input[type=checkbox]:focus{outline-offset:-9px}
+  .lnk:not(.il),.tn .lnk,td > .lnk:only-child,.srt,.wfi{min-height:44px}
+  .tn .lnk,td > .lnk:only-child{display:inline-flex;align-items:center}
+  .nav .dd button{flex-direction:row;justify-content:flex-start;align-items:center;width:100%;min-height:44px;padding:6px 8px;font-size:13.5px;text-align:left;box-shadow:none}
+  .nav .dd .sg button{width:auto;font-size:11.5px}
+  .nav .dd .res button[aria-current=page]{box-shadow:inset 3px 0 0 var(--primary)}
+  .nav .dd .ni{width:16px;height:16px}
+  .nav .dd .sg button .ni{color:currentColor}
+  .nav .dd .res button .ni{color:var(--primary)}
+  .av.sm{width:24px;height:24px;font-size:11px}
+  .acct,.foot,.nav2{display:none}
+  .nav .ico{display:none}
+  .nav button .ni{width:18px;height:18px}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stat:nth-child(3){border-left:0}
+  .stat:nth-child(n+3){border-top:1px solid var(--border)}
+  .wfgrid{grid-template-columns:minmax(0,1fr)}
+  .b.sm{min-height:44px}
+  .sg button,.tabs button{min-height:44px}
+  .gn{min-height:44px}
+  .tx{max-height:none}
+  .dl{grid-template-columns:minmax(0,1fr)}
+  .dl dd{margin-bottom:6px}
+  .nav .search{flex-direction:row;justify-content:flex-start;grid-column:1/-1;width:auto;margin:8px 10px 2px;min-height:44px;font-size:14px}
   .proj,.search,.b{min-height:44px}
   .av{width:44px;height:44px}
   .app input,.app select,.app textarea{font-size:16px;min-height:44px}
   .grid2{grid-template-columns:minmax(0,1fr)}
   .canvas{padding:14px}
-  .search span{display:none}
   .ph h1{font-size:21px}
 }
 @media (prefers-reduced-motion:reduce){.app *,.app *::before,.app *::after{animation:none!important;transition:none!important}}
@@ -185,6 +411,7 @@ table.tok td.n{text-align:right;font-variant-numeric:tabular-nums}
   <div class="ctl">
     <span><label id="ml">Mode</label><span class="seg" role="group" aria-labelledby="ml"><button type="button" id="m-light" aria-pressed="true">Light</button><button type="button" id="m-dark" aria-pressed="false">Dark</button></span></span>
     <span><label id="wl">Width</label><span class="seg" role="group" aria-labelledby="wl"><button type="button" id="w-desk" aria-pressed="true">Desktop</button><button type="button" id="w-phone" aria-pressed="false">Phone 390</button></span></span>
+    <span><label for="pg">Page</label><select id="pg"></select></span>
     <button type="button" class="rerun" id="rerun">Run checks again</button>
     <span class="status" id="prog"></span>
   </div>
@@ -207,142 +434,576 @@ table.tok td.n{text-align:right;font-variant-numeric:tabular-nums}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/axe-core/4.10.2/axe.min.js"></script>
 <script>
 {
+const BL = [
+  { key: 'gc-121', title: 'Export shelves as CSV', labels: 'shelves, export', spec: 'written', age: 3 },
+  { key: 'gc-122', title: 'Dark cover placeholders', labels: 'ui', spec: 'none', age: 5 },
+  { key: 'gc-123', title: 'Bulk edit reading dates', labels: 'log', spec: 'none', age: 9 },
+  { key: 'gc-124', title: 'Friends activity feed', labels: 'social', spec: 'written', age: 12 },
+  { key: 'gc-125', title: 'Export shelves to CSV file', labels: 'shelves, export', spec: 'none', age: 1 },
+  { key: 'gc-126', title: 'Rate limit login attempts', labels: 'auth, security', spec: 'written', age: 16 },
+  { key: 'gc-127', title: 'Book series ordering', labels: 'catalog', spec: 'none', age: 21 },
+  { key: 'gc-128', title: 'Reading challenge badges', labels: 'goals', spec: 'none', age: 30 },
+];
+const blSort = { key: 'age', dir: 1 };
 const STAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l2.9 6.6 7.2.7-5.4 4.8 1.6 7.1L12 17.3 5.7 21l1.6-7.1L1.9 9.1l7.2-.7z" fill="var(--primary)"/><circle cx="12" cy="12" r="2.3" fill="var(--gold)"/></svg>`;
 const bdg = (s, t) => s === 'wait' ? `<span class="bdg s-warn s-wait"><span class="dot" aria-hidden="true"></span>${t}</span>` : `<span class="bdg s-${s}">${t}</span>`;
 const btn = (v, t, extra = '') => `<button type="button" class="b b-${v}" ${extra}>${t}</button>`;
 const rail = (d, st = 'live', label = '') => `<div class="rail ${st === 'live' ? '' : st}" style="--d:${d}%" role="img" aria-label="${label || `Progress ${d} percent`}"><div class="tr"></div><div class="gl"></div><div class="fl">${st === 'live' ? '<div class="cur"></div><div class="cur2"></div>' : ''}</div><div class="hd"></div></div>`;
 const stp = (st, n, c) => `<div class="stp ${st}"><span class="ic" aria-hidden="true"><i></i></span><span>${n}</span><span class="c">${c}</span></div>`;
 const hr = `<div class="div" role="separator"></div>`;
-const card = (k, t, b, extra = '') => `<div class="card"><div class="k">${k}</div><div class="ttl">${t}</div>${b}${extra}</div>`;
+const card = (k, t, b, extra = '', g = '') => g
+  ? `<div class="card selc"><input type="checkbox" data-g="${g}" aria-label="Select ${k} to ${g === 'run' ? 'run' : 'stop'}"><div><div class="k">${k}</div><div class="ttl"><button type="button" class="lnk" data-page="issue">${t}</button></div>${b}${extra}</div></div>`
+  : `<div class="card"><div class="k">${k}</div><div class="ttl"><button type="button" class="lnk" data-page="issue">${t}</button></div>${b}${extra}</div>`;
+const colAct = g => g === 'run' ? btn('p', 'Run (0)', 'data-act="run" disabled') : btn('d', 'Stop (0)', 'data-act="stop" disabled');
+
+const IC = {
+  board: '<rect x="3" y="4" width="5" height="16"/><rect x="10" y="4" width="5" height="10"/><rect x="17" y="4" width="4" height="13"/>',
+  backlog: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  runs: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  approvals: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/>',
+  queue: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="12" r="2"/><path d="M6 7v10M6 9c0 3 4 3 10 3"/>',
+  releases: '<path d="M12 3l5 6h-3v7h-4V9H7z"/><path d="M5 20h14"/>',
+  flags: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  workflows: '<rect x="3" y="3" width="6" height="6"/><rect x="15" y="15" width="6" height="6"/><path d="M9 6h4a2 2 0 0 1 2 2v7"/>',
+  projset: '<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M5 19l3-3M16 8l3-3"/>',
+  account: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>',
+  projects: '<path d="M3 6h7l2 2h9v11H3z"/>',
+  connections: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M18 9c0 5-12 3-12 8"/>',
+  providers: '<rect x="6" y="6" width="12" height="12"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  drivers: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2 .7 4 2.4 4 6"/>',
+  roles: '<path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+};
+const icon = n => `<svg class="ni" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">${IC[n]}</svg>`;
+const sub = t => `<p class="sub">${t}</p>`;
+const ph = (title, s = '', acts = '', k = '') => `<div class="ph"><div class="pht">${k ? `<div class="k">${k}</div>` : ''}<h1>${title}</h1>${s ? sub(s) : ''}</div>${acts ? `<div class="acts">${acts}</div>` : ''}</div>`;
+const seg = (label, key, opts) => `<div class="sg" role="group" aria-label="${label}"><span class="lbl" aria-hidden="true">${label}</span>${opts.map(([v, t]) => `<button type="button" data-set="${key}=${v}" aria-pressed="${ST[key] === v}">${t}</button>`).join('')}</div>`;
+const tabs = (label, key, opts) => `<div class="tabs" role="group" aria-label="${label}">${opts.map(([v, t]) => `<button type="button" data-set="${key}=${v}" aria-pressed="${ST[key] === v}">${t}</button>`).join('')}</div>`;
+const stat = (l, v, s, tone = '', page = '') => page
+  ? `<button type="button" class="stat" data-page="${page}"><span class="lbl">${l}</span><span class="sv ${tone}">${v}</span><span class="ss">${s}</span></button>`
+  : `<div class="stat"><span class="lbl">${l}</span><span class="sv ${tone}">${v}</span><span class="ss">${s}</span></div>`;
+const stats = (...xs) => `<div class="stats">${xs.join('')}</div>`;
+const tbl = (label, head, rows, cls = '') => `<div class="tw plate tblp" tabindex="0" role="region" aria-label="${label}"><table class="${cls}"><thead><tr>${head.map(h => `<th scope="col"${h.startsWith('#') ? ' class="n"' : ''}>${h.replace(/^#/, '')}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => typeof c === 'object' ? `<td class="${c.c}">${c.v}</td>` : `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const n = v => ({ c: 'n', v });
+const ik = (key, page = 'issue') => `<button type="button" class="lnk il k" data-page="${page}">${key}</button>`;
+const lk = (t, page) => `<button type="button" class="lnk il" data-page="${page}">${t}</button>`;
+const dl = (pairs) => `<dl class="dl">${pairs.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`;
+const fld = (id, label, input) => `<div class="fld"><label for="${id}">${label}</label>${input}</div>`;
+const inp = (id, label, ph = '', type = 'text', val = '') => fld(id, label, `<input id="${id}" type="${type}"${ph ? ` placeholder="${ph}"` : ''}${val ? ` value="${val}"` : ''}>`);
+const sel = (id, label, opts) => fld(id, label, `<select id="${id}">${opts.map(o => `<option>${o}</option>`).join('')}</select>`);
+const txt = (id, label, ph = '', rows = 3, val = '') => fld(id, label, `<textarea id="${id}" rows="${rows}"${ph ? ` placeholder="${ph}"` : ''}>${val}</textarea>`);
+const note = t => `<p class="note">${t}</p>`;
+let THEME = 'system';
+const THEMES = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];
+const ti = d => `<svg class="ni" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${d}</svg>`;
+const TICON = {
+  system: ti('<rect x="3" y="4" width="18" height="12"/><path d="M8 20h8M12 16v4"/>'),
+  light: ti('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>'),
+  dark: ti('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>'),
+};
+// A small YAML highlighter for the mock editor: keys, punctuation, numbers and booleans, other values.
+const yhl = (line, squiggle) => {
+  const m = line.match(/^(\s*)(- )?(?:([\w.-]+)(:)(\s*)(.*))?$/) || [line, '', '', '', '', '', line];
+  const [, ind, dash, key, colon, sp, val] = m;
+  const v = val ? `<span class="${/^-?\d+(\.\d+)?$|^(true|false|null)$/.test(val) ? 'y-n' : /^["']/.test(val) ? 'y-q' : 'y-s'}">${val}</span>` : '';
+  const body = `${dash ? '<span class="y-p">-</span> ' : ''}${key ? `<span class="y-k">${key}</span><span class="y-p">${colon}</span>${sp}` : ''}${v}`;
+  return ind + (squiggle ? `<span class="sq">${body}</span>` : body);
+};
+const ST = { board: 'lanes', itab: 'overview', ashow: 'all', rshow: 'all', wview: 'flow', fin: false };
+
+const LANES = [
+  ['Ready', [['gc-118', 'Reading goals per year', bdg('ok', 'spec approved')], ['gc-119', 'Shelf share links', bdg('run', 'ready')]], 'run'],
+  ['Running', [['gc-112', 'Add reading streaks to profile', bdg('run', 'review'), rail(60, 'live', 'Run 3 of 5 steps')], ['gc-114', 'Fix shelf sort on mobile', bdg('wait', 'awaiting you'), rail(80, 'live', 'Run 4 of 5 steps')]], 'stop'],
+  ['In queue', [['gc-110', 'Import from Goodreads CSV', bdg('run', 'batch 2 of 3')]]],
+  ['Merged', [['gc-109', 'Search by ISBN', bdg('ok', 'v0.6.0'), rail(100, 'done', 'Merged')], ['gc-108', 'Cover cache headers', bdg('ok', 'v0.6.0')]]],
+];
+const TREE = [
+  [0, 'epic', 'gc-100', 'Reading insights', bdg('run', 'running'), '', '$3.10', '', '', false],
+  [1, 'story', 'gc-112', 'Add reading streaks to profile', bdg('run', 'review'), '', '$0.84', '#212', 'review · running', 'stop'],
+  [2, 'issue', 'gc-113', 'Streak heat strip', bdg('idle', 'ready'), ik('gc-112'), '$0.00', '', '', true],
+  [1, 'issue', 'gc-114', 'Fix shelf sort on mobile', bdg('wait', 'awaiting you'), '', '$1.12', '#209', 'merge approval', 'stop'],
+  [0, 'issue', 'gc-118', 'Reading goals per year', bdg('ok', 'spec approved'), '', '$0.06', '', '', true],
+  [0, 'issue', 'gc-119', 'Shelf share links', bdg('idle', 'ready'), '', '$0.00', '', '', true],
+  [0, 'issue', 'gc-120', 'Import progress emails', bdg('warn', 'agent-proposed'), 'a person', '$0.00', '', '', true],
+  [0, 'issue', 'gc-110', 'Import from Goodreads CSV', bdg('run', 'in queue'), '', '$2.40', '#205', 'merge queue', false],
+  [0, 'issue', 'gc-109', 'Search by ISBN', bdg('ok', 'merged'), '', '$1.75', '#201', 'merged', false, true],
+  [0, 'issue', 'gc-108', 'Cover cache headers', bdg('ok', 'released'), '', '$0.62', '#198', 'merged', false, true],
+  [0, 'issue', 'gc-107', 'Old shelf importer', bdg('idle', 'canceled'), '', '$0.20', '', '', false, true],
+];
 
 const PAGES = [
-  ['home', 'Projects', 'Projects', () => `
-    <div class="ph"><h1>Projects</h1><div class="acts">${btn('p', 'New project')}</div></div>
-    <div class="grid3">${[
-      ['gc', 'Goodreads-Clone', 'misarescu/Goodreads-Clone + 1 more', 2, 1, 87, 'v0.6.1 at staging', 70, 'live'],
-      ['frk', 'Frankie', 'misarescu/frankie', 0, 0, 2, 'nothing running', 100, 'done'],
-      ['dum', 'frankie-dummy', 'misarescu/frankie-dummy', 7, 0, 18, 'v0.1.0 published', 100, 'done'],
-      ['mp', 'mischu-project', 'mischu-group/mischu-project (GitLab)', 1, 0, 3, 'v0.1.0 released', 100, 'done'],
-    ].map(([k, n, r, open, run, rel, s, d, st]) => `<div class="plate"><div class="k">${k}</div><h2 style="margin:2px 0 4px">${n}</h2><div class="meta" style="margin-bottom:8px">${r}</div>
-      <div class="meta"><span><b>${open}</b> open</span><span><b>${run}</b> running</span><span><b>${rel}</b> released</span></div>${rail(d, st, s)}<div class="meta">${s}</div></div>`).join('')}</div>`],
-  ['board', 'Board', 'gc / Board', () => `
-    <div class="ph"><h1>Board</h1><div class="acts">${btn('g', 'Filter')}${btn('p', 'Start ready')}</div></div>
-    <div class="row" style="margin-bottom:12px"><div class="fld" style="flex:1 1 240px;max-width:360px"><label for="bq">Search issues</label><input id="bq" placeholder="Key, title or label"></div></div>
-    <div class="cols" tabindex="0" role="region" aria-label="Board columns">${[
-      ['Draft', [['gc-121', 'Export shelves as CSV', bdg('idle', 'draft')], ['gc-122', 'Dark cover placeholders', bdg('idle', 'draft')]]],
-      ['Ready', [['gc-118', 'Reading goals per year', bdg('ok', 'spec approved')], ['gc-119', 'Shelf share links', bdg('run', 'ready')]]],
-      ['Running', [['gc-112', 'Add reading streaks to profile', bdg('run', 'review'), rail(60, 'live', 'Run 3 of 5 steps')], ['gc-114', 'Fix shelf sort on mobile', bdg('wait', 'awaiting you'), rail(80, 'live', 'Run 4 of 5 steps')]]],
-      ['In queue', [['gc-110', 'Import from Goodreads CSV', bdg('run', 'batch 2 of 3')]]],
-      ['Merged', [['gc-109', 'Search by ISBN', bdg('ok', 'v0.6.0'), rail(100, 'done', 'Merged')], ['gc-108', 'Cover cache headers', bdg('ok', 'v0.6.0')]]],
-    ].map(([h, cs]) => `<section class="col" aria-label="${h}"><h2>${h}<span>${cs.length}</span></h2>${cs.map(c => card(c[0], c[1], c[2], c[3] || '')).join('')}</section>`).join('')}</div>`],
-  ['issue', 'Issue', 'gc / Issues / gc-112', () => `
-    <div class="ph"><h1>Add reading streaks to profile</h1><div class="acts">${btn('g', 'Edit spec')}${btn('d', 'Cancel')}</div></div>
-    <div class="meta" style="margin-bottom:12px"><span class="k">gc-112</span><span>story under <b>gc-100</b></span><span>Flag: <b>reading-streaks</b></span><span>budget <b>$0.84 of $3.00</b></span></div>
-    <div class="grid2">
-      <div class="plate"><h2>Spec</h2><p>Show the reader's current and longest daily reading streak on their profile, counted from days with at least one page logged.</p><p>A streak survives one missed day per week. The profile shows both numbers and a 12-week heat strip.</p>
-        <div class="lbl" style="margin:10px 0 4px">Acceptance</div><ul style="margin:0;padding-left:18px"><li>Streak counts match the reading log for the test fixtures</li><li>The heat strip renders at phone width</li><li>Behind the reading-streaks flag, off by default</li></ul></div>
-      <div class="plate"><h2>Run</h2><div class="meta"><span>feature workflow</span><span><b>3 of 5</b> steps</span></div>${rail(60, 'live', 'Run 3 of 5 steps')}
-        <div class="steps" style="margin-top:10px">${stp('ok', 'implement', '4m 12s · $0.31')}${stp('ok', 'checks · backend:unit, web:unit', '1m 50s')}${stp('run', 'review', 'running · 2m 04s')}${stp('idle', 'open change request', 'waiting')}${stp('idle', 'merge', 'waiting')}</div>
-        <div class="row" style="margin-top:12px">${btn('g', 'Steer')}${btn('d', 'Abort')}</div></div>
-    </div>`],
-  ['run', 'Run', 'gc / Runs / gc-112 review', () => `
-    <div class="ph"><h1>Run · review</h1><div class="acts">${bdg('run', 'running')}</div></div>
-    <div class="grid2">
-      <div><pre class="log" tabindex="0" role="region" aria-label="Transcript"><span class="t">14:02:11</span> <span class="r">code-reviewer</span> Reading the diff: 6 files, +214 -18
-<span class="t">14:02:19</span> <span class="r">tool</span> read web/src/pages/ProfilePage.tsx
-<span class="t">14:02:31</span> <span class="r">code-reviewer</span> streak.ts counts a missed Sunday twice when the week starts on Monday.
-<span class="t">14:02:44</span> <span class="r">tool</span> run mise run test -- ./internal/streak
-<span class="t">14:03:02</span> <span class="r">code-reviewer</span> Tests pass. Checking the heat strip at 390 px.</pre></div>
-      <div class="plate"><h2>Steer</h2><div class="fld"><label for="steer">Message to the reviewer</label><textarea id="steer" rows="4" placeholder="Say what to look at or change"></textarea></div><div class="row" style="margin-top:10px">${btn('p', 'Send')}${btn('d', 'Abort step')}</div>${hr}<div class="meta"><span>model <b>anthropic/claude-sonnet-5-5</b></span><span>cost <b>$0.12</b></span></div></div>
-    </div>`],
-  ['approvals', 'Approvals', 'Approvals', () => `
-    <div class="ph"><h1>Approvals</h1><div class="acts"><span class="meta"><b>3</b> waiting on you</span></div></div>
+  ['board', 'Board', 'main', () => `
+    ${ph('Board', 'Goodreads-Clone · its issues as they nest, with what each waits for', `${lk('42 drafts in backlog →', 'backlog')}${btn('g', 'New issue', 'data-dlg="newissue"')}${btn('g', 'Plan from idea', 'data-dlg="plan"')}`)}
+    ${stats(stat('Running', '2', 'issues with a run going', 'pri'), stat('Waiting for you', '5', 'gates, questions, specs, plans', 'warn', 'approvals'), stat('Merged', '87', 'merged or released'), stat('Spent', '$41.20', 'all issues, rolled up'))}
+    <div class="row" style="margin-bottom:12px">${seg('View', 'board', [['lanes', 'Lanes'], ['list', 'List'], ['graph', 'Dependencies']])}</div>
+    ${ST.board === 'lanes' ? `
+    <div class="row srow" style="margin-bottom:12px;align-items:flex-end"><div class="fld" style="flex:1 1 240px;max-width:360px"><label for="bq">Search issues</label><input id="bq" placeholder="Key, title or label"></div>${btn('g', 'Filter')}</div>
+    <div class="lanes" role="group" aria-label="Jump to lane">${LANES.map(([h, cs], i) => `<button type="button" data-lane="${i}" ${i === 0 ? 'aria-current="true"' : ''}>${h}<span>${cs.length}</span></button>`).join('')}</div>
+    <div class="cols" tabindex="0" role="region" aria-label="Board columns">${LANES.map(([h, cs, g]) => `<section class="col" aria-label="${h}"><div class="colh">${g ? `<input type="checkbox" data-all="${g}" aria-label="Select all in ${h}">` : ''}<h2>${h}<span>${cs.length}</span></h2>${g ? colAct(g) : ''}</div>${cs.map(c => card(c[0], c[1], c[2], c[3] || '', g || '')).join('')}</section>`).join('')}</div>`
+    : ST.board === 'list' ? `
+    <div class="plate tblp"><div class="tbar"><span class="meta"><span><b>${TREE.filter(r => ST.fin || !r[10]).length}</b> issues</span><span>epics and stories show the cost of everything under them</span></span><label class="chk2"><input type="checkbox" data-set="fin=${!ST.fin}" ${ST.fin ? 'checked' : ''}> Show finished</label><span class="sp"></span><span class="row" style="gap:8px;margin-left:auto">${btn('d', 'Stop selected (0)', 'data-act="stopl" data-lbl="Stop selected" disabled')}${btn('p', 'Start selected (0)', 'data-act="start" data-lbl="Start selected" disabled')}</span></div>
+    <div class="tw" tabindex="0" role="region" aria-label="Issues"><table class="tree"><thead><tr><th scope="col" class="cb"><span class="vh">Select</span></th><th scope="col">Issue</th><th scope="col">Status</th><th scope="col">Waits for</th><th scope="col" class="n">Cost</th><th scope="col">Change request</th><th scope="col">Latest run</th></tr></thead><tbody>
+    ${TREE.filter(r => ST.fin || !r[10]).map(([d, t, k, title, st, w, c, cr, run, sel, fin]) => `<tr${fin ? ' class="fin"' : ''}><td class="cb">${sel ? `<input type="checkbox" data-g="${sel === 'stop' ? 'stopl' : 'start'}" aria-label="Select ${k} to ${sel === 'stop' ? 'stop' : 'start'}">` : ''}</td><td><div class="tn" style="--i:${d}">${t !== 'issue' ? '<span class="tw2" aria-hidden="true">▾</span>' : ''}<span class="tt t-${t}">${t}</span><span class="k">${k}</span>${lk(title, 'issue')}</div></td><td>${st}</td><td>${w || '<span class="mu">—</span>'}</td><td class="n">${c}</td><td>${cr ? lk(cr, 'issue') : '<span class="mu">—</span>'}</td><td>${run ? lk(run, 'run') : '<span class="mu">—</span>'}</td></tr>`).join('')}
+    </tbody></table></div></div>`
+    : `
+    <div class="plate"><p class="note" style="margin-top:0">An arrow points from an issue to the one that waits for it. Click an issue to open it.</p>
+    <div class="graph tw" tabindex="0" role="region" aria-label="Issue dependency graph"><svg viewBox="0 0 640 230" width="640" height="230" aria-hidden="true">
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--primary)"/></marker></defs>
+      <g stroke="var(--primary)" stroke-width="1.6" fill="none" marker-end="url(#ah)"><path d="M190 45H260"/><path d="M190 45C225 45 225 125 260 125"/><path d="M430 125H480"/><path d="M190 195C430 195 505 195 505 150"/></g>
+    </svg>${[['gc-112', 'reading streaks', 10, 25, 'run'], ['gc-113', 'heat strip', 262, 25, 'idle'], ['gc-118', 'reading goals', 262, 105, 'ok'], ['gc-126', 'goal badges', 482, 105, 'idle'], ['gc-110', 'CSV import', 10, 175, 'run']].map(([k, t, x, y, s]) => `<button type="button" class="gn s-${s}" data-page="issue" style="left:${x}px;top:${y}px"><span class="k">${k}</span><span>${t}</span></button>`).join('')}</div>
+    <ul class="vh">${['gc-113 waits for gc-112', 'gc-118 waits for gc-112', 'gc-126 waits for gc-118', 'gc-126 waits for gc-110'].map(x => `<li>${x}</li>`).join('')}</ul></div>`}`],
+  ['backlog', 'Backlog', 'main', () => {
+    const k = blSort.key, dir = blSort.dir;
+    const rows = [...BL].sort((a, b) => { const x = a[k], y = b[k]; return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * dir; });
+    const th = (key, label, n = false) => `<th scope="col" aria-sort="${k === key ? (dir > 0 ? 'ascending' : 'descending') : 'none'}"${n ? ' class="n"' : ''}><button type="button" class="srt" data-sort="${key}">${label}<span aria-hidden="true">${k === key ? (dir > 0 ? '▲' : '▼') : '◇'}</span></button></th>`;
+    return `
+    ${ph('Backlog', 'Drafts waiting for a spec or a start', btn('p', 'New draft', 'data-dlg="newissue"'))}
+    <div class="row srow" style="margin-bottom:12px;align-items:flex-end"><div class="fld" style="flex:1 1 240px;max-width:360px"><label for="blq">Search drafts</label><input id="blq" placeholder="Key, title or label"></div>
+      <div class="fld" style="flex:0 1 170px"><label for="blf">Spec</label><select id="blf"><option>Any spec</option><option>No spec</option><option>Spec written</option></select></div>${btn('g', 'Filter')}</div>
+    <div class="bulk"><span class="meta"><b>42</b> drafts · showing ${rows.length}</span><span class="sp"></span>${btn('p', 'Mark ready (0)', 'data-act="bl" data-lbl="Mark ready" disabled')}${btn('g', 'Merge duplicates (0)', 'data-act="bl" data-lbl="Merge duplicates" disabled')}${btn('d', 'Archive (0)', 'data-act="bl" data-lbl="Archive" disabled')}</div>
+    <div class="tw plate" tabindex="0" role="region" aria-label="Drafts table"><table class="bl"><thead><tr><th scope="col" class="cb"><input type="checkbox" data-all="bl" aria-label="Select all drafts"></th>${th('key', 'Key')}${th('title', 'Title')}<th scope="col">Labels</th>${th('spec', 'Spec')}${th('age', 'Age', true)}</tr></thead><tbody>
+      ${rows.map(r => `<tr><td class="cb"><input type="checkbox" data-g="bl" aria-label="Select ${r.key}"></td><td class="k">${r.key}</td><td><button type="button" class="lnk" data-page="issue">${r.title}</button></td><td class="k">${r.labels}</td><td>${r.spec === 'written' ? bdg('ok', 'spec written') : bdg('idle', 'no spec')}</td><td class="n">${r.age}d</td></tr>`).join('')}
+    </tbody></table></div>`;
+  }],
+  ['runs', 'Runs', 'main', () => {
+    const R = [
+      ['3f2a…c91', 'review', ik('gc-112'), 'running', 'run', '14:01', '$0.43', 'active'],
+      ['b81e…07d', 'merge approval', ik('gc-114'), 'awaiting you', 'wait', '13:22', '$1.12', 'active'],
+      ['9c4d…e12', 'release agent', lk('v0.6.1', 'release'), 'waiting at production', 'wait', '12:58', '$0.18', 'active'],
+      ['71aa…5be', 'preview check', '#205 · preview', 'passed', 'ok', '12:30', '$0.09', ''],
+      ['e05f…a44', 'implement', ik('gc-111'), 'failed: checks', 'bad', '11:47', '$0.66', 'failed'],
+      ['4d19…3c0', 'feature', ik('gc-109'), 'merged', 'ok', 'Dec 2', '$1.75', ''],
+    ].filter(r => ST.rshow === 'all' || r[7] === ST.rshow);
+    return `${ph('Runs', 'Goodreads-Clone · every run of its issues, releases and preview checks')}
+    <div class="row" style="margin-bottom:12px">${seg('Show', 'rshow', [['all', 'All'], ['active', 'Active'], ['failed', 'Failed']])}</div>
+    ${tbl('Runs table', ['Run', 'For', 'Status', 'Started', '#Cost'], R.map(([id, step, f, s, k, t, c]) => [`${lk(id, 'run')} <span class="mu">${step}</span>`, f, bdg(k, s), t, n(c)]))}`;
+  }],
+  ['approvals', 'Approvals', 'main', () => {
+    const show = k => ST.ashow === 'all' || ST.ashow === k;
+    const head = (kind, meta, title, wait = true) => `<div class="row" style="justify-content:space-between;align-items:flex-start"><div><div class="k">${kind}${meta.map(m => ` · ${m}`).join('')}</div><h2 style="margin:2px 0">${title}</h2></div>${wait ? bdg('wait', 'awaiting you') : ''}</div>`;
+    return `
+    ${ph('Approvals', '5 waiting on you: gates, questions, specs and plans')}
+    <div class="row" style="margin-bottom:12px">${seg('Show', 'ashow', [['all', 'All 5'], ['gate', 'Gates 2'], ['question', 'Questions 1'], ['spec', 'Specs 1'], ['plan', 'Plans 1']])}</div>
     <div class="stack">
-      <div class="plate"><div class="row" style="justify-content:space-between"><div><div class="k">gc-114 · merge approval</div><h2 style="margin:2px 0">Fix shelf sort on mobile</h2></div>${bdg('wait', 'awaiting you')}</div>
-        <div class="meta" style="margin:6px 0 10px"><span><b>+42 −8</b> in 3 files</span><span>gates <b>green</b></span><span>CI <b>passed</b></span></div>
-        <div class="row">${btn('p', 'Approve')}${btn('g', 'Request changes')}${btn('d', 'Reject')}</div></div>
-      <div class="plate"><div class="row" style="justify-content:space-between"><div><div class="k">release v0.6.1 · production</div><h2 style="margin:2px 0">Promote to production</h2></div>${bdg('wait', 'awaiting you')}</div>
-        <div class="advice"><b>Release agent:</b> staging verified at 13:40 (Bruno 48 of 48), no errors in the last hour, and the Verify run on staging passed. Advise promote.</div>
-        <div class="row">${btn('p', 'Promote')}${btn('d', 'Hold')}</div></div>
-      <div class="plate"><div class="row" style="justify-content:space-between"><div><div class="k">gc-118 · question from the coder</div><h2 style="margin:2px 0">Which year starts a reading goal?</h2></div>${bdg('wait', 'awaiting you')}</div>
-        <div class="fld" style="margin:8px 0"><label for="ans">Your answer</label><textarea id="ans" rows="2" placeholder="Answer the coder"></textarea></div>
-        <div class="row">${btn('p', 'Answer')}</div></div>
-    </div>`],
-  ['queue', 'Merge queue', 'gc / Merge queue', () => `
-    <div class="ph"><h1>Merge queue</h1><div class="acts">${bdg('run', 'batch of 3')}</div></div>
-    <div class="plate"><h2>Testing batch</h2><div class="steps">
-      ${stp('ok', 'gc-110 · Import from Goodreads CSV', 'candidate 1 · green')}${stp('run', 'gc-115 · Series pages', 'candidate 2 · gates running')}${stp('idle', 'gc-116 · Author bios', 'candidate 3 · waiting')}</div>${rail(45, 'live', 'Batch 45 percent tested')}
-      ${hr}<h2>Waiting</h2><div class="steps">${stp('idle', 'gc-117 · Rate limit search', 'needs merge approval')}</div></div>`],
-  ['releases', 'Releases', 'gc / Releases', () => `
-    <div class="ph"><h1>Releases</h1></div>
-    <div class="stack">${[
-      ['v0.6.1', '5 issues · 2026-12-04', [['staging', 'ok', 'verified'], ['production', 'wait', 'awaiting you']], 50, 'live'],
-      ['v0.6.0', '9 issues · 2026-12-02', [['staging', 'ok', 'verified'], ['production', 'ok', 'live']], 100, 'done'],
-      ['v0.5.2', '1 issue · 2026-11-30', [['staging', 'bad', 'rolled back']], 50, 'bad'],
-    ].map(([v, m, st, d, s]) => `<div class="plate"><div class="row" style="justify-content:space-between"><h2 style="margin:0;font-size:18px">${v}</h2><span class="meta">${m}</span></div>${rail(d, s, `${v} ${d} percent through its stages`)}<div class="row" style="margin-top:6px">${st.map(([n, k, t]) => `<span class="meta">${n}</span>${bdg(k, t)}`).join('')}</div></div>`).join('')}</div>`],
-  ['flags', 'Flags', 'gc / Flags', () => `
-    <div class="ph"><h1>Flags</h1></div>
-    <div class="tw" tabindex="0" role="region" aria-label="Flags table"><table><thead><tr><th scope="col">Flag</th><th scope="col">Step</th><th scope="col">Rollout</th><th scope="col">State</th></tr></thead><tbody>
-      <tr><td><b>reading-streaks</b></td><td>test pool</td><td style="min-width:150px">${rail(25, 'live', 'test pool of four steps')}</td><td>${bdg('wait', 'awaiting you')}</td></tr>
-      <tr><td><b>version-footer</b></td><td>full</td><td>${rail(100, 'done', 'full')}</td><td>${bdg('ok', '100% for 3 days')}</td></tr>
-      <tr><td><b>new-ui</b></td><td>held at 25%</td><td>${rail(50, 'idle', 'held at 25 percent')}</td><td>${bdg('warn', 'held')}</td></tr>
-    </tbody></table></div>`],
-  ['workflows', 'Workflows', 'gc / Workflows / feature', () => `
-    <div class="ph"><h1>Workflow · feature</h1><div class="acts">${btn('g', 'Code view')}${btn('p', 'Save as change')}</div></div>
+      ${show('gate') ? `<section class="plate" aria-label="gc-114 merge approval">${head('merge approval', ['gc-114', '12 min'], 'Fix shelf sort on mobile')}
+        <div class="meta" style="margin:6px 0 4px"><span><b class="add">+42</b> <b class="del">−8</b> in 3 files</span><span>gates <b>green</b></span><span>CI <b>passed</b></span></div>
+        <div class="row" style="margin-bottom:10px">${lk('Review the change request #209', 'issue')}${lk('Watch the run', 'run')}</div>
+        <div class="row">${btn('p', 'Approve')}${btn('g', 'Request changes')}${btn('d', 'Reject')}</div></section>
+      <section class="plate" aria-label="Release v0.6.1 to production">${head('release gate', ['v0.6.1', '40 min'], 'Release to production')}
+        <div class="advice"><b>Release agent:</b> staging verified at 13:40 (Bruno 48 of 48), no errors in the last hour, and the Verify run on staging passed. Advise release.</div>
+        <div class="row" style="margin-bottom:10px">${lk('Open the release', 'release')}</div>
+        <div class="row">${btn('p', 'Release')}${btn('d', 'Hold')}</div></section>` : ''}
+      ${show('question') ? `<section class="plate" aria-label="gc-118 question">${head('question', ['gc-118', 'the coder', '5 min'], 'Which year starts a reading goal?')}
+        <p class="note">The agent is paused until you answer. Your answer goes to the agent and to later steps of the issue.</p>
+        <div class="fld" style="margin:8px 0">${`<label for="ans">Your answer</label><textarea id="ans" rows="2" placeholder="Answer the coder"></textarea>`}</div>
+        <div class="row">${btn('p', 'Answer')}</div></section>` : ''}
+      ${show('spec') ? `<section class="plate" aria-label="gc-120 refined spec">${head('spec', ['gc-120', 'requested by Mihai', '1 h'], 'Import progress emails')}
+        <div class="row" style="margin:4px 0 8px">${lk('Refinement run', 'run')}${lk('Source issue on GitHub', 'issue')}</div>
+        <div class="lbl" style="margin-bottom:4px">Refined spec</div><p>Send a weekly email summarising pages read, books finished and the current streak. Readers opt in from their profile; the email is off by default.</p>
+        <div class="lbl" style="margin:8px 0 4px">Acceptance criteria</div><ul class="ul"><li>Opt-in toggle on the profile, off by default</li><li>One email a week, Monday 08:00 in the reader's zone</li><li>Unsubscribe link works without signing in</li></ul>
+        <details class="det"><summary>Original text</summary><p>emails with reading progress would be cool</p></details>
+        ${txt('fb', 'Feedback for the refiner', 'Required to send it back: what the refiner should change', 2)}
+        <div class="row" style="margin-top:10px">${btn('p', 'Approve spec')}${btn('g', 'Send back with feedback')}</div></section>` : ''}
+      ${show('plan') ? `<section class="plate" aria-label="Plan: reading clubs">${head('plan', ['from an idea', '2 h'], 'Reading clubs')}
+        <div class="row" style="margin:4px 0 8px">${lk('Planning run', 'run')}<span class="meta">Source: “let readers form clubs that read a book together”</span></div>
+        ${`<div class="tw" tabindex="0" role="region" aria-label="Planned issues"><table><thead><tr><th scope="col">Issue</th><th scope="col">Feature flag</th><th scope="col">Waits for</th></tr></thead><tbody>
+          <tr><td><span class="tt t-epic">epic</span> Reading clubs</td><td class="k">reading-clubs</td><td class="mu">—</td></tr>
+          <tr><td><span class="tt t-story">story</span> Create and join a club</td><td class="k">reading-clubs</td><td class="mu">—</td></tr>
+          <tr><td><span class="tt t-issue">issue</span> Club reading schedule</td><td class="k">reading-clubs</td><td>Create and join a club</td></tr>
+          <tr><td><span class="tt t-issue">issue</span> Club discussion threads</td><td class="k">reading-clubs</td><td>Create and join a club</td></tr></tbody></table></div>`}
+        <div style="margin-top:10px"></div>${txt('pfb', 'Feedback for the planner', 'What the planner should change', 2)}
+        <div class="row" style="margin-top:10px">${btn('p', 'Approve plan')}${btn('g', 'Save changes')}${btn('g', 'Send back with feedback')}</div></section>` : ''}
+    </div>`;
+  }],
+  ['queue', 'Merge queue', 'main', () => `
+    ${ph('Merge queue', 'into <b>main</b> · batches of up to 3, tested together before they merge')}
+    <div class="plate" style="margin-bottom:14px"><h2>Doing now · testing a batch</h2><div class="steps">
+      ${stp('ok', 'gc-110 · Import from Goodreads CSV', 'candidate 1 · green')}${stp('run', 'gc-115 · Series pages', 'candidate 2 · gates running')}${stp('idle', 'gc-116 · Author bios', 'candidate 3 · waiting')}</div>${rail(45, 'live', 'Batch 45 percent tested')}<div class="meta">tested on <b>a1f9c3e</b> · main at 13:52</div></div>
+    ${tbl('Queue', ['Issue', 'Change request', 'Doing now'], [
+      [`${ik('gc-110')} Import from Goodreads CSV`, lk('#205', 'issue'), bdg('ok', 'green in batch')],
+      [`${ik('gc-115')} Series pages`, lk('#207', 'issue'), bdg('run', 'gates running')],
+      [`${ik('gc-116')} Author bios`, lk('#208', 'issue'), bdg('idle', 'waiting in batch')],
+      [`${ik('gc-117')} Rate limit search`, lk('#210', 'issue'), bdg('wait', 'needs merge approval')],
+      [`${ik('gc-109')} Search by ISBN`, lk('#201', 'issue'), `<span class="row" style="gap:8px">${bdg('ok', 'merged')}${btn('d sm', 'Revert', 'data-dlg="revert"')}</span>`],
+    ])}`],
+  ['releases', 'Releases', 'main', () => `
+    ${ph('Releases', 'Goodreads-Clone · each release and how far its stages got')}
+    ${tbl('Releases table', ['Release', 'Status', 'Stages', 'Issues', 'Created', 'Finished'], [
+      [lk('<b>v0.6.1</b>', 'release'), bdg('wait', 'awaiting you'), `<span class="pipe">${bdg('ok', 'staging')}<span aria-hidden="true">→</span>${bdg('warn', 'production')}</span>`, `${ik('gc-111')} ${ik('gc-114')} ${ik('gc-117')} <span class="mu">+2</span>`, 'Dec 4', '<span class="mu">—</span>'],
+      [lk('<b>v0.6.0</b>', 'release'), bdg('ok', 'live'), `<span class="pipe">${bdg('ok', 'staging')}<span aria-hidden="true">→</span>${bdg('ok', 'production')}</span>`, `${ik('gc-108')} ${ik('gc-109')} ${ik('gc-105')} <span class="mu">+6</span>`, 'Dec 2', 'Dec 2'],
+      [lk('<b>v0.5.2</b>', 'release'), bdg('bad', 'rolled back'), `<span class="pipe">${bdg('bad', 'staging')}</span>`, ik('gc-104'), 'Nov 30', 'Nov 30'],
+    ])}`],
+  ['flags', 'Flags', 'main', () => `
+    ${ph('Flags', 'Goodreads-Clone · feature flags, their rollout and cleanup')}
+    ${tbl('Flags table', ['Flag', 'Rollout', 'Issue', 'At everyone since', 'Cleanup'], [
+      ['<b>reading-streaks</b>', `<div style="min-width:160px">${rail(25, 'live', 'test pool, step 1 of 4')}<span class="meta">test pool · ${lk('Approve in the inbox', 'approvals')}</span></div>`, ik('gc-112'), '<span class="mu">not yet</span>', '<span class="mu">—</span>'],
+      ['<b>version-footer</b>', `<div style="min-width:160px">${rail(100, 'done', 'at everyone')}<span class="meta">everyone</span></div>`, ik('gc-103'), 'Dec 1', `in 11 days · ${ik('gc-130')}`],
+      ['<b>new-ui</b>', `<div style="min-width:160px">${rail(25, 'held', 'held at 25 percent')}<span class="meta">held at 25% · ${bdg('warn', 'held')}</span></div>`, ik('gc-090'), '<span class="mu">not yet</span>', '<span class="mu">—</span>'],
+    ])}`],
+  ['workflows', 'Workflows', 'main', () => `
+    ${ph('Workflows', 'Editing the <span class="k">.factory/</span> of goodreads-web on main (the primary)', `${btn('g', 'New workflow', 'data-dlg="newwf"')}${btn('g', 'New role', 'data-dlg="newrole"')}${btn('p', 'Save as change')}`)}
+    <div class="row wfbar">${tabs('Editor view', 'wview', [['flow', 'Flow'], ['code', 'Code']])}<span class="okline">${bdg('ok', 'passes the checks a run makes')}</span></div>
+    <div class="wfgrid${ST.wview === 'code' ? ' solo' : ''}">
+      ${ST.wview === 'code' ? '' : `<nav class="plate wfl" aria-label="Workflows and roles"><div class="lbl">Workflows</div>
+        ${[['feature', 'repo', true], ['bugfix', 'built in'], ['release', 'built in'], ['refine', 'built in']].map(([n, t, on]) => `<button type="button" class="wfi"${on ? ' aria-current="true"' : ''}><span>${n}</span><span class="mu">${t}</span></button>`).join('')}
+        <div class="lbl" style="margin-top:10px">Roles</div>
+        ${[['coder', 'built in'], ['code-reviewer', 'repo'], ['bug-reviewer', 'built in'], ['release-checker', 'new in your change']].map(([n, t]) => `<button type="button" class="wfi"><span>${n}</span><span class="mu">${t}</span></button>`).join('')}</nav>`}
+      <div class="stack" style="align-content:start">
+        ${ST.wview === 'flow' ? `<div class="grid2">
+        <div class="plate"><h2>Steps</h2><p class="note" style="margin-top:0">In the order they run; pick one to edit it.</p><div class="flow">${[
+          ['implement', 'agent · coder', ''], ['checks', 'gate · suites run phase', 'gate'], ['review', 'agent · code-reviewer · verdict gate', 'gate sel'], ['a person decides', 'gate · merge approval', 'gate'], ['open change request', 'action', ''], ['merge', 'action · merge queue', ''],
+        ].map(([nm, d, c]) => `<div class="node card ${c}" style="margin:6px 0"><div class="ttl" style="margin:0">${nm}</div><div class="meta">${d}</div></div>`).join('')}</div><div class="row">${btn('g', 'Add a step')}${btn('g', 'Add a reviewer')}</div></div>
+        <div class="plate"><h2>Step inspector · review</h2><div class="stack">
+          ${sel('role', 'Role', ['code-reviewer', 'bug-reviewer'])}
+          ${sel('harness', 'Harness', ['claude-code', 'opencode', 'codex'])}
+          ${sel('model', 'Model', ['Role default (anthropic/claude-sonnet-5-5)', 'openrouter/kimi-k2.7-code'])}
+          ${inp('budget', 'Budget for this step (USD)', 'Role default', 'text', '1.50')}
+          <fieldset class="fs"><legend class="lbl">Gets from earlier steps</legend>${['spec', 'acceptance criteria', 'diff', 'findings'].map((x, i) => `<label class="chk2"><input type="checkbox" ${i < 3 ? 'checked' : ''}> ${x}</label>`).join('')}</fieldset>
+          ${sel('verd', 'Verdicts count when', ['all reviewers approve', 'any one reviewer approves', 'a majority approves'])}
+          <div class="fld"><label for="loops">Loops at most</label><div class="stepper"><button type="button" data-step="-1" aria-label="Fewer loops" aria-controls="loops">−</button><input id="loops" type="number" value="2" min="0" max="5"><button type="button" data-step="1" aria-label="More loops" aria-controls="loops">+</button></div></div>
+          ${sel('onfail', 'When it fails', ['go back to implement', 'ask a person'])}
+          <p class="note">Goes back at most this many times, then asks a person.</p></div></div>
+        </div>` : `<div class="grid2 code">
+        <nav class="plate" aria-label="Files of .factory"><div class="lbl">Files of .factory</div><ul class="ftree"><li>workflows/<ul><li><button type="button" class="wfi" aria-current="true">feature.yaml</button></li><li><button type="button" class="wfi mu">bugfix.yaml · built in</button></li></ul></li><li>roles/<ul><li><button type="button" class="wfi">code-reviewer.md</button></li><li><button type="button" class="wfi mu">coder.md · built in</button></li></ul></li></ul><p class="note">Built-in files are greyed. Edit one and it becomes the repo's own copy.</p></nav>
+        <div class="ed plate" role="region" tabindex="0" aria-label="feature.yaml editor"><div class="edh"><span class="k">.factory/workflows/feature.yaml</span><span class="mu">0 errors · 1 warning · checked as you type</span></div><ol class="code-lines">${[
+          ['name: feature'], ['steps:'], ['  - id: implement'], ['    role: coder'], ['  - id: checks'], ['    gate: suites'], ['  - id: review'], ['    role: code-reviewer'], ['    loops: 2'], ['    on_fail: implement'], ['  - id: decide'],
+          ['    gate: person', 'warning', 'No approver role named: anyone who may decide gates can approve this step. Add approvers: [maintainer] to narrow it.'],
+          ['  - id: open_change_request'], ['  - id: merge'], ['    action: merge_queue'],
+        ].map(([l, sev, msg]) => `<li class="${sev ? 'wl' : ''}"><code>${yhl(l, !!sev)}</code>${sev ? `<div class="dg" role="note"><span class="dgi" aria-hidden="true">▲</span><b>${sev}</b> ${msg}</div>` : ''}</li>`).join('')}</ol></div></div>`}
+      </div></div>`],
+  ['projset', 'Project settings', 'main', () => `
+    ${ph('Project settings', 'Goodreads-Clone · key prefix <span class="k">gc</span>')}
     <div class="grid2">
-      <div class="plate"><h2>Steps</h2><div class="flow">${[
-        ['implement', 'agent · coder', ''], ['checks', 'gate · suites run phase', 'gate'], ['review', 'agent · code-reviewer · verdict gate', 'gate sel'], ['open change request', 'action', ''], ['merge', 'action · merge queue', ''],
-      ].map(([n, d, c]) => `<div class="node card ${c}" style="margin:6px 0"><div class="ttl" style="margin:0">${n}</div><div class="meta">${d}</div></div>`).join('')}</div></div>
-      <div class="plate"><h2>Inspector · review</h2><div class="stack">
-        <div class="fld"><label for="role">Role</label><select id="role"><option>code-reviewer</option><option>bug-reviewer</option></select></div>
-        <div class="fld"><label for="harness">Harness</label><select id="harness"><option>claude-code</option><option>opencode</option><option>codex</option></select></div>
-        <div class="fld"><label for="loops">Max loops</label><input id="loops" type="number" value="2" min="0" max="5"></div>
-        <div class="fld"><label for="onfail">On fail</label><select id="onfail"><option>go to implement</option><option>escalate</option></select></div></div></div>
+      <div class="stack" style="align-content:start">
+        <section class="plate" aria-labelledby="rp"><h2 id="rp">Repositories in merge order</h2>
+          <ol class="rlist"><li><span class="k">misarescu/goodreads-web</span>${bdg('run', 'primary')}${btn('d', 'Unlink')}</li><li><span class="k">misarescu/goodreads-api</span>${btn('d', 'Unlink')}</li></ol>
+          <div class="row srow" style="align-items:flex-end">${sel('lnkr', 'Link a registered repository', ['misarescu/goodreads-covers', 'misarescu/frankie-dummy'])}${btn('g', 'Link')}</div>
+          <p class="note">Only a deployment administrator links or unlinks repositories.</p></section>
+        <section class="plate" aria-labelledby="ff"><h2 id="ff">Feature flags</h2>
+          <div class="fld"><label for="fdays">Days a flag stays at everyone before its cleanup issue opens</label><div class="stepper"><button type="button" data-step="-1" aria-label="Fewer days" aria-controls="fdays">−</button><input id="fdays" type="number" value="14" min="1" max="90"><button type="button" data-step="1" aria-label="More days" aria-controls="fdays">+</button></div></div>
+          <div class="row" style="margin-top:10px">${btn('p', 'Save')}</div></section>
+      </div>
+      <div class="stack" style="align-content:start">
+        <section class="plate" aria-labelledby="mm"><h2 id="mm">Members</h2>
+          <ul class="rlist">${[['Mihai Isarescu', 'maintainer'], ['Ana Pop', 'developer'], ['Radu Ene', 'releaser']].map(([p, r]) => `<li><span>${p}</span><span class="mu">${r}</span>${btn('d', 'Remove')}</li>`).join('')}</ul>
+          <div class="row srow" style="align-items:flex-end">${sel('addp', 'Add a person', ['Ioana Matei', 'Dan Stan'])}${sel('addr', 'Role', ['developer', 'maintainer', 'releaser', 'viewer'])}${btn('g', 'Add')}</div></section>
+        <section class="plate" aria-labelledby="ch2"><h2 id="ch2">Changes made here</h2>
+          <ul class="ul"><li><b>Mihai</b> set the cleanup days to 14 · Dec 1</li><li><b>Mihai</b> added Radu as releaser · Nov 28</li><li><b>admin</b> linked goodreads-api · Nov 20</li></ul></section>
+      </div></div>`],
+  ['issue', 'Issue', 'ctx', () => `
+    ${ph('Add reading streaks to profile', '', `${btn('g', 'Review change request')}${btn('g', 'Add sub-issue', 'data-dlg="newissue"')}${btn('d', 'Cancel…', 'data-dlg="cancel"')}`, 'gc-112 · story · part of gc-100')}
+    <div class="row" style="margin:-4px 0 12px">${bdg('run', 'running · review')}<span class="meta"><span>flag <b>reading-streaks</b></span><span>repo <b>goodreads-web</b></span></span></div>
+    ${stats(stat('Total cost', '$0.84', 'of a $3.00 budget'), stat('Progress', '3 of 5', 'steps of the feature workflow', 'pri'), stat('Change requests', '1', '#212, open'), stat('Waits for', 'none', 'nothing blocks it'))}
+    ${tabs('Issue sections', 'itab', [['overview', 'Overview'], ['runs', 'Runs'], ['issues', 'Issues'], ['activity', 'Activity']])}
+    ${ST.itab === 'overview' ? `<div class="grid2">
+      <div class="stack" style="align-content:start">
+        <section class="plate" aria-labelledby="sp"><div class="row" style="justify-content:space-between"><h2 id="sp" style="margin:0">Spec</h2>${btn('g', 'Edit', 'data-dlg="spec"')}</div>
+          <p style="margin-top:8px">Show the reader's current and longest daily reading streak on their profile, counted from days with at least one page logged.</p><p>A streak survives one missed day per week. The profile shows both numbers and a 12-week heat strip.</p>
+          <div class="lbl" style="margin:10px 0 4px">Acceptance criteria</div><ul class="ul"><li>Streak counts match the reading log for the test fixtures</li><li>The heat strip renders at phone width</li><li>Behind the reading-streaks flag, off by default</li></ul></section>
+        <section class="plate" aria-labelledby="rel"><h2 id="rel">Relations</h2>${dl([['Part of', `${ik('gc-100')} Reading insights`], ['Waits for', '<span class="mu">none</span>'], ['Needed by', `${ik('gc-113')} Streak heat strip`], ['Overlaps with in-flight work', `${ik('gc-114')} also touches<span class="k" style="display:block;margin-top:4px">web/src/pages/ProfilePage.tsx</span>`]])}</section>
+        <section class="plate" aria-labelledby="crs"><h2 id="crs">Change requests</h2>${dl([['#212', `open · <b class="add">+214</b> <b class="del">−18</b> · 6 files`]])}<div class="lbl" style="margin:8px 0 4px">Changed paths</div><ul class="ul k"><li>internal/streak/streak.go</li><li>web/src/pages/ProfilePage.tsx</li><li>web/src/components/HeatStrip.tsx</li></ul></section>
+      </div>
+      <div class="stack" style="align-content:start">
+        <section class="plate" aria-labelledby="lr"><h2 id="lr">Run</h2><div class="meta">${lk('feature workflow', 'workflows')}<span><b>3 of 5</b> steps</span></div>${rail(60, 'live', 'Run 3 of 5 steps')}
+          <div class="steps" style="margin-top:10px">${stp('ok', 'implement', '4m 12s · $0.31')}${stp('ok', 'checks · backend:unit, web:unit', '1m 50s')}${stp('run', 'review', 'running · 2m 04s')}${stp('idle', 'open change request', 'waiting')}${stp('idle', 'merge', 'waiting')}</div>
+          <div class="lbl" style="margin:10px 0 4px">Latest activity</div><p class="note" style="margin:0">code-reviewer: streak.ts counts a missed Sunday twice when the week starts on Monday.</p>
+          <div class="row" style="margin-top:12px">${btn('p', 'Open run', 'data-page="run"')}</div></section>
+        <section class="plate" aria-labelledby="dt"><h2 id="dt">Details</h2>${dl([['Project', 'Goodreads-Clone'], ['Priority', 'P2'], ['Labels', '<span class="k">profile, streaks</span>'], ['Created', 'Dec 3 · from GitHub issue #188'], ['Proposed by', 'an agent, in the gc-100 planning run'], ['Spec', 'approved by Mihai · Dec 3'], ['Tokens', '412k in · 38k out']])}</section>
+      </div></div>`
+    : ST.itab === 'runs' ? tbl('Runs of gc-112', ['Run', 'Workflow', 'Status', 'Started', 'Duration', '#Cost'], [[lk('3f2a…c91', 'run'), 'feature', bdg('run', 'running'), '14:01', '6m', n('$0.43')], [lk('aa07…2d1', 'run'), 'feature', bdg('bad', 'failed: review loops'), 'Dec 3 17:20', '22m', n('$0.41')]])
+    : ST.itab === 'issues' ? tbl('Issues under gc-112', ['Issue', 'Status', 'Waits for', 'Change request', 'Latest run', '#Cost'], [[`${ik('gc-113')} Streak heat strip`, bdg('idle', 'ready'), ik('gc-112'), '<span class="mu">—</span>', '<span class="mu">—</span>', n('$0.00')]])
+    : `<div class="plate"><h2>Activity</h2><ul class="tl">${[['14:03', 'code-reviewer flagged a double-counted Sunday'], ['14:01', 'review started'], ['13:59', 'checks passed: backend:unit, web:unit'], ['13:52', 'implement finished · change request #212 opened'], ['13:47', 'Mihai started it'], ['Dec 3', 'Mihai approved the spec']].map(([t, x]) => `<li><span class="k">${t}</span> ${x}</li>`).join('')}</ul></div>`}`],
+  ['run', 'Run', 'ctx', () => `
+    ${ph('Run · review', '', `${bdg('run', 'running')}`, `run 3f2a…c91 · ${'gc-112'} · feature workflow`)}
+    ${stats(stat('Cost', '$0.43', 'of this run'), stat('Tokens', '182k', 'in and out'), stat('Started', '14:01', 'Dec 4'), stat('Step', '3 of 5', 'review', 'pri'))}
+    <div class="grid2">
+      <div class="stack" style="align-content:start">
+        <section class="plate" aria-labelledby="ts"><h2 id="ts">Transcript</h2>
+        <div class="tx" tabindex="0" role="region" aria-label="Transcript">
+          <div class="ev"><span class="t">14:02:11</span><span class="r">code-reviewer</span> Reading the diff: 6 files, <b class="add">+214</b> <b class="del">−18</b></div>
+          <div class="ev"><span class="t">14:02:19</span><span class="r">tool</span> read <span class="k">web/src/pages/ProfilePage.tsx</span></div>
+          <div class="ev"><span class="t">14:02:24</span><span class="r">file diff</span> <span class="k">internal/streak/streak.go</span><pre class="diff"><span class="d-ctx">@@ -41,6 +41,9 @@</span>
+<span class="d-add">+	if day.Weekday() == time.Sunday &amp;&amp; weekStartsMonday {</span>
+<span class="d-add">+		missed--</span>
+<span class="d-add">+	}</span>
+<span class="d-del">-	return missed &gt; 1</span>
+<span class="d-add">+	return missed &gt; allowedPerWeek</span></pre></div>
+          <div class="ev"><span class="t">14:02:31</span><span class="r">findings</span> streak.ts counts a missed Sunday twice when the week starts on Monday.</div>
+          <div class="ev"><span class="t">14:02:44</span><span class="r">command</span> <span class="k">mise run test -- ./internal/streak</span><pre class="out">ok   internal/streak  0.41s</pre></div>
+          <div class="ev"><span class="t">14:02:50</span><span class="r">gate result</span> ${bdg('ok', 'checks passed')} backend:unit, web:unit</div>
+          <div class="ev"><span class="t">14:02:55</span><span class="r">intervention</span> Mihai steered: “Check the heat strip at phone width too.”</div>
+          <div class="ev"><span class="t">14:03:02</span><span class="r">code-reviewer</span> Tests pass. Checking the heat strip at 390 px.</div>
+          <div class="ev"><span class="t">14:03:04</span><span class="r">token usage</span> <span class="mu">12.4k in · 1.1k out · $0.03</span></div>
+        </div></section>
+      </div>
+      <div class="stack" style="align-content:start">
+        <section class="plate" aria-labelledby="sts"><h2 id="sts">Steps</h2><p class="note" style="margin-top:0">The workflow snapshotted at start.</p><div class="steps">${stp('ok', 'implement', '4m 12s · $0.31')}${stp('ok', 'checks', '1m 50s')}${stp('run', 'review', 'running · 2m 04s')}${stp('idle', 'open change request', 'not reached yet')}${stp('idle', 'merge', 'not reached yet')}</div></section>
+        <section class="plate" aria-labelledby="str"><h2 id="str">Steer</h2>${txt('steer', 'Message to the reviewer', 'Check the error text against the failing test before you push', 3)}<div class="row" style="margin-top:10px">${btn('p', 'Send')}</div><p class="note">The agent gets it at its next model call.</p>
+          ${hr}${txt('abr', 'Reason to abort the step (required; it goes in the run\'s failure)', 'Wrong approach: register the PNG decoder instead', 2)}<div class="row" style="margin-top:10px">${btn('d', 'Abort step')}${btn('g', 'Keep running')}</div>
+          <div class="meta" style="margin-top:10px"><span>model <b>anthropic/claude-sonnet-5-5</b></span></div></section>
+      </div></div>`],
+  ['release', 'Release', 'ctx', () => `
+    ${ph('v0.6.1', '', `${lk('Decide it in Approvals', 'approvals')}`, 'release · Goodreads-Clone')}
+    <section class="plate" aria-labelledby="stg" style="margin-bottom:14px"><h2 id="stg">Stages</h2>${rail(50, 'live', 'v0.6.1 halfway through its stages')}
+      <div class="pipe" style="margin-top:8px">${bdg('ok', 'staging · verified 13:40')}<span aria-hidden="true">→</span>${bdg('wait', 'production · awaiting you')}</div></section>
+    <div class="grid2">
+      <section class="plate" aria-labelledby="rn"><h2 id="rn">Release notes</h2><ul class="ul"><li>Reading streaks on the profile, behind <span class="k">reading-streaks</span></li><li>Shelf sort works on phones again</li><li>Search is rate limited per reader</li></ul><div class="lbl" style="margin:10px 0 4px">Issues in this release</div><ul class="ul">${[['gc-111', 'Shelf export fixes'], ['gc-112', 'Add reading streaks to profile'], ['gc-114', 'Fix shelf sort on mobile'], ['gc-117', 'Rate limit search']].map(([k, t]) => `<li>${ik(k)} ${t}</li>`).join('')}</ul></section>
+      <section class="plate" aria-labelledby="rd"><h2 id="rd">Details</h2>${dl([['Version', 'v0.6.1'], ['Published', '<span class="mu">not yet</span>'], ['Commit', '<span class="k">a1f9c3e</span>'], ['Project', 'Goodreads-Clone'], ['Created', 'Dec 4 · 12:58'], ['Finished', '<span class="mu">—</span>'], ['Release agent', `${lk('run 9c4d…e12', 'run')} · $0.18`]])}</section>
     </div>`],
-  ['settings', 'Settings', 'Settings / Model providers', () => `
-    <div class="ph"><h1>Model providers</h1><div class="acts">${btn('p', 'Add provider')}</div></div>
-    <div class="tw plate" style="margin-bottom:14px" tabindex="0" role="region" aria-label="Models table"><table><thead><tr><th scope="col">Model</th><th scope="col">Provider</th><th scope="col">In / 1M</th><th scope="col">Out / 1M</th><th scope="col">Status</th></tr></thead><tbody>
-      <tr><td>claude-sonnet-5-5</td><td>anthropic</td><td class="n">$2.00</td><td class="n">$10.00</td><td>${bdg('ok', 'registered')}</td></tr>
-      <tr><td>gemini-4-neon</td><td>agy</td><td class="n">$0.40</td><td class="n">$1.60</td><td>${bdg('ok', 'registered')}</td></tr>
-      <tr><td>kimi-k2.7-code</td><td>openrouter</td><td class="n">$0.60</td><td class="n">$2.50</td><td>${bdg('warn', 'no price')}</td></tr>
-    </tbody></table></div>
-    <div class="plate" style="max-width:520px"><h2>Add provider</h2><div class="stack">
-      <div class="fld"><label for="pk">Kind</label><select id="pk"><option>anthropic</option><option>openrouter</option><option>openai</option></select></div>
-      <div class="fld"><label for="pn">Name</label><input id="pn" placeholder="e.g. anthropic-eu"></div>
-      <div class="fld"><label for="key">API key</label><input id="key" type="password" placeholder="Sealed in Postgres"></div>
-      <div class="row">${btn('p', 'Save')}${btn('g', 'Test key')}</div></div></div>`],
-  ['login', 'Sign in', 'Sign in', () => `
-    <div class="login plate"><div class="brand" style="margin-bottom:12px">${STAR}<span>Frankie</span></div><h1 style="font:400 22px/1.2 'Russo One',Geist,sans-serif;margin:0 0 12px">Sign in</h1>
-      <div class="stack"><div class="fld"><label for="em">Email</label><input id="em" type="email" autocomplete="username" placeholder="you@example.com"></div>
-      <div class="fld"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"></div>
-      ${btn('p', 'Sign in', 'style="width:100%"')}</div>${hr}
-      <div class="stack">${btn('g', 'Continue with GitHub', 'style="width:100%"')}${btn('g', 'Continue with GitLab', 'style="width:100%"')}${btn('g', 'Continue with Google', 'style="width:100%"')}</div></div>`],
+  ['account', 'Account', 'set', () => `
+    ${ph('Account & API tokens', 'Recorded on decisions, answers, steers and start requests.')}
+    <div class="grid2">
+      <section class="plate" aria-labelledby="pf"><h2 id="pf">Profile</h2><div class="stack">${inp('un', 'Username', '', 'text', 'mihai')}${inp('dn', 'Display name', '', 'text', 'Mihai Isarescu')}${inp('ae', 'Email', 'you@example.com', 'email')}${inp('cp', 'Current password', '', 'password')}${inp('np', 'New password (at least 12 characters)', '', 'password')}<div class="row">${btn('p', 'Save')}</div></div></section>
+      <div class="stack" style="align-content:start">
+        <section class="plate" aria-labelledby="lsp"><h2 id="lsp">Linked sign-in providers</h2><p class="note" style="margin-top:0">Link external accounts to sign in with SSO. Keep at least one sign-in method active.</p>
+          <div class="tw" tabindex="0" role="region" aria-label="Linked providers"><table><thead><tr><th scope="col">Provider</th><th scope="col">Account</th><th scope="col">Linked</th><th scope="col">Action</th></tr></thead><tbody><tr><td>GitHub</td><td class="k">misarescu</td><td>Nov 12</td><td>${btn('d', 'Unlink')}</td></tr></tbody></table></div></section>
+        <section class="plate" aria-labelledby="yp"><h2 id="yp">Your projects</h2><ul class="ul"><li>Goodreads-Clone · maintainer</li><li>Frankie · maintainer</li><li>frankie-dummy · developer</li></ul></section>
+      </div></div>
+    <section class="plate" aria-labelledby="tok2" style="margin-top:14px"><div class="row" style="justify-content:space-between"><h2 id="tok2" style="margin:0">Personal API tokens</h2>${btn('p', 'New token', 'data-dlg="token"')}</div>
+      <p class="note">Bearer tokens (<span class="k">Authorization: Bearer frk_…</span>) inherit your role and identity for CLI and automation.</p>
+      <div class="tw" tabindex="0" role="region" aria-label="API tokens"><table><thead><tr><th scope="col">Name</th><th scope="col">Prefix</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead><tbody>
+        <tr><td>laptop CLI</td><td class="k">frk_9a2c</td><td>today</td><td>Mar 1</td><td>${bdg('ok', 'active')}</td><td>${btn('d', 'Revoke')}</td></tr>
+        <tr><td>ci-bot</td><td class="k">frk_41de</td><td>Nov 2</td><td>never</td><td>${bdg('idle', 'revoked')}</td><td><span class="mu">—</span></td></tr></tbody></table></div></section>`],
+  ['projects', 'Projects', 'set', () => `
+    ${ph('Projects', 'All projects of this Frankie. Registering a repository under Git connections creates one.')}
+    ${tbl('Projects table', ['Key', 'Name', 'Repositories', '#Issues', 'Actions'], [
+      ['<span class="k">gc</span>', 'Goodreads-Clone', `goodreads-web ${bdg('run', 'primary')} goodreads-api`, n('131'), `<span class="row">${btn('g', 'Settings', 'data-page="projset"')}${btn('d', 'Delete', 'data-dlg="delproj"')}</span>`],
+      ['<span class="k">frk</span>', 'Frankie', `frankie ${bdg('run', 'primary')}`, n('2'), `<span class="row">${btn('g', 'Settings', 'data-page="projset"')}${btn('d', 'Delete', 'data-dlg="delproj"')}</span>`],
+      ['<span class="k">dum</span>', 'frankie-dummy', `frankie-dummy ${bdg('run', 'primary')}`, n('18'), `<span class="row">${btn('g', 'Settings', 'data-page="projset"')}${btn('d', 'Delete', 'data-dlg="delproj"')}</span>`],
+      ['<span class="k">mp</span>', 'mischu-project', '<span class="mu">No repository</span>', n('3'), `<span class="row">${btn('g', 'Settings', 'data-page="projset"')}${btn('d', 'Delete', 'data-dlg="delproj"')}</span>`],
+    ])}`],
+  ['connections', 'Git connections', 'set', () => `
+    ${ph('Git connections', 'Credentials are encrypted at rest in Postgres and never returned by the API.', `${btn('g', 'Add connection', 'data-dlg="conn"')}${btn('p', 'Add repository', 'data-dlg="repo"')}`)}
+    <h2 class="sech">Connections</h2>
+    ${tbl('Connections', ['Name', 'Provider', 'Host', 'Auth', '#Repos', 'Webhooks', 'Actions'], [
+      ['GitHub Cloud', 'github', '<span class="k">github.com</span>', 'GitHub App', n('5'), bdg('ok', 'registered'), `<span class="row">${btn('g', 'Register')}${btn('g', 'Test')}</span>`],
+      ['mischu GitLab', 'gitlab', '<span class="k">gitlab.com</span>', 'access token', n('1'), bdg('warn', '1 missing'), `<span class="row">${btn('g', 'Register')}${btn('g', 'Test')}</span>`],
+    ])}
+    <h2 class="sech">Repositories</h2>
+    ${tbl('Repositories', ['Repository', 'Project', 'Connection', 'Base branch', 'Webhook'], [
+      ['<span class="k">misarescu/goodreads-web</span>', 'gc', 'GitHub Cloud', 'main', `${bdg('ok', 'active')} ${btn('g', 'Rotate secret')}`],
+      ['<span class="k">misarescu/goodreads-api</span>', 'gc', 'GitHub Cloud', 'main', bdg('ok', 'active')],
+      ['<span class="k">mischu-group/mischu-project</span>', 'mp', 'mischu GitLab', 'main', bdg('warn', 'not registered')],
+    ])}
+    <section class="plate" aria-labelledby="rc" style="margin-top:14px"><h2 id="rc">Recent changes</h2><p class="note" style="margin-top:0">Who added, edited or deleted a connection or repository, and rotated a webhook secret.</p><ul class="ul"><li><b>admin</b> rotated the webhook secret of goodreads-web · Nov 29</li><li><b>admin</b> added mischu GitLab · Nov 20</li></ul></section>`],
+  ['providers', 'Model providers', 'set', () => `
+    ${ph('Model providers', 'Agents run on the models picked here. Prices let budgets cap each step.', btn('p', 'Add provider', 'data-dlg="prov"'))}
+    <div class="stack">${[['anthropic', 'Anthropic', [['claude-sonnet-5-5', '$2.00', '$10.00', 'high', '200k', 'ok', 'priced'], ['claude-haiku-5', '$0.50', '$2.50', 'none', '200k', 'ok', 'priced']]], ['openrouter', 'OpenRouter', [['kimi-k2.7-code', '$0.60', '$2.50', 'medium', '128k', 'warn', 'no price']]]].map(([kind, name, ms]) => `
+      <section class="plate" aria-label="${name}"><div class="row" style="justify-content:space-between"><div><div class="k">${kind}</div><h2 style="margin:2px 0">${name}</h2></div><span class="row">${btn('g', 'Edit')}${btn('d', 'Delete provider')}</span></div>
+        <div class="meta" style="margin:4px 0 8px"><span>API key <b class="k">sk-…a41f</b></span><span>API base <b>the provider's default</b></span></div>
+        <div class="tw" tabindex="0" role="region" aria-label="${name} models"><table><thead><tr><th scope="col">Model</th><th scope="col" class="n">In / 1M</th><th scope="col" class="n">Out / 1M</th><th scope="col">Reasoning</th><th scope="col">Context window</th><th scope="col">Price</th></tr></thead><tbody>${ms.map(([m, i, o, r, c, k, p]) => `<tr><td class="k">${m}</td><td class="n">${i}</td><td class="n">${o}</td><td>${r}</td><td>${c}</td><td>${bdg(k, p)}</td></tr>`).join('')}</tbody></table></div>
+        ${kind === 'openrouter' ? note('No catalog has a price for kimi-k2.7-code, so it cannot be saved: budgets could not cap it.') : ''}</section>`).join('')}</div>`],
+  ['drivers', 'Driver credentials', 'set', () => `
+    ${ph('Driver credentials', 'Argo CD tokens and registry logins that release stages use through the argocd or registry driver.', btn('p', 'Add credential', 'data-dlg="drv"'))}
+    ${tbl('Driver credentials', ['Name', 'Kind', 'User', 'Actions'], [
+      ['<span class="k">argocd-prod</span>', 'argocd', '<span class="mu">—</span>', `<span class="row">${btn('g', 'Edit')}${btn('d', 'Delete credential')}</span>`],
+      ['<span class="k">ghcr</span>', 'registry', 'misarescu', `<span class="row">${btn('g', 'Edit')}${btn('d', 'Delete credential')}</span>`],
+    ])}
+    ${note('Stages name a credential by its name.')}`],
+  ['users', 'Users & invites', 'set', () => `
+    ${ph('Users & invites', 'At least one active administrator is always preserved.', `${btn('g', 'Create invite', 'data-dlg="invite"')}${btn('p', 'Add user', 'data-dlg="adduser"')}`)}
+    <h2 class="sech">Users</h2>
+    ${tbl('Users', ['User', 'Sign-in', 'Administrator', 'Projects and roles', 'Status', 'Actions'], [
+      ['<b>Mihai Isarescu</b> <span class="mu">mihai</span>', 'password, GitHub', bdg('run', 'admin'), 'gc maintainer · frk maintainer', bdg('ok', 'active'), btn('g', 'Revoke sessions')],
+      ['<b>Ana Pop</b> <span class="mu">ana</span>', 'password', '<span class="mu">—</span>', 'gc developer', bdg('ok', 'active'), btn('g', 'Revoke sessions')],
+      ['<b>Radu Ene</b> <span class="mu">radu</span>', 'GitHub', '<span class="mu">—</span>', 'gc releaser', bdg('idle', 'disabled'), btn('g', 'Enable')],
+    ])}
+    <h2 class="sech">Invitations</h2>
+    ${tbl('Invitations', ['Email', 'Access', 'Invited by', 'Expires', 'Status', 'Action'], [
+      ['ioana@example.com', 'gc developer', 'Mihai', 'in 2 days', bdg('warn', 'pending'), btn('d', 'Revoke')],
+      ['<span class="mu">any email</span>', 'frk viewer', 'Mihai', 'expired', bdg('ok', 'accepted'), '<span class="mu">—</span>'],
+    ])}`],
+  ['roles', 'Roles', 'set', () => `
+    ${ph('Roles', 'What a member may do in a project. Presets keep their name.', btn('p', 'New role', 'data-dlg="newrole2"'))}
+    ${tbl('Roles', ['Name', 'Description', 'Permissions', 'Actions'], [
+      ['<b>viewer</b> ' + bdg('idle', 'preset'), 'Sees everything, changes nothing', 'view', btn('g', 'Edit')],
+      ['<b>developer</b> ' + bdg('idle', 'preset'), 'Writes issues and starts runs', 'view · write issues · start runs · steer · answer agents', btn('g', 'Edit')],
+      ['<b>maintainer</b> ' + bdg('idle', 'preset'), 'Decides gates and specs, edits workflows', 'all but manage members', btn('g', 'Edit')],
+      ['<b>releaser</b>', 'Promotes releases and flags', 'view · decide release gates · move flags', `<span class="row">${btn('g', 'Edit')}${btn('d', 'Delete')}</span>`],
+    ])}`],
+  ['login', 'Sign in', 'bare', () => `
+    <div class="login plate"><div class="brand" style="margin-bottom:12px">${STAR}<span>Frankie</span></div><h1 style="font:400 22px/1.2 'Russo One',Geist,sans-serif;margin:0 0 4px">Sign in</h1><p class="note" style="margin:0 0 12px">Use your Frankie account to view runs and approve work.</p>
+      <div class="stack">${inp('em', 'Username or email', 'admin')}${fld('pw', 'Password', '<input id="pw" type="password" autocomplete="current-password">')}
+      ${btn('p', 'Sign in', 'style="width:100%" data-page="board"')}</div><div class="lbl" style="text-align:center;margin:14px 0 8px">or continue with</div>
+      <div class="stack">${['GitHub', 'GitLab', 'Google'].map(n => btn('g', `<span class="lg" data-logo="${n.toLowerCase()}" aria-hidden="true"></span>Continue with ${n}`, 'style="width:100%"')).join('')}</div></div>`],
+  ['invite', 'Invitation', 'bare', () => `
+    <div class="login plate"><div class="brand" style="margin-bottom:12px">${STAR}<span>Frankie</span></div><h1 style="font:400 22px/1.2 'Russo One',Geist,sans-serif;margin:0 0 4px">Accept invitation</h1><p class="note" style="margin:0 0 12px">Create your Frankie account from this single-use invite. You join <b>Goodreads-Clone</b> as a developer.</p>
+      <div class="stack">${inp('iu', 'Username', 'e.g. ana')}${inp('idn', 'Display name', 'e.g. Ana')}${inp('iem', 'Email', 'ana@example.com', 'email')}${inp('ipw', 'Password (at least 12 characters)', '', 'password')}${btn('p', 'Create account', 'style="width:100%" data-page="board"')}</div>
+      <div class="lbl" style="text-align:center;margin:14px 0 8px">or accept with SSO</div><div class="stack">${btn('g', '<span class="lg" data-logo="github" aria-hidden="true"></span>Continue with GitHub', 'style="width:100%"')}</div></div>`],
+  ['notfound', 'Not found', 'ctx', () => `
+    <div class="login plate" style="text-align:center"><h1 style="margin:0 0 6px">No page here</h1><p class="note">The link may be mistyped, or from another Frankie.</p>${btn('p', 'Go to the board', 'data-page="board"')}</div>`],
 ];
-const NAV = ['home', 'board', 'issue', 'run', 'approvals', 'queue', 'releases', 'flags', 'workflows', 'settings', 'login'];
+const MAIN = ['board', 'backlog', 'runs', 'approvals', 'queue', 'releases', 'flags', 'workflows', 'projset'];
+const SETTINGS = ['account', 'projects', 'connections', 'providers', 'drivers', 'users', 'roles'];
+const NAV = [...MAIN, 'issue', 'run', 'release', ...SETTINGS, 'login', 'invite', 'notfound'];
+const TABS = [['board', 'Board'], ['approvals', 'Approvals'], ['queue', 'Queue'], ['releases', 'Releases']];
+const ACTIVE = { issue: 'board', run: 'runs', release: 'releases' };
+const TAB_OF = { issue: 'board', run: 'board', runs: 'board', backlog: 'board', release: 'releases' };
+const pgSel = document.getElementById('pg');
+pgSel.innerHTML = NAV.map(n => `<option value="${n}">${PAGES.find(x => x[0] === n)[1]}</option>`).join('');
+pgSel.onchange = () => render(pgSel.value);
+
+const dlg = (id, title, body, acts) => `<div class="sdlg tpl" data-d="${id}" hidden role="dialog" aria-labelledby="dh-${id}"><div class="wtb"><span class="grip" aria-hidden="true">⋮⋮</span><h2 id="dh-${id}" class="dh">${title}</h2><button type="button" class="wx" data-close aria-label="Close ${title}">×</button></div><div class="wb">${body}<div class="row dacts">${acts}</div></div></div>`;
+const cancel = btn('g', 'Cancel', 'data-close');
+const DLGS = () => [
+  dlg('newissue', 'New issue', `<div class="stack">${sel('ni-t', 'Type', ['Issue', 'Story', 'Epic'])}${inp('ni-title', 'Title', 'What should be done?')}${txt('ni-d', 'Description (markdown)', '', 3)}${sel('ni-p', 'Parent', ['No parent', 'gc-100 · Reading insights'])}${sel('ni-w', 'Waits for', ['No issue to wait for', 'gc-112 · Add reading streaks to profile'])}${sel('ni-r', 'Repository', ["The project's (all its repositories)", 'goodreads-web', 'goodreads-api'])}${inp('ni-l', 'Labels (comma separated, optional)', 'frontend, search')}</div>`, `${cancel}${btn('p', 'Create issue', 'data-close')}`),
+  dlg('plan', 'Plan from an idea', `${txt('pl-i', 'The idea (the first line becomes the epic\'s title)', 'Let readers form clubs that read a book together', 5)}${note('A planner agent splits it into an epic, stories and issues, and the plan waits in Approvals.')}`, `${cancel}${btn('p', 'Plan it', 'data-close')}`),
+  dlg('revert', 'Revert gc-109?', `${note('Frankie opens a change request that reverts #201 (Search by ISBN) on main. It goes through the merge queue like any other change.')}${txt('rv-r', 'Why revert it? (posted on the change request)', '', 3)}`, `${btn('p', 'Keep it', 'data-close')}${btn('d', 'Open revert', 'data-close')}`),
+  dlg('cancel', 'Cancel gc-112?', `${txt('cx-r', 'Why is it canceled? (posted on GitHub)', '', 3)}`, `${btn('p', 'Keep it', 'data-close')}${btn('d', 'Cancel issue', 'data-close')}`),
+  dlg('spec', 'Edit the spec', `${txt('sp-t', 'Spec (markdown)', '', 8, "Show the reader's current and longest daily reading streak on their profile, counted from days with at least one page logged.\n\nA streak survives one missed day per week.")}`, `${cancel}${btn('p', 'Save', 'data-close')}`),
+  dlg('newwf', 'New workflow', `<div class="stack">${inp('wf-n', 'Name', 'release-check')}${sel('wf-s', 'Start from', ['A copy of feature', 'Minimal'])}${note('Added to your change. Nothing reaches the repository until the change request merges.')}</div>`, `${cancel}${btn('p', 'Create and edit', 'data-close')}`),
+  dlg('newrole', 'New role', `<div class="stack">${inp('nr-n', 'Name', 'release-checker')}${sel('nr-h', 'Harness', ['claude-code', 'opencode', 'codex'])}${sel('nr-m', 'Model', ['Platform default', 'anthropic/claude-sonnet-5-5'])}${sel('nr-p', 'Prompt starts from', ['A short starter', 'A copy of code-reviewer'])}${sel('nr-a', 'It may', ['Only read', 'Change code'])}</div>`, `${cancel}${btn('p', 'Create and edit', 'data-close')}`),
+  dlg('token', 'Create personal API token', `<div class="stack">${note('Give the token a descriptive name so you know where it is used.')}${inp('tk-n', 'Token name', 'e.g. laptop CLI')}${inp('tk-e', 'Expires in days (optional, 1–365; blank for no expiry)', '', 'number')}</div>`, `${cancel}${btn('p', 'Create token', 'data-close')}`),
+  dlg('delproj', 'Delete project?', `${note('This cannot be undone. Runs, issues and settings of the project are removed. Let running work finish, or cancel it, first.')}`, `${btn('p', 'Keep it', 'data-close')}${btn('d', 'Delete project', 'data-close')}`),
+  dlg('conn', 'Add connection', `<div class="stack">${sel('cn-p', 'Provider', ['GitHub', 'GitLab', 'Bitbucket'])}${inp('cn-n', 'Name', 'e.g. GitHub Cloud')}${sel('cn-a', 'Authentication', ['GitHub App', 'Access token / PAT'])}${inp('cn-h', 'Host URL', 'https://github.com')}${inp('cn-id', 'GitHub App ID')}${inp('cn-in', 'Installation ID')}</div>`, `${cancel}${btn('p', 'Add connection', 'data-close')}`),
+  dlg('repo', 'Add repository', `<div class="stack">${sel('rp-c', 'Connection', ['GitHub Cloud', 'mischu GitLab'])}${btn('g', 'Browse repositories')}${inp('rp-p', 'Repository path', 'owner/repo')}${inp('rp-k', 'Key prefix', 'e.g. gc')}${inp('rp-b', 'Base branch', '', 'text', 'main')}</div>`, `${cancel}${btn('p', 'Register', 'data-close')}`),
+  dlg('prov', 'Add provider', `<div class="stack">${sel('pv-k', 'Kind', ['anthropic', 'openrouter', 'openai'])}${inp('pv-n', 'Name', 'e.g. Anthropic')}${inp('pv-b', 'API base (optional)', "The provider's default")}${inp('pv-key', 'API key', '', 'password')}${inp('pv-s', 'Search models', 'claude')}${note('Pick the models agents may use. A model needs a price so budgets can cap it.')}</div>`, `${cancel}${btn('p', 'Save', 'data-close')}`),
+  dlg('drv', 'Add credential', `<div class="stack">${sel('dv-k', 'Kind', ['argocd', 'registry'])}${inp('dv-n', 'Name (stages name the credential by this)', 'argocd-prod')}${inp('dv-u', 'Username', '')}${inp('dv-s', 'Token or password', '', 'password')}</div>`, `${cancel}${btn('p', 'Save', 'data-close')}`),
+  dlg('invite', 'Create invite link', `<div class="stack">${note('Optionally restrict the invite to a specific email address.')}${inp('iv-e', 'Email (optional)', 'ana@example.com', 'email')}${sel('iv-p', 'Project', ['Goodreads-Clone', 'Frankie'])}${sel('iv-r', 'Role', ['developer', 'viewer', 'maintainer', 'releaser'])}${inp('iv-h', 'Expires in hours (1–720)', '', 'number', '72')}</div>`, `${cancel}${btn('p', 'Create invite link', 'data-close')}`),
+  dlg('adduser', 'Add user', `<div class="stack">${note('Create an account with a local password.')}${inp('au-u', 'Username', 'e.g. ana')}${inp('au-d', 'Display name', 'e.g. Ana')}${inp('au-e', 'Email (optional)', 'ana@example.com', 'email')}${inp('au-p', 'Initial password (at least 12 characters)', '', 'password')}</div>`, `${cancel}${btn('p', 'Create user', 'data-close')}`),
+  dlg('newrole2', 'New role', `<div class="stack">${inp('r2-n', 'Name', 'e.g. releaser-less')}${inp('r2-d', 'Description')}<fieldset class="fs"><legend class="lbl">Permissions</legend><label class="chk2"><input type="checkbox" checked disabled> view (every role has it)</label>${['write issues', 'start runs', 'steer and abort', 'answer agents', 'decide gates', 'decide specs and plans', 'edit workflows', 'promote releases', 'move flags', 'manage members', 'edit project settings'].map(p => `<label class="chk2"><input type="checkbox"> ${p}</label>`).join('')}</fieldset></div>`, `${cancel}${btn('p', 'Save', 'data-close')}`),
+  `<div class="dd" data-d="proj" hidden role="group" aria-label="Projects"><div class="navh">Projects</div><div class="res">${[['gc', 'Goodreads-Clone', '2 running'], ['frk', 'Frankie', 'idle'], ['dum', 'frankie-dummy', 'idle'], ['mp', 'mischu-project', 'idle']].map(([k, nm, st], i) => `<button type="button" data-page="board" ${i === 0 ? 'aria-current="page"' : ''}><span class="k">${k}</span><span>${nm}</span><span class="mu" style="margin-left:auto">${st}</span></button>`).join('')}</div><div class="res ddf"><button type="button" data-page="projects">${icon('projects')}<span>Manage projects</span></button></div></div>`,
+  `<div class="dd" data-d="acct" hidden role="group" aria-label="Account menu"><div class="ddh"><b>Mihai Isarescu</b><span>mihai · administrator</span></div><div class="navh">Theme</div><div class="sg thsg" role="group" aria-label="Theme">${THEMES.map(([v, t]) => `<button type="button" data-theme-set="${v}" aria-pressed="${THEME === v}">${TICON[v]}${t}</button>`).join('')}</div><div class="navh">Settings</div><div class="res">${[['account', 'Account & API tokens'], ['providers', 'Model providers'], ['drivers', 'Driver credentials'], ['projects', 'Projects'], ['connections', 'Git connections'], ['users', 'Users & invites'], ['roles', 'Roles']].map(([p, t]) => `<button type="button" data-page="${p}" ${p === cur ? 'aria-current="page"' : ''}>${icon(p)}<span>${t}</span></button>`).join('')}</div><div class="res ddf"><button type="button" data-page="login"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 4H5v16h9M10 12h11M17 8l4 4-4 4"/></svg><span>Sign out</span></button></div></div>`,
+  `<div class="dd wide" data-d="search" hidden role="search" aria-label="Search">
+      <div class="fld"><label for="sq">Jump to an issue key, a run or a page</label><input id="sq" type="search" placeholder="gc-112, a run id, or a page"></div>
+      <div class="res">${[['gc-112', 'Add reading streaks to profile', 'issue'], ['3f2a…c91', 'Run · review on gc-112', 'run'], ['v0.6.1', 'Release awaiting production', 'release'], ['page', 'Merge queue', 'queue'], ['page', 'Flags', 'flags'], ['page', 'Model providers', 'providers']].map(([k, t, pg]) => `<button type="button" data-page="${pg}"><span class="k">${k}</span><span>${t}</span></button>`).join('')}</div>
+      <div class="hint"><span><kbd>⌘K</kbd>or <kbd>Ctrl K</kbd>opens search anywhere</span><span><kbd>Esc</kbd>closes</span></div>
+    </div>`,
+].join('');
 
 const app = document.getElementById('app');
 const frame = document.getElementById('frame');
 let cur = 'board';
 
+let checking = false;
+// Windows are not modal: page changes keep the open ones where they are, with what was typed in them.
 function render(id) {
-  cur = id;
-  const p = PAGES.find(x => x[0] === id);
-  app.innerHTML = `<div class="shell">
-    <nav class="side" aria-label="Frankie">
-      <div class="brand">${STAR}<span>Frankie</span></div>
-      <button type="button" class="proj">gc · Goodreads <span aria-hidden="true">▾</span><span class="vh"> project, change</span></button>
-      <div class="nav">${NAV.map(n => {
-        const q = PAGES.find(x => x[0] === n);
-        return `<button type="button" data-page="${n}" ${n === id ? 'aria-current="page"' : ''}><span>${q[1]}</span>${n === 'approvals' ? '<span class="sp"></span><span class="cnt">3<span class="vh"> waiting</span></span>' : ''}</button>`;
-      }).join('')}</div>
-    </nav>
-    <div class="main">
-      <div class="bar"><div class="crumbs">${p[2].split(' / ').map((c, i, a) => i === a.length - 1 ? `<b>${c}</b>` : c).join(' / ')}</div>
-        <button type="button" class="search" aria-label="Search, Command K"><span>Search</span><kbd>⌘K</kbd></button><button type="button" class="av" aria-label="MI account menu">MI</button></div>
-      <section class="canvas" aria-label="${p[1]}">${p[3]()}</section>
-    </div></div>`;
+  const keep = checking ? [] : [...app.querySelectorAll('.sdlg.inst')].filter(d => !d.dataset.leaving);
+  keep.forEach(d => d.remove());
+  renderPage(id);
+  keep.forEach(d => app.appendChild(d));
 }
-app.addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (b) render(b.dataset.page); });
+function renderPage(id) {
+  cur = id; pgSel.value = id;
+  const p = PAGES.find(x => x[0] === id);
+  if (p[2] === 'bare') { app.innerHTML = `<div class="shell bare"><section class="canvas" aria-label="${p[1]}">${p[3]()}</section></div>`; return; }
+  const act = ACTIVE[id] || id;
+  const item = (nid, phone) => {
+    const tab = TABS.find(t => t[0] === nid), full = PAGES.find(x => x[0] === nid)[1];
+    const on = nid === id || TAB_OF[id] === nid;
+    const label = tab && tab[1] !== full ? `<span class="dl">${full}</span><span class="ml">${tab[1]}</span>` : `<span>${full}</span>`;
+    return `<button type="button" data-page="${nid}" class="${tab ? '' : 'xt'}${on ? ' on' : ''}" ${nid === act ? 'aria-current="page"' : ''}>${nid === 'approvals' ? `<span class="ico">${icon(nid)}</span>` : icon(nid)}${label}${nid === 'approvals' ? '<span class="sp"></span><span class="cnt">5<span class="vh"> waiting</span></span>' : ''}</button>`;
+  };
+  app.innerHTML = `<div class="shell">
+    <div class="side">
+      <div class="head"><span class="logo" role="img" aria-label="Frankie">${STAR}</span><button type="button" class="proj" data-dlg="proj" aria-haspopup="true" aria-expanded="false">gc · Goodreads <span aria-hidden="true">▾</span><span class="vh"> project, change</span></button><button type="button" class="av" aria-label="MI account menu" data-dlg="acct" aria-haspopup="true" aria-expanded="false">MI</button></div>
+      <nav class="nav" aria-label="Main"><button type="button" class="search" data-search><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21" stroke-linecap="square"/></svg><span>Search</span></button><button type="button" class="mt${SETTINGS.includes(id) ? ' on' : ''}" data-dlg="acct" aria-haspopup="true" aria-expanded="false" aria-label="MI account menu"><span class="av sm" aria-hidden="true">MI</span><span>Account</span></button>${MAIN.map(nid => item(nid)).join('')}</nav>
+      <div class="foot"><button type="button" class="acct${SETTINGS.includes(id) ? ' on' : ''}" data-dlg="acct" aria-haspopup="true" aria-expanded="false"><span class="av" aria-hidden="true">MI</span><span>Mihai Isarescu</span></button><button type="button" class="thm" data-theme-cycle aria-label="Theme: ${THEMES.find(t => t[0] === THEME)[1]}. Switch to ${THEMES[(THEMES.findIndex(t => t[0] === THEME) + 1) % 3][1]}">${TICON[THEME]}</button></div>
+    </div>
+    <div class="main">
+      <section class="canvas" aria-label="${p[1]}">${p[3]()}</section>
+    </div></div>
+    ${DLGS()}`;
+}
+
+let zTop = 10, winSeq = 0; const openers = new WeakMap();
+const front = d => { d.style.zIndex = ++zTop; };
+const trig = id => [...app.querySelectorAll(id === 'search' ? '[data-search]' : `[data-dlg="${id}"]`)].find(el => el.getClientRects().length);
+const closeMenus = keep => app.querySelectorAll('.dd:not([hidden])').forEach(m => { if (m !== keep) { m.hidden = true; const t = trig(m.dataset.d); t && t.setAttribute('aria-expanded', 'false'); } });
+function openMenu(m, t) {
+  closeMenus(m); t = t || trig(m.dataset.d); m.hidden = false; openers.set(m, t);
+  // The menu lives inside the trigger's pinned container, so it moves (or stays) exactly with it.
+  let host = t.parentElement; while (host !== app && getComputedStyle(host).position === 'static') host = host.parentElement;
+  if (m.parentElement !== host) host.appendChild(m);
+  const hr = host.getBoundingClientRect(), ar = app.getBoundingClientRect(), tr = t.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+  const vx = Math.min(Math.max(ar.left + 8, tr.left), ar.right - w - 8);
+  const up = tr.bottom + 4 + h > innerHeight && tr.top - 4 - h >= 0;
+  m.style.left = `${vx - hr.left + host.scrollLeft}px`; m.style.top = `${(up ? tr.top - 4 - h : tr.bottom + 4) - hr.top + host.scrollTop}px`;
+  t.setAttribute('aria-expanded', 'true');
+  const f = m.querySelector('input:not([type=checkbox])') || m.querySelector('[aria-pressed="true"],[aria-current="page"],button'); f && f.focus();
+}
+const openDlg = (id, from) => {
+  const m = app.querySelector(`.dd[data-d="${id}"]`); if (m) return m.hidden ? openMenu(m, from) : closeDlg(m);
+  const tpl = app.querySelector(`.sdlg.tpl[data-d="${id}"]`); if (!tpl) return;
+  // Each open is a new, independent copy of the window: its own fields, position and close.
+  const n = ++winSeq, d = tpl.cloneNode(true);
+  d.classList.remove('tpl'); d.classList.add('inst'); d.hidden = false; d.dataset.inst = n;
+  d.querySelectorAll('[id]').forEach(el => { el.id = `${el.id}-w${n}`; });
+  d.querySelectorAll('label[for]').forEach(el => { el.htmlFor = `${el.htmlFor}-w${n}`; });
+  d.querySelectorAll('[aria-controls]').forEach(el => el.setAttribute('aria-controls', `${el.getAttribute('aria-controls')}-w${n}`));
+  d.setAttribute('aria-labelledby', `${d.getAttribute('aria-labelledby')}-w${n}`);
+  const nums = [...app.querySelectorAll(`.sdlg.inst[data-d="${id}"]`)].map(w => +w.dataset.num || 1);
+  if (nums.length) { const k = Math.max(...nums) + 1, h = d.querySelector('.dh'); d.dataset.num = k; h.textContent = `${h.textContent} · ${k}`; d.querySelector('.wx').setAttribute('aria-label', `Close ${h.textContent}`); }
+  const open = app.querySelectorAll('.sdlg.inst').length;
+  app.appendChild(d); openers.set(d, from || document.activeElement);
+  if (open) { d.classList.add('moved'); const r = app.getBoundingClientRect(), w = Math.min(540, r.width - 24); d.style.left = `${Math.min(Math.max(12, (r.width - w) / 2 + open * 28), r.width - 120)}px`; d.style.top = `${64 + (open % 8) * 28}px`; }
+  front(d);
+  const f = d.querySelector('.wb input:not([type=checkbox]),.wb textarea,.wb select,.wb button'); (f || d.querySelector('.wx')).focus();
+};
+const topWin = () => [...app.querySelectorAll('.sdlg.inst')].sort((a, b) => (+b.style.zIndex || 0) - (+a.style.zIndex || 0))[0];
+const closeDlg = (d = app.querySelector('.dd:not([hidden])') || topWin()) => { if (!d) return; if (d.classList.contains('inst')) d.remove(); else d.hidden = true; if (d.classList.contains('dd')) { const t = trig(d.dataset.d); if (t) { t.setAttribute('aria-expanded', 'false'); t.focus(); } return; } const o = openers.get(d); const t = o && o.isConnected ? o : (topWin()?.querySelector('.wx') || app.querySelector(d.dataset.d === 'search' ? '[data-search]' : `[data-dlg="${d.dataset.d}"]`) || app.querySelector('.canvas h1')); if (t) { if (!t.matches('button,input,textarea,select,[tabindex]')) t.tabIndex = -1; t.focus(); } };
+app.addEventListener('pointerdown', e => {
+  const d = e.target.closest('.sdlg'); if (!d) return; front(d);
+  const bar = e.target.closest('.wtb'); if (!bar || e.target.closest('.wx')) return;
+  const r = app.getBoundingClientRect(), dr = d.getBoundingClientRect(), dx = e.clientX - dr.left, dy = e.clientY - dr.top;
+  d.classList.add('moved'); d.style.left = `${dr.left - r.left}px`; d.style.top = `${dr.top - r.top}px`;
+  bar.setPointerCapture(e.pointerId);
+  const move = ev => { const x = Math.min(Math.max(ev.clientX - r.left - dx, 0), r.width - 80), y = Math.min(Math.max(ev.clientY - r.top - dy, 0), r.height - 40); d.style.left = `${x}px`; d.style.top = `${y}px`; };
+  const up = () => { bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); };
+  bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+});
+app.addEventListener('click', e => {
+  const om = app.querySelector('.dd:not([hidden])');
+  if (om && !om.contains(e.target) && !e.target.closest(`[data-dlg="${om.dataset.d}"]`) && !(om.dataset.d === 'search' && e.target.closest('[data-search]'))) closeMenus();
+  if (e.target.closest('[data-search]')) return openDlg('search', e.target.closest('[data-search]'));
+  const o = e.target.closest('[data-dlg]'); if (o) return openDlg(o.dataset.dlg, o);
+  if (e.target.closest('[data-close]')) return closeDlg(e.target.closest('.sdlg'));
+  const ts = e.target.closest('[data-theme-set]');
+  if (ts) { setTheme(ts.dataset.themeSet); return app.querySelector(`[data-theme-set="${THEME}"]`)?.focus(); }
+  if (e.target.closest('[data-theme-cycle]')) { setTheme(THEMES[(THEMES.findIndex(t => t[0] === THEME) + 1) % 3][0]); return app.querySelector('[data-theme-cycle]')?.focus(); }
+  const sb = e.target.closest('[data-set]');
+  if (sb) { const [k, v] = sb.dataset.set.split('='); ST[k] = v === 'true' ? true : v === 'false' ? false : v; render(cur); const again = app.querySelector(`[data-set^="${k}="][aria-pressed="true"]`) || app.querySelector(`[data-set^="${k}="]`); again && again.focus(); return; }
+  const b = e.target.closest('[data-page]'); if (b) { const w = b.closest('.sdlg'); if (w) w.dataset.leaving = '1'; render(b.dataset.page); }
+});
+app.addEventListener('click', e => {
+  const b = e.target.closest('[data-lane]'); if (!b) return;
+  const cols = app.querySelector('.cols'), col = cols.children[+b.dataset.lane];
+  cols.scrollTo({ left: col.offsetLeft - cols.offsetLeft, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+});
+app.addEventListener('scroll', e => {
+  if (!e.target.classList || !e.target.classList.contains('cols')) return;
+  const cols = e.target, x = cols.scrollLeft; let best = 0, d = Infinity;
+  [...cols.children].forEach((c, i) => { const dd = Math.abs(c.offsetLeft - cols.offsetLeft - x); if (dd < d) { d = dd; best = i; } });
+  app.querySelectorAll('[data-lane]').forEach((b, i) => i === best ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'));
+  const lb = app.querySelector('.lanes'), cb = lb && lb.children[best];
+  if (cb) { const l = cb.offsetLeft - lb.offsetLeft; if (l < lb.scrollLeft || l + cb.offsetWidth > lb.scrollLeft + lb.clientWidth) lb.scrollLeft = l - 14; }
+}, true);
+const syncStep = st => { const i = st.querySelector('input'), [dn, up] = st.querySelectorAll('button'); dn.disabled = +i.value <= +i.min; up.disabled = +i.value >= +i.max; };
+app.addEventListener('click', e => {
+  const b = e.target.closest('[data-step]'); if (!b) return;
+  const st = b.closest('.stepper'), i = st.querySelector('input');
+  +b.dataset.step > 0 ? i.stepUp() : i.stepDown(); syncStep(st);
+  if (b.disabled) i.focus();
+});
+app.addEventListener('click', e => {
+  const b = e.target.closest('[data-sort]'); if (!b) return;
+  const key = b.dataset.sort; blSort.dir = blSort.key === key ? -blSort.dir : 1; blSort.key = key;
+  render('backlog'); app.querySelector(`[data-sort="${key}"]`).focus();
+});
+app.addEventListener('input', e => { const st = e.target.closest('.stepper'); if (st) syncStep(st); });
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openDlg('search', app.querySelector('[data-search]')); }
+  else if (e.key === 'Escape') { const d = app.querySelector('.dd:not([hidden])') || document.activeElement?.closest?.('.sdlg:not([hidden])') || topWin(); closeDlg(d); }
+});
+app.addEventListener('change', e => {
+  const t = e.target; const g = t.dataset.all || t.dataset.g; if (!g) return;
+  const boxes = [...app.querySelectorAll(`input[data-g="${g}"]`)];
+  if (t.dataset.all) boxes.forEach(x => { x.checked = t.checked; });
+  const n = boxes.filter(x => x.checked).length;
+  const all = app.querySelector(`input[data-all="${g}"]`);
+  if (all) { all.checked = n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; }
+  app.querySelectorAll(`[data-act="${g}"]`).forEach(act => { act.disabled = n === 0; act.textContent = `${act.dataset.lbl || (g === 'run' ? 'Run' : 'Stop')} (${n})`; });
+});
 
 // ---------- controls ----------
 const setPressed = (on, off) => { on.setAttribute('aria-pressed', 'true'); off.setAttribute('aria-pressed', 'false'); };
@@ -350,11 +1011,15 @@ const ml = document.getElementById('m-light'), md = document.getElementById('m-d
 const wd = document.getElementById('w-desk'), wp = document.getElementById('w-phone');
 function setMode(m) { app.classList.remove('light', 'dark'); app.classList.add(m); m === 'light' ? setPressed(ml, md) : setPressed(md, ml); }
 function setWidth(w) { frame.classList.toggle('phone', w === 'phone'); w === 'phone' ? setPressed(wp, wd) : setPressed(wd, wp); }
-ml.onclick = () => setMode('light'); md.onclick = () => setMode('dark');
+ml.onclick = () => setTheme('light'); md.onclick = () => setTheme('dark');
 wd.onclick = () => setWidth('desk'); wp.onclick = () => setWidth('phone');
-const rootTheme = document.documentElement.dataset.theme;
-const prefDark = rootTheme ? rootTheme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-setMode(prefDark ? 'dark' : 'light');
+// 'system' follows the OS (or the viewer's own theme when it sets one) and keeps following it as it changes.
+const osDark = () => { const r = document.documentElement.dataset.theme; return r ? r === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+function applyTheme() { setMode(THEME === 'system' ? (osDark() ? 'dark' : 'light') : THEME); }
+function setTheme(t) { const open = app.querySelector('.dd:not([hidden])')?.dataset.d; THEME = t; applyTheme(); render(cur); if (open) openMenu(app.querySelector(`.dd[data-d="${open}"]`)); }
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (THEME === 'system') { applyTheme(); render(cur); } });
+new MutationObserver(() => { if (THEME === 'system') { applyTheme(); render(cur); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+applyTheme();
 render(cur);
 
 // ---------- colour maths ----------
@@ -441,7 +1106,7 @@ function checkNonText(page, mode) {
 }
 function checkFocus(page, mode) {
   app.classList.add('kbd');
-  for (const el of app.querySelectorAll('button,input,select,textarea,[tabindex="0"]')) {
+  for (const el of app.querySelectorAll('button:not(:disabled),input,select,textarea,[tabindex="0"]')) {
     if (!visible(el)) continue; el.focus({ preventScroll: true });
     const cs = getComputedStyle(el); const c = parse(cs.outlineColor);
     const base = bgOf(el.parentElement).base;
@@ -551,6 +1216,7 @@ const CHECKS = [
 ];
 
 async function runAll() {
+  checking = true;
   for (const k in R) delete R[k];
   const keepMode = app.classList.contains('dark') ? 'dark' : 'light', keepPage = cur, keepWidth = frame.classList.contains('phone') ? 'phone' : 'desk';
   const prog = document.getElementById('prog');
@@ -562,15 +1228,15 @@ async function runAll() {
     setMode(mode);
     for (const id of NAV) {
       prog.textContent = `Checking ${id}, ${mode} (${++step} of ${total})`;
-      render(id); app.classList.add('rm'); await tick();
+      render(id); app.classList.add('rm', 'nosticky'); await tick();
       checkText(id, mode); checkNonText(id, mode); checkFocus(id, mode);
       if (mode === 'light') { checkTargets(id, 'desk'); checkStructure(id); checkOverlap(id, 'desktop'); }
       if (axeRan) { try { axeRan = await runAxe(id, mode); } catch (e) { axeRan = false; } }
-      app.classList.remove('rm');
+      app.classList.remove('rm', 'nosticky');
     }
   }
   setMode(keepMode); setWidth('phone');
-  for (const id of NAV) { prog.textContent = `Checking ${id} at 390px (${++step} of ${total})`; render(id); app.classList.add('rm'); await tick(); checkOverflow(id); checkOverlap(id, '390px'); checkTargets(id, 'phone'); app.classList.remove('rm'); }
+  for (const id of NAV) { prog.textContent = `Checking ${id} at 390px (${++step} of ${total})`; render(id); app.classList.add('rm', 'nosticky'); await tick(); checkOverflow(id); checkOverlap(id, '390px'); checkTargets(id, 'phone'); app.classList.remove('rm', 'nosticky'); }
   setWidth(keepWidth); const names = new Map();
   for (const id of NAV) { render(id); await tick(); checkMotion(id, names); }
   motionReport(names);
@@ -578,6 +1244,7 @@ async function runAll() {
   if (!axeRan) add('axe', { ok: null, msg: 'axe-core did not load in this viewer, so its rules were not run' });
   prog.textContent = '';
   document.getElementById('rerun').disabled = false;
+  checking = false;
   report();
 }
 
@@ -599,7 +1266,7 @@ function report() {
     if (id === 'size' && it.length) summary += `, smallest ${Math.min(...it.map(x => x.px))}px`;
     if (bad.length) summary += `, ${bad.length} to look at`;
     const list = (bad.length ? bad : it).slice(0, 40);
-    return `<details class="chk"><summary><span class="res t-${st}">${LBL[st]}</span><span><span class="cn">${name}</span><br><span class="cs">${std}</span></span><span class="cr">${summary}</span></summary>
+    return `<details class="chk"><summary><span class="cres t-${st}">${LBL[st]}</span><span><span class="cn">${name}</span><br><span class="cs">${std}</span></span><span class="cr">${summary}</span></summary>
       <div class="body"><div class="cs">${what}.</div><ul>${list.map(x => `<li>${esc(x.msg)}</li>`).join('')}${(bad.length ? bad : it).length > 40 ? `<li>and ${(bad.length ? bad : it).length - 40} more</li>` : ''}</ul></div></details>`;
   });
   document.getElementById('checks').innerHTML = rows.join('');
@@ -629,3 +1296,5 @@ document.getElementById('rerun').onclick = runAll;
 runAll();
 }
 </script>
+
+</body></html>

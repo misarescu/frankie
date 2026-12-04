@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { issueChain, pageTitle, projectCrumb, projectTitle } from "./crumbs";
+import { issueChain, kickerCrumbs, pageTitle, projectCrumb, projectTitle } from "./crumbs";
 import type { IssueSummary } from "./issues";
 
 const issue = (key: string, title: string, parent?: string): IssueSummary => ({
@@ -51,4 +51,15 @@ test("M9: the page title names the page, and what it sits in when that is ambigu
   expect(pageTitle([p, { label: "vfy-8", href: "/issues/vfy-8" }, { label: "Run 00002113" }])).toBe("Run 00002113 · Frankie");
   expect(pageTitle([p, { label: "Releases", href: "/projects/vfy/releases" }, { label: "v0.1.0" }])).toBe("v0.1.0 · Releases · Frankie");
   expect(pageTitle([{ label: "Not found" }])).toBe("Not found · Frankie");
+});
+
+test("D225: the kicker shows where a page sits, without its project's board and the page itself", () => {
+  const chain = issueChain(project, issues, "gc-83", { titles: true });
+  expect(kickerCrumbs(chain)).toEqual([
+    { label: "gc-80 Reading lists", href: "/issues/gc-80" },
+    { label: "gc-81 Shelves", href: "/issues/gc-81" },
+  ]);
+  expect(kickerCrumbs([projectCrumb(project), { label: "Board" }])).toEqual([]);
+  expect(kickerCrumbs([{ label: "Settings" }, { label: "Account" }])).toEqual([]);
+  expect(kickerCrumbs([{ label: "Releases", href: "/projects/gc/releases" }, { label: "v0.6.1" }])).toEqual([{ label: "Releases", href: "/projects/gc/releases" }]);
 });

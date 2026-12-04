@@ -50,7 +50,7 @@
     {"click": {"role": "button", "name": "Cancel"}},
 
     {"goto": "/projects/vfy/board"},
-    {"click": {"role": "button", "name": "Switch project"}, "note": "an administrator sees every project"},
+    {"click": {"role": "button", "name": "project, change"}, "note": "an administrator sees every project"},
     {"expectPresent": {"role": "menuitem", "name": "vfy"}},
     {"expectPresent": {"role": "menuitem", "name": "oth"}},
     {"press": "Escape"},

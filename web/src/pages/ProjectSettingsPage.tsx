@@ -13,7 +13,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Stepper } from "@/components/ui/stepper";
 import { toast } from "@/components/ui/toast";
 import { projectCrumb, projectTitle } from "@/crumbs";
 import { ago, formatWhen } from "@/format";
@@ -76,12 +76,11 @@ export function ProjectSettingsPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={submit} className="grid max-w-md gap-3">
-            <label className="grid gap-1 text-[13px] font-medium">
-              Days a flag stays at everyone before its cleanup issue opens
-              <Input inputMode="numeric" className="tnum w-28" value={days} disabled={!writable || save.isPending}
-                aria-invalid={!("days" in parsed) || undefined} aria-describedby="cleanup-help"
-                onChange={(e) => setDays(e.target.value)} />
-            </label>
+            <div className="grid gap-1">
+              <label htmlFor="cleanup-days" className="text-[13px] font-medium">Days a flag stays at everyone before its cleanup issue opens</label>
+              <Stepper id="cleanup-days" min={0} max={MAX_CLEANUP_DAYS} value={days} disabled={!writable || save.isPending} less="Fewer days" more="More days"
+                aria-invalid={!("days" in parsed) || undefined} aria-describedby="cleanup-help" onChange={setDays} />
+            </div>
             <p id="cleanup-help" className={"days" in parsed ? "text-xs text-muted-fg" : "text-xs text-bad"}>
               {"days" in parsed ? cleanupSentence(parsed.days) : parsed.error} The issue waits for someone to start it. From 0 to {MAX_CLEANUP_DAYS} days.
             </p>

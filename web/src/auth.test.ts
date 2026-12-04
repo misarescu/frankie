@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { accessSummary, accessText, can, displayUserName, inviteProjectKey, issueProject, safeNextPath, ssoErrorMessage, withSession } from "./auth";
+import { accessSummary, accessText, can, displayUserName, initials, inviteProjectKey, issueProject, safeNextPath, ssoErrorMessage, withSession } from "./auth";
 
 describe("auth helpers (M10)", () => {
   test("D187, D188: a person holds a permission in a project through their role there", () => {
@@ -65,4 +65,11 @@ describe("accessSummary (D187)", () => {
     expect(accessSummary({ gc: { role: "member", permissions: [] } })).toBe("member of gc");
     expect(accessSummary({ gc: { role: "member", permissions: [] }, dum: { role: "viewer", permissions: [] } })).toBe("2 projects");
   });
+});
+
+test("D225: an avatar shows a person's initials", () => {
+  expect(initials("Mihai Isarescu")).toBe("MI");
+  expect(initials("  ana  maria pop ")).toBe("AM");
+  expect(initials("verifier")).toBe("VE");
+  expect(initials("")).toBe("?");
 });

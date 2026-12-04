@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { activeNav, entityProject, navItems, pageEntity, switchProjectHref } from "./nav";
+import { activeNav, entityProject, navItems, pageEntity, phoneTab, switchProjectHref } from "./nav";
 
 test("the sidebar marks the section a page belongs to", () => {
   expect(activeNav("/projects/gc/board")).toBe("board");
@@ -64,4 +64,18 @@ test("M9: the shell shows a run's or a release's project once it loads", () => {
   expect(entityProject(run, projects, { run: { IssueKey: "", PreviewCheckRepo: "elsewhere/app" } })).toBeUndefined();
   expect(entityProject(pageEntity("/releases/rel"), projects, { release: { project: "misarescu/Frankie" } })).toBe("frk");
   expect(entityProject(pageEntity("/approvals"), projects)).toBeUndefined();
+});
+
+test("D225: a phone's tab bar lights the tab a page belongs to", () => {
+  expect(phoneTab("/projects/gc/board")).toBe("board");
+  expect(phoneTab("/issues/gc-83")).toBe("board");
+  expect(phoneTab("/runs/r1")).toBe("board");
+  expect(phoneTab("/projects/gc/runs")).toBe("board");
+  expect(phoneTab("/projects/gc/backlog")).toBe("board");
+  expect(phoneTab("/approvals")).toBe("approvals");
+  expect(phoneTab("/projects/gc/queue")).toBe("queue");
+  expect(phoneTab("/releases/x")).toBe("releases");
+  expect(phoneTab("/settings/roles")).toBe("account");
+  expect(phoneTab("/projects/gc/flags")).toBeUndefined();
+  expect(phoneTab("/projects/gc/workflows")).toBeUndefined();
 });

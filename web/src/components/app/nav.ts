@@ -3,7 +3,7 @@ import type { RunSummary } from "@/events";
 import { keyPrefix, type Project } from "@/issues";
 import { paths } from "@/paths";
 
-export type NavID = "board" | "runs" | "approvals" | "queue" | "releases" | "flags" | "workflows" | "project-settings" | "account" | "users" | "roles" | "projects" | "connections" | "providers" | "driver-credentials";
+export type NavID = "board" | "backlog" | "runs" | "approvals" | "queue" | "releases" | "flags" | "workflows" | "project-settings" | "account" | "users" | "roles" | "projects" | "connections" | "providers" | "driver-credentials";
 
 // The sidebar's main pages, with the icons the palette shows them with too.
 export const navItems: { id: NavID; label: string; icon: LucideIcon; href: (project: string | undefined) => string }[] = [
@@ -17,13 +17,13 @@ export const navItems: { id: NavID; label: string; icon: LucideIcon; href: (proj
   { id: "project-settings", label: "Project settings", icon: SettingsIcon, href: (p) => (p ? paths.projectSettings(p) : "/") },
 ];
 
-export const settingsNavItems: { id: "account" | "users" | "roles" | "projects" | "connections" | "providers" | "driver-credentials"; label: string; icon: LucideIcon; href: string; adminOnly?: boolean }[] = [
-  { id: "account", label: "Account", icon: KeyRoundIcon, href: paths.account() },
+export const settingsNavItems: { id: "account" | "users" | "roles" | "projects" | "connections" | "providers" | "driver-credentials"; label: string; menuLabel?: string; icon: LucideIcon; href: string; adminOnly?: boolean }[] = [
+  { id: "account", label: "Account", menuLabel: "Account & API tokens", icon: KeyRoundIcon, href: paths.account() },
   { id: "projects", label: "Projects", icon: FolderKanbanIcon, href: paths.projects(), adminOnly: true },
   { id: "connections", label: "Git connections", icon: GitBranchIcon, href: paths.connections(), adminOnly: true },
   { id: "providers", label: "Model providers", icon: CpuIcon, href: paths.providers() },
   { id: "driver-credentials", label: "Driver credentials", icon: PlugIcon, href: paths.driverCredentials() },
-  { id: "users", label: "Users", icon: UsersIcon, href: paths.users(), adminOnly: true },
+  { id: "users", label: "Users", menuLabel: "Users & invites", icon: UsersIcon, href: paths.users(), adminOnly: true },
   { id: "roles", label: "Roles", icon: ShieldCheckIcon, href: paths.roles(), adminOnly: true },
 ];
 
@@ -36,10 +36,26 @@ export function switchProjectHref(href: string, project: string): string {
   return `/projects/${encodeURIComponent(project)}${m[1]}${m[2] ?? ""}`;
 }
 
+// PhoneTab is a tab of the bar at the foot of a phone's screen (D225): the
+// account menu and the four pages a person checks most.
+export type PhoneTab = "account" | "board" | "approvals" | "queue" | "releases";
+
+// phoneTab is the tab a path lights up: an issue, a run and the runs and
+// backlog are the board's; a release the releases'; settings the account's.
+// Other pages (flags, workflows, project settings) light none.
+export function phoneTab(path: string): PhoneTab | undefined {
+  const a = activeNav(path);
+  if (a === "board" || a === "runs" || a === "backlog") return "board";
+  if (a === "approvals" || a === "queue" || a === "releases") return a;
+  if (path.startsWith("/settings/")) return "account";
+  return undefined;
+}
+
 // activeNav is the sidebar entry a path belongs to: an issue is on the
 // board, a run with the runs, a release with the releases.
 export function activeNav(path: string): NavID | undefined {
   if (/^\/projects\/[^/]+\/board/.test(path) || path.startsWith("/issues/")) return "board";
+  if (/^\/projects\/[^/]+\/backlog/.test(path)) return "backlog";
   if (/^\/projects\/[^/]+\/runs/.test(path) || path.startsWith("/runs/")) return "runs";
   if (/^\/projects\/[^/]+\/queue/.test(path)) return "queue";
   if (/^\/projects\/[^/]+\/releases/.test(path) || path.startsWith("/releases/")) return "releases";

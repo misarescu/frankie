@@ -87,7 +87,7 @@ func (a *Activities) FileVerifyFindings(ctx context.Context, req VerifyFilingReq
 	var report domain.VerifyReport
 	var reportErr error
 	if req.Status == "succeeded" {
-		report, reportErr = domain.ParseVerifyReport([]byte(unfence(req.Result)))
+		report, reportErr = domain.ParseVerifyReport([]byte(reportObject(req.Result)))
 	}
 	budget := fmt.Sprintf("the run's model budget of $%.2f was used up", req.BudgetUSD)
 	switch {
@@ -120,17 +120,21 @@ func (a *Activities) FileVerifyFindings(ctx context.Context, req VerifyFilingReq
 	return out, nil
 }
 
-// unfence strips a Markdown code fence a model put around its JSON result.
-func unfence(s string) string {
+// reportObject is the JSON object a model's last message carries: the first
+// complete object in it, without the code fence, prose or stray tool-call
+// markup a model may put around it. Without a complete object it returns the
+// message unchanged, so the parse error names what is wrong.
+func reportObject(s string) string {
 	s = strings.TrimSpace(s)
-	if !strings.HasPrefix(s, "```") || !strings.HasSuffix(s, "```") || len(s) < 6 {
+	start := strings.IndexByte(s, '{')
+	if start < 0 {
 		return s
 	}
-	s = strings.TrimSuffix(strings.TrimPrefix(s, "```"), "```")
-	if nl := strings.IndexByte(s, '\n'); nl >= 0 && !strings.ContainsAny(s[:nl], "{[") {
-		s = s[nl+1:] // the language tag
+	var obj json.RawMessage
+	if err := json.NewDecoder(strings.NewReader(s[start:])).Decode(&obj); err != nil {
+		return s
 	}
-	return strings.TrimSpace(s)
+	return string(obj)
 }
 
 // filing is what filing the findings of one Verify run works with.

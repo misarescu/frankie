@@ -95,7 +95,29 @@ export type DoingStep = { label: string; detail: string; state: "ok" | "run" | "
 
 // Doing is what the queue does now, for the panel above it: its steps, and how
 // far it got (0 to 100).
-export type Doing = { title: string; steps: DoingStep[]; value: number };
+export type Doing = { title: string; steps: DoingStep[]; value: number; sha?: string };
+
+// QueueBadge is the chip a queue row wears (D225): what the entry is doing, in
+// a few words and a tone; wait marks one that needs a person.
+export type QueueBadge = { label: string; tone: "ok" | "primary" | "warn" | "neutral" | "bad"; wait?: boolean };
+
+// queueBadge is an entry's state as a chip: green in batch, gates running,
+// waiting in batch and so on.
+export function queueBadge(e: Pick<QueueEntry, "state" | "batch_position">): QueueBadge {
+  const inBatch = (e.batch_position ?? 0) > 0;
+  switch (e.state) {
+    case "green": return { label: inBatch ? "green in batch" : "green", tone: "ok" };
+    case "held": return { label: "green, holding", tone: "warn", wait: true };
+    case "waiting": return { label: inBatch ? "waiting in batch" : "waiting", tone: "neutral" };
+    case "starting": return { label: "checking", tone: "primary" };
+    case "updating": return { label: "updating branch", tone: "primary" };
+    case "gates": return { label: "gates running", tone: "primary" };
+    case "ci": return { label: "CI running", tone: "primary" };
+    case "merging": return { label: "merging", tone: "primary" };
+    case "syncing": return { label: "syncing branch", tone: "primary" };
+    case "resetting": return { label: "resetting branch", tone: "warn" };
+  }
+}
 
 const stages = ["Update the branch", "Re-run the gates", "Wait for the repo's CI", "Merge"] as const;
 const stageOf: Partial<Record<QueueState, number>> = { starting: 0, updating: 0, syncing: 0, resetting: 0, gates: 1, ci: 2, merging: 3, held: 3, green: 3 };
@@ -111,7 +133,7 @@ export function doingNow(entries: QueueEntry[]): Doing | null {
       state: e.state === "green" ? "ok" : e.state === "waiting" ? "idle" : "run",
     }));
     const green = steps.filter((s) => s.state === "ok").length;
-    return { title: "testing a batch", steps, value: Math.round(((green + 0.5 * steps.filter((s) => s.state === "run").length) / steps.length) * 100) };
+    return { title: "testing a batch", sha: batch.at(-1)?.candidate_sha ?? batch[0]?.candidate_sha, steps, value: Math.round(((green + 0.5 * steps.filter((s) => s.state === "run").length) / steps.length) * 100) };
   }
   const e = entries[0];
   if (!e || e.state === "waiting") return null;
@@ -122,7 +144,7 @@ export function doingNow(entries: QueueEntry[]): Doing | null {
     detail: i === at ? queueAction(e) : i < at ? "done" : "",
     state: i < at ? "ok" : i === at ? (held ? "idle" : "run") : "idle",
   }));
-  return { title: `${e.issue_key} · ${e.issue_title}`, steps, value: Math.round(((at + (held ? 1 : 0.5)) / stages.length) * 100) };
+  return { title: `${e.issue_key} · ${e.issue_title}`, sha: e.candidate_sha ?? e.head_sha, steps, value: Math.round(((at + (held ? 1 : 0.5)) / stages.length) * 100) };
 }
 
 // queueAction says what the queue is doing with an entry, or waiting on.

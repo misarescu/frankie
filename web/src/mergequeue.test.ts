@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { batchTitle, checksSummary, checkTone, doingNow, fillingNote, mergedState, queueAction, queueSince, revertIssue, revertNote, setNote, shortRepo, splitBatch, type QueueEntry } from "./mergequeue";
+import { batchTitle, checksSummary, checkTone, doingNow, fillingNote, queueBadge, mergedState, queueAction, queueSince, revertIssue, revertNote, setNote, shortRepo, splitBatch, type QueueEntry } from "./mergequeue";
 
 test("D156: each state says what the queue does or waits on", () => {
   expect(queueAction({ state: "waiting" })).toBe("Waiting for the entries ahead");
@@ -105,4 +105,19 @@ test("D228: a revert posts the reason and reads the reply; a refusal says why", 
   expect(JSON.parse(String(sent[0]!.init?.body))).toEqual({ reason: "breaks search" });
   const refused = async () => new Response("cannot revert gc-109: change request #201 was reverted already\n", { status: 409 });
   expect(revertIssue(refused, "gc-109", "x")).rejects.toThrow("cannot revert gc-109: change request #201 was reverted already");
+});
+
+test("a queue row wears a chip for its state, in batch or not", () => {
+  expect(queueBadge({ state: "green", batch_position: 1 })).toEqual({ label: "green in batch", tone: "ok" });
+  expect(queueBadge({ state: "green" }).label).toBe("green");
+  expect(queueBadge({ state: "gates" })).toEqual({ label: "gates running", tone: "primary" });
+  expect(queueBadge({ state: "waiting", batch_position: 3 }).label).toBe("waiting in batch");
+  expect(queueBadge({ state: "held" }).wait).toBe(true);
+});
+
+test("the doing panel names the commit the work is tested on", () => {
+  const e = (over: Partial<QueueEntry>): QueueEntry => ({ position: 1, issue_key: "gc-110", issue_title: "Import CSV", change_request_number: 205, state: "waiting", ...over });
+  const batch = doingNow([e({ batch_position: 1, batch_size: 2, state: "green", candidate_sha: "aaaaaaa1" }), e({ position: 2, issue_key: "gc-111", batch_position: 2, batch_size: 2, state: "gates", candidate_sha: "bbbbbbb2" })])!;
+  expect(batch.sha).toBe("bbbbbbb2");
+  expect(doingNow([e({ state: "ci", head_sha: "ccccccc3" })])!.sha).toBe("ccccccc3");
 });

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { FlagIcon, UserCheckIcon } from "lucide-react";
+import { FlagIcon } from "lucide-react";
 import { useResumeFlagRollout } from "@/api/mutations";
-import { flagsQuery, meQuery } from "@/api/queries";
+import { flagsQuery, meQuery, projectSettingsQuery } from "@/api/queries";
 import { AppLink } from "@/components/app/AppLink";
 import { can } from "@/auth";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
@@ -10,13 +10,15 @@ import { PageHeader } from "@/components/app/PageHeader";
 import { useProject } from "@/components/app/project";
 import { EmptyState, ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
-import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Badge } from "@/components/ui/badge";
+import { Rail } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { projectCrumb } from "@/crumbs";
+import { shortDay } from "@/dates";
 import { ago, formatWhen } from "@/format";
-import { canResume, cleanupIssue, rolloutProgress, rolloutStatus, stateLabel, stateTone, type Flag, type StepProgress } from "@/flags";
+import { canResume, cleanupDue, cleanupIssue, rolloutProgress, rolloutRail, rolloutStatus, rolloutValue, stateLabel, type Flag, type StepProgress } from "@/flags";
 import { flagStepWords } from "@/inbox";
 import { paths } from "@/paths";
 
@@ -29,8 +31,9 @@ export function FlagsPage() {
   const project = useProject();
   useCrumbs([projectCrumb(project), { label: "Flags" }]);
   const flags = useQuery(flagsQuery(project.key_prefix));
+  const cleanupDays = useQuery(projectSettingsQuery(project.key_prefix)).data?.flagCleanupDays;
 
-  const header = <PageHeader title="Flags" sub="feature flags decide who sees what a release deployed; each is named by the issue that built it" />;
+  const header = <PageHeader title="Flags" sub={`${project.name} · feature flags, their rollout and cleanup`} />;
   if (flags.isPending) return <div className="space-y-5">{header}<LoadingState rows={3} /></div>;
   if (flags.isError && !flags.data) {
     return <div className="space-y-5">{header}<ErrorState error={flags.error} what="the flags" onRetry={() => void flags.refetch()} /></div>;
@@ -49,9 +52,9 @@ export function FlagsPage() {
         </EmptyState>
       ) : (
         <>
-          <FlagsTable flags={list} project={project.key_prefix} />
+          <FlagsTable flags={list} project={project.key_prefix} cleanupDays={cleanupDays} />
           <ul className="space-y-3 md:hidden">
-            {list.map((f) => <li key={f.key}><FlagCard flag={f} project={project.key_prefix} /></li>)}
+            {list.map((f) => <li key={f.key}><FlagCard flag={f} project={project.key_prefix} cleanupDays={cleanupDays} /></li>)}
           </ul>
         </>
       )}
@@ -59,39 +62,38 @@ export function FlagsPage() {
   );
 }
 
-const stepTone: Record<StepProgress["status"], BadgeTone> = { done: "ok", waiting: "warn", next: "primary", later: "neutral" };
 const stepWord: Record<StepProgress["status"], string> = { done: "reached", waiting: "waiting for approval", next: "next", later: "later" };
 
-// Rollout is a flag's state and how its rollout stands: its steps as a progress
-// row, the gate it waits at (decided in the inbox), why it is held, and the
-// member's button to resume it (D161).
+// Rollout is how a flag's rollout stands (the mock's): a rail of the steps it
+// reached, and under it where it waits or why it is held, with the member's
+// button to resume it (D161). The steps themselves are named for assistive
+// technology and in the rail's tooltip.
 function Rollout({ flag, project }: { flag: Flag; project: string }) {
   const me = useQuery(meQuery());
   const resume = useResumeFlagRollout();
   const status = rolloutStatus(flag);
   const progress = rolloutProgress(flag);
+  const value = rolloutValue(flag);
+  const steps = progress.map((p) => `${p.label}: ${stepWord[p.status]}${p.approval ? ", a person approves it" : ""}`).join("; ");
   return (
-    <div className="space-y-2">
-      <Badge tone={stateTone(flag.state)}>{stateLabel(flag)}</Badge>
+    <div className="max-w-[290px] min-w-[160px] space-y-1.5">
+      <Rail value={value} state={rolloutRail(flag)} label={`Rollout of ${flag.key}: ${value} percent of its steps reached`} title={steps || undefined} />
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-muted-fg">
+        {flag.gate
+          ? <><span>{flagStepWords(flag.gate.step)} ·</span><AppLink href={paths.approvals("gate")} className="link">Approve in the inbox</AppLink></>
+          : status === "held"
+            ? <><span>held at {stateLabel(flag).toLowerCase()} ·</span><Badge tone="warn">held</Badge></>
+            : status === "done" || flag.state === "full"
+              ? <span>everyone</span>
+              : status === "running"
+                ? <span>moving the flag</span>
+                : <span>{stateLabel(flag).toLowerCase()}</span>}
+      </div>
       {progress.length > 0 && (
-        <ol aria-label={`Rollout steps of ${flag.key}`} className="flex flex-wrap items-center gap-1">
-          {progress.map((p, i) => (
-            <li key={i}>
-              <Badge tone={stepTone[p.status]} title={`${p.label}: ${stepWord[p.status]}${p.approval ? ", a person approves it" : ""}`}
-                aria-label={`${p.label}: ${stepWord[p.status]}`}>
-                {p.approval && <UserCheckIcon className="size-3" aria-hidden />}{p.label}
-              </Badge>
-            </li>
-          ))}
+        <ol className="sr-only" aria-label={`Rollout steps of ${flag.key}`}>
+          {progress.map((p, i) => <li key={i}>{p.label}: {stepWord[p.status]}{p.approval ? ", a person approves it" : ""}</li>)}
         </ol>
       )}
-      {flag.gate && (
-        <div className="text-xs">
-          <span className="text-warn">Waiting for a person to approve the rollout to {flagStepWords(flag.gate.step)}. </span>
-          <AppLink href={paths.approvals("gate")} className="link">Approve in the inbox</AppLink>
-        </div>
-      )}
-      {status === "running" && <div className="text-xs text-muted-fg">The rollout is moving the flag.</div>}
       {flag.held_reason && <div className="text-xs text-warn [overflow-wrap:anywhere]">Held: {flag.held_reason}</div>}
       {canResume(flag) && can(me.data, project, "gates.releases") && (
         <div>
@@ -107,24 +109,22 @@ function Rollout({ flag, project }: { flag: Flag; project: string }) {
 
 function AtFull({ flag }: { flag: Flag }) {
   if (!flag.at_full_since) return <span className="text-muted-fg">not yet</span>;
-  return (
-    <span className="tnum">
-      <time dateTime={flag.at_full_since} title={formatWhen(flag.at_full_since)}>{formatWhen(flag.at_full_since)}</time>
-      <span className="text-muted-fg"> ({ago(flag.at_full_since)})</span>
-    </span>
-  );
+  return <time dateTime={flag.at_full_since} title={`${formatWhen(flag.at_full_since)} (${ago(flag.at_full_since)})`}>{shortDay(flag.at_full_since)}</time>;
 }
 
-// Cleanup is the issue that removes the flag, once Frankie opened it (D163).
-function Cleanup({ flag }: { flag: Flag }) {
+// Cleanup is when the issue that removes the flag opens and, once Frankie
+// opened it, that issue (D163).
+function Cleanup({ flag, days }: { flag: Flag; days?: number }) {
   const c = cleanupIssue(flag);
-  if (c.kind === "issue") return <IssueLink issueKey={c.key} title={`Remove flag ${flag.key}`} className="font-semibold [overflow-wrap:anywhere]" />;
-  if (c.kind === "external") {
-    return <a href={c.href} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">Opened, syncing</a>;
-  }
-  return <span className="text-muted-fg">none yet</span>;
+  const due = cleanupDue(flag, days);
+  const issue = c.kind === "issue"
+    ? <span title={`Remove flag ${flag.key}`}><IssueLink issueKey={c.key} /></span>
+    : c.kind === "external" ? <a href={c.href} target="_blank" rel="noreferrer" className="link">Opened, syncing</a> : null;
+  if (!due && !issue) return <span className="text-muted-fg">—</span>;
+  return <span>{due}{due && issue && " · "}{issue}</span>;
 }
-function FlagsTable({ flags, project }: { flags: Flag[]; project: string }) {
+
+function FlagsTable({ flags, project, cleanupDays }: { flags: Flag[]; project: string; cleanupDays?: number }) {
   return (
     <Card className="hidden overflow-hidden md:block">
       <Table>
@@ -140,11 +140,11 @@ function FlagsTable({ flags, project }: { flags: Flag[]; project: string }) {
         <TableBody>
           {flags.map((f) => (
             <TableRow key={f.key}>
-              <TableCell className="align-top"><span className="mono font-medium">{f.key}</span></TableCell>
+              <TableCell className="align-top"><span className="font-bold">{f.key}</span></TableCell>
               <TableCell className="align-top whitespace-normal"><Rollout flag={f} project={project} /></TableCell>
-              <TableCell className="align-top whitespace-normal"><IssueLink issueKey={f.issue_key} title={f.issue_title} className="font-semibold [overflow-wrap:anywhere]" /></TableCell>
+              <TableCell className="align-top whitespace-normal"><span title={f.issue_title}><IssueLink issueKey={f.issue_key} /></span></TableCell>
               <TableCell className="align-top whitespace-nowrap"><AtFull flag={f} /></TableCell>
-              <TableCell className="align-top whitespace-normal"><Cleanup flag={f} /></TableCell>
+              <TableCell className="align-top whitespace-normal"><Cleanup flag={f} days={cleanupDays} /></TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -154,16 +154,16 @@ function FlagsTable({ flags, project }: { flags: Flag[]; project: string }) {
 }
 
 // FlagCard is a flag at phone width, where the table does not fit.
-function FlagCard({ flag: f, project }: { flag: Flag; project: string }) {
+function FlagCard({ flag: f, project, cleanupDays }: { flag: Flag; project: string; cleanupDays?: number }) {
   return (
     <Card className="space-y-2 px-4 py-3 text-[13px]">
       <div className="flex items-start justify-between gap-2">
-        <span className="mono font-medium [overflow-wrap:anywhere]">{f.key}</span>
+        <span className="font-bold [overflow-wrap:anywhere]">{f.key}</span>
       </div>
       <Rollout flag={f} project={project} />
-      <IssueLink issueKey={f.issue_key} title={f.issue_title} className="font-semibold [overflow-wrap:anywhere]" />
+      <div className="flex flex-wrap items-baseline gap-x-2 text-xs"><IssueLink issueKey={f.issue_key} /><span className="text-muted-fg [overflow-wrap:anywhere]">{f.issue_title}</span></div>
       <div className="text-xs text-muted-fg">At everyone since: <AtFull flag={f} /></div>
-      <div className="text-xs text-muted-fg">Cleanup: <Cleanup flag={f} /></div>
+      <div className="text-xs text-muted-fg">Cleanup: <Cleanup flag={f} days={cleanupDays} /></div>
     </Card>
   );
 }

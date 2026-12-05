@@ -17,6 +17,7 @@ import (
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/images"
+	"github.com/misarescu/frankie/internal/previewproxy"
 	"github.com/misarescu/frankie/internal/providers"
 	"github.com/misarescu/frankie/internal/sandbox"
 	"github.com/misarescu/frankie/internal/workflow/activities"
@@ -139,6 +140,13 @@ type fileConfig struct {
 	Webhooks struct {
 		PublicURL string `json:"publicURL"`
 	} `json:"webhooks"`
+	// Previews is how people reach preview environments (M20.1, D263): the
+	// domain whose subdomains are their hosts and where the proxy listens.
+	Previews struct {
+		Domain    string   `json:"domain"`
+		Listen    string   `json:"listen"`
+		Upstreams []string `json:"upstreams"`
+	} `json:"previews"`
 	// ObjectStore is where Verify evidence is kept (M20, D216, D245); its keys
 	// come from the environment, not from here.
 	ObjectStore struct {
@@ -422,6 +430,15 @@ func LoadConfigFile(path string, cfg *Config) error {
 	cfg.GatewayAdminURL = fc.GatewayAdminURL
 	cfg.EgressProjectAllow = fc.EgressProjectAllow
 	if cfg.WebhooksPublicURL, err = webhooksPublicURL(fc.Webhooks.PublicURL); err != nil {
+		return err
+	}
+	if cfg.PreviewsDomain, err = previewsDomain(fc.Previews.Domain); err != nil {
+		return err
+	}
+	if cfg.PreviewsListen, err = previewsListen(fc.Previews.Listen); err != nil {
+		return err
+	}
+	if cfg.PreviewsUpstreams, err = previewproxy.ValidateUpstreamGlobs(fc.Previews.Upstreams); err != nil {
 		return err
 	}
 

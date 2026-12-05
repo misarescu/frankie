@@ -29,6 +29,7 @@ import (
 	"github.com/misarescu/frankie/internal/issuewrite"
 	"github.com/misarescu/frankie/internal/modelcatalog"
 	"github.com/misarescu/frankie/internal/objectstore"
+	"github.com/misarescu/frankie/internal/previewproxy"
 	"github.com/misarescu/frankie/internal/providers"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
@@ -73,6 +74,16 @@ type Config struct {
 	// internet (webhooks.publicURL). When set, the control plane keeps each
 	// connection's secret and registers its repositories' webhooks (D155).
 	WebhooksPublicURL string
+	// PreviewsDomain is the suffix of preview hosts (previews.domain, M20.1,
+	// D263): a preview is at https://<key>.<domain>. Empty turns the preview
+	// proxy off. It needs Auth.PublicURL and the credentials key.
+	PreviewsDomain string
+	// PreviewsListen is where the preview proxy listens when main opens its
+	// listener (previews.listen); DefaultPreviewsListen when empty.
+	PreviewsListen string
+	// PreviewsUpstreams are the host patterns a preview's upstream must match
+	// (previews.upstreams); empty allows none.
+	PreviewsUpstreams []string
 	// ObjectStore is where Verify evidence is kept (M20, D216): kind s3 or fs,
 	// or none, which runs without evidence.
 	ObjectStore objectstore.Config
@@ -111,6 +122,9 @@ type Config struct {
 type Listeners struct {
 	API      net.Listener // health, readiness, API and UI
 	GitProxy net.Listener // reachable from agent pods (NetworkPolicy)
+	// Previews serves the preview hosts (M20.1, D263); nil when
+	// Config.PreviewsDomain is empty.
+	Previews net.Listener
 }
 
 // Run connects to Postgres, applies migrations and serves until ctx ends.
@@ -127,6 +141,12 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	}
 	if err := validateAuthConfig(cfg); err != nil {
 		return err
+	}
+	if err := validatePreviews(cfg); err != nil {
+		return err
+	}
+	if (cfg.PreviewsDomain != "") != (lis.Previews != nil) {
+		return errors.New("controlplane: the previews listener and previews.domain go together")
 	}
 	authCfg, err := buildAuthConfig(cfg)
 	if err != nil {
@@ -295,6 +315,13 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		Editor: &configedit.Editor{Repo: connRouter, Issues: st, Models: editorModels(cfg.Models),
 			Trackers: trackers, Writer: &issuewrite.Writer{Trackers: trackers, Store: st, Label: cfg.IntakeLabel}},
 	}
+	var previewGate *previewproxy.Gate
+	if cfg.PreviewsDomain != "" {
+		if previewGate, err = newPreviewGate(cfg, st); err != nil {
+			return err
+		}
+		apiSrv.Previews = previewGate
+	}
 	apiSrv.Register(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
@@ -307,10 +334,18 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	mux.HandleFunc("GET /version", apiSrv.GetVersion)
 
 	servers := []*http.Server{
-		{Handler: mux, ReadHeaderTimeout: 10 * time.Second},
+		{Handler: api.NoFraming(mux), ReadHeaderTimeout: 10 * time.Second},
 		{Handler: gitproxy.New(signer, resolver, log.With("component", "gitproxy")), ReadHeaderTimeout: 10 * time.Second},
 	}
 	listeners := []net.Listener{lis.API, lis.GitProxy}
+	if previewGate != nil {
+		servers = append(servers, newPreviewProxy(previewGate, cfg.PreviewsUpstreams, log))
+		listeners = append(listeners, lis.Previews)
+		log.Info("previews", "domain", cfg.PreviewsDomain, "listen", lis.Previews.Addr().String(), "upstreams", cfg.PreviewsUpstreams)
+		if len(cfg.PreviewsUpstreams) == 0 {
+			log.Warn("previews.upstreams is empty: the preview proxy reaches no preview until the administrator lists the hosts it may connect to")
+		}
+	}
 	errs := make(chan error, len(servers))
 	for i, srv := range servers {
 		go func() {

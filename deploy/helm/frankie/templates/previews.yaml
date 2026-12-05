@@ -1,0 +1,57 @@
+# Public reach of preview environments (M20.1, D219, D263). The control plane
+# serves the preview proxy on previews.proxy.port; it checks that a person is
+# signed in to Frankie and may see the preview's project before it passes a
+# request to the preview. This Service is what a tunnel or an Ingress routes
+# the preview hosts to.
+{{- if .Values.previews.domain }}
+{{- $name := printf "%s-previews" (include "frankie.fullname" .) }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "frankie.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "frankie.componentLabels" (list . "controlplane") | nindent 4 }}
+  ports:
+    - name: previews
+      port: {{ .Values.previews.proxy.port }}
+      targetPort: previews
+{{- if .Values.previews.ingress.enabled }}
+---
+# One wildcard host; each preview is a label under it (single level, so a
+# wildcard certificate covers it).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "frankie.labels" . | nindent 4 }}
+  {{- with .Values.previews.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.previews.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.previews.ingress.tlsSecretName }}
+  tls:
+    - hosts:
+        - {{ printf "*.%s" $.Values.previews.domain | quote }}
+      secretName: {{ . }}
+  {{- end }}
+  rules:
+    - host: {{ printf "*.%s" .Values.previews.domain | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $name }}
+                port:
+                  name: previews
+{{- end }}
+{{- end }}

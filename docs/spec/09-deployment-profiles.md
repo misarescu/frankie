@@ -108,6 +108,17 @@ What differs per preview comes from the GitOps repository's ResourceSet:
 
 The production factory admits the previews' gateways with `llmGateway.ingressFrom` (D133), and its verification pods reach the previews' APIs through an `agents.verify.stageEgress` entry with `namespaceLabels` (D136). `deploy/helm/chart_test.go` renders a preview beside production and checks that the two share no object or NodePort, and that the preview creates nothing cluster-scoped but its own namespaces.
 
+## Reaching previews (M20.1, D219, D263)
+
+A preview is opened at `https://<key>.<domain>`, one label under `previews.domain` (a wildcard DNS record and certificate; `*.xmischu.org` on Kapsule, through the tunnel). With `previews.domain` set (it needs `controlPlane.auth.publicURL`), the control plane serves a preview proxy on `previews.proxy.port` (8083) beside its API and the git proxy, and the chart adds Service `<release>-previews` to that port. The proxy admits a person only when they are signed in to Frankie with `project.view` in the preview's project (D187), and passes `X-Frankie-User` and `X-Frankie-Project` to the preview.
+
+- **Kapsule:** cloudflared routes `*.xmischu.org` (a wildcard tunnel hostname and DNS record, set in Cloudflare) to `frankie-previews.frankie.svc:8083`; `frankie.xmischu.org` stays first and goes to the web UI. No ingress controller is needed.
+- **A cluster with an ingress controller:** `previews.ingress.enabled` renders one wildcard Ingress (`*.<domain>`, class `traefik` by default, optional `tlsSecretName`) to the same Service. A gateway that proxies the hosts itself can instead ask `GET /api/previews/auth` (Traefik ForwardAuth, `authResponseHeaders: X-Frankie-User, X-Frankie-Project`); the handshake's callback path must still reach the proxy's Service, which alone redeems a ticket.
+- **Upstreams:** `previews.upstreams` lists the hosts a preview's upstream may be (patterns where `*` is any run of characters: `goodreads-previews.stages.svc.cluster.local`, `*.frankie-pr-*.svc.cluster.local`). A preview's address comes from a preview stage's config, which a change request can reach, so the proxy connects only to these, and never to a loopback, link-local (the node's metadata service), unspecified or multicast address whatever a name resolves to. The list is empty by default and allows none: every preview then answers an error page naming the setting. Add the entries when turning `previews.domain` on.
+- **Network:** the control plane's pod has no NetworkPolicy, so it reaches preview upstreams as it does every other address; a deployment that adds a policy for it must allow the preview stage's upstreams (the `stages` namespace, a preview's namespace) and the port 8083 from the tunnel or ingress.
+- **Cookies and framing:** the preview cookies and Frankie's session cookie are `__Host-` prefixed over HTTPS, so a sibling host cannot plant them (everyone signs in once after the upgrade that introduces the prefix). Frankie's responses forbid framing; a gateway that does its own forward-auth routes `/_frankie/callback` of the preview hosts to the proxy's Service, since forward-auth does not redeem the handshake's ticket.
+- **Limits:** the proxy runs in the control plane's process, so a preview's traffic shares its CPU and memory. A preview's upstream is refused when it is a loopback, link-local or unspecified address.
+
 ## Dropped or deferred in the concrete profile
 
 | Dropped or deferred | In the concrete profile instead |

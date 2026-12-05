@@ -249,6 +249,10 @@ spec:
               containerPort: {{ .Values.controlPlane.apiPort }}
             - name: gitproxy
               containerPort: {{ .Values.controlPlane.gitProxyPort }}
+            {{- if .Values.previews.domain }}
+            - name: previews
+              containerPort: {{ .Values.previews.proxy.port }}
+            {{- end }}
           readinessProbe:
             httpGet: { path: /readyz, port: api }
             periodSeconds: 5

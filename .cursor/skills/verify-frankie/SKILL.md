@@ -46,7 +46,7 @@ Read-only. Checks that both processes are ours and own their ports, the Postgres
 
 ## Drive
 
-Browser commands are `node $S/browser.mjs <cmd>`: a persistent Chromium, each command attaches, acts, detaches, so cookies (`frankie_session`), route, localStorage (`frankie.theme`, `frankie.project`) and page state carry across commands. Run `node $S/browser.mjs` with a bad command to see usage; the header of `scripts/browser.mjs` is the reference.
+Browser commands are `node $S/browser.mjs <cmd>`: a persistent Chromium, each command attaches, acts, detaches, so cookies (`frankie_session`, `__Host-frankie_session` when Secure), route, localStorage (`frankie.theme`, `frankie.project`) and page state carry across commands. Run `node $S/browser.mjs` with a bad command to see usage; the header of `scripts/browser.mjs` is the reference.
 
 ```
 goto </path | #/route | url>               /login, /projects/vfy/board, /issues/vfy-11, /runs/<id>, /approvals, /settings/account, /settings/users (features/README.md)

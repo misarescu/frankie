@@ -20,6 +20,9 @@ test("paths", () => {
   expect(paths.workflows("gc", { workflow: "default-build", view: "code", file: ".factory/workflows/default-build.yaml", step: "checks" })).toBe(
     "/projects/gc/workflows?workflow=default-build&view=code&file=.factory%2Fworkflows%2Fdefault-build.yaml");
   expect(paths.workflows("gc", { role: "coder", repo: "acme/mobile" })).toBe("/projects/gc/workflows?role=coder&repo=acme%2Fmobile");
+  expect(paths.verify("gc")).toBe("/projects/gc/verify"); // M20, D252
+  expect(paths.verifyRun("v 1")).toBe("/verify-runs/v%201");
+  expect(paths.verifyRun("v1", "evidence-e1")).toBe("/verify-runs/v1#evidence-e1");
   expect(paths.projectSettings("gc")).toBe("/projects/gc/settings");
   expect(paths.issue("gc-83")).toBe("/issues/gc-83");
   expect(paths.issue("gc-83", "overview")).toBe("/issues/gc-83");

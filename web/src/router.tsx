@@ -30,6 +30,8 @@ import { RunPage } from "@/pages/RunPage";
 import { RunsPage } from "@/pages/RunsPage";
 import { RolesPage } from "@/pages/RolesPage";
 import { UsersPage } from "@/pages/UsersPage";
+import { VerifyPage } from "@/pages/VerifyPage";
+import { VerifyRunPage } from "@/pages/VerifyRunPage";
 import { WorkflowsPage } from "@/pages/WorkflowsPage";
 import { loadLastProject, startProject } from "@/prefs";
 import { legacyPath } from "@/routes";
@@ -94,6 +96,7 @@ const backlogRoute = createRoute({ getParentRoute: () => projectRoute, path: "/b
 const runsRoute = createRoute({ getParentRoute: () => projectRoute, path: "/runs", validateSearch: runsSearch, component: RunsPage });
 const queueRoute = createRoute({ getParentRoute: () => projectRoute, path: "/queue", component: MergeQueuePage });
 const releasesRoute = createRoute({ getParentRoute: () => projectRoute, path: "/releases", component: ReleasesPage });
+const verifyRoute = createRoute({ getParentRoute: () => projectRoute, path: "/verify", component: VerifyPage });
 const flagsRoute = createRoute({ getParentRoute: () => projectRoute, path: "/flags", component: FlagsPage });
 const workflowsRoute = createRoute({ getParentRoute: () => projectRoute, path: "/workflows", validateSearch: workflowsSearch, component: WorkflowsPage });
 const projectSettingsRoute = createRoute({ getParentRoute: () => projectRoute, path: "/settings", component: ProjectSettingsPage });
@@ -101,6 +104,7 @@ const projectSettingsRoute = createRoute({ getParentRoute: () => projectRoute, p
 const issueRoute = createRoute({ getParentRoute: () => rootRoute, path: "/issues/$key", validateSearch: issueSearch, component: IssuePage });
 const runRoute = createRoute({ getParentRoute: () => rootRoute, path: "/runs/$id", validateSearch: runSearch, component: RunPage });
 const releaseRoute = createRoute({ getParentRoute: () => rootRoute, path: "/releases/$id", component: ReleasePage });
+const verifyRunRoute = createRoute({ getParentRoute: () => rootRoute, path: "/verify-runs/$id", component: VerifyRunPage });
 const approvalsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/approvals", validateSearch: approvalsSearch, component: ApprovalsPage });
 
 const accountRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings/account", validateSearch: accountSearch, component: AccountPage });
@@ -116,10 +120,11 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   inviteRoute,
   homeRoute,
-  projectRoute.addChildren([boardRoute, backlogRoute, runsRoute, queueRoute, releasesRoute, flagsRoute, workflowsRoute, projectSettingsRoute]),
+  projectRoute.addChildren([boardRoute, backlogRoute, runsRoute, queueRoute, releasesRoute, verifyRoute, flagsRoute, workflowsRoute, projectSettingsRoute]),
   issueRoute,
   runRoute,
   releaseRoute,
+  verifyRunRoute,
   approvalsRoute,
   accountRoute,
   projectsRoute,

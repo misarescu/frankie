@@ -8,6 +8,7 @@ import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { ProjectMembers } from "@/components/app/project-members";
 import { ProjectTrackerCard } from "@/components/app/project-tracker";
+import { VerifyCredentialsCard } from "@/components/app/verify-credentials";
 import { useProject } from "@/components/app/project";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
@@ -64,6 +65,8 @@ export function ProjectSettingsPage() {
       <RepositoriesCard project={project.key_prefix} repositories={project.repositories ?? []} admin={admin} canOrder={writable} />
 
       <ProjectTrackerCard project={project.key_prefix} admin={admin} />
+
+      {writable && <VerifyCredentialsCard project={project.key_prefix} />}
 
       <Card>
         <CardHeader>

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { SearchXIcon, WorkflowIcon } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
-import { approvalsQuery, ApiError, issueQuery, projectsQuery, releaseQuery, runPlanQuery, runStepsQuery } from "@/api/queries";
+import { approvalsQuery, ApiError, issueQuery, projectsQuery, releaseQuery, runPlanQuery, runStepsQuery, verifyRunQuery } from "@/api/queries";
 import { useRunEvents } from "@/api/stream";
 import { AppLink } from "@/components/app/AppLink";
 import { useCrumbs, useIssueCrumbs } from "@/components/app/Breadcrumbs";
@@ -82,6 +82,19 @@ function PreviewCheckCrumbs({ repo, tail }: { repo: string; tail: Crumb[] }) {
   return null;
 }
 
+// VerifyRunCrumbs: the agent run of a Verify run sits under the project's
+// Verify page and the Verify run it drove (M20, D252).
+function VerifyRunCrumbs({ verifyRunID, tail }: { verifyRunID: string; tail: Crumb[] }) {
+  const verify = useQuery(verifyRunQuery(verifyRunID)).data;
+  const project = (useQuery(projectsQuery()).data ?? []).find((p) => p.key_prefix === verify?.project);
+  useCrumbs([
+    ...(project ? [projectCrumb(project), { label: "Verify", href: paths.verify(project.key_prefix) }] : []),
+    { label: `Verify run ${shortID(verifyRunID)}`, href: paths.verifyRun(verifyRunID) },
+    ...tail,
+  ]);
+  return null;
+}
+
 function PlainCrumbs({ tail }: { tail: Crumb[] }) {
   useCrumbs(tail);
   return null;
@@ -122,7 +135,9 @@ function RunView({ id, run }: { id: string; run: RunSummary | undefined }) {
   const tail = runCrumbs(id, selID ? { id: selID, name: sel ? stepName(sel) : "Run" } : undefined);
   const status = run?.Status ?? stream.end ?? undefined;
   const started = run?.StartedAt ?? run?.CreatedAt;
-  const what = run?.ReleaseID
+  const what = run?.VerifyRunID
+    ? <>the verifier for <AppLink href={paths.verifyRun(run.VerifyRunID)} className="text-primary hover:underline">its Verify run</AppLink></>
+    : run?.ReleaseID
     ? <>the release agent for <AppLink href={paths.release(run.ReleaseID)} className="text-primary hover:underline">release {releaseName({ version: run.ReleaseVersion, sha: run.ReleaseSHA ?? "" })}</AppLink></>
     : run?.PreviewCheckID
       ? <>the preview check of {run.PreviewCheckURL
@@ -132,11 +147,12 @@ function RunView({ id, run }: { id: string; run: RunSummary | undefined }) {
 
   return (
     <div className="space-y-5">
-      {run?.ReleaseID ? <ReleaseRunCrumbs releaseID={run.ReleaseID} name={releaseName({ version: run.ReleaseVersion, sha: run.ReleaseSHA ?? "" })} tail={tail} />
+      {run?.VerifyRunID ? <VerifyRunCrumbs verifyRunID={run.VerifyRunID} tail={tail} />
+        : run?.ReleaseID ? <ReleaseRunCrumbs releaseID={run.ReleaseID} name={releaseName({ version: run.ReleaseVersion, sha: run.ReleaseSHA ?? "" })} tail={tail} />
         : run?.PreviewCheckID ? <PreviewCheckCrumbs repo={run.PreviewCheckRepo ?? ""} tail={tail} />
         : run?.IssueKey ? <IssueRunCrumbs issueKey={run.IssueKey} title={run.IssueTitle} tail={tail} /> : <PlainCrumbs tail={tail} />}
       <PageHeader
-        title={<>Run <span className="mono">{shortID(id)}</span>{status && <StatusBadge status={status} className="ml-1 tracking-normal" />}</>}
+        title={<>{run?.VerifyRunID ? <>Verify run on {run.VerifyTarget}</> : <>Run <span className="mono">{shortID(id)}</span></>}{status && <StatusBadge status={status} className="ml-1 tracking-normal" />}</>}
         sub={
           <span className="[overflow-wrap:anywhere]">
             {what}{what && started && " · "}

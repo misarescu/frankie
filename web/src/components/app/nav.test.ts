@@ -8,6 +8,8 @@ test("the sidebar marks the section a page belongs to", () => {
   expect(activeNav("/runs/r1")).toBe("runs");
   expect(activeNav("/projects/gc/queue")).toBe("queue");
   expect(activeNav("/projects/gc/releases")).toBe("releases");
+  expect(activeNav("/projects/gc/verify")).toBe("verify"); // M20, D252
+  expect(activeNav("/verify-runs/v1")).toBe("verify");
   expect(activeNav("/projects/gc/flags")).toBe("flags");
   expect(activeNav("/projects/gc/workflows?role=coder")).toBe("workflows");
   expect(activeNav("/projects/gc/settings")).toBe("project-settings");
@@ -25,8 +27,8 @@ test("the sidebar marks the section a page belongs to", () => {
 });
 
 test("project pages link to the current project, or home without one", () => {
-  expect(navItems.map((i) => i.href("gc"))).toEqual(["/projects/gc/board", "/projects/gc/backlog", "/projects/gc/runs", "/approvals", "/projects/gc/queue", "/projects/gc/releases", "/projects/gc/flags", "/projects/gc/workflows", "/projects/gc/settings"]);
-  expect(navItems.map((i) => i.href(undefined))).toEqual(["/", "/", "/", "/approvals", "/", "/", "/", "/", "/"]);
+  expect(navItems.map((i) => i.href("gc"))).toEqual(["/projects/gc/board", "/projects/gc/backlog", "/projects/gc/runs", "/approvals", "/projects/gc/queue", "/projects/gc/releases", "/projects/gc/verify", "/projects/gc/flags", "/projects/gc/workflows", "/projects/gc/settings"]);
+  expect(navItems.map((i) => i.href(undefined))).toEqual(["/", "/", "/", "/approvals", "/", "/", "/", "/", "/", "/"]);
 });
 
 test("switchProjectHref keeps the page, its view and filter, and opens the board elsewhere", () => {
@@ -35,6 +37,7 @@ test("switchProjectHref keeps the page, its view and filter, and opens the board
   expect(switchProjectHref("/projects/gc/releases", "frk")).toBe("/projects/frk/releases");
   expect(switchProjectHref("/projects/gc/queue", "frk")).toBe("/projects/frk/queue");
   expect(switchProjectHref("/projects/gc/flags", "frk")).toBe("/projects/frk/flags");
+  expect(switchProjectHref("/projects/gc/verify", "frk")).toBe("/projects/frk/verify");
   expect(switchProjectHref("/projects/gc/workflows?role=coder", "frk")).toBe("/projects/frk/workflows?role=coder");
   expect(switchProjectHref("/projects/gc/settings", "frk")).toBe("/projects/frk/settings");
   expect(switchProjectHref("/projects/gc", "frk")).toBe("/projects/frk/board");
@@ -47,6 +50,7 @@ test("M9: a page belongs to the project of what it shows", () => {
   expect(pageEntity("/issues/frk-12")).toEqual({ kind: "issue", prefix: "frk" });
   expect(pageEntity("/runs/r1")).toEqual({ kind: "run", id: "r1" });
   expect(pageEntity("/releases/x?y=1")).toEqual({ kind: "release", id: "x" });
+  expect(pageEntity("/verify-runs/v1#evidence-e1")).toEqual({ kind: "verify-run", id: "v1" });
   expect(pageEntity("/approvals")).toBeUndefined();
   expect(pageEntity("/")).toBeUndefined();
 });
@@ -65,6 +69,11 @@ test("M9: the shell shows a run's or a release's project once it loads", () => {
   expect(entityProject(run, projects, { run: { IssueKey: "", PreviewCheckRepo: "elsewhere/app" } })).toBeUndefined();
   expect(entityProject(pageEntity("/releases/rel"), projects, { release: { project: "misarescu/Frankie" } })).toBe("frk");
   expect(entityProject(pageEntity("/approvals"), projects)).toBeUndefined();
+  // M20: a Verify run, and the agent run that drove it, belong to the Verify run's project.
+  const verifyRun = pageEntity("/verify-runs/v1");
+  expect(entityProject(verifyRun, projects)).toBeUndefined();
+  expect(entityProject(verifyRun, projects, { verifyRun: { project: "frk" } })).toBe("frk");
+  expect(entityProject(run, projects, { run: { IssueKey: "" }, verifyRun: { project: "gc" } })).toBe("gc");
 });
 
 test("D225: a phone's tab bar lights the tab a page belongs to", () => {

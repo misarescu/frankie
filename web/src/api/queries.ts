@@ -21,6 +21,8 @@ import type { MergeQueue } from "@/mergequeue";
 import { isLive, type ReleaseDetail, type ReleaseSummary } from "@/releases";
 import { isActiveRun } from "@/runs";
 import type { Spec } from "@/specs";
+import { isActiveVerify, type VerifyOverview, type VerifyRun, type VerifyRunDetail } from "@/verify";
+import type { VerifyCredential } from "@/verify-credentials";
 import type { PlanStep, Step } from "@/steps";
 import { repoQuery, validateChange, type ChangeFile, type ModelCatalog, type WorkflowsView } from "@/workflows";
 
@@ -62,6 +64,10 @@ export const keys = {
   workflows: (project: string, repo?: string) => (repo ? (["workflows", project, repo] as const) : (["workflows", project] as const)),
   workflowCheck: (project: string, base: string, files: ChangeFile[], repo?: string) => (repo ? (["workflows", project, "check", base, files, repo] as const) : (["workflows", project, "check", base, files] as const)),
   models: ["models"] as const,
+  verify: (project: string) => ["verify", project] as const,
+  verifyRuns: (project: string, target?: string) => ["verify", project, "runs", target ?? ""] as const,
+  verifyRun: (id: string) => ["verify-run", id] as const,
+  verifyCredentials: (project: string) => ["verify-credentials", project] as const,
   releases: (project: string) => ["releases", project] as const,
   release: (id: string) => ["release", id] as const,
 };
@@ -300,6 +306,35 @@ export const flagsQuery = (project: string) => queryOptions({
   queryKey: keys.flags(project),
   queryFn: () => getJSON<Flags>(`/api/projects/${enc(project)}/flags`),
   refetchInterval: 10_000,
+});
+
+// A project's Verify page (M20, D252): its targets with their latest runs, the
+// feature map and the runs. It follows a run that goes, and otherwise looks
+// again from time to time: a schedule or a release starts runs on its own.
+const verifyRefetch = (running: boolean) => (running ? 3_000 : 15_000);
+
+export const verifyQuery = (project: string) => queryOptions({
+  queryKey: keys.verify(project),
+  queryFn: () => getJSON<VerifyOverview>(`/api/projects/${enc(project)}/verify`),
+  refetchInterval: (q) => verifyRefetch(!!q.state.data?.targets.some((t) => t.latest && isActiveVerify(t.latest.status))),
+});
+
+export const verifyRunsQuery = (project: string, target?: string) => queryOptions({
+  queryKey: keys.verifyRuns(project, target),
+  queryFn: () => getJSON<VerifyRun[]>(`/api/projects/${enc(project)}/verify/runs?limit=50${target ? `&target=${enc(target)}` : ""}`),
+  refetchInterval: (q) => verifyRefetch(!!q.state.data?.some((r) => isActiveVerify(r.status))),
+});
+
+export const verifyRunQuery = (id: string) => queryOptions({
+  queryKey: keys.verifyRun(id),
+  queryFn: () => getJSON<VerifyRunDetail>(`/api/verify-runs/${enc(id)}`),
+  refetchInterval: (q) => (q.state.data && !isActiveVerify(q.state.data.status) ? false : 3_000),
+});
+
+// The Verify credentials of a project's targets, by the project's settings.
+export const verifyCredentialsQuery = (project: string) => queryOptions({
+  queryKey: keys.verifyCredentials(project),
+  queryFn: () => getJSON<VerifyCredential[]>(`/api/projects/${enc(project)}/verify/credentials`),
 });
 
 // What a member changes about a project in the UI (D154).

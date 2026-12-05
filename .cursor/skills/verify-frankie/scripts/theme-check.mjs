@@ -22,7 +22,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const PW_DIR = process.env.FRANKIE_VERIFY_PLAYWRIGHT ?? join(homedir(), ".cache", "frankie-verify", "playwright");
 const EVIDENCE_ROOT = process.env.FRANKIE_VERIFY_EVIDENCE ?? join(homedir(), ".frankie-verify", "evidence");
@@ -195,6 +196,17 @@ function motion() {
   return { count: anims.length, names, blinkers };
 }
 
+// A path's "mock" entries answer matching requests as in walk.mjs: JSON, or a
+// file from the skill's folder for an image another change's endpoint serves.
+const SKILL_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
+const FILE_TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml" };
+const mockResponse = (m) =>
+  m.file
+    ? { status: m.status ?? 200, contentType: FILE_TYPES[extname(m.file).toLowerCase()] ?? "application/octet-stream", body: readFileSync(join(SKILL_DIR, m.file)) }
+    : { status: m.status ?? 200, contentType: "application/json", body: JSON.stringify(m.json) };
+const urlMatches = (pattern, url) =>
+  pattern.length > 2 && pattern.startsWith("/") && pattern.endsWith("/") ? new RegExp(pattern.slice(1, -1)).test(url) : url.includes(pattern);
+
 const browser = await chromium.launch();
 const viewports = (flags.viewports ?? "desktop,phone").split(",");
 const themes = (flags.themes ?? "light,dark").split(",");
@@ -221,6 +233,7 @@ for (const raw of spec.paths) {
       if (cookies && p.auth !== null) await ctx.addCookies(cookies);
       await ctx.addInitScript((t) => { try { localStorage.setItem("frankie.theme", t); } catch {} }, theme);
       const page = await ctx.newPage();
+      for (const m of p.mock ?? []) await page.route((u) => urlMatches(m.url, u.href), (route) => route.fulfill(mockResponse(m)).catch(() => {}));
       await page.goto(new URL(p.path, base).href, { waitUntil: "networkidle" }).catch(() => {});
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(300);

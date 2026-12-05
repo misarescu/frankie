@@ -19,6 +19,8 @@ import type { DriverCredential, DriverCredentialRequest } from "@/driver-credent
 import type { ProjectTracker, TrackerConnection, TrackerKind, TrackerOAuthApp, TrackerRequest, TrackerTestResult, TrackerWebhookResult } from "@/trackers";
 import type { DiscoverRequest, DiscoverResponse, LookupResponse, ProviderDelete, ProviderKind, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
+import { startVerifyRun } from "@/verify";
+import type { VerifyCredential, VerifyCredentialRequest } from "@/verify-credentials";
 import { decideSpec, type SpecDecision } from "@/specs";
 import { editSpec } from "@/spec-edit";
 import { abort, steer } from "@/steps";
@@ -744,6 +746,50 @@ export function useDeleteDriverCredential() {
   return useMutation({
     mutationFn: (id: string) => jsonRequest<{ deleted: string }>(apiFetch, `/api/driver-credentials/${encodeURIComponent(id)}`, "DELETE"),
     onSuccess: () => refresh(qc, driverCredentialsStale),
+  });
+}
+
+// ---- Verify (M20, D250, D252) ----
+// A person with verify.run starts a run of a target; a person with project
+// settings keeps its credentials. A credential's secret goes up on create and
+// rotate and never comes back, only its hint.
+
+export function useStartVerifyRun() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; target: string }) => startVerifyRun(apiFetch, v.project, v.target),
+    onSuccess: (_run, v) => refresh(qc, [keys.verify(v.project), keys.runs], true),
+  });
+}
+
+const verifyCredentialsBase = (project: string) => `/api/projects/${encodeURIComponent(project)}/verify/credentials`;
+
+export function useCreateVerifyCredential() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string } & VerifyCredentialRequest) => {
+      const { project, ...body } = v;
+      return jsonRequest<VerifyCredential>(apiFetch, verifyCredentialsBase(project), "POST", body);
+    },
+    onSuccess: (_c, v) => refresh(qc, [keys.verifyCredentials(v.project)]),
+  });
+}
+
+export function useRotateVerifyCredential() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; id: string; secret: string }) =>
+      jsonRequest<VerifyCredential>(apiFetch, `${verifyCredentialsBase(v.project)}/${encodeURIComponent(v.id)}`, "PUT", { secret: v.secret }),
+    onSuccess: (_c, v) => refresh(qc, [keys.verifyCredentials(v.project)]),
+  });
+}
+
+export function useDeleteVerifyCredential() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; id: string }) =>
+      jsonRequest<{ deleted: string }>(apiFetch, `${verifyCredentialsBase(v.project)}/${encodeURIComponent(v.id)}`, "DELETE"),
+    onSuccess: (_c, v) => refresh(qc, [keys.verifyCredentials(v.project)]),
   });
 }
 

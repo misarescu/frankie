@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { AlertTriangleIcon, GitPullRequestIcon, HistoryIcon, PackageIcon } from "lucide-react";
-import { releasesQuery, runsQuery } from "@/api/queries";
+import { AlertTriangleIcon, ClipboardCheckIcon, GitPullRequestIcon, HistoryIcon, PackageIcon } from "lucide-react";
+import { releasesQuery, runsQuery, verifyRunsQuery } from "@/api/queries";
 import { AppLink } from "@/components/app/AppLink";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { IssueLink } from "@/components/app/IssueLink";
@@ -43,6 +43,7 @@ export function RunsPage() {
   useCrumbs([projectCrumb(project), { label: "Runs" }]);
   const runs = useQuery(runsQuery());
   const releases = useQuery(releasesQuery(project.name));
+  const verifyRuns = useQuery(verifyRunsQuery(project.key_prefix));
 
   const header = (
     <PageHeader
@@ -62,20 +63,23 @@ export function RunsPage() {
   if (!runs.data) return <div className="space-y-5">{header}<ErrorState error={runs.error} what="the runs" onRetry={() => void runs.refetch()} /></div>;
 
   const releaseIDs = new Set(releases.data?.map((r) => r.id));
-  const mine = projectRuns(runs.data, project.key_prefix, releaseIDs, project.name);
+  const verifyRunIDs = new Set(verifyRuns.data?.map((v) => v.id));
+  const mine = projectRuns(runs.data, project.key_prefix, releaseIDs, project.name, verifyRunIDs);
   const shown = filterRuns(mine, status);
   const filterName = filters.find((f) => f.value === status)?.label.toLowerCase();
 
   return (
     <div className="space-y-5">
       {header}
-      {(runs.isError || releases.isError) && (
+      {(runs.isError || releases.isError || verifyRuns.isError) && (
         <Alert tone="warn">
           <AlertTriangleIcon className="size-4" />
           <div className="min-w-0 [overflow-wrap:anywhere]">
             {runs.isError
               ? `Could not refresh the runs (${runs.error.message}); showing what was loaded last.`
-              : `Could not load the releases (${releases.error?.message}), so the release agent's runs are left out.`}
+              : releases.isError
+                ? `Could not load the releases (${releases.error?.message}), so the release agent's runs are left out.`
+                : `Could not load the Verify runs (${verifyRuns.error?.message}), so their agent runs are left out.`}
           </div>
         </Alert>
       )}
@@ -129,6 +133,14 @@ function RunsTable({ runs }: { runs: RunSummary[] }) {
                         release <span className="mono text-[12.5px]">{releaseName({ sha: r.ReleaseSHA ?? "", version: r.ReleaseVersion })}</span>
                       </AppLink>
                       <span className="whitespace-nowrap text-muted-fg"> · the release agent</span>
+                    </span>
+                  </span>
+                ) : r.VerifyRunID ? (
+                  <span className="flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]">
+                    <ClipboardCheckIcon className="mt-0.5 size-3.5 shrink-0 text-muted-fg" />
+                    <span className="min-w-0">
+                      <AppLink href={paths.verifyRun(r.VerifyRunID)} className="text-primary hover:underline">Verify run on {r.VerifyTarget}</AppLink>
+                      <span className="whitespace-nowrap text-muted-fg"> · the verifier</span>
                     </span>
                   </span>
                 ) : r.PreviewCheckID ? (

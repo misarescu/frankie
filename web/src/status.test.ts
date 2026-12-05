@@ -9,6 +9,9 @@ test("status tones and labels follow the mockup", () => {
   expect(statusTone("ready")).toBe("outline");
   expect(statusLabel("rolled_back")).toBe("rolled back");
   expect(statusLabel("not started")).toBe("not started");
+  expect(statusTone("passed")).toBe("ok"); // M20: a Verify run's statuses
+  expect(statusTone("inconclusive")).toBe("warn");
+  expect(statusTone("error")).toBe("bad");
   expect(statusTone("something_new")).toBe("neutral");
   expect(statusLabel("something_new_here")).toBe("something new here");
 });

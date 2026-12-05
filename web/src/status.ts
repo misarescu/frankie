@@ -7,7 +7,7 @@ const tones: Record<string, Tone> = {
   draft: "neutral", refining: "primary", ready: "outline", running: "primary", queued: "primary", building_image: "primary",
   in_progress: "primary", awaiting_human: "warn", merged: "ok", succeeded: "ok", released: "ok", failed: "bad",
   rolled_back: "bad", canceled: "neutral", pending: "outline", skipped: "outline", "not started": "outline", open: "primary",
-  closed: "neutral", inconclusive: "warn", expired: "bad", aborted: "bad",
+  closed: "neutral", inconclusive: "warn", expired: "bad", aborted: "bad", passed: "ok", error: "bad",
 };
 
 const labels: Record<string, string> = {

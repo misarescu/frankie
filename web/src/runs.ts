@@ -7,10 +7,13 @@ import type { RunsFilter } from "./paths";
 
 // projectRuns keeps the runs of a project: those of its issues (by key
 // prefix), the release agent's runs of its releases and the preview checks
-// of its repository's change requests (D158), newest first.
-export function projectRuns(runs: RunSummary[], keyPrefixOf: string, releaseIDs: ReadonlySet<string>, repo = ""): RunSummary[] {
+// of its repository's change requests (D158) and the agent runs of its Verify
+// runs (M20, D252), newest first.
+export function projectRuns(runs: RunSummary[], keyPrefixOf: string, releaseIDs: ReadonlySet<string>, repo = "", verifyRunIDs: ReadonlySet<string> = new Set()): RunSummary[] {
   return runs
-    .filter((r) => (r.ReleaseID ? releaseIDs.has(r.ReleaseID) : r.PreviewCheckID ? !!repo && r.PreviewCheckRepo === repo : keyPrefix(r.IssueKey) === keyPrefixOf))
+    .filter((r) => (r.ReleaseID ? releaseIDs.has(r.ReleaseID)
+      : r.VerifyRunID ? verifyRunIDs.has(r.VerifyRunID)
+      : r.PreviewCheckID ? !!repo && r.PreviewCheckRepo === repo : keyPrefix(r.IssueKey) === keyPrefixOf))
     .sort((a, b) => Date.parse(b.CreatedAt) - Date.parse(a.CreatedAt));
 }
 

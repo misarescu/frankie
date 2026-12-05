@@ -90,7 +90,7 @@ export function BoardTree({ rows, issues, inbox, selected, onSelect, collapsed, 
                     {i.title}
                   </AppLink>
                   {isAgentProposed(i.labels) && i.status === "draft" && (
-                    <span className="mono mt-px shrink-0 px-1 text-[11px] font-semibold tracking-[0.05em] uppercase text-primary outline-1 -outline-offset-1 outline-current" title="an agent proposed it while working on another issue; it waits for a person">agent-proposed</span>
+                    <span className="mono mt-px shrink-0 px-1 text-[11px] font-semibold tracking-[0.05em] uppercase text-warn outline-1 -outline-offset-1 outline-current" title="an agent proposed it while working on another issue; it waits for a person">agent-proposed</span>
                   )}
                   {i.stopped_at && !finished && (
                     <span className="mono mt-px shrink-0 px-1 text-[11px] font-semibold tracking-[0.05em] uppercase text-muted-fg outline-1 -outline-offset-1 outline-current" title="a person stopped it; it waits until someone starts it again">stopped</span>

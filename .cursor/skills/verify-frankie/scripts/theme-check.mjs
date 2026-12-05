@@ -9,7 +9,7 @@
 //   focus      each focusable element, focused by script, shows a ring of at
 //              least 2px and 3:1 (2.4.7, 2.4.11)
 //   axe        axe-core's WCAG 2.0-2.2 A and AA rules
-//   blink      only the approvals count and a "waiting for you" badge blink
+//   blink      only the approvals count and a badge that says "waiting for you" blink
 //   motion     animations move only opacity and transform, none flashes more
 //              than 3 times a second, and none is left under reduced motion
 //   reflow     at phone width the page does not scroll sideways (1.4.10)
@@ -271,7 +271,7 @@ for (const raw of spec.paths) {
           if (!v.props.every((x) => allowedProps.has(x))) fails.push(`${n} animates ${v.props.join(", ")}`);
           if (v.swing >= 0.5 && 1000 / v.dur > 3) fails.push(`${n} flashes ${(1000 / v.dur).toFixed(1)} times a second`);
         }
-        const strays = mo.blinkers.filter((b) => b !== "approvals count" && !/^badge: waiting for you/i.test(b));
+        const strays = mo.blinkers.filter((b) => b !== "approvals count" && !/^badge: .*waiting for you/i.test(b));
         if (strays.length) fails.push(`blinks where it should not: ${strays.join("; ")}`);
       }
       await ctx.close();

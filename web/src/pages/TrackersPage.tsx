@@ -50,7 +50,7 @@ export function TrackersPage() {
   if (me.isPending) return <LoadingState rows={4} />;
   if (!admin) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         <PageHeader title="Issue trackers" />
         <Alert tone="default">Only an administrator can manage issue tracker connections.</Alert>
       </div>
@@ -71,7 +71,7 @@ export function TrackersPage() {
     registerHooks.mutate(c.id, { onSuccess: (r) => setHookResults((m) => ({ ...m, [c.id]: r })) });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3.5">
       <PageHeader
         title="Issue trackers"
         sub="Where a project takes its issues from besides its repository's git host: Jira Cloud and Linear. Tokens and secrets are stored encrypted and never shown again."

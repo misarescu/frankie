@@ -37,7 +37,7 @@ export function RolesPage() {
   if (me.isPending) return <LoadingState rows={4} />;
   if (!admin) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         <PageHeader title="Roles" />
         <Alert tone="bad"><p>Administrator role is required to define roles.</p></Alert>
       </div>

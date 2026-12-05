@@ -19,6 +19,7 @@ export function Pipeline({ stages, details, checking = false, className }: {
         <Fragment key={s.stage}>
           {n > 0 && <span aria-hidden="true">→</span>}
           <Badge tone={statusTone(s.status)} title={`${s.stage}: ${s.status.replaceAll("_", " ")}`}>
+            {s.status === "awaiting_human" && <span aria-hidden="true" className="heartbeat size-[7px] shrink-0 rounded-full bg-current shadow-[0_0_6px_currentColor]" />}
             {s.stage}{details?.[s.stage] && <> · {details[s.stage]}</>}
             <span className="sr-only"> {s.status.replaceAll("_", " ")}</span>
           </Badge>

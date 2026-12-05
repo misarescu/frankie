@@ -31,14 +31,14 @@ export function ReleasesPage() {
   const gates = useQuery(approvalsQuery()).data ?? [];
 
   const header = <PageHeader title="Releases" sub={`${project.name} · each release and how far its stages got`} />;
-  if (releases.isPending) return <div className="space-y-5">{header}<LoadingState rows={4} /></div>;
+  if (releases.isPending) return <div className="space-y-3.5">{header}<LoadingState rows={4} /></div>;
   if (releases.isError && !releases.data) {
-    return <div className="space-y-5">{header}<ErrorState error={releases.error} what="the releases" onRetry={() => void releases.refetch()} /></div>;
+    return <div className="space-y-3.5">{header}<ErrorState error={releases.error} what="the releases" onRetry={() => void releases.refetch()} /></div>;
   }
   const list = releases.data;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       {header}
       {releases.isError && <Alert tone="warn">Could not refresh the releases: {releases.error.message}. Showing what loaded last.</Alert>}
       {list.length === 0 ? (

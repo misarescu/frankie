@@ -34,7 +34,7 @@ export function ProjectsPage() {
   if (me.isPending) return <LoadingState rows={4} />;
   if (!admin) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         <PageHeader title="Projects" />
         <Alert tone="bad"><p>Administrator role is required to manage projects.</p></Alert>
       </div>

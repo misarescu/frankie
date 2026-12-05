@@ -47,7 +47,7 @@ export function InvitePage() {
   const lockedEmail = Boolean(preview.data?.email);
 
   return (
-    <div className="blueprint flex min-h-dvh items-center justify-center px-4 py-10">
+    <div className="blueprint flex min-h-dvh items-start justify-center px-4 pt-[60px] pb-10">
       <Card className="w-full max-w-[380px]">
         <CardContent className="space-y-3 py-3">
           <div>

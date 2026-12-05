@@ -34,14 +34,14 @@ export function FlagsPage() {
   const cleanupDays = useQuery(projectSettingsQuery(project.key_prefix)).data?.flagCleanupDays;
 
   const header = <PageHeader title="Flags" sub={`${project.name} · feature flags, their rollout and cleanup`} />;
-  if (flags.isPending) return <div className="space-y-5">{header}<LoadingState rows={3} /></div>;
+  if (flags.isPending) return <div className="space-y-3.5">{header}<LoadingState rows={3} /></div>;
   if (flags.isError && !flags.data) {
-    return <div className="space-y-5">{header}<ErrorState error={flags.error} what="the flags" onRetry={() => void flags.refetch()} /></div>;
+    return <div className="space-y-3.5">{header}<ErrorState error={flags.error} what="the flags" onRetry={() => void flags.refetch()} /></div>;
   }
   const { enabled, flags: list } = flags.data;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       {header}
       {flags.isError && <Alert tone="warn">Could not refresh the flags: {flags.error.message}. Showing what loaded last.</Alert>}
       {list.length === 0 ? (

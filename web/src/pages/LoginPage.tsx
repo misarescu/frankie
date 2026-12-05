@@ -41,7 +41,7 @@ export function LoginPage() {
   const ssoList = providers.data?.sso ?? [];
 
   return (
-    <div className="blueprint flex min-h-dvh items-center justify-center px-4 py-10">
+    <div className="blueprint flex min-h-dvh items-start justify-center px-4 pt-[60px] pb-10">
       <Card className="w-full max-w-[380px]">
         <CardContent className="py-3">
           <Brand />

@@ -199,7 +199,7 @@ function LaneCard({ issue: i, lane, selectable, whyNot, badge, selected, onSelec
   const body = (
     <div className="min-w-0">
       <div className="mono text-xs text-muted-fg">{i.key}</div>
-      <div className="mt-0.5 mb-1.5 line-clamp-2 text-[13.5px] font-semibold [overflow-wrap:anywhere]"><AppLink href={paths.issue(i.key)} className="link">{i.title}</AppLink></div>
+      <div className="mt-0.5 mb-1.5 line-clamp-2 text-[13.5px] font-semibold [overflow-wrap:anywhere]"><AppLink href={paths.issue(i.key)} className="link-quiet">{i.title}</AppLink></div>
       <div className="flex flex-wrap items-center gap-1.5">
         <StatusBadge status={i.status} label={label} />
         {i.stopped_at && <span className="bg-muted px-1.5 text-xs2 text-muted-fg" title="a person stopped it; it waits until someone starts it again">stopped</span>}

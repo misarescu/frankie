@@ -132,6 +132,12 @@
 }
 
 /* A link in running text or a table: body colour, underlined in the edge colour, blue on hover. */
+/* The mock's .lnk without .il: a title that reads as text and underlines on hover (lane cards, backlog). */
+@utility link-quiet {
+  color: inherit;
+  &:hover { color: var(--primary); text-decoration-line: underline; text-underline-offset: 3px; }
+}
+
 @utility link {
   color: var(--fg);
   text-decoration-line: underline;

@@ -78,7 +78,7 @@ export function IssuePage() {
   const shown: IssueTab = tab === "issues" && !parent ? "overview" : (tab ?? "overview");
   const go = (t: string) => void navigate({ search: (s) => ({ ...s, tab: t === "overview" ? undefined : (t as IssueTab) }) });
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {q.isError && (
         <Alert tone="bad"><AlertTriangleIcon className="size-4" />Could not refresh {key}: {q.error.message}. Showing what was loaded last.</Alert>
       )}

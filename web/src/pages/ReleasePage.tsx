@@ -77,7 +77,7 @@ function Release({ rel, project, stale }: { rel: ReleaseDetail; project: Project
   const details = Object.fromEntries(stages.map((s) => [s.stage, stageWords(s.status, rel.deployments.find((d) => d.stage === s.stage))]));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       <PageHeader
         title={releaseTitle(rel)}
         sub={

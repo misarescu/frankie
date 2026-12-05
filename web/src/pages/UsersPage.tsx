@@ -38,7 +38,7 @@ export function UsersPage() {
   if (me.isPending) return <LoadingState rows={4} />;
   if (!admin) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         <PageHeader title="Users & invites" />
         <Alert tone="bad"><p>Administrator role is required to manage users and invites.</p></Alert>
       </div>

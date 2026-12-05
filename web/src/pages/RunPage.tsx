@@ -153,7 +153,7 @@ function RunView({ id, run }: { id: string; run: RunSummary | undefined }) {
   const position = tl.findIndex((s) => s.id === current?.id) + 1;
   const startedAt = started ? new Date(started) : undefined;
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {run?.VerifyRunID ? <VerifyRunCrumbs verifyRunID={run.VerifyRunID} tail={tail} />
         : run?.ReleaseID ? <ReleaseRunCrumbs releaseID={run.ReleaseID} name={releaseName({ version: run.ReleaseVersion, sha: run.ReleaseSHA ?? "" })} tail={tail} />
         : run?.PreviewCheckID ? <PreviewCheckCrumbs repo={run.PreviewCheckRepo ?? ""} tail={tail} />

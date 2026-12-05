@@ -137,9 +137,9 @@ function Board({ project }: { project: Project }) {
     />
   );
 
-  if (issues.isPending) return <div className="space-y-5">{header}<LoadingState rows={6} /></div>;
+  if (issues.isPending) return <div className="space-y-3.5">{header}<LoadingState rows={6} /></div>;
   if (!issues.data) {
-    return <div className="space-y-5">{header}<ErrorState error={issues.error} what="the issues" onRetry={() => void issues.refetch()} /></div>;
+    return <div className="space-y-3.5">{header}<ErrorState error={issues.error} what="the issues" onRetry={() => void issues.refetch()} /></div>;
   }
 
   const all = issues.data;
@@ -155,7 +155,7 @@ function Board({ project }: { project: Project }) {
   const askStop = (keys: string[], done?: () => void) => { if (keys.length) confirm(confirmStop(keys), () => stopKeys(keys, done)); };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       {header}
       {start.error && (
         <Alert tone="bad">
@@ -220,7 +220,7 @@ function Board({ project }: { project: Project }) {
         <Card className="overflow-hidden">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-3 py-2">
             <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-fg">
-              <span>{rows.length} {rows.length === 1 ? "issue" : "issues"}</span>
+              <span><b className="font-semibold text-fg">{rows.length}</b> {rows.length === 1 ? "issue" : "issues"}</span>
               <span aria-hidden="true" className="max-sm:hidden">·</span>
               <span>epics and stories show the cost of everything under them</span>
             </div>

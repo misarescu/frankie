@@ -44,9 +44,9 @@ export function ProjectSettingsPage() {
   useEffect(() => { if (loaded !== undefined) setDays(String(loaded)); }, [loaded]);
 
   const header = <PageHeader title="Project settings" sub={`what people change about ${projectTitle(project)} here; the rest is in .factory/config.yaml`} />;
-  if (settings.isPending) return <div className="space-y-5">{header}<LoadingState rows={3} /></div>;
+  if (settings.isPending) return <div className="space-y-3.5">{header}<LoadingState rows={3} /></div>;
   if (settings.isError && !settings.data) {
-    return <div className="space-y-5">{header}<ErrorState error={settings.error} what="the settings" onRetry={() => void settings.refetch()} /></div>;
+    return <div className="space-y-3.5">{header}<ErrorState error={settings.error} what="the settings" onRetry={() => void settings.refetch()} /></div>;
   }
   const s = settings.data;
   const parsed = parseCleanupDays(days);
@@ -59,7 +59,7 @@ export function ProjectSettingsPage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       {header}
       {settings.isError && <Alert tone="warn">Could not refresh the settings: {settings.error.message}. Showing what loaded last.</Alert>}
       <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">

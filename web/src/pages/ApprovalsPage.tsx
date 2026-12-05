@@ -77,15 +77,15 @@ export function ApprovalsPage() {
     </>
   );
 
-  if (parts.some((p) => p.q.isPending)) return <div className="space-y-4">{header}<LoadingState rows={3} /></div>;
+  if (parts.some((p) => p.q.isPending)) return <div className="space-y-3.5">{header}<LoadingState rows={3} /></div>;
   const failed = parts.filter((p) => p.q.isError);
   const retry = () => { for (const p of failed) void p.q.refetch(); };
   if (failed.length === parts.length && parts.every((p) => !p.q.data)) {
-    return <div className="space-y-4">{header}<ErrorState error={failed[0]!.q.error} what="the approvals inbox" onRetry={retry} /></div>;
+    return <div className="space-y-3.5">{header}<ErrorState error={failed[0]!.q.error} what="the approvals inbox" onRetry={retry} /></div>;
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {header}
       {failed.length > 0 && (
         <Alert tone="warn" className="flex-wrap items-center">

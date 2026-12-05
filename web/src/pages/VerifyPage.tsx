@@ -34,14 +34,14 @@ export function VerifyPage() {
   const runs = useQuery(verifyRunsQuery(project.key_prefix));
 
   const header = <PageHeader title="Verify" sub="an agent drives each deployed target like a user, saves evidence and files the bugs it finds" />;
-  if (overview.isPending) return <div className="space-y-5">{header}<LoadingState rows={4} /></div>;
+  if (overview.isPending) return <div className="space-y-3.5">{header}<LoadingState rows={4} /></div>;
   if (overview.isError && !overview.data) {
-    return <div className="space-y-5">{header}<ErrorState error={overview.error} what="the Verify page" onRetry={() => void overview.refetch()} /></div>;
+    return <div className="space-y-3.5">{header}<ErrorState error={overview.error} what="the Verify page" onRetry={() => void overview.refetch()} /></div>;
   }
   const v = overview.data;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       {header}
       {overview.isError && <Alert tone="warn">Could not refresh the page: {overview.error.message}. Showing what loaded last.</Alert>}
       {v.error && <Alert tone="warn">Could not read the project's configuration: {v.error}. The targets below may be missing.</Alert>}

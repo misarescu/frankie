@@ -63,7 +63,7 @@ export function ConnectionsPage() {
   if (me.isPending) return <LoadingState rows={4} />;
   if (!admin) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         <PageHeader title="Git connections" />
         <Alert tone="bad"><p>Administrator role is required to manage git connections and repositories.</p></Alert>
       </div>
@@ -109,7 +109,7 @@ export function ConnectionsPage() {
   const repoList = (repositories.data ?? []).map((r) => ({ ...r, webhook: registeredHook(r, connList) }));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3.5">
       <PageHeader
         title="Git connections"
         sub="Credentials are encrypted at rest in Postgres and never returned by the API."
@@ -174,7 +174,7 @@ export function ConnectionsPage() {
                           )}
                         </TableCell>
                         <TableCell>
-                          <Badge tone="neutral">{providerLabel(c.provider)}</Badge>
+                          <span className="lowercase">{providerLabel(c.provider)}</span>
                         </TableCell>
                         <TableCell className="mono text-xs text-muted-fg">{c.base_url}</TableCell>
                         <TableCell className="text-xs">
@@ -268,9 +268,9 @@ export function ConnectionsPage() {
                       </TableCell>
                       <TableCell>
                         {r.projects.length > 0 ? (
-                          <div className="flex flex-wrap gap-1" role="group" aria-label={`Projects of ${r.full_name}`}>
+                          <div className="flex flex-wrap gap-x-2" role="group" aria-label={`Projects of ${r.full_name}`}>
                             {r.projects.map((p) => (
-                              <Badge key={p.id} tone="neutral" className="mono" title={`${p.name}${p.primary ? ", primary repository" : ""}`}>{p.key_prefix}</Badge>
+                              <span key={p.id} className="mono text-[12.5px]" title={`${p.name}${p.primary ? ", primary repository" : ""}`}>{p.key_prefix}</span>
                             ))}
                           </div>
                         ) : "—"}

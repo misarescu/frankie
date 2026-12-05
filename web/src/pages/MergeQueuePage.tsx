@@ -12,6 +12,7 @@ import { useProject } from "@/components/app/project";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { projectCrumb } from "@/crumbs";
@@ -32,9 +33,9 @@ export function MergeQueuePage() {
   const base = queue.data?.base_branch;
   const batchMax = Math.max(0, ...(queue.data?.entries ?? []).map((e) => e.batch_size ?? 0));
   const header = <PageHeader title="Merge queue" sub={<>{base && <>into <b className="font-semibold text-fg">{base}</b> · </>}{batchMax > 1 ? `batches of up to ${batchMax}, tested together before they merge` : "in the order they arrive: branch update, gates, the repo's CI, then the merge"}</>} />;
-  if (queue.isPending) return <div className="space-y-5">{header}<LoadingState rows={3} /></div>;
+  if (queue.isPending) return <div className="space-y-3.5">{header}<LoadingState rows={3} /></div>;
   if (queue.isError && !queue.data) {
-    return <div className="space-y-5">{header}<ErrorState error={queue.error} what="the merge queue" onRetry={() => void queue.refetch()} /></div>;
+    return <div className="space-y-3.5">{header}<ErrorState error={queue.error} what="the merge queue" onRetry={() => void queue.refetch()} /></div>;
   }
   const q = queue.data;
   // A project of several repositories has a queue for each (M15, D179).
@@ -42,7 +43,7 @@ export function MergeQueuePage() {
 
   if (queues.length > 0) {
     return (
-      <div className="space-y-5">
+      <div className="space-y-3.5">
         {header}
         {queue.isError && <Alert tone="warn">Could not refresh the merge queue: {queue.error.message}. Showing what loaded last.</Alert>}
         {queues.map((rq) => (
@@ -61,7 +62,7 @@ export function MergeQueuePage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       {header}
       {queue.isError && <Alert tone="warn">Could not refresh the merge queue: {queue.error.message}. Showing what loaded last.</Alert>}
       {q.repo && (
@@ -191,7 +192,7 @@ function QueueChip({ e }: { e: QueueEntry }) {
 }
 
 function Position({ n }: { n: number }): ReactNode {
-  return <Badge tone={n === 1 ? "primary" : "neutral"} className="tnum" title={n === 1 ? "being merged now" : `${n - 1} ahead`}>{n}</Badge>;
+  return <span className={cn("mono tnum text-[12.5px]", n === 1 ? "font-semibold text-primary" : "text-muted-fg")} title={n === 1 ? "being merged now" : `${n - 1} ahead`}>{n}</span>;
 }
 
 function Entry({ e }: { e: QueueEntry }) {

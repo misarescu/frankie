@@ -56,8 +56,8 @@ export function RunsPage() {
       />
     </>
   );
-  if (runs.isPending || releases.isPending) return <div className="space-y-4">{header}<LoadingState rows={8} /></div>;
-  if (!runs.data) return <div className="space-y-4">{header}<ErrorState error={runs.error} what="the runs" onRetry={() => void runs.refetch()} /></div>;
+  if (runs.isPending || releases.isPending) return <div className="space-y-3.5">{header}<LoadingState rows={8} /></div>;
+  if (!runs.data) return <div className="space-y-3.5">{header}<ErrorState error={runs.error} what="the runs" onRetry={() => void runs.refetch()} /></div>;
 
   const releaseIDs = new Set(releases.data?.map((r) => r.id));
   const verifyRunIDs = new Set(verifyRuns.data?.map((v) => v.id));
@@ -66,7 +66,7 @@ export function RunsPage() {
   const filterName = filters.find((f) => f.value === status)?.label.toLowerCase();
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {header}
       {(runs.isError || releases.isError || verifyRuns.isError) && (
         <Alert tone="warn">

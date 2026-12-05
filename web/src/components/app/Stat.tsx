@@ -24,7 +24,7 @@ export function Stat({ label, value, sub, tone }: { label: string; value: ReactN
     <div className="grid min-w-0 gap-0.5 px-3.5 py-2.5">
       <div data-slot="stat-label" className="field-label">{label}</div>
       <div data-slot="stat-value" className={cn("display tnum text-[22px] leading-[1.1]", tone && { warn: "text-warn", primary: "text-primary", bad: "text-bad", ok: "text-ok" }[tone])}>{value}</div>
-      {sub && <div className="truncate text-[12.5px] text-muted-fg">{sub}</div>}
+      {sub && <div className="text-[12.5px] text-muted-fg [overflow-wrap:anywhere]">{sub}</div>}
     </div>
   );
 }

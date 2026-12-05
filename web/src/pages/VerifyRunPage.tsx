@@ -62,7 +62,7 @@ function VerifyRun({ run, stale }: { run: VerifyRunDetail; stale?: string }) {
   }, [hash, evidenceCount]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       <PageHeader
         title={<>Verify run on <span className="mono">{run.target}</span><StatusBadge status={run.status} label={verifyWords(run.status)} className="ml-1 tracking-normal" /></>}
         sub={

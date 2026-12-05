@@ -46,3 +46,36 @@ e2e:
 # per change request and caught little that CI and review did not. To turn them
 # back on, restore the preview stage removed in D204 (see git history of this
 # file and docs/spec/08-self-hosting.md).
+
+# Frankie staging (D218, as built in M20): a whole factory on the homelab,
+# deployed from each release by committing the release's commit to
+# misarescu/frankie-staging-cd (apps/frankie-staging/kustomization.yaml pins
+# the controlplane image's tag, and through it the chart's commit). It works on
+# misarescu/frankie-dummy alone, with its own capped OpenRouter key. The factory
+# reaches it over the tailnet and waits until its /version reports the commit;
+# CI publishes a commit's images in about 8 minutes, hence the long wait. No
+# rollback: a staging factory that fails to come up is looked at, not reverted.
+stages:
+  - name: staging
+    driver: flux
+    url: http://frankie-stg.stages.svc.cluster.local
+    readyTimeout: 25m
+    config:
+      repo: misarescu/frankie-staging-cd
+      path: apps/frankie-staging/kustomization.yaml
+      image: ghcr.io/misarescu/frankie-controlplane
+      tag: "{sha}"
+      versionURL: http://frankie-stg-api.stages.svc.cluster.local/version
+
+# Verify runs (D217): every night an agent signs in to the staging factory and
+# walks the journeys of .factory/verify/ (write an issue from the board, see it
+# on GitHub, cancel it, see it closed; the pages load). It runs DeepSeek V4.1
+# Flash (.factory/roles/verifier.yaml), at most 1 USD a run. The sign-in comes
+# from the project's verify credentials, STAGING_USER and STAGING_PASSWORD.
+verify:
+  maintain: {schedule: ""}
+  targets:
+    - name: staging
+      stage: staging
+      schedule: "30 2 * * *"
+      budgetUSD: 1

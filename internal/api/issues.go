@@ -239,6 +239,9 @@ type issueDetailJSON struct {
 	LiveRuns       []liveRunJSON       `json:"live_runs"`
 	Usage          usageJSON           `json:"usage"`
 	ChangeRequests []changeRequestJSON `json:"change_requests"`
+	// Previews are the preview environments of the issue's change requests,
+	// the ones that exist first (M20.1, D264).
+	Previews []previewJSON `json:"previews"`
 	// FileHints and ChangedPaths are what overlap warnings compare (D63);
 	// Overlaps lists the in-flight issues of the project this one likely collides with.
 	FileHints    []string      `json:"file_hints"`
@@ -405,6 +408,11 @@ func (s *Server) issueDetail(ctx context.Context, is domain.Issue) (issueDetailJ
 		out.ChangeRequests[i] = changeRequestJSON{Repo: cr.Repo, Number: cr.Number, URL: cr.ProviderRef,
 			Branch: cr.Branch, HeadSHA: cr.HeadSHA, Status: cr.Status}
 	}
+	pvs, err := s.Store.PreviewsForIssue(ctx, is.ID)
+	if err != nil {
+		return out, err
+	}
+	out.Previews = s.previewItems(ctx, pvs)
 	return out, nil
 }
 

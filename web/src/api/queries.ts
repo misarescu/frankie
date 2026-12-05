@@ -11,6 +11,7 @@ import type { ProjectTracker, TrackerConnection, TrackerOAuthApp, TrackerScope }
 import type { ModelProvider } from "@/providers";
 import type { RunEvent, RunSummary } from "@/events";
 import type { Flags, ProjectSettings } from "@/flags";
+import type { Previews } from "@/previews";
 import type { ProjectMembers } from "@/members";
 import type { RolesCatalogue } from "@/roles";
 import { detailWithTotal, summaryWithTotal, type IssueDetail, type IssueSummary, type Project } from "@/issues";
@@ -58,6 +59,7 @@ export const keys = {
   specs: ["specs"] as const,
   plans: ["plans"] as const,
   mergeQueue: (project: string) => ["merge-queue", project] as const,
+  previews: (project: string) => ["previews", project] as const,
   flags: (project: string) => ["flags", project] as const,
   projectSettings: (project: string) => ["project-settings", project] as const,
   projectMembers: (project: string) => ["project-members", project] as const,
@@ -298,6 +300,14 @@ export const mergeQueueQuery = (project: string) => queryOptions({
   queryKey: keys.mergeQueue(project),
   queryFn: () => getJSON<MergeQueue>(`/api/projects/${enc(project)}/merge-queue`),
   refetchInterval: 5_000,
+});
+
+// A project's preview environments, by its key prefix (M20.1, D264); the
+// reconciler deploys and removes them, so it refetches every 10 seconds.
+export const previewsQuery = (project: string) => queryOptions({
+  queryKey: keys.previews(project),
+  queryFn: () => getJSON<Previews>(`/api/projects/${enc(project)}/previews`),
+  refetchInterval: 10_000,
 });
 
 // A project's feature flags, by its key prefix (D159); a rollout moves through

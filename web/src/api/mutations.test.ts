@@ -81,3 +81,8 @@ test("D228: a revert refreshes the merge queue, the issue and the runs", () => {
   expect(staleAfter("revert")).toContainEqual(["issue"]);
   expect(staleAfter("revert")).toContainEqual(["runs"]);
 });
+
+test("M20.1 D264: extending or removing a preview refreshes the previews and the issue pages", () => {
+  const k = staleAfter("preview");
+  for (const prefix of [["previews"], ["issue"]]) expect(k).toContainEqual(prefix);
+});

@@ -1,5 +1,5 @@
 // Authentication types, permission helpers and session-backed fetch (M10, D144-D147; M15.2, D187, D188).
-// Browser requests carry the HttpOnly `frankie_session` cookie automatically
+// Browser requests carry the HttpOnly session cookie (`__Host-frankie_session` over HTTPS, `frankie_session` over plain HTTP) automatically
 // (same-origin); no token is stored in localStorage.
 
 // A permission is a key of the closed catalogue GET /api/roles returns (D188).
@@ -153,9 +153,18 @@ export function initials(name: string): string {
 export function safeNextPath(raw: string | undefined): string {
   if (!raw) return "/";
   const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) return "/";
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) return "/";
+  // A browser drops a tab or newline inside a URL, so "/\t/evil.com" would be "//evil.com" (M20.1, D263).
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return "/";
   if (trimmed === "/login" || trimmed.startsWith("/login?") || trimmed.startsWith("/invite/")) return "/";
   return trimmed;
+}
+
+// isServerPath says a next path is answered by the control plane, not by this
+// app (M20.1, D263: the preview handshake at /api/previews/authorize), so the
+// browser must load it rather than the router try to match it.
+export function isServerPath(path: string): boolean {
+  return path === "/api" || path.startsWith("/api/") || path.startsWith("/api?");
 }
 
 const SSO_ERRORS: Record<string, string> = {

@@ -25,8 +25,14 @@ const (
 	// MinTokenLen is the shortest preview service token the control plane accepts.
 	MinTokenLen = 32
 
-	// SessionCookieName is the HttpOnly session cookie (D144).
+	// SessionCookieName is the HttpOnly session cookie (D144) over plain HTTP
+	// (development). Over HTTPS the cookie is SecureSessionCookieName.
 	SessionCookieName = "frankie_session"
+	// SecureSessionCookieName is the session cookie when it is Secure. The
+	// __Host- prefix makes a browser refuse a copy set with a Domain attribute
+	// or by a sibling host of the same site, such as a preview running
+	// unreviewed code (cookie tossing, M20.1, D263).
+	SecureSessionCookieName = "__Host-frankie_session"
 	// OAuthStateCookieName carries the signed OAuth/OIDC state payload (D145).
 	OAuthStateCookieName = "frankie_oauth_state"
 
@@ -96,7 +102,7 @@ func (s *Server) authenticate(r *http.Request) (*Actor, bool) {
 		return &Actor{User: u, TokenID: &t.ID}, true
 	}
 
-	cookie, err := r.Cookie(SessionCookieName)
+	cookie, err := r.Cookie(s.sessionCookieName(r))
 	if err != nil || strings.TrimSpace(cookie.Value) == "" {
 		return s.previewUserActor(r)
 	}
@@ -272,9 +278,19 @@ func clientIP(r *http.Request) string {
 	return r.RemoteAddr
 }
 
+// sessionCookieName is the session cookie's name for this request: the
+// __Host- one when Secure, the plain one only over plain HTTP. Only that one is
+// read, so a plain cookie planted by a sibling host is never a session.
+func (s *Server) sessionCookieName(r *http.Request) string {
+	if s.isHTTPS(r) {
+		return SecureSessionCookieName
+	}
+	return SessionCookieName
+}
+
 func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, rawToken string) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     SessionCookieName,
+		Name:     s.sessionCookieName(r),
 		Value:    rawToken,
 		Path:     "/",
 		MaxAge:   int(s.Auth.SessionTTL.Seconds()),
@@ -285,8 +301,12 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, rawTok
 }
 
 func (s *Server) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	if s.isHTTPS(r) {
+		// A browser signed in before the rename still holds the plain cookie.
+		http.SetCookie(w, &http.Cookie{Name: SessionCookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+	}
 	http.SetCookie(w, &http.Cookie{
-		Name:     SessionCookieName,
+		Name:     s.sessionCookieName(r),
 		Value:    "",
 		Path:     "/",
 		MaxAge:   -1,
@@ -460,7 +480,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 
 // logout deletes the browser session and clears the session cookie.
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(SessionCookieName)
+	cookie, err := r.Cookie(s.sessionCookieName(r))
 	if err == nil && cookie.Value != "" {
 		if !s.validOrigin(r) {
 			http.Error(w, "cross-origin logout rejected", http.StatusForbidden)

@@ -23,6 +23,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -50,6 +51,7 @@ func main() {
 func run() error {
 	apiAddr := flag.String("api-listen", ":8080", "API and health listen address")
 	gitAddr := flag.String("gitproxy-listen", ":8081", "git proxy listen address (agent pods)")
+	previewsAddr := flag.String("previews-listen", "", "preview proxy listen address (default from previews.listen, else :8083); used only when previews.domain is set")
 	configPath := flag.String("config", os.Getenv("FRANKIE_CONFIG"), "JSON configuration file")
 	seedDir := flag.String("seed", "", "directory of SQL applied once after the migrations (seed.dir in the config file), for a light preview (M20.1, D266)")
 	flag.Parse()
@@ -114,6 +116,13 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", *gitAddr, err)
 	}
+	lis := controlplane.Listeners{API: apiLis, GitProxy: gitLis}
+	if cfg.PreviewsDomain != "" {
+		addr := cmp.Or(*previewsAddr, cfg.PreviewsListen, controlplane.DefaultPreviewsListen)
+		if lis.Previews, err = lc.Listen(ctx, "tcp", addr); err != nil {
+			return fmt.Errorf("listen %s: %w", addr, err)
+		}
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	return controlplane.Run(ctx, cfg, controlplane.Listeners{API: apiLis, GitProxy: gitLis}, log)
+	return controlplane.Run(ctx, cfg, lis, log)
 }

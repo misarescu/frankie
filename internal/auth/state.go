@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -116,9 +117,22 @@ func PKCEChallenge(verifier string) string {
 }
 
 // SafeNext returns next if it is a safe same-origin relative path, else fallback.
+// A path is safe when it starts with a single slash, holds no control character
+// (a browser drops a tab or newline inside a URL, so "/\t/evil.org" would
+// become "//evil.org") or backslash, and parses with no scheme and no host
+// (M20.1, D263).
 func SafeNext(next, fallback string) string {
 	next = strings.TrimSpace(next)
-	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.ContainsAny(next, "\r\n\\") {
+	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.ContainsRune(next, '\\') {
+		return fallback
+	}
+	for i := range len(next) {
+		if c := next[i]; c < 0x20 || c == 0x7f {
+			return fallback
+		}
+	}
+	u, err := url.Parse(next)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
 		return fallback
 	}
 	return next

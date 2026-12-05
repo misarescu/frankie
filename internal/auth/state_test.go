@@ -65,3 +65,26 @@ func TestSafeNext(t *testing.T) {
 		}
 	}
 }
+
+// M20.1 (D263): a tab or another control character inside the path is dropped by
+// a browser, so "/\t/evil.com" would redirect to "//evil.com".
+func TestSafeNextRefusesControlCharacters_M20_1(t *testing.T) {
+	for _, in := range []string{
+		"/\t/evil.com", "/\n/evil.com", "/\r/evil.com", "/\x00/evil.com", "/\x0b/evil.com", "/\x7f/evil.com",
+		"/ok\x01", "/a\tb", "/;\t//evil.com",
+	} {
+		if got := SafeNext(in, "/"); got != "/" {
+			t.Errorf("SafeNext(%q) = %q, want the fallback", in, got)
+		}
+	}
+	// Valid paths with encoded characters and queries stay.
+	for _, in := range []string{"/a%20b?x=%0d", "/a/b?next=/c", "/api/previews/authorize?host=x&rd=%2F"} {
+		if got := SafeNext(in, "/"); got != in {
+			t.Errorf("SafeNext(%q) = %q, want it kept", in, got)
+		}
+	}
+	// A leading tab is trimmed, not smuggled.
+	if got := SafeNext("\t/safe", "/"); got != "/safe" {
+		t.Errorf("SafeNext(tab, /safe) = %q", got)
+	}
+}

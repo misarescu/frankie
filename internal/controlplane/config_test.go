@@ -484,3 +484,41 @@ func TestLoadConfigFileReviewerMemory(t *testing.T) {
 		}
 	}
 }
+
+// M20, D216, D245: objectStore is validated when the file loads and keeps the
+// keys the environment already put on the config.
+func TestLoadConfigFileObjectStore(t *testing.T) {
+	load := func(body string) (Config, error) {
+		path := filepath.Join(t.TempDir(), "c.json")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var cfg Config
+		cfg.ObjectStore.AccessKey, cfg.ObjectStore.SecretKey = "ak", "sk"
+		return cfg, LoadConfigFile(path, &cfg)
+	}
+	cfg, err := load(`{"objectStore": {"kind": "s3", "endpoint": "https://s3.fr-par.scw.cloud", "region": "fr-par", "bucket": "frankie-evidence-xmischu", "pathStyle": true}}`)
+	o := cfg.ObjectStore
+	if err != nil || o.Kind != "s3" || o.Endpoint != "https://s3.fr-par.scw.cloud" || o.Region != "fr-par" || o.Bucket != "frankie-evidence-xmischu" || !o.PathStyle ||
+		o.AccessKey != "ak" || o.SecretKey != "sk" {
+		t.Errorf("s3 = %+v, %v", o, err)
+	}
+	cfg, err = load(`{"objectStore": {"kind": "fs", "dir": "/var/lib/frankie/objects"}}`)
+	if err != nil || cfg.ObjectStore.Kind != "fs" || cfg.ObjectStore.Dir != "/var/lib/frankie/objects" {
+		t.Errorf("fs = %+v, %v", cfg.ObjectStore, err)
+	}
+	for _, body := range []string{`{}`, `{"objectStore": {"kind": "none"}}`} {
+		if cfg, err = load(body); err != nil || (cfg.ObjectStore.Kind != "" && cfg.ObjectStore.Kind != "none") {
+			t.Errorf("%s: %+v, %v; want no store", body, cfg.ObjectStore, err)
+		}
+	}
+	for _, body := range []string{
+		`{"objectStore": {"kind": "gcs"}}`,
+		`{"objectStore": {"kind": "fs"}}`,
+		`{"objectStore": {"kind": "s3", "region": "fr-par", "bucket": "frankie-evidence-xmischu"}}`,
+	} {
+		if _, err := load(body); err == nil {
+			t.Errorf("%s: accepted", body)
+		}
+	}
+}

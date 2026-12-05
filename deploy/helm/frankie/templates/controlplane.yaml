@@ -92,6 +92,22 @@ data:
   config.json: |
     {{- include "frankie.controlplaneConfig" . | nindent 4 }}
 ---
+{{- if and (eq .Values.objectStore.kind "fs") (not .Values.persistence.ephemeral) }}
+# Verify evidence on a volume (objectStore.kind fs, M20, D245).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "frankie.fullname" . }}-objects
+  labels:
+    {{- include "frankie.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- include "frankie.storageClassName" . | nindent 2 }}
+  resources:
+    requests:
+      storage: {{ .Values.objectStore.fs.size }}
+---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -127,6 +143,10 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        {{- if eq .Values.objectStore.kind "fs" }}
+        # The evidence volume is writable by the control plane's group.
+        fsGroup: 65532
+        {{- end }}
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: controlplane
@@ -212,6 +232,16 @@ spec:
             - name: FRANKIE_GATEWAY_MASTER_KEY
               valueFrom:
                 secretKeyRef: { name: {{ printf "%s-llm-gateway" (include "frankie.fullname" .) }}, key: master-key }
+            {{- with .Values.objectStore }}
+            {{- if eq .kind "s3" }}
+            - name: FRANKIE_OBJECTSTORE_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ required "objectStore.existingSecret is required with kind s3" .existingSecret }}, key: accessKey }
+            - name: FRANKIE_OBJECTSTORE_SECRET_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ .existingSecret }}, key: secretKey }
+            {{- end }}
+            {{- end }}
             - name: FRANKIE_CONFIG
               value: /etc/frankie/config.json
           ports:
@@ -240,10 +270,23 @@ spec:
             - name: config
               mountPath: /etc/frankie
               readOnly: true
+            {{- if eq .Values.objectStore.kind "fs" }}
+            - name: objects
+              mountPath: {{ include "frankie.objectStoreDir" . }}
+            {{- end }}
       volumes:
         - name: config
           configMap:
             name: {{ $name }}-config
+        {{- if eq .Values.objectStore.kind "fs" }}
+        - name: objects
+          {{- if .Values.persistence.ephemeral }}
+          emptyDir: { sizeLimit: {{ .Values.objectStore.fs.size }} }
+          {{- else }}
+          persistentVolumeClaim:
+            claimName: {{ include "frankie.fullname" . }}-objects
+          {{- end }}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

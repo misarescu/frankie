@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/misarescu/frankie/internal/config"
+	"github.com/misarescu/frankie/internal/objectstore"
 	"github.com/misarescu/frankie/internal/providers"
 	"github.com/misarescu/frankie/internal/store/storetest"
 )
@@ -155,6 +158,11 @@ func TestRunRejectsBadConfig(t *testing.T) {
 	}
 	if err := Run(t.Context(), Config{GitProxyKey: []byte("0123456789abcdef0123456789abcdef"), CredentialsKey: []byte("short")}, Listeners{}, quiet); err == nil {
 		t.Error("short credentials key accepted")
+	}
+	// M20, D245: an S3 store without keys stops the start.
+	if err := Run(t.Context(), Config{GitProxyKey: []byte("0123456789abcdef0123456789abcdef"),
+		ObjectStore: objectstore.Config{Kind: "s3", Endpoint: "https://s3.fr-par.scw.cloud", Region: "fr-par", Bucket: "frankie-evidence-xmischu"}}, Listeners{}, quiet); err == nil {
+		t.Error("an s3 object store without keys accepted")
 	}
 	for _, badUpstream := range []string{"git@github.com:a/b.git", "ssh://git@github.com/a/b.git", "https://user:pass@github.com/a/b.git", ""} {
 		if err := Run(t.Context(), Config{
@@ -366,5 +374,59 @@ func TestEditorModelsReadsProvidersEachTime(t *testing.T) {
 	got, err = editorModels(Models{Default: "anthropic/claude-sonnet-5-5"})(t.Context())
 	if err != nil || len(got.Providers) != 0 {
 		t.Errorf("no source: %+v, %v", got, err)
+	}
+}
+
+// M20, D245: the startup log says where evidence goes, and never the keys.
+func TestLogObjectStore(t *testing.T) {
+	for _, tc := range []struct {
+		cfg  objectstore.Config
+		want []string
+	}{
+		{objectstore.Config{Kind: "fs", Dir: "/var/lib/frankie/objects"}, []string{"object store", "kind=fs", "dir=/var/lib/frankie/objects"}},
+		{objectstore.Config{Kind: "s3", Endpoint: "https://s3.fr-par.scw.cloud", Region: "fr-par", Bucket: "b-evidence", AccessKey: "AKEY1", SecretKey: "SKEY2"},
+			[]string{"kind=s3", "bucket=b-evidence", "region=fr-par"}},
+		{objectstore.Config{}, []string{"kind=none", "not kept"}},
+	} {
+		var buf strings.Builder
+		logObjectStore(slog.New(slog.NewTextHandler(&buf, nil)), tc.cfg)
+		for _, w := range tc.want {
+			if !strings.Contains(buf.String(), w) {
+				t.Errorf("%+v: log %q lacks %q", tc.cfg, buf.String(), w)
+			}
+		}
+		if strings.Contains(buf.String(), "AKEY1") || strings.Contains(buf.String(), "SKEY2") {
+			t.Errorf("log leaks keys: %s", buf.String())
+		}
+	}
+}
+
+// M20, D245: a configured object store is opened at startup.
+func TestRunOpensFSObjectStore(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "objects")
+	api, git := listen(t), listen(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, Config{
+			DatabaseURL: storetest.DatabaseURL(t),
+			GitProxyKey: []byte("0123456789abcdef0123456789abcdef"),
+			APIToken:    testAPIToken,
+			ObjectStore: objectstore.Config{Kind: "fs", Dir: dir},
+		}, Listeners{API: api, GitProxy: git}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}()
+	deadline := time.Now().Add(30 * time.Second)
+	for get(t, "http://"+api.Addr().String()+"/readyz") != http.StatusOK {
+		if time.Now().After(deadline) {
+			t.Fatal("control plane never became ready")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		t.Errorf("the object store's directory was not created: %v", err)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("Run after cancel: %v", err)
 	}
 }

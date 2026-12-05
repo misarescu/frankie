@@ -136,6 +136,16 @@ type fileConfig struct {
 	Webhooks struct {
 		PublicURL string `json:"publicURL"`
 	} `json:"webhooks"`
+	// ObjectStore is where Verify evidence is kept (M20, D216, D245); its keys
+	// come from the environment, not from here.
+	ObjectStore struct {
+		Kind      string `json:"kind"` // s3, fs or none
+		Endpoint  string `json:"endpoint"`
+		Region    string `json:"region"`
+		Bucket    string `json:"bucket"`
+		PathStyle bool   `json:"pathStyle"`
+		Dir       string `json:"dir"`
+	} `json:"objectStore"`
 	// Auth configures M10 sign-in, sessions, allowlist and SSO (D144-D147).
 	Auth struct {
 		PublicURL      string   `json:"publicURL"`
@@ -493,6 +503,13 @@ func LoadConfigFile(path string, cfg *Config) error {
 	}
 	if err := fc.loadAuth(&cfg.Auth); err != nil {
 		return err
+	}
+	// The keys stay as the environment set them (FRANKIE_OBJECTSTORE_*).
+	o := fc.ObjectStore
+	cfg.ObjectStore.Kind, cfg.ObjectStore.Endpoint, cfg.ObjectStore.Region = o.Kind, o.Endpoint, o.Region
+	cfg.ObjectStore.Bucket, cfg.ObjectStore.PathStyle, cfg.ObjectStore.Dir = o.Bucket, o.PathStyle, o.Dir
+	if err := cfg.ObjectStore.Validate(); err != nil {
+		return fmt.Errorf("controlplane: config: objectStore: %w", err)
 	}
 	return nil
 }

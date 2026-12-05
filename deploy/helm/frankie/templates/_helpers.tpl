@@ -94,6 +94,7 @@ sha-{{ trunc 7 $commit }}
 {{- fail "webhooks.publicURL needs webhooks.enabled: the control plane would register webhooks no receiver serves" -}}
 {{- end -}}
 {{- $cfg := dict
+  "objectStore" (include "frankie.objectStoreConfig" . | fromJson)
   "webhooks" (dict "publicURL" (toString (.Values.webhooks.publicURL | default "")))
   "repos" $repos
   "intakeLabel" .Values.controlPlane.intake.label
@@ -162,6 +163,30 @@ sha-{{ trunc 7 $commit }}
       "registryDeployment" (printf "%s-registry" $full)))
 -}}
 {{- toPrettyJson $cfg -}}
+{{- end -}}
+
+{{/* Where the control plane mounts the object store's volume (objectStore.kind fs). */}}
+{{- define "frankie.objectStoreDir" -}}
+/var/lib/frankie/objects
+{{- end -}}
+
+{{/* The control plane's objectStore configuration as JSON, checked at render time (D245). */}}
+{{- define "frankie.objectStoreConfig" -}}
+{{- $o := .Values.objectStore -}}
+{{- if not (has $o.kind (list "none" "fs" "s3")) -}}
+{{- fail (printf "objectStore.kind %q must be none, fs or s3" $o.kind) -}}
+{{- end -}}
+{{- $c := dict "kind" $o.kind -}}
+{{- if eq $o.kind "fs" -}}
+{{- $_ := set $c "dir" (include "frankie.objectStoreDir" .) -}}
+{{- else if eq $o.kind "s3" -}}
+{{- $_ := set $c "endpoint" (required "objectStore.endpoint is required with kind s3" $o.endpoint) -}}
+{{- $_ := set $c "region" (required "objectStore.region is required with kind s3" $o.region) -}}
+{{- $_ := set $c "bucket" (required "objectStore.bucket is required with kind s3" $o.bucket) -}}
+{{- $_ := set $c "pathStyle" (default false $o.pathStyle) -}}
+{{- $_ := required "objectStore.existingSecret (keys accessKey, secretKey) is required with kind s3" $o.existingSecret -}}
+{{- end -}}
+{{- toJson $c -}}
 {{- end -}}
 
 {{/* Environment variable of the control plane holding a seeded provider's API key, e.g. FRANKIE_PROVIDER_KEY_OPENROUTER. */}}

@@ -47,6 +47,24 @@ persistence:
   storageClassName: ""
   ephemeral: false
 
+# Where Verify evidence (screenshots, response bodies) is kept (M20, D216,
+# D245); Postgres keeps the references. Without a store, Verify runs still run
+# and keep no evidence.
+#   none  no store.
+#   fs    a volume, claim <fullname>-objects of fs.size, mounted into the control
+#         plane (the concrete profile). With persistence.ephemeral, an emptyDir.
+#   s3    an S3-compatible bucket (Scaleway Object Storage on Kapsule). The
+#         bucket keys come from existingSecret, with keys accessKey and secretKey.
+objectStore:
+  kind: none
+  endpoint: ""      # s3: e.g. https://s3.fr-par.scw.cloud
+  region: ""        # s3: e.g. fr-par
+  bucket: ""        # s3
+  pathStyle: false  # s3: <endpoint>/<bucket>/<key> instead of <bucket>.<endpoint>/<key>
+  existingSecret: ""
+  fs:
+    size: 5Gi
+
 # Platform images (D23). Set images.tag per deployment, e.g. sha-87f0290, or leave it
 # empty when Flux packages the chart from Git: the tag then comes from the chart's
 # version (0.1.0+<commit>.<n>), so chart and images always match.

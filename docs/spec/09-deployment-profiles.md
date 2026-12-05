@@ -54,6 +54,10 @@ Sidecar services (FR-SB-9) do not add to these numbers: their limits are taken o
 
 Caveat: the sheet does not account for per-pod **Kata VM overhead** (guest kernel and agent, typically a few hundred MiB per pod) or page cache. Measure it in M1 and adjust limits (open question).
 
+## Object store for Verify evidence (M20, D216, D245)
+
+The control plane keeps the screenshots and response bodies of Verify runs in an object store; Postgres keeps their keys. `objectStore.kind` in the chart picks it. The concrete profile sets `fs`: a claim `<fullname>-objects` (`objectStore.fs.size`, 5Gi by default, in `persistence.storageClassName`) mounted at `/var/lib/frankie/objects` of the control plane, which runs with `fsGroup` 65532 so its user can write there. The claim adds disk, not memory, to the table above. `s3` names an S3-compatible bucket (`endpoint`, `region`, `bucket`, `pathStyle`) and a Secret (`existingSecret`, keys `accessKey` and `secretKey`); the chart then adds no claim. `none`, the chart's default, keeps no evidence and Verify runs still run. A chart with a kind that is none of these, or `s3` without its fields, fails to render.
+
 ## On a cluster with an autoscaled node pool
 
 The concrete profile's sizing assumes one fixed node. On a managed cluster whose agent pool scales with demand (Scaleway Kapsule since M7), three settings keep the autoscaler from undoing work (D99): sandbox and build pods are never evicted when a node is removed (always set); `platform.nodeSelector` keeps the platform on a small fixed pool, which also carries the cluster's add-ons, while `agents.nodeSelector` keeps agent, gate and build pods on the autoscaled pool, so it can scale to zero (D100), and a taint on the agent pool that only those pods tolerate (`agents.tolerations`, D101) keeps the add-ons and Flux off it even while the platform pool has no node; and `persistence.storageClassName` picks a class that keeps volumes when their claims are deleted. The pool's nodes need `/dev/kvm` for Kata, and kata-deploy runs as a DaemonSet so nodes the autoscaler adds get Kata too; with a tainted agent pool it needs the same toleration. Kata VMs there get `agents.guestMemoryHeadroom` (D103) beyond their pods' memory limits.
@@ -83,13 +87,14 @@ What the sizing rests on (measured 2026-11-16, Kata 4.3.1 `qemu-runtime-rs`, Kub
 - The scheduler charges a running Kata pod its CPU request plus twice the RuntimeClass's 250m overhead; memory overhead is charged once.
 - Kata costs file I/O, not CPU: on one POP2 node a gate took 91 s without Kata and 187 s with it, CPU-bound work ran at nearly native speed, and small-file operations were 10 to 15 times slower through virtiofs. Three gates at once on one node took 418 s each.
 - Frankie's secrets come from Scaleway Secret Manager through External Secrets (D107); the only secret made by hand is the store's read-only API key.
+- Verify evidence goes to the Scaleway Object Storage bucket `frankie-evidence-xmischu` in `fr-par` (`objectStore.kind: s3`, endpoint `https://s3.fr-par.scw.cloud`, keys from a Secret that External Secrets fills from `/frankie/prd/evidence-access-key` and `/frankie/prd/evidence-secret-key`; D216, D245).
 - Frankie's own previews (M7.1) run here; projects' previews and long-lived stages do not. Goodreads-Clone's staging, production and previews run on the homelab (D124), which Frankie changes only through their GitOps repository and reaches over Tailscale (D108, D118); the Tailscale operator's egress proxies forward pods' traffic into the tailnet, which tailscaled's firewall drops when it comes from `100.64.0.0/10` (D119).
 - DEV1 instances were too slow for the factory (gates about 4 times the homelab's) and, on their older hosts, Kata VMs failed to boot.
 
 ## Previews of the factory (M7.1, D131)
 
 `values-preview.yaml` is an overlay for a preview of the factory, applied over the profile of the cluster it runs on (`values-concrete.yaml` on Kapsule). A preview is a whole factory that lives for one check:
-- **Storage:** `persistence.ephemeral` gives Postgres, Temporal, the registry and the Go module proxy an `emptyDir` each, sized like their claims, instead of claims.
+- **Storage:** `persistence.ephemeral` gives Postgres, Temporal, the registry, the Go module proxy and the filesystem object store an `emptyDir` each, sized like their claims, instead of claims.
 - **No web UI:** `web.enabled: false`.
 - **Small and serial:** one issue at a time, and agent and gate pods limited to 2Gi each (`docs/notes/m7.1-sizing.md`).
 

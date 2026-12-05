@@ -11,6 +11,7 @@ test("the sidebar marks the section a page belongs to", () => {
   expect(activeNav("/projects/gc/verify")).toBe("verify"); // M20, D252
   expect(activeNav("/verify-runs/v1")).toBe("verify");
   expect(activeNav("/projects/gc/flags")).toBe("flags");
+  expect(activeNav("/projects/gc/previews")).toBe("previews");
   expect(activeNav("/projects/gc/workflows?role=coder")).toBe("workflows");
   expect(activeNav("/projects/gc/settings")).toBe("project-settings");
   expect(activeNav("/releases/x")).toBe("releases");
@@ -27,8 +28,8 @@ test("the sidebar marks the section a page belongs to", () => {
 });
 
 test("project pages link to the current project, or home without one", () => {
-  expect(navItems.map((i) => i.href("gc"))).toEqual(["/projects/gc/board", "/projects/gc/backlog", "/projects/gc/runs", "/approvals", "/projects/gc/queue", "/projects/gc/releases", "/projects/gc/verify", "/projects/gc/flags", "/projects/gc/workflows", "/projects/gc/settings"]);
-  expect(navItems.map((i) => i.href(undefined))).toEqual(["/", "/", "/", "/approvals", "/", "/", "/", "/", "/", "/"]);
+  expect(navItems.map((i) => i.href("gc"))).toEqual(["/projects/gc/board", "/projects/gc/backlog", "/projects/gc/runs", "/approvals", "/projects/gc/queue", "/projects/gc/releases", "/projects/gc/verify", "/projects/gc/previews", "/projects/gc/flags", "/projects/gc/workflows", "/projects/gc/settings"]);
+  expect(navItems.map((i) => i.href(undefined))).toEqual(["/", "/", "/", "/approvals", "/", "/", "/", "/", "/", "/", "/"]);
 });
 
 test("switchProjectHref keeps the page, its view and filter, and opens the board elsewhere", () => {

@@ -121,6 +121,23 @@ func (q *Queries) GetChangeRequest(ctx context.Context, id uuid.UUID) (ChangeReq
 	return i, err
 }
 
+const getChangeRequestRef = `-- name: GetChangeRequestRef :one
+SELECT provider_ref FROM change_requests WHERE repo = $1 AND number = $2
+`
+
+type GetChangeRequestRefParams struct {
+	Repo   string
+	Number int32
+}
+
+// A change request's address on its provider, for the previews page (M20.1, D264).
+func (q *Queries) GetChangeRequestRef(ctx context.Context, arg GetChangeRequestRefParams) (string, error) {
+	row := q.db.QueryRow(ctx, getChangeRequestRef, arg.Repo, arg.Number)
+	var provider_ref string
+	err := row.Scan(&provider_ref)
+	return provider_ref, err
+}
+
 const listChangeRequestsAwaitingMerge = `-- name: ListChangeRequestsAwaitingMerge :many
 SELECT id, issue_id, run_id, repo, number, provider_ref, branch, head_sha, status, created_at, updated_at, merge_sha, merged_at, change_set_id, revert_of FROM change_requests
 WHERE status = 'open' AND issue_id IN (SELECT id FROM issues WHERE status = 'awaiting_human')

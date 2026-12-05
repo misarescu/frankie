@@ -179,6 +179,7 @@ EOF
 	psql_in <"$SKILL_DIR/scripts/seed-flag-states.sql"
 	psql_in <"$SKILL_DIR/scripts/seed-release-repositories.sql"
 	psql_in <"$SKILL_DIR/scripts/seed-verify.sql"
+	psql_in <"$SKILL_DIR/scripts/seed-previews.sql"
 
 	# The one stand-in behind the control plane: GitHub's issue endpoints, for
 	# editing a spec (M12, D153, D157). The seeded GitHub connection is pointed

@@ -35,6 +35,23 @@ func TestUpsertChangeRequestIsIdempotent(t *testing.T) {
 	}
 }
 
+// M20.1, D264: the previews page links a change request by its provider ref.
+func TestChangeRequestRef(t *testing.T) {
+	s := newTestStore(t)
+	is := mustIssue(t, s, mustProject(t, s).ID, "running")
+	r := mustRun(t, s, is.ID)
+	if _, err := s.ChangeRequestRef(t.Context(), "misarescu/toy", 7); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an unknown change request = %v; want ErrNotFound", err)
+	}
+	ref := "https://github.com/misarescu/toy/pull/7"
+	if _, err := s.UpsertChangeRequest(t.Context(), NewChangeRequest{IssueID: is.ID, RunID: r.ID, Repo: "misarescu/toy", Number: 7, ProviderRef: ref, Branch: "agent/p-1/x", HeadSHA: "aaa"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.ChangeRequestRef(t.Context(), "misarescu/toy", 7); err != nil || got != ref {
+		t.Errorf("ref = %q, %v; want %q", got, err, ref)
+	}
+}
+
 // mustChangeRequest opens change request number for an issue in status.
 func mustChangeRequest(t *testing.T, s *Store, status domain.IssueStatus, number int) (domain.Issue, domain.Run, domain.ChangeRequest) {
 	t.Helper()

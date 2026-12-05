@@ -190,3 +190,13 @@ func (s *Store) ListRecentMergedChangeRequests(ctx context.Context, projectID uu
 	}
 	return out, nil
 }
+
+// ChangeRequestRef returns a change request's address on its provider, ErrNotFound
+// when no run recorded it (M20.1, D264).
+func (s *Store) ChangeRequestRef(ctx context.Context, repo string, number int) (string, error) {
+	ref, err := s.q.GetChangeRequestRef(ctx, db.GetChangeRequestRefParams{Repo: repo, Number: int32(number)})
+	if err != nil {
+		return "", mapErr("get change request ref", err)
+	}
+	return ref, nil
+}

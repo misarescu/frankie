@@ -285,6 +285,38 @@ type Driver interface {
 - **First drivers**: `flux`, `argocd` (D208), `flux-preview`, `flagd`, `github-releases` (D196), `registry` (D209), `gitlab-releases` (D210). Later candidates: Helm charts, npm/PyPI/Go module tags, update feeds.
 - **Executors**: all steps (builds, verification) run in Kubernetes pods for now, so supported projects are limited to what the cluster can build. A later `runsOn:` field can target external executors (e.g. macOS/Windows hosts for signing and notarization).
 
+## Verify runs (M20, D217, D246, D247)
+
+A **Verify run** is an agent session that drives a deployed target the way a user would, records evidence and files a bug per finding. It never gates a merge and never rolls anything back (D217). This section describes what the first PR of M20's Verify work built: configuration, the role and its report, storage and credentials. The workflow, tools, triggers and pages are described where their decisions (D248 to D252) land.
+
+**Configuration (D246).** `verify` in `.factory/config.yaml`, parsed strictly with the rest of the file (`config.Verify`, `Project.Verify`) and validated at save time:
+
+```yaml
+verify:
+  image: {}                    # default: the platform's verifier image
+                               # {setup: .factory/verify/setup.sh} appends a layer to it
+                               # {ref: ghcr.io/acme/verifier@sha256:<64 hex>} an external image
+  maintain: {schedule: "0 6 * * 1"}   # verify-maintain; weekly when unset, "" turns it off
+  targets:
+    - name: staging            # lowercase slug, unique, at most 40 characters
+      stage: staging           # a stage of the project; the target's name when empty
+      url: ""                  # or an explicit http(s) URL instead of the stage's
+      schedule: "0 3 * * *"    # five-field cron, UTC; empty means never on a schedule
+      afterRelease: true       # start a run once a release passed the stage
+      onDemand: true           # a person may start a run; true when unset
+      budgetUSD: 3             # 0 to 1000; 0 means the verifier role's default (3)
+```
+
+A target needs a URL: its own `url`, else the URL of its stage (the stage must exist and have one, and not be a preview stage whose URL has a change request placeholder). `afterRelease` needs the stage to exist in `stages`. `image.setup` and `image.ref` are exclusive; a `ref` must be pinned by digest. A target with no schedule, no `afterRelease` and `onDemand: false` is refused, since nothing would start it. At most 10 targets. Cron is parsed by `config.ParseSchedule(spec) (Schedule, error)` with `Schedule.Next(after time.Time) time.Time` (UTC, whole minutes, zero when it never fires): an in-house five-field parser (`*`, numbers, ranges, steps, lists; no names or macros; when both day fields are restricted either matches, as in Vixie cron). The scheduler of D250 uses the same function, so what validates is what fires. `Verify.Target(name)`, `VerifyTarget.StageName()`, `.OnDemandAllowed()`, `.BaseURL(stages)` and `Verify.MaintainSchedule()` resolve the defaults.
+
+**The `verifier` role and its report (D246).** `roles/verifier.yaml` (docs/spec/03): default harness `claude-code`, default budget 3 USD, tools `read`, `grep`, `glob` and `bash` (a shell for `curl` and the browser tool), and `verify: true`, which offers a session of the role the `verify` MCP server (`record_evidence`, `open_findings`; D249). It names no model, so the deployment's default applies; a project overrides the role with `.factory/roles/verifier.yaml` to pick another. Its contract `verify-report` (`domain.VerifyReport`, `roles/schemas/verify-report.json`) is `{journeys: [{feature, journey, status: passed|failed|inconclusive, notes?}], findings: [{fingerprint, title, feature, journey, steps[], expected, actual, evidence[], severity: low|medium|high}], uncovered: [{feature, reason}], summary}`; a fingerprint is a stable slug (`^[a-z0-9][a-z0-9-]{2,79}$`), unique in the report. `VerifyReport.Status()` is failed with any finding or failed journey, inconclusive with anything uncovered or undecided, passed otherwise. Only a Verify run executes the role: a workflow step naming it is rejected at save time.
+
+**Storage (D247).** `verify_runs` (project, target, trigger `schedule|release|on-demand|prove`, optional release, the map commit, status `queued|running|passed|failed|inconclusive|error`, summary, the report, budget, workflow ID, who asked), `verify_evidence` (object-store key, kind `screenshot|response|log|other`, content type, size, caption), `verify_findings` (one row per run and fingerprint: `opened` or `commented`, the issue), `verify_credentials` and `verify_schedules` (when the scheduler last fired a target's schedule, or the project's maintenance). The agent session of a Verify run is a row of `runs` with `verify_run_id` set, a fifth kind of subject beside issue, release, preview check and flag; it reaches its project through the Verify run for access (D187), and deleting a project removes its Verify runs, evidence, findings, credentials and schedule marks, an unfinished Verify run blocking the deletion. Finishing and starting a run are idempotent; filing a finding again returns the row it made.
+
+**Credentials (D247).** The app's test accounts are secrets a session gets as environment variables named in the feature map. `GET|POST /api/projects/{project}/verify/credentials` and `PUT|DELETE /api/projects/{project}/verify/credentials/{id}` need the permission `project.settings`. A credential is a target (a target name), a name (an environment variable name, `^[A-Z][A-Z0-9_]{0,63}$`) and a secret, unique per project, target and name. The secret is sealed with the credentials key (D148) like a driver credential (D207): it is never returned, only a hint of its last characters, and `PUT` replaces the secret (the target and name do not change). The session activity opens the secrets and sends them in the runner's start request, never in a pod spec or workflow history (invariant 1; D249).
+
+**Permission.** `verify.run` (start a Verify run on demand, ask for the feature map) joins the catalogue and the `admin` and `member` presets; a migration appends it to those two rows, and an administrator adds it to custom roles in Settings > Roles.
+
 ## Feature flags (optional, per project)
 
 Use flags instead of release branches. Release branches mean cherry-picks, back-merges and two lines of code to keep consistent, which agents handle badly, and they break "main is the truth, a release is a SHA". Flags separate deploying from releasing: `main` is always deployable and choosing what users see is switching a flag. A test pool of users is a targeting rule. **Enable flags when a project starts**; retrofitting leaves every earlier issue unflagged.

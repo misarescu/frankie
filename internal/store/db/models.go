@@ -443,6 +443,7 @@ type Run struct {
 	FlagID             *uuid.UUID
 	StopRequestedAt    *time.Time
 	StopRequestedBy    *string
+	VerifyRunID        *uuid.UUID
 }
 
 type Session struct {
@@ -559,6 +560,66 @@ type UserInvite struct {
 	AcceptedAt *time.Time
 	AcceptedBy *uuid.UUID
 	CreatedAt  time.Time
+}
+
+type VerifyCredential struct {
+	ID           uuid.UUID
+	ProjectID    uuid.UUID
+	Target       string
+	Name         string
+	SecretSealed []byte
+	SecretHint   string
+	CreatedBy    string
+	UpdatedBy    string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+type VerifyEvidence struct {
+	ID          uuid.UUID
+	VerifyRunID uuid.UUID
+	ObjectKey   string
+	Kind        string
+	ContentType string
+	SizeBytes   int64
+	Caption     string
+	CreatedAt   time.Time
+}
+
+type VerifyFinding struct {
+	ID          uuid.UUID
+	VerifyRunID uuid.UUID
+	Fingerprint string
+	Title       string
+	Action      string
+	IssueID     *uuid.UUID
+	IssueRef    string
+	CreatedAt   time.Time
+}
+
+type VerifyRun struct {
+	ID                 uuid.UUID
+	ProjectID          uuid.UUID
+	Target             string
+	Trigger            string
+	ReleaseID          *uuid.UUID
+	MapSha             string
+	Status             string
+	Summary            string
+	Report             []byte
+	BudgetUsd          float64
+	TemporalWorkflowID string
+	RequestedBy        string
+	CreatedAt          time.Time
+	StartedAt          *time.Time
+	FinishedAt         *time.Time
+}
+
+type VerifySchedule struct {
+	ProjectID   uuid.UUID
+	Target      string
+	Kind        string
+	LastFiredAt time.Time
 }
 
 type WebhookDelivery struct {

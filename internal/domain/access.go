@@ -21,6 +21,7 @@ const (
 	PermDecideChanges   Permission = "gates.changes"
 	PermDecideReleases  Permission = "gates.releases"
 	PermInteractAgents  Permission = "agents.interact"
+	PermRunVerify       Permission = "verify.run"
 	PermEditWorkflows   Permission = "workflows.edit"
 	PermProjectSettings Permission = "project.settings"
 	PermManageMembers   Permission = "members.manage"
@@ -42,6 +43,7 @@ var Permissions = []PermissionInfo{
 	{PermDecideChanges, "Decide change-request gates", "Approve, request changes or reject at gates on an issue's change request: protected changes, merge approval and other human gates."},
 	{PermDecideReleases, "Decide release gates", "Approve or reject a release at a stage's human gate, and resume a flag rollout."},
 	{PermInteractAgents, "Answer agents, steer and abort steps", "Answer an agent's question, steer a running step or abort it."},
+	{PermRunVerify, "Start Verify runs", "Start a Verify run of a target on demand and ask for the feature map to be written (M20, D247)."},
 	{PermEditWorkflows, "Edit workflows and roles", "Change the project's workflows and agent roles."},
 	{PermProjectSettings, "Edit project settings and repositories", "Change the project's settings and the order of its repositories."},
 	{PermManageMembers, "Manage the project's members", "Add and remove the project's members and set each one's role."},

@@ -135,16 +135,17 @@ CREATE INDEX issue_dependencies_depends_on_id_idx ON issue_dependencies (depends
 CREATE INDEX issues_project_status_idx ON issues (project_id, status);
 
 -- A Run belongs to an issue, to a release whose agent it runs (D129), to a
--- preview check of a change request no run opened (D158), or to a flag whose
--- rollout it gates (D159); exactly one of issue_id, release_id,
--- preview_check_id and flag_id is set (the foreign keys of the last three are
--- added after their tables).
+-- preview check of a change request no run opened (D158), to a flag whose
+-- rollout it gates (D159) or to a Verify run (D247); exactly one of issue_id,
+-- release_id, preview_check_id, flag_id and verify_run_id is set (the foreign
+-- keys of the last four are added after their tables).
 CREATE TABLE runs (
   id                   uuid        PRIMARY KEY,
   issue_id             uuid        REFERENCES issues (id),
   release_id           uuid,
   preview_check_id     uuid,
   flag_id              uuid,
+  verify_run_id        uuid,
   workflow_snapshot    jsonb       NOT NULL,
   workflow_version     text        NOT NULL,
   -- Stable per issue (e.g. issue-gc-1) and reused by reruns; the Temporal run ID
@@ -162,7 +163,7 @@ CREATE TABLE runs (
   finished_at          timestamptz,
   created_at           timestamptz NOT NULL DEFAULT now(),
   updated_at           timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT runs_one_subject_check CHECK (num_nonnulls(issue_id, release_id, preview_check_id, flag_id) = 1)
+  CONSTRAINT runs_one_subject_check CHECK (num_nonnulls(issue_id, release_id, preview_check_id, flag_id, verify_run_id) = 1)
 );
 
 -- At most one active Run per Issue; a retry creates a new Run after the old one ends.
@@ -527,6 +528,101 @@ CREATE INDEX flags_issue_id_idx ON flags (issue_id);
 ALTER TABLE runs ADD CONSTRAINT runs_flag_id_fkey FOREIGN KEY (flag_id) REFERENCES flags (id);
 
 CREATE INDEX runs_flag_id_idx ON runs (flag_id);
+
+-- A Verify run (M20, D217, D247): an agent drives a deployed target like a
+-- user and reports what it finds. Its agent session is a row of runs whose
+-- verify_run_id points here. The report is the verifier's verify-report
+-- result; evidence and findings are rows of their own.
+CREATE TABLE verify_runs (
+  id                   uuid        PRIMARY KEY,
+  project_id           uuid        NOT NULL REFERENCES projects (id),
+  -- A target of the project's verify config, by name; the config is the repo's,
+  -- so the name is not a foreign key.
+  target               text        NOT NULL CHECK (target ~ '^[a-z][a-z0-9-]{0,39}$'),
+  trigger              text        NOT NULL CHECK (trigger IN ('schedule', 'release', 'on-demand', 'prove')),
+  -- The release that passed the target's stage, for a run it triggered.
+  release_id           uuid        REFERENCES releases (id),
+  -- The commit of the feature map the run read; empty until it is resolved.
+  map_sha              text        NOT NULL DEFAULT '',
+  status               text        NOT NULL DEFAULT 'queued' CHECK (status IN (
+                         'queued', 'running', 'passed', 'failed', 'inconclusive', 'error')),
+  summary              text        NOT NULL DEFAULT '',
+  -- The verify-report the agent returned; null until the run ends with one.
+  report               jsonb,
+  budget_usd           double precision NOT NULL DEFAULT 0 CHECK (budget_usd >= 0),
+  temporal_workflow_id text        NOT NULL DEFAULT '',
+  -- The person who started an on-demand run.
+  requested_by         text        NOT NULL DEFAULT '',
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  started_at           timestamptz,
+  finished_at          timestamptz
+);
+
+CREATE INDEX verify_runs_project_target_idx ON verify_runs (project_id, target, created_at DESC);
+
+ALTER TABLE runs ADD CONSTRAINT runs_verify_run_id_fkey FOREIGN KEY (verify_run_id) REFERENCES verify_runs (id);
+
+CREATE INDEX runs_verify_run_id_idx ON runs (verify_run_id);
+
+-- A file a Verify run saved as evidence: a screenshot, a response, a log. The
+-- bytes live in the object store under object_key (D216).
+CREATE TABLE verify_evidence (
+  id            uuid        PRIMARY KEY,
+  verify_run_id uuid        NOT NULL REFERENCES verify_runs (id),
+  object_key    text        NOT NULL,
+  kind          text        NOT NULL CHECK (kind IN ('screenshot', 'response', 'log', 'other')),
+  content_type  text        NOT NULL DEFAULT '',
+  size_bytes    bigint      NOT NULL DEFAULT 0 CHECK (size_bytes >= 0),
+  caption       text        NOT NULL DEFAULT '',
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX verify_evidence_run_idx ON verify_evidence (verify_run_id, created_at);
+
+-- What a Verify run did with one finding of its report: opened a verify-found
+-- issue or commented on the open one with the same fingerprint. One row per
+-- run and fingerprint, so filing is idempotent.
+CREATE TABLE verify_findings (
+  id            uuid        PRIMARY KEY,
+  verify_run_id uuid        NOT NULL REFERENCES verify_runs (id),
+  fingerprint   text        NOT NULL,
+  title         text        NOT NULL DEFAULT '',
+  action        text        NOT NULL CHECK (action IN ('opened', 'commented')),
+  -- The issue once intake synced it; the tracker's reference from the moment
+  -- it is opened or commented on.
+  issue_id      uuid        REFERENCES issues (id),
+  issue_ref     text        NOT NULL DEFAULT '',
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT verify_findings_run_fingerprint_key UNIQUE (verify_run_id, fingerprint)
+);
+
+-- A secret a Verify run's session gets as an environment variable, per target
+-- (D247). Sealed with the credentials key (D148); never returned, only its
+-- hint. name is the variable's name, which the feature map mentions.
+CREATE TABLE verify_credentials (
+  id            uuid        PRIMARY KEY,
+  project_id    uuid        NOT NULL REFERENCES projects (id),
+  target        text        NOT NULL CHECK (target ~ '^[a-z][a-z0-9-]{0,39}$'),
+  name          text        NOT NULL CHECK (name ~ '^[A-Z][A-Z0-9_]{0,63}$'),
+  secret_sealed bytea       NOT NULL,
+  secret_hint   text        NOT NULL DEFAULT '',
+  created_by    text        NOT NULL DEFAULT '',
+  updated_by    text        NOT NULL DEFAULT '',
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT verify_credentials_project_target_name_key UNIQUE (project_id, target, name)
+);
+
+-- When the scheduler last fired a target's schedule, or the project's
+-- verify-maintain (target is empty for it), so a restart does not fire a slot
+-- twice (D250).
+CREATE TABLE verify_schedules (
+  project_id    uuid        NOT NULL REFERENCES projects (id),
+  target        text        NOT NULL DEFAULT '',
+  kind          text        NOT NULL CHECK (kind IN ('run', 'maintain')),
+  last_fired_at timestamptz NOT NULL,
+  PRIMARY KEY (project_id, target, kind)
+);
 
 -- A change to a project's settings in the UI (D154, D159), listed in the
 -- settings page with the signed-in person who made it.

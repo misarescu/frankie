@@ -1,5 +1,5 @@
 -- The projects runs belong to (D187), whichever their subject: an issue's,
--- a release's or a flag's project; a preview check's are the projects that
+-- a release's, a flag's or a Verify run's project; a preview check's are the projects that
 -- link its repository.
 -- name: RunProjects :many
 SELECT t.run_id, t.project_id FROM (
@@ -8,6 +8,8 @@ SELECT t.run_id, t.project_id FROM (
   SELECT r.id, rel.project_id FROM runs r JOIN releases rel ON rel.id = r.release_id
   UNION
   SELECT r.id, f.project_id FROM runs r JOIN flags f ON f.id = r.flag_id
+  UNION
+  SELECT r.id, v.project_id FROM runs r JOIN verify_runs v ON v.id = r.verify_run_id
   UNION
   SELECT r.id, pr.project_id
   FROM runs r
@@ -37,6 +39,8 @@ WHERE r.id IN (
     SELECT r2.id, rel2.project_id FROM runs r2 JOIN releases rel2 ON rel2.id = r2.release_id
     UNION
     SELECT r2.id, f2.project_id FROM runs r2 JOIN flags f2 ON f2.id = r2.flag_id
+    UNION
+    SELECT r2.id, v2.project_id FROM runs r2 JOIN verify_runs v2 ON v2.id = r2.verify_run_id
     UNION
     SELECT r2.id, pr2.project_id
     FROM runs r2

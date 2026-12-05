@@ -38,6 +38,11 @@ type Role struct {
 	// step. Only the release agent's sessions offer it; a workflow step of the
 	// role does not. Off by default.
 	FactoryDriver bool `json:"factoryDriver,omitempty"`
+	// Verify offers a step of the role the verify MCP server (M20, D246): tools
+	// to save evidence and to list the open findings of the target under test.
+	// Only a Verify run's session offers it; a workflow step of the role does
+	// not. Off by default.
+	Verify bool `json:"verify,omitempty"`
 	// OutputContract names the structured result the role returns, if any.
 	OutputContract string `json:"outputContract,omitempty"`
 }
@@ -56,6 +61,12 @@ const ContractRefinedSpec = "refined-spec"
 // (D178). Only planning runs such a role, never a workflow definition.
 const ContractIssueBreakdown = "issue-breakdown"
 
+// ContractVerifyReport is the output contract of the verifier role: a Verify
+// run's report of journeys, findings and what it could not cover, described by
+// roles/schemas/verify-report.json (D246). Only a Verify run executes such a
+// role, never a workflow definition.
+const ContractVerifyReport = "verify-report"
+
 // roleFile is a role as written in roles/<name>.yaml or .factory/roles/<name>.yaml.
 type roleFile struct {
 	Name             string          `json:"name"`
@@ -69,6 +80,7 @@ type roleFile struct {
 	DefaultBudgetUSD float64         `json:"default_budget_usd,omitempty"`
 	OpenIssue        bool            `json:"open_issue,omitempty"`
 	FactoryDriver    bool            `json:"factory_driver,omitempty"`
+	Verify           bool            `json:"verify,omitempty"`
 	OutputContract   *outputContract `json:"output_contract,omitempty"`
 }
 
@@ -80,7 +92,7 @@ type outputContract struct {
 // limited to commands that do not change the workspace.
 var roleTools = []string{"read", "grep", "glob", "edit", "write", "bash", "bash:readonly", "web-fetch"}
 
-var outputContracts = []string{ContractReviewVerdict, ContractRefinedSpec, ContractBugFindings, ContractIssueBreakdown}
+var outputContracts = []string{ContractReviewVerdict, ContractRefinedSpec, ContractBugFindings, ContractIssueBreakdown, ContractVerifyReport}
 
 // ContractBugFindings is the output contract of an investigating role: a
 // domain.BugFindings, described by roles/schemas/bug-findings.json (D94). Its
@@ -118,7 +130,7 @@ func ParseRole(raw []byte, readFile func(name string) ([]byte, error)) (Role, er
 		return Role{}, fmt.Errorf("role: %w", err)
 	}
 	r := Role{Name: f.Name, Version: f.Version, AllowedTools: f.AllowedTools, DefaultModel: f.DefaultModel,
-		DefaultHarness: f.DefaultHarness, DefaultBudgetUSD: f.DefaultBudgetUSD, OpenIssue: f.OpenIssue, FactoryDriver: f.FactoryDriver}
+		DefaultHarness: f.DefaultHarness, DefaultBudgetUSD: f.DefaultBudgetUSD, OpenIssue: f.OpenIssue, FactoryDriver: f.FactoryDriver, Verify: f.Verify}
 	var errs []error
 	errf := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 
@@ -230,7 +242,7 @@ func ResolvePlanRoles(w Workflow, lookup RoleLookup) (map[string]Role, error) {
 
 // ownContracts are the output contracts of roles that only one built-in run
 // executes, not a workflow definition: refinement (D65) and planning (D178).
-var ownContracts = map[string]string{ContractRefinedSpec: "refinement", ContractIssueBreakdown: "planning"}
+var ownContracts = map[string]string{ContractRefinedSpec: "refinement", ContractIssueBreakdown: "planning", ContractVerifyReport: "a Verify run"}
 
 // resolveRoles checks the roles of a workflow; own is the contract every role
 // must return when the definition is refinement's or planning's, and empty for
@@ -319,7 +331,7 @@ func resolveRoles(w Workflow, lookup RoleLookup, own string) (map[string]Role, e
 }
 
 // contractNouns say what an own contract returns, for messages.
-var contractNouns = map[string]string{ContractRefinedSpec: "a refined spec", ContractIssueBreakdown: "an issue breakdown"}
+var contractNouns = map[string]string{ContractRefinedSpec: "a refined spec", ContractIssueBreakdown: "an issue breakdown", ContractVerifyReport: "a Verify report"}
 
 // checkConditions checks each `when` against the role of the step it reads:
 // that step returns a contract with the field, and the value has its kind (D94).

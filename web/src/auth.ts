@@ -6,7 +6,7 @@
 // The ones the UI checks are named here; any other key is carried as a string.
 export type Permission =
   | "project.view" | "issues.run" | "issues.write" | "specs.edit" | "gates.changes" | "gates.releases"
-  | "agents.interact" | "workflows.edit" | "project.settings" | "members.manage";
+  | "agents.interact" | "verify.run" | "workflows.edit" | "project.settings" | "members.manage";
 
 // What a person holds in one project: the name of their role and its permissions.
 export type ProjectAccess = { role: string; permissions: string[] };

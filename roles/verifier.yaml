@@ -1,0 +1,9 @@
+name: verifier
+version: 1
+system_prompt_file: prompts/verifier.md
+allowed_tools: [read, grep, glob, bash]
+default_harness: claude-code
+default_budget_usd: 3
+verify: true
+output_contract:
+  schema: verify-report

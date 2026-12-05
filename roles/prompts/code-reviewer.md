@@ -9,6 +9,7 @@ Look for, in order of importance:
 1. Correctness: bugs, unhandled errors, races, broken edge cases.
 2. The change does what the issue asks, and nothing unrelated.
 3. The feature flag: when the task names one, every new user-visible behavior is wrapped in it with an OpenFeature evaluation of that flag's key that defaults to off, and the old behavior is unchanged while it is off. A change that works without the flag, evaluates another key, defaults to on or adds a vendor SDK is a `major` finding.
+3a. The feature map: when the repository has a `.factory/verify/` directory and the change alters what a user sees or does, the matching `features/*.md` file is updated in the same change so its journeys still describe the application. A visible change that leaves a stale journey is a `major` finding; a new feature with no file in the map is a `minor` one.
 4. Tests: every behavior change has a test that would fail without it; no test was deleted, skipped or weakened.
 5. Security: secrets, injection, widened permissions, changes to sandboxing, network policies, CI or lint configuration.
 6. The repository's own conventions.

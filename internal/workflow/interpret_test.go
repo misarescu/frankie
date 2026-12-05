@@ -685,6 +685,8 @@ var interpretHistories = []struct{ file, what string }{
 	{"testdata/interpret_open_issue.json", "M15: open-issue version, a coder whose role opens follow-up issues runs with the tool"},
 	{"testdata/interpret_suite_gates.json", "M20: suite-gates version, a command gate selects the project's suites by phase, one skipped for its paths, the first run fails and the loop back fixes it"},
 	{"testdata/interpret_queue_suites.json", "M20: queue-suites version, the gate's suites recorded with where they passed (web skipped for its paths) and handed to the merge queue, which merges"},
+	{"testdata/interpret_verify_map.json", "M20: verify-prove version, a map written by the mapper is proved by a Verify run as a child workflow on the branch, approved as a protected change and merged"},
+	{"testdata/interpret_verify_map_loop.json", "M20: verify-prove version, the first proof finds no journey that passed, the map goes back to the mapper and the second proof passes"},
 }
 
 func TestInterpretReplaysRecordedHistories(t *testing.T) {

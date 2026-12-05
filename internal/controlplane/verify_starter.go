@@ -41,7 +41,10 @@ type VerifyStarter struct {
 	Client workflowExecutor
 }
 
-var _ activities.VerifyStarter = (*VerifyStarter)(nil)
+var (
+	_ activities.VerifyStarter = (*VerifyStarter)(nil)
+	_ activities.VerifyCreator = (*VerifyStarter)(nil)
+)
 
 // Start creates the run and starts VerifyRun. It returns the run's id, or one
 // of activities.ErrVerifyTargetUnknown, ErrVerifyNotOnDemand, ErrVerifyTargetBusy
@@ -50,52 +53,13 @@ var _ activities.VerifyStarter = (*VerifyStarter)(nil)
 // run; the second then runs beside the first, which costs a run and breaks
 // nothing, because findings are filed per fingerprint.
 func (v *VerifyStarter) Start(ctx context.Context, in VerifyStart) (uuid.UUID, error) {
-	primary, err := v.Store.GetPrimaryRepoForProject(ctx, in.ProjectID)
-	if errors.Is(err, store.ErrNotFound) {
-		return uuid.Nil, fmt.Errorf("%w: the project has no primary repository", activities.ErrVerifyConfig)
-	}
+	input, err := v.Create(ctx, in)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("verify: primary repository: %w", err)
+		return uuid.Nil, err
 	}
-	ref := cmp.Or(in.Ref, primary.BaseBranch)
-	raw, found, err := v.Files.FileAt(ctx, primary.FullName, config.ProjectConfigPath, ref)
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("verify: read %s of %s at %s: %w", config.ProjectConfigPath, primary.FullName, ref, err)
-	}
-	var project config.Project
-	if found {
-		if project, err = config.ParseProject(raw, math.MaxInt); err != nil {
-			return uuid.Nil, fmt.Errorf("%w: %w", activities.ErrVerifyConfig, err)
-		}
-	}
-	target, ok := project.Verify.Target(in.Target)
-	switch {
-	case !ok:
-		return uuid.Nil, fmt.Errorf("%w: %q is not in verify.targets of %s at %s", activities.ErrVerifyTargetUnknown, in.Target, primary.FullName, ref)
-	case in.Trigger == domain.VerifyTriggerOnDemand && !target.OnDemandAllowed():
-		return uuid.Nil, fmt.Errorf("%w: %q has onDemand: false", activities.ErrVerifyNotOnDemand, in.Target)
-	}
-	active, err := v.Store.ListActiveVerifyRuns(ctx, in.ProjectID, in.Target)
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("verify: active runs: %w", err)
-	}
-	if len(active) > 0 {
-		return uuid.Nil, fmt.Errorf("%w: run %s of %q is %s", activities.ErrVerifyTargetBusy, active[0].ID, in.Target, active[0].Status)
-	}
-
-	id := domain.NewID()
-	run, err := v.Store.CreateVerifyRun(ctx, store.NewVerifyRun{ID: id, ProjectID: in.ProjectID, Target: in.Target, Trigger: in.Trigger,
-		ReleaseID: in.ReleaseID, BudgetUSD: cmp.Or(target.BudgetUSD, config.DefaultVerifyBudgetUSD),
-		TemporalWorkflowID: activities.VerifyRunWorkflowID(id), RequestedBy: in.By})
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("verify: create the run: %w", err)
-	}
-	input := activities.VerifyRunInput{VerifyRunID: id.String(), ProjectID: in.ProjectID.String(), Target: in.Target, Trigger: in.Trigger, Ref: in.Ref}
-	if in.ReleaseID != uuid.Nil {
-		input.ReleaseID = in.ReleaseID.String()
-	}
+	id, _ := uuid.Parse(input.VerifyRunID)
 	_, err = v.Client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
-		ID:                    run.TemporalWorkflowID,
+		ID:                    activities.VerifyRunWorkflowID(id),
 		TaskQueue:             workflow.TaskQueue,
 		WorkflowIDReusePolicy: enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
 	}, workflow.VerifyRun, input)
@@ -107,4 +71,69 @@ func (v *VerifyStarter) Start(ctx context.Context, in VerifyStart) (uuid.UUID, e
 		return uuid.Nil, fmt.Errorf("verify: start the workflow: %w", errors.Join(err, ferr))
 	}
 	return id, nil
+}
+
+// Create makes the run's row, after the checks Start makes, and returns the
+// input of the workflow that runs it, which the caller starts (D251). A Target
+// left empty is the first target of the project's config that allows runs on
+// demand, for a proof run of a draft map.
+func (v *VerifyStarter) Create(ctx context.Context, in VerifyStart) (activities.VerifyRunInput, error) {
+	primary, err := v.Store.GetPrimaryRepoForProject(ctx, in.ProjectID)
+	if errors.Is(err, store.ErrNotFound) {
+		return activities.VerifyRunInput{}, fmt.Errorf("%w: the project has no primary repository", activities.ErrVerifyConfig)
+	}
+	if err != nil {
+		return activities.VerifyRunInput{}, fmt.Errorf("verify: primary repository: %w", err)
+	}
+	ref := cmp.Or(in.Ref, primary.BaseBranch)
+	raw, found, err := v.Files.FileAt(ctx, primary.FullName, config.ProjectConfigPath, ref)
+	if err != nil {
+		return activities.VerifyRunInput{}, fmt.Errorf("verify: read %s of %s at %s: %w", config.ProjectConfigPath, primary.FullName, ref, err)
+	}
+	var project config.Project
+	if found {
+		if project, err = config.ParseProject(raw, math.MaxInt); err != nil {
+			return activities.VerifyRunInput{}, fmt.Errorf("%w: %w", activities.ErrVerifyConfig, err)
+		}
+	}
+	if in.Target == "" {
+		for _, t := range project.Verify.Targets {
+			if t.OnDemandAllowed() {
+				in.Target = t.Name
+				break
+			}
+		}
+	}
+	target, ok := project.Verify.Target(in.Target)
+	switch {
+	case !ok:
+		return activities.VerifyRunInput{}, fmt.Errorf("%w: %q is not in verify.targets of %s at %s", activities.ErrVerifyTargetUnknown, in.Target, primary.FullName, ref)
+	case in.Trigger == domain.VerifyTriggerOnDemand && !target.OnDemandAllowed():
+		return activities.VerifyRunInput{}, fmt.Errorf("%w: %q has onDemand: false", activities.ErrVerifyNotOnDemand, in.Target)
+	}
+	active, err := v.Store.ListActiveVerifyRuns(ctx, in.ProjectID, in.Target)
+	if err != nil {
+		return activities.VerifyRunInput{}, fmt.Errorf("verify: active runs: %w", err)
+	}
+	if len(active) > 0 {
+		return activities.VerifyRunInput{}, fmt.Errorf("%w: run %s of %q is %s", activities.ErrVerifyTargetBusy, active[0].ID, in.Target, active[0].Status)
+	}
+
+	budget := cmp.Or(target.BudgetUSD, config.DefaultVerifyBudgetUSD)
+	if in.BudgetCapUSD > 0 {
+		budget = min(budget, in.BudgetCapUSD)
+	}
+	id := domain.NewID()
+	_, err = v.Store.CreateVerifyRun(ctx, store.NewVerifyRun{ID: id, ProjectID: in.ProjectID, Target: in.Target, Trigger: in.Trigger,
+		ReleaseID: in.ReleaseID, BudgetUSD: budget,
+		TemporalWorkflowID: activities.VerifyRunWorkflowID(id), RequestedBy: in.By})
+	if err != nil {
+		return activities.VerifyRunInput{}, fmt.Errorf("verify: create the run: %w", err)
+	}
+	input := activities.VerifyRunInput{VerifyRunID: id.String(), ProjectID: in.ProjectID.String(), Target: in.Target, Trigger: in.Trigger, Ref: in.Ref,
+		MaxJourneys: in.MaxJourneys, BudgetCapUSD: in.BudgetCapUSD}
+	if in.ReleaseID != uuid.Nil {
+		input.ReleaseID = in.ReleaseID.String()
+	}
+	return input, nil
 }

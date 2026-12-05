@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   canRunNow, evidenceOf, fileSize, findingsWords, gateVerifyText, isImage, issueLink, journeyCounts, mapWords, plural, runVerdict, scheduleWords,
-  shownFindings, startVerifyRun, startsWords, triggerWords, verifyWords, type Evidence, type FindingRow, type VerifyReport, type VerifyRun,
+  shownFindings, startVerifyMap, startVerifyRun, startsWords, triggerWords, verifyWords, type Evidence, type FindingRow, type VerifyReport, type VerifyRun,
 } from "./verify";
 
 const run = (over: Partial<VerifyRun> = {}): VerifyRun => ({
@@ -131,4 +131,13 @@ test("M20: starting a run posts the target and answers with the run", async () =
   expect(seen).toEqual({ url: "/api/projects/gc/verify/runs", body: '{"target":"staging"}' });
   const busy = (async () => new Response("a run of staging is active\n", { status: 409 })) as unknown as typeof fetch;
   expect((await startVerifyRun(busy, "gc", "staging").catch((e: Error) => e) as Error).message).toBe("a run of staging is active");
+});
+
+test("M20: asking for the feature map posts the kind and answers with the issue", async () => {
+  let seen: { url: string; body: string } | undefined;
+  const ok = (async (url: string, init?: RequestInit) => { seen = { url, body: String(init?.body) }; return new Response('{"key":"gc-12","kind":"map"}', { status: 202 }); }) as unknown as typeof fetch;
+  expect(await startVerifyMap(ok, "gc", "map")).toEqual({ key: "gc-12", kind: "map" });
+  expect(seen).toEqual({ url: "/api/projects/gc/verify/map", body: '{"kind":"map"}' });
+  const open = (async () => new Response("an issue for the feature map is already open: gc-12\n", { status: 409 })) as unknown as typeof fetch;
+  expect((await startVerifyMap(open, "gc", "maintain").catch((e: Error) => e) as Error).message).toBe("an issue for the feature map is already open: gc-12");
 });

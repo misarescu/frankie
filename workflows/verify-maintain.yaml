@@ -1,0 +1,33 @@
+# The platform's workflow that keeps a project's Verify feature map current
+# (M20, D251): issues labelled verify-maintain run it instead of the project's
+# workflow. It is verify-map with the same steps: the verify-mapper updates
+# `.factory/verify/` from the code, a Verify run on the branch walks one
+# journey of the map (verify.prove), a reviewer reads it, and the change
+# request goes through the merge queue after the person the protected
+# `.factory/**` path asks (D44). A project that wants another overrides it with
+# `.factory/workflows/verify-maintain.yaml`.
+name: verify-maintain
+version: 1
+steps:
+  - id: implement
+    agent: { role: verify-mapper }
+  - id: checks
+    gate:
+      type: command
+      suites: { phase: run }
+      onFail: { goto: implement, maxLoops: 3 }
+  - id: prove
+    action: verify.prove
+    onFail: { goto: implement, maxLoops: 2 }
+  - id: review
+    parallel:
+      - agent: { role: code-reviewer }
+    gate:
+      type: agent-verdict
+      require: all
+      onFail: { goto: implement, maxLoops: 2 }
+  - id: open-change-request
+    action: change-request.open
+  - id: merge
+    action: merge-queue.enqueue
+    onFail: { goto: implement, maxLoops: 2 }

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CalendarClockIcon, ClipboardCheckIcon, MapIcon, PlayIcon } from "lucide-react";
-import { useStartVerifyRun } from "@/api/mutations";
+import { useStartVerifyMap, useStartVerifyRun } from "@/api/mutations";
 import { meQuery, verifyQuery, verifyRunsQuery } from "@/api/queries";
 import { AppLink } from "@/components/app/AppLink";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
@@ -59,7 +59,7 @@ export function VerifyPage() {
         )}
       </section>
 
-      <MapCard map={v.map} maintain={v.maintain_schedule} />
+      <MapCard map={v.map} maintain={v.maintain_schedule} project={project.key_prefix} hasTargets={v.targets.length > 0} />
 
       <section aria-label="Runs" className="space-y-3">
         <h2 className="display text-[14px]">Runs</h2>
@@ -135,7 +135,31 @@ function TargetCard({ target: t, project }: { target: VerifyTarget; project: str
 
 // MapCard is the feature map the verifier works from (D251): what it holds,
 // when it is checked against the code and, with none, how one comes to be.
-function MapCard({ map, maintain }: { map: VerifyMap; maintain: string }) {
+function MapCard({ map, maintain, project, hasTargets }: { map: VerifyMap; maintain: string; project: string; hasTargets: boolean }) {
+  const me = useQuery(meQuery());
+  const ask = useStartVerifyMap();
+  const mayRun = can(me.data, project, "verify.run");
+  const kind = map.present ? "maintain" : "map";
+  const label = map.present ? "Update the feature map" : "Write the feature map";
+  const go = () => ask.mutate({ project, kind }, { onSuccess: (r) => toast(`Started ${r.key}: an agent ${map.present ? "updates" : "writes"} the feature map.`) });
+  const started = ask.data;
+  const button = (
+    <Button size="sm" variant="outline" disabled={ask.isPending || !hasTargets || !!started} onClick={go}>
+      {ask.isPending ? "Starting…" : label}
+    </Button>
+  );
+  const action = mayRun && (
+    <div className="space-y-1">
+      {hasTargets ? button : (
+        <Tooltip>
+          <TooltipTrigger asChild><span tabIndex={0} className="inline-block">{button}</span></TooltipTrigger>
+          <TooltipContent>Add a Verify target to .factory/config.yaml first: the map is proved against one.</TooltipContent>
+        </Tooltip>
+      )}
+      {started && <p className="text-xs">Started <AppLink href={paths.issue(started.key)} className="mono text-primary hover:underline">{started.key}</AppLink>; its change request waits for a person to approve it.</p>}
+      <WriteError error={ask.error} what="start the feature map issue" />
+    </div>
+  );
   return (
     <Card role="region" aria-label="Feature map">
       <CardHeader>
@@ -153,18 +177,14 @@ function MapCard({ map, maintain }: { map: VerifyMap; maintain: string }) {
               <CalendarClockIcon className="size-4 shrink-0" />
               {maintain ? `Checked against the code ${scheduleWords(maintain)}.` : "Not checked against the code on a schedule."}
             </p>
+            {action}
           </>
         ) : (
           <>
             <p className="max-w-[75ch]">
               There is no feature map yet, so a Verify run has nothing to follow. The <span className="mono">verify-map</span> workflow writes one: an agent reads the code, describes each feature and its journeys, proves one journey against a target and opens a change request for a person to review.
             </p>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span tabIndex={0} className="inline-block"><Button size="sm" variant="outline" disabled>Write the feature map</Button></span>
-              </TooltipTrigger>
-              <TooltipContent>Not available yet: the verify-map workflow comes with a later change.</TooltipContent>
-            </Tooltip>
+            {action}
           </>
         )}
       </CardContent>

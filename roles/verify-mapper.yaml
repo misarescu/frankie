@@ -1,0 +1,3 @@
+name: verify-mapper
+version: 1
+system_prompt_file: prompts/verify-mapper.md

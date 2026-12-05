@@ -36,7 +36,7 @@ const (
 func CheckSupported(w config.Workflow) error {
 	var errs []error
 	for i, s := range w.Steps {
-		if s.Kind() == config.StepAction && s.Action != actionOpenChangeRequest && s.Action != actionEnqueue && s.Action != config.ActionAdoptBranch {
+		if s.Kind() == config.StepAction && s.Action != actionOpenChangeRequest && s.Action != actionEnqueue && s.Action != config.ActionAdoptBranch && s.Action != config.ActionVerifyProve {
 			errs = append(errs, fmt.Errorf("steps[%d]: action %q is not supported yet", i, s.Action))
 		}
 	}
@@ -175,6 +175,10 @@ func (it *interpreter) execute(ctx workflow.Context) string {
 				}
 				it.guarded = true
 				next, reason = it.enqueue(ctx, pc, s)
+				break
+			}
+			if s.Action == config.ActionVerifyProve {
+				next, reason = it.prove(ctx, pc, s)
 				break
 			}
 			reason = it.action(ctx, s)

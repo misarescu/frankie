@@ -46,6 +46,7 @@ import (
 	"github.com/misarescu/frankie/internal/snapshot"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/tracker"
+	"github.com/misarescu/frankie/internal/verifymap"
 	"github.com/misarescu/frankie/internal/workflow"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
@@ -440,6 +441,23 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 				return out, nil
 			}}
 		go fc.Run(ctx)
+
+		// A project's feature map is kept current on its maintenance schedule
+		// with a verify-maintain issue (M20, D251).
+		vm := &verifymap.Poller{Schedules: st, Service: &verifymap.Service{Issues: st, Writer: &issuewrite.Writer{Trackers: trackers, Store: st, Label: cfg.IntakeLabel}},
+			Repo: prov, Interval: max(cfg.PollInterval, 5*time.Minute), Log: log.With("component", "verifymap"),
+			ListProjects: func(ctx context.Context) ([]verifymap.Project, error) {
+				active, err := st.ListPrimaryProjectRepos(ctx)
+				if err != nil {
+					return nil, err
+				}
+				out := make([]verifymap.Project, 0, len(active))
+				for _, a := range active {
+					out = append(out, verifymap.Project{ID: a.ProjectID, Repo: a.FullName, BaseBranch: a.BaseBranch})
+				}
+				return out, nil
+			}}
+		go vm.Run(ctx)
 	}
 	sch := &scheduler.Scheduler{
 		Store: st,

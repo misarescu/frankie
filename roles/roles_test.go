@@ -608,3 +608,29 @@ func TestVerifierCannotBeAWorkflowRole(t *testing.T) { // M20, D246
 		t.Errorf("ResolveRoles = %v, want an error saying only a Verify run runs the verifier", err)
 	}
 }
+
+// M20 (D251): the verify-mapper writes the feature map from the code and never
+// drives the application; the coder and the reviewer keep the map true.
+func TestVerifyMapperRole(t *testing.T) {
+	r, err := Get("verify-mapper")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.OutputContract != "" || r.Verify {
+		t.Errorf("verify-mapper writes files like the coder, with no contract and no browser: %+v", r)
+	}
+	for _, want := range []string{".factory/verify/README.md", "features/<feature>.md", "environment variables", "never write a secret", "proof run sent your work back", "do not push"} {
+		if !strings.Contains(strings.ToLower(r.SystemPrompt), strings.ToLower(want)) {
+			t.Errorf("prompt lacks %q", want)
+		}
+	}
+	for _, name := range []string{"coder", "code-reviewer"} {
+		r, err := Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(r.SystemPrompt, ".factory/verify/") || !strings.Contains(r.SystemPrompt, "features/*.md") {
+			t.Errorf("%s prompt does not mention the feature map", name)
+		}
+	}
+}

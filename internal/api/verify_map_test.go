@@ -38,7 +38,7 @@ func mapServer(t *testing.T, files map[string]string) (*store.Store, string, *ma
 		s.IssueWriter = w
 		s.Editor = &configedit.Editor{Repo: repo, Issues: s.Store, Models: func(context.Context) (configedit.Models, error) { return configedit.Models{}, nil }}
 	})
-	return st, srv.URL + "/api/projects/gc/verify/map", w
+	return st, srv.URL + "/api/projects/" + queueProject(t, st).KeyPrefix + "/verify/map", w
 }
 
 // M20, D251: a member asks for the map from the Verify page: the issue is

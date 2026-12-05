@@ -77,3 +77,7 @@ JOIN issues i ON i.id = c.issue_id
 WHERE i.project_id = @project_id AND c.revert_of IS NULL AND c.status IN ('merged', 'reverted')
 ORDER BY c.merged_at DESC NULLS LAST, c.updated_at DESC
 LIMIT @max_rows;
+
+-- A change request's address on its provider, for the previews page (M20.1, D264).
+-- name: GetChangeRequestRef :one
+SELECT provider_ref FROM change_requests WHERE repo = @repo AND number = @number;

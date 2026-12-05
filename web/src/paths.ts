@@ -22,6 +22,7 @@ export const paths = {
   runs: (project: string, status?: RunsFilter) => `/projects/${enc(project)}/runs${query({ status })}`,
   releases: (project: string) => `/projects/${enc(project)}/releases`,
   queue: (project: string) => `/projects/${enc(project)}/queue`,
+  previews: (project: string) => `/projects/${enc(project)}/previews`,
   flags: (project: string) => `/projects/${enc(project)}/flags`,
   verify: (project: string) => `/projects/${enc(project)}/verify`,
   verifyRun: (id: string, anchor?: string) => `/verify-runs/${enc(id)}${anchor ? `#${anchor}` : ""}`,

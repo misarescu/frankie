@@ -25,10 +25,11 @@ import { decideSpec, type SpecDecision } from "@/specs";
 import { editSpec } from "@/spec-edit";
 import { abort, steer } from "@/steps";
 import { saveChange, type ChangeFile } from "@/workflows";
+import { extendPreview, removePreview } from "@/previews";
 import { revertIssue } from "@/mergequeue";
 import { keys } from "./queries";
 
-export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "role" | "project-repositories" | "project-admin" | "start-plan" | "start-split" | "edit-plan" | "decide-plan" | "plan-idea" | "stop" | "backlog" | "revert";
+export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "role" | "project-repositories" | "project-admin" | "start-plan" | "start-split" | "edit-plan" | "decide-plan" | "plan-idea" | "stop" | "backlog" | "revert" | "preview";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -71,6 +72,8 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
       return [keys.projects, keys.repositories, keys.connections, ["project-settings"], ["issues"], ["issue"], keys.runs, ["releases"], ["flags"], keys.approvals];
     case "resume-flag":
       return [["flags"], keys.approvals, keys.runs];
+    case "preview":
+      return [["previews"], ["issue"]];
     case "save-workflows":
       return [["workflows"], ["issues"], keys.runs];
     case "project-member":
@@ -523,6 +526,24 @@ export function useResumeFlagRollout() {
   return useMutation({
     mutationFn: (v: { project: string; key: string }) => resumeFlagRollout(apiFetch, v.project, v.key),
     onSuccess: () => refresh(qc, staleAfter("resume-flag"), true),
+  });
+}
+
+// useExtendPreview keeps a preview for the project's ttl from now, and
+// useRemovePreview takes it down (M20.1, D264); the project is its key prefix.
+export function useExtendPreview() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; key: string }) => extendPreview(apiFetch, v.project, v.key),
+    onSuccess: () => refresh(qc, staleAfter("preview")),
+  });
+}
+
+export function useRemovePreview() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; key: string }) => removePreview(apiFetch, v.project, v.key),
+    onSuccess: () => refresh(qc, staleAfter("preview")),
   });
 }
 

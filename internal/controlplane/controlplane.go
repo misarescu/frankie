@@ -33,6 +33,7 @@ import (
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/trackerconn"
+	"github.com/misarescu/frankie/internal/verifyschedule"
 	"github.com/misarescu/frankie/internal/webhookreg"
 	"github.com/misarescu/frankie/internal/workflow"
 	"github.com/misarescu/frankie/internal/workflow/activities"
@@ -246,6 +247,20 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		planner = planStarter{c: c, files: connRouter, egressAllowed: cfg.EgressProjectAllow}
 		reverter = revertStarter{c: c}
 		verifier = &VerifyStarter{Store: st, Files: connRouter, Client: c}
+		// Targets with a cron schedule start their runs (D250).
+		vs := &verifyschedule.Poller{Store: st, Files: connRouter, Starter: verifier, Log: log.With("component", "verify-schedule"),
+			ListProjects: func(ctx context.Context) ([]verifyschedule.Project, error) {
+				active, err := st.ListPrimaryProjectRepos(ctx)
+				if err != nil {
+					return nil, err
+				}
+				out := make([]verifyschedule.Project, 0, len(active))
+				for _, a := range active {
+					out = append(out, verifyschedule.Project{ID: a.ProjectID, Repo: a.FullName, BaseBranch: a.BaseBranch})
+				}
+				return out, nil
+			}}
+		go vs.Run(ctx)
 	}
 
 	hub := api.NewHub(cfg.DatabaseURL, log.With("component", "events"))

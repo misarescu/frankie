@@ -176,6 +176,9 @@ func runRelease(ctx workflow.Context, repo string, req ReleaseRequest) {
 			stageReq.Flags = plan.Flags
 		}
 		status, reason, failed, deployed := deployStage(ctx, stageReq, rollout)
+		if status == domain.ReleaseSucceeded && len(st.VerifyTargets) > 0 && workflow.GetVersion(ctx, "release-verify-runs", workflow.DefaultVersion, 1) >= 1 {
+			startVerifyRuns(ctx, plan.ReleaseID, st)
+		}
 		if status != domain.ReleaseSucceeded {
 			finishRelease(ctx, plan.ReleaseID, status, reason)
 			// A failed verification is a bug in what the release contains:
@@ -221,6 +224,20 @@ func runRelease(ctx workflow.Context, repo string, req ReleaseRequest) {
 		if vr.Versioned {
 			publishRepoVersion(ctx, plan.ReleaseID, vr.Repo)
 		}
+	}
+}
+
+// startVerifyRuns starts the Verify runs of the stage's afterRelease targets
+// (M20, D250). The release never waits for them, and a start that fails is
+// logged and goes no further.
+func startVerifyRuns(ctx workflow.Context, releaseID string, st activities.ReleaseStage) {
+	var a *activities.Activities
+	opts := shortOptions
+	opts.RetryPolicy = &temporal.RetryPolicy{MaximumAttempts: 2}
+	err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, opts), a.StartVerifyRuns,
+		activities.StartVerifyRunsRequest{ReleaseID: releaseID, Stage: st.Name, Targets: st.VerifyTargets}).Get(ctx, nil)
+	if err != nil {
+		workflow.GetLogger(ctx).Warn("starting the Verify runs after a stage failed", "release", releaseID, "stage", st.Name, "error", err)
 	}
 }
 

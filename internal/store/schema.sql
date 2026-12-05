@@ -1008,3 +1008,41 @@ CREATE TABLE bootstrap_markers (
   key        text        PRIMARY KEY,
   applied_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- A preview environment (M20.1, D219, D260): the long-lived environment of one
+-- change request, or of the change requests of one run, that people open. The
+-- reconciler keeps it equal to desired (a head per deployed repository); the
+-- driver's own record stays in driver_state, which is what takes it down again.
+-- A key is the preview's name and the label of its hosts, unique among the
+-- previews that exist; a change request has at most one.
+CREATE TABLE previews (
+  id            uuid        PRIMARY KEY,
+  project_id    uuid        NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  key           text        NOT NULL,
+  anchor_repo   text        NOT NULL,
+  anchor_number integer     NOT NULL,
+  -- The change requests of one run form one preview (change set, D179).
+  run_id        uuid        REFERENCES runs (id) ON DELETE SET NULL,
+  status        text        NOT NULL DEFAULT 'queued' CHECK (status IN (
+                  'queued', 'deploying', 'ready', 'failed', 'removing', 'removed')),
+  -- Lists of {repo, number, sha, role, base}: what it should run and what it runs.
+  desired       jsonb       NOT NULL DEFAULT '[]',
+  deployed      jsonb       NOT NULL DEFAULT '[]',
+  -- Lists of {name, repo, host, upstream}: where people open it.
+  entries       jsonb       NOT NULL DEFAULT '[]',
+  driver_state  jsonb       NOT NULL DEFAULT '{}',
+  error         text        NOT NULL DEFAULT '',
+  remove_reason text        CHECK (remove_reason IN ('merged', 'closed', 'ttl', 'evicted', 'config')),
+  -- The last push moves with a changed head; the preview goes at expires_at.
+  last_push_at  timestamptz NOT NULL DEFAULT now(),
+  expires_at    timestamptz NOT NULL,
+  queued_at     timestamptz,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  removed_at    timestamptz
+);
+
+CREATE UNIQUE INDEX previews_key_idx ON previews (key) WHERE status <> 'removed';
+CREATE UNIQUE INDEX previews_anchor_idx ON previews (project_id, anchor_repo, anchor_number) WHERE status <> 'removed';
+CREATE INDEX previews_status_idx ON previews (status);
+CREATE INDEX previews_run_id_idx ON previews (run_id) WHERE run_id IS NOT NULL;

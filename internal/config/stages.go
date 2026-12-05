@@ -183,6 +183,10 @@ type Stage struct {
 	// flag file the stage's own app reads (D160), for a stage that is not
 	// itself the rollout.
 	Flags *StageFlags `json:"flags,omitempty"`
+	// Preview configures the preview environments of the stage's driver (M20.1,
+	// D260): their lifetime, how many run at once and which repositories they
+	// deploy. Only a preview stage has it.
+	Preview *StagePreview `json:"preview,omitempty"`
 }
 
 // RolloutStep is one step of a progressive stage's rollout (D160).
@@ -282,6 +286,7 @@ func validateStages(stages []Stage) []error {
 			}
 		}
 		errs = append(errs, validateSteps(at, s.Steps)...)
+		errs = append(errs, s.validatePreview(at)...)
 		if s.Flags != nil {
 			if !identifierRE.MatchString(s.Flags.Driver) || len(s.Flags.Driver) > maxIdentifierLength {
 				errs = append(errs, fmt.Errorf("%s: flags.driver %q is not a driver name", at, s.Flags.Driver))
@@ -402,6 +407,9 @@ func ValidateStages(ctx context.Context, stages []Stage, ds StageDrivers) error 
 			}
 		} else {
 			releaseSeen = true
+			if s.Preview != nil {
+				errs = append(errs, fmt.Errorf("%s: preview: only a preview stage has a preview block, and driver %s does not deploy previews", at, s.Driver))
+			}
 			if strings.Contains(s.URL, ChangeRequestPlaceholder) {
 				errs = append(errs, fmt.Errorf("%s: url: only a preview stage's url names %s", at, ChangeRequestPlaceholder))
 			}

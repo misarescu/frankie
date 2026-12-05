@@ -123,6 +123,33 @@ export function rolloutStatus(f: Pick<Flag, "steps" | "next_step" | "gate" | "ro
   return f.held_reason ? "held" : "idle";
 }
 
+// rolloutValue is how far a flag's rollout got, 0 to 100: the share of its
+// steps it has reached; a flag with no rollout steps is 100 at everyone, else 0.
+export function rolloutValue(f: Pick<Flag, "steps" | "next_step" | "state">): number {
+  if (f.steps.length === 0) return f.state === "full" ? 100 : 0;
+  return Math.round((Math.min(f.next_step, f.steps.length) / f.steps.length) * 100);
+}
+
+// rolloutRail is how the rollout's rail moves: current flows while the rollout
+// goes on, waits at a gate or is held; it rests green at everyone.
+export function rolloutRail(f: Pick<Flag, "steps" | "next_step" | "gate" | "rolling" | "held_reason" | "state">): "running" | "done" | "idle" {
+  const s = rolloutStatus(f);
+  if (s === "done" || (s === "none" && f.state === "full")) return "done";
+  if (s === "none" || s === "idle") return "idle";
+  return "running";
+}
+
+const DAY_MS = 86_400_000;
+
+// cleanupDue says when a flag's cleanup issue opens, as the list words it: "in
+// 11 days" while the clock runs, nothing until the flag is at everyone.
+export function cleanupDue(f: Pick<Flag, "at_full_since" | "cleanup_issue_key" | "cleanup_issue_ref">, days: number | undefined, now: Date = new Date()): string | undefined {
+  if (!f.at_full_since || days === undefined || f.cleanup_issue_key || f.cleanup_issue_ref) return undefined;
+  const left = Math.ceil((Date.parse(f.at_full_since) + days * DAY_MS - now.getTime()) / DAY_MS);
+  if (left <= 0) return "due now";
+  return `in ${left} day${left === 1 ? "" : "s"}`;
+}
+
 // canResume: a member may start the rollout again: it is held or never began.
 export const canResume = (f: Pick<Flag, "steps" | "next_step" | "gate" | "rolling" | "held_reason">): boolean => {
   const s = rolloutStatus(f);

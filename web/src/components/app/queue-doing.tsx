@@ -2,6 +2,7 @@ import { RunningMark } from "@/components/app/RunningMark";
 import { Card } from "@/components/ui/card";
 import { Rail } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
+import { shortSHA } from "@/format";
 import type { Doing, DoingStep } from "@/mergequeue";
 
 const diamond: Record<Exclude<DoingStep["state"], "run">, string> = { ok: "bg-ok", idle: "bg-edge", bad: "bg-bad" };
@@ -9,7 +10,7 @@ const diamond: Record<Exclude<DoingStep["state"], "run">, string> = { ok: "bg-ok
 // QueueDoing is the panel above the queue (D225): what the queue does now, a
 // step per stage of the entry it works on, or per candidate of the batch it
 // tests, with a rail of how far it got.
-export function QueueDoing({ doing }: { doing: Doing }) {
+export function QueueDoing({ doing, base }: { doing: Doing; base?: string }) {
   return (
     <Card className="space-y-2.5 px-3.5 py-3" role="region" aria-label="Doing now">
       <h2 className="display text-[15px] [overflow-wrap:anywhere]">Doing now · {doing.title}</h2>
@@ -30,6 +31,12 @@ export function QueueDoing({ doing }: { doing: Doing }) {
         ))}
       </ol>
       <Rail value={doing.value} state="running" label={`${doing.value} percent through`} />
+      {(doing.sha || base) && (
+        <p className="flex flex-wrap gap-x-3.5 text-[12.5px] text-muted-fg">
+          {doing.sha && <span>tested on <b className="mono font-semibold text-fg" title={doing.sha}>{shortSHA(doing.sha)}</b></span>}
+          {base && <span>into <b className="font-semibold text-fg">{base}</b></span>}
+        </p>
+      )}
     </Card>
   );
 }

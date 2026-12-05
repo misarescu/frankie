@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { flagStateText, isLive, notDeployedText, notesSourceText, otherVersions, pipelineStages, releaseName, releaseTitle, repoCommits, repositoriesText, unchangedRepos, verificationState, verificationsOf, verificationText, versionText } from "./releases";
+import { flagStateText, isLive, notDeployedText, notesSourceText, otherVersions, notesLines, pipelineStages, releaseGate, releaseName, releaseTitle, repoCommits, repositoriesText, unchangedRepos, verificationState, verificationsOf, verificationText, versionText } from "./releases";
 
 const sha = "d48a6d6c0ffee0000000000000000000000000ab";
 
@@ -109,4 +109,21 @@ test("a repository with no version beside another's is unchanged", () => {
   // A release without any version, e.g. one without the release agent, says nothing of the repositories.
   expect(unchangedRepos({ repo: api.repo, sha, commits, versions: [] })).toEqual([]);
   expect(unchangedRepos({ repo: api.repo, sha, commits })).toEqual([]);
+});
+
+test("a release waits at the inbox's release gate with its commit", () => {
+  const gates = [
+    { issue_key: "vfy-6", commit_sha: "aaa", step: "approve" },
+    { issue_key: "release-fedcba9", commit_sha: "fedcba9", step: "production" },
+  ];
+  expect(releaseGate({ sha: "fedcba9" }, gates)).toEqual(gates[1]);
+  expect(releaseGate({ sha: "aaa" }, gates)).toBeUndefined();
+  expect(releaseGate({ sha: "zzz", commits: [{ repo: "r", sha: "fedcba9", primary: false }] }, gates)).toEqual(gates[1]);
+});
+
+test("release notes read as bullets and paragraphs", () => {
+  expect(notesLines("Intro\n\n- one\n* two\n  \n• three")).toEqual([
+    { bullet: false, text: "Intro" }, { bullet: true, text: "one" }, { bullet: true, text: "two" }, { bullet: true, text: "three" },
+  ]);
+  expect(notesLines("")).toEqual([]);
 });

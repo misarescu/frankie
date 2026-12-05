@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { canResume, changeText, cleanupIssue, cleanupSentence, parseCleanupDays, putProjectSettings, resumeFlagRollout, rolloutProgress, rolloutStatus, type RolloutStatus, stateLabel, stateTone, stepLabel, type Flag } from "./flags";
+import { canResume, cleanupDue, rolloutRail, rolloutValue, changeText, cleanupIssue, cleanupSentence, parseCleanupDays, putProjectSettings, resumeFlagRollout, rolloutProgress, rolloutStatus, type RolloutStatus, stateLabel, stateTone, stepLabel, type Flag } from "./flags";
 
 test("M13 D159: a flag's rollout reads as who sees the feature", () => {
   expect(stateLabel({ state: "off", percentage: 0 })).toBe("Off");
@@ -110,4 +110,23 @@ test("M13 D163: a flag shows its cleanup issue, or the provider's link until it 
   expect(cleanupIssue({ cleanup_issue_ref: "https://github.com/a/b/issues/9" })).toEqual({ kind: "external", href: "https://github.com/a/b/issues/9" });
   expect(cleanupIssue({ cleanup_issue_ref: "javascript:alert(1)" })).toEqual({ kind: "none" });
   expect(cleanupIssue({})).toEqual({ kind: "none" });
+});
+
+test("a flag's rollout rail shows the steps reached and how it moves", () => {
+  const steps = [{ name: "internal", approval: false }, { name: "test-pool", approval: true }, { name: "percentage", percentage: 25, approval: true }, { name: "full", approval: true }] as Flag["steps"];
+  expect(rolloutValue({ steps, next_step: 1, state: "internal" })).toBe(25);
+  expect(rolloutValue({ steps, next_step: 4, state: "full" })).toBe(100);
+  expect(rolloutValue({ steps: [], next_step: 0, state: "off" })).toBe(0);
+  expect(rolloutRail({ steps, next_step: 4, state: "full" })).toBe("done");
+  expect(rolloutRail({ steps, next_step: 2, state: "percentage", held_reason: "no" })).toBe("running");
+  expect(rolloutRail({ steps, next_step: 0, state: "off" })).toBe("idle");
+});
+
+test("the cleanup list says in how many days the issue opens", () => {
+  const now = new Date("2026-12-05T12:00:00Z");
+  expect(cleanupDue({ at_full_since: "2026-12-01T12:00:00Z" }, 14, now)).toBe("in 10 days");
+  expect(cleanupDue({ at_full_since: "2026-11-01T12:00:00Z" }, 14, now)).toBe("due now");
+  expect(cleanupDue({ at_full_since: "2026-12-01T12:00:00Z", cleanup_issue_key: "gc-9" }, 14, now)).toBeUndefined();
+  expect(cleanupDue({}, 14, now)).toBeUndefined();
+  expect(cleanupDue({ at_full_since: "2026-12-05T00:00:00Z" }, undefined, now)).toBeUndefined();
 });

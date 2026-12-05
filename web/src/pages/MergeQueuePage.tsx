@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLinkIcon, GitMergeIcon, GitPullRequestIcon } from "lucide-react";
+import { GitMergeIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { meQuery, mergeQueueQuery } from "@/api/queries";
 import { can } from "@/auth";
@@ -16,7 +16,7 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { projectCrumb } from "@/crumbs";
 import { ago, formatWhen, shortSHA } from "@/format";
-import { batchTitle, checksSummary, checkTone, doingNow, fillingNote, queueAction, queueSince, setNote, splitBatch, type QueueEntry, type RepoQueue } from "@/mergequeue";
+import { batchTitle, checksSummary, checkTone, doingNow, fillingNote, queueAction, queueBadge, queueSince, setNote, splitBatch, type QueueEntry, type RepoQueue } from "@/mergequeue";
 
 // MergeQueuePage shows a project's merge queue (D156): each change request
 // waiting to merge, in the order it merges, with what the queue is doing with
@@ -29,7 +29,9 @@ export function MergeQueuePage() {
   const queue = useQuery(mergeQueueQuery(project.key_prefix));
   const canRevert = can(useQuery(meQuery()).data, project.key_prefix, "gates.changes");
 
-  const header = <PageHeader title="Merge queue" sub="change requests merge in the order they arrive: branch update, gates, the repo's CI, then the merge; with merge.batch.maxSize above 1 they are tested together in batches; a change set's change requests merge together" />;
+  const base = queue.data?.base_branch;
+  const batchMax = Math.max(0, ...(queue.data?.entries ?? []).map((e) => e.batch_size ?? 0));
+  const header = <PageHeader title="Merge queue" sub={<>{base && <>into <b className="font-semibold text-fg">{base}</b> · </>}{batchMax > 1 ? `batches of up to ${batchMax}, tested together before they merge` : "in the order they arrive: branch update, gates, the repo's CI, then the merge"}</>} />;
   if (queue.isPending) return <div className="space-y-5">{header}<LoadingState rows={3} /></div>;
   if (queue.isError && !queue.data) {
     return <div className="space-y-5">{header}<ErrorState error={queue.error} what="the merge queue" onRetry={() => void queue.refetch()} /></div>;
@@ -49,7 +51,7 @@ export function MergeQueuePage() {
               <span className="mono">{rq.repo}</span>{rq.base_branch && <> into <span className="mono">{rq.base_branch}</span></>}
             </p>
             <Filling until={rq.filling_until} />
-            {rq.entries.length > 0 && <DoingNow entries={rq.entries} />}
+            {rq.entries.length > 0 && <DoingNow entries={rq.entries} base={rq.base_branch} />}
             {rq.entries.length === 0 ? <p className="text-[13px] text-muted-fg">Empty.</p> : <QueueEntries entries={rq.entries} base={rq.base_branch} />}
           </section>
         ))}
@@ -69,7 +71,7 @@ export function MergeQueuePage() {
         </p>
       )}
       <Filling until={q.filling_until} />
-      <DoingNow entries={q.entries} />
+      <DoingNow entries={q.entries} base={q.base_branch} />
       {q.entries.length === 0 ? (
         <EmptyState icon={<GitMergeIcon className="size-6" />} title="The merge queue is empty">
           {q.repo ? "A change request joins it when its issue's run reaches the enqueue step." : "This project has no repository, so it has no merge queue."}
@@ -82,9 +84,9 @@ export function MergeQueuePage() {
   );
 }
 
-function DoingNow({ entries }: { entries: QueueEntry[] }) {
+function DoingNow({ entries, base }: { entries: QueueEntry[]; base?: string }) {
   const d = doingNow(entries);
-  return d ? <QueueDoing doing={d} /> : null;
+  return d ? <QueueDoing doing={d} base={base} /> : null;
 }
 
 // QueueEntries is one repository's queue: a table, and cards at phone width.
@@ -136,11 +138,10 @@ function Candidate({ e }: { e: QueueEntry }) {
 const entryKey = (e: QueueEntry) => `${e.issue_key}#${e.change_request_number}`;
 
 function ChangeRequest({ e }: { e: QueueEntry }) {
-  const label = <><GitPullRequestIcon className="size-3.5" aria-hidden="true" />#{e.change_request_number}</>;
-  if (!e.change_request_url) return <span className="inline-flex items-center gap-1 text-muted-fg">{label}</span>;
+  if (!e.change_request_url) return <span className="text-muted-fg">#{e.change_request_number}</span>;
   return (
-    <a href={e.change_request_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 link">
-      {label}<ExternalLinkIcon className="size-3" aria-hidden="true" /><span className="sr-only">(opens the change request)</span>
+    <a href={e.change_request_url} target="_blank" rel="noreferrer" className="link">
+      #{e.change_request_number}<span className="sr-only"> (opens the change request)</span>
     </a>
   );
 }
@@ -151,7 +152,8 @@ function Doing({ e, base }: { e: QueueEntry; base?: string }) {
   const checks = e.checks ?? [];
   return (
     <div className="space-y-1.5">
-      <div className="font-medium">{queueAction(e, base)}</div>
+      <div><QueueChip e={e} /></div>
+      <div className="text-xs text-muted-fg">{queueAction(e, base)}</div>
       {e.since && (
         <div className="tnum text-xs text-muted-fg">
           {queueSince(e)} <time dateTime={e.since} title={formatWhen(e.since)}>{formatWhen(e.since)}</time> ({ago(e.since)})
@@ -176,6 +178,18 @@ function Doing({ e, base }: { e: QueueEntry; base?: string }) {
   );
 }
 
+// QueueChip is what the queue does with an entry, as a chip; one that needs a
+// person carries the waiting dot.
+function QueueChip({ e }: { e: QueueEntry }) {
+  const b = queueBadge(e);
+  return (
+    <Badge tone={b.tone}>
+      {b.wait && <span aria-hidden="true" className="heartbeat size-[7px] shrink-0 rounded-full bg-current shadow-[0_0_6px_currentColor]" />}
+      {b.label}
+    </Badge>
+  );
+}
+
 function Position({ n }: { n: number }): ReactNode {
   return <Badge tone={n === 1 ? "primary" : "neutral"} className="tnum" title={n === 1 ? "being merged now" : `${n - 1} ahead`}>{n}</Badge>;
 }
@@ -185,7 +199,8 @@ function Entry({ e }: { e: QueueEntry }) {
   return (
     <span className="flex min-w-0 flex-col gap-y-0.5">
       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-        <IssueLink issueKey={e.issue_key} title={e.issue_title} className="font-semibold [overflow-wrap:anywhere]" />
+        <IssueLink issueKey={e.issue_key} />
+        <span className="[overflow-wrap:anywhere]">{e.issue_title}</span>
         {e.revert && <Badge tone="warn">revert</Badge>}
       </span>
       {note && <span className="text-xs text-muted-fg">{note}</span>}

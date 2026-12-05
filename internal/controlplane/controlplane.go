@@ -73,6 +73,10 @@ type Config struct {
 	// internet (webhooks.publicURL). When set, the control plane keeps each
 	// connection's secret and registers its repositories' webhooks (D155).
 	WebhooksPublicURL string
+	// PreviewsDomain is the suffix of preview hosts (previews.domain, M20.1,
+	// D263): a preview is at https://<key>.<domain>. Empty gives previews no
+	// public host.
+	PreviewsDomain string
 	// ObjectStore is where Verify evidence is kept (M20, D216): kind s3 or fs,
 	// or none, which runs without evidence.
 	ObjectStore objectstore.Config

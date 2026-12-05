@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"path"
 	"slices"
@@ -127,6 +128,7 @@ func (v SuiteVerifier) Verify(ctx context.Context, req VerifyRequest) (Verificat
 	for k, val := range a.Agent.Env {
 		env[k] = val
 	}
+	maps.Copy(env, req.Env)
 	env["E2E_BASE_URL"] = strings.TrimSuffix(req.URL, "/")
 	env["E2E_RESULTS"] = path.Join(sandbox.GateRepoDir, suite.ResultsPath())
 	env["E2E_STAGE"] = req.Stage

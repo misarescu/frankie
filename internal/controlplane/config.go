@@ -139,6 +139,11 @@ type fileConfig struct {
 	Webhooks struct {
 		PublicURL string `json:"publicURL"`
 	} `json:"webhooks"`
+	// Previews is how people reach preview environments (M20.1, D263): the
+	// domain whose subdomains are their hosts.
+	Previews struct {
+		Domain string `json:"domain"`
+	} `json:"previews"`
 	// ObjectStore is where Verify evidence is kept (M20, D216, D245); its keys
 	// come from the environment, not from here.
 	ObjectStore struct {
@@ -416,6 +421,7 @@ func LoadConfigFile(path string, cfg *Config) error {
 	if cfg.WebhooksPublicURL, err = webhooksPublicURL(fc.Webhooks.PublicURL); err != nil {
 		return err
 	}
+	cfg.PreviewsDomain = strings.Trim(strings.ToLower(strings.TrimSpace(fc.Previews.Domain)), ".")
 
 	var poll, deadline, session, idle time.Duration
 	for _, d := range []struct {

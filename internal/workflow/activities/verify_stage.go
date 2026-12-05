@@ -39,6 +39,9 @@ type VerifyRequest struct {
 	// them as while the suite runs. Both are empty for a release without.
 	Flags     []string `json:",omitempty"`
 	FlagState string   `json:",omitempty"`
+	// Env is extra environment for the suite's pod: for a preview environment's
+	// seed and verification suites, PREVIEW_URL and the like (M20.1, D262).
+	Env map[string]string `json:",omitempty"`
 }
 
 // Verification is a verifier's result. Failures name the failed tests and the

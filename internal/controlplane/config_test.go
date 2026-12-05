@@ -366,6 +366,25 @@ func TestLoadConfigFileWebhooksPublicURL(t *testing.T) {
 	}
 }
 
+// M20.1 (D262): previews.domain is the suffix of preview hosts, lowercased and
+// without dots at its ends; empty gives previews no public host.
+func TestLoadConfigFilePreviewsDomain(t *testing.T) {
+	for body, want := range map[string]string{
+		`{}`:                         "",
+		`{"previews":{"domain":""}}`: "",
+		`{"previews":{"domain":" XMischu.org."}}`: "xmischu.org",
+	} {
+		path := filepath.Join(t.TempDir(), "c.json")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var cfg Config
+		if err := LoadConfigFile(path, &cfg); err != nil || cfg.PreviewsDomain != want {
+			t.Errorf("%s: domain = %q, %v; want %q", body, cfg.PreviewsDomain, err, want)
+		}
+	}
+}
+
 func TestLoadConfigFileEgressProjectAllow(t *testing.T) {
 	for body, want := range map[string]bool{`{"egressProjectAllow": true}`: true, `{}`: false} {
 		path := filepath.Join(t.TempDir(), "c.json")

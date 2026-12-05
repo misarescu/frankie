@@ -23,7 +23,7 @@
      "props": ["outline-style", "outline-width", "outline-color"]},
     {"name": "table header", "mock": {"page": "backlog", "css": "table.bl th:nth-child(4)"}, "app": {"path": "/projects/vfy/backlog", "role": "columnheader", "name": "Labels"},
      "props": ["@font", "font-size", "font-weight", "text-transform", "letter-spacing", "color"]},
-    {"name": "link in a table", "mock": {"page": "runs", "css": "td .lnk.il"}, "app": {"path": "/projects/vfy/runs", "css": "tbody a[href^='/issues/']"},
+    {"name": "link in a table", "mock": {"page": "runs", "css": "td .lnk.il"}, "app": {"path": "/projects/vfy/runs", "css": "tbody a[href^='/issues/'] > span"},
      "props": ["color", "text-decoration-line", "text-decoration-color"]},
     {"name": "segmented, chosen", "mock": {"page": "board", "css": ".sg button[aria-pressed=true]"}, "app": {"path": "/projects/vfy/board", "role": "radio", "name": "Lanes"},
      "props": ["@font", "font-size", "font-weight", "text-transform", "letter-spacing", "color", "background-color", "border-top-style", "border-top-color", "height"]},

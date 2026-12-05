@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   useChangePassword, useCreateToken, useRevokeToken, useUnlinkIdentity, useUpdateProfile,
 } from "@/api/mutations";
-import { meQuery, providersQuery, rolesQuery, tokensQuery } from "@/api/queries";
+import { meQuery, projectsQuery, providersQuery, rolesQuery, tokensQuery } from "@/api/queries";
 import { ssoErrorMessage, type APIToken } from "@/auth";
 import { permissionLabels } from "@/roles";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
@@ -32,6 +32,8 @@ export function AccountPage() {
   const providers = useQuery(providersQuery());
   const tokens = useQuery(tokensQuery());
   const roles = useQuery(rolesQuery());
+  const projects = useQuery(projectsQuery());
+  const projectNames = new Map((projects.data ?? []).map((p) => [p.key_prefix, p.name]));
   const user = me.data;
 
   const [displayName, setDisplayName] = useState("");
@@ -240,11 +242,8 @@ export function AccountPage() {
               ) : (
                 <ul className="list-disc space-y-1 pl-[18px] text-[13.5px]" aria-label="Your projects">
                   {Object.entries(user.projects).sort(([a], [b]) => a.localeCompare(b)).map(([key, access]) => (
-                    <li key={key}>
-                      <span className="mono text-[13px]">{key}</span>{access.role && <> · {access.role}</>}
-                      <span className="block text-xs text-muted-fg">
-                        {user.admin ? "Everything" : (permissionLabels(access.permissions, roles.data?.permissions ?? []).join(", ") || access.permissions.join(", "))}
-                      </span>
+                    <li key={key} title={user.admin ? "Everything" : (permissionLabels(access.permissions, roles.data?.permissions ?? []).join(", ") || access.permissions.join(", "))}>
+                      {projectNames.get(key) ?? key}{access.role && <> · {access.role}</>}
                     </li>
                   ))}
                 </ul>

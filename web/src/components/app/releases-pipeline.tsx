@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { statusTone } from "@/status";
+import { statusLabel, statusTone } from "@/status";
 import type { StageStatus } from "@/releases";
 
 // Pipeline is a release's stages in order (the mock's .pipe): a badge each, in
@@ -18,10 +18,10 @@ export function Pipeline({ stages, details, checking = false, className }: {
       {stages.map((s, n) => (
         <Fragment key={s.stage}>
           {n > 0 && <span aria-hidden="true">→</span>}
-          <Badge tone={statusTone(s.status)} title={`${s.stage}: ${s.status.replaceAll("_", " ")}`}>
+          <Badge tone={statusTone(s.status)} title={`${s.stage}: ${statusLabel(s.status)}`}>
             {s.status === "awaiting_human" && <span aria-hidden="true" className="heartbeat size-[7px] shrink-0 rounded-full bg-current shadow-[0_0_6px_currentColor]" />}
             {s.stage}{details?.[s.stage] && <> · {details[s.stage]}</>}
-            <span className="sr-only"> {s.status.replaceAll("_", " ")}</span>
+            <span className="sr-only"> {statusLabel(s.status)}</span>
           </Badge>
         </Fragment>
       ))}

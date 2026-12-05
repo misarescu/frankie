@@ -1,0 +1,348 @@
+# Frankie's light preview (M20.1, D266): one seeded Frankie UI per Frankie change
+# request, built from its head. It is a web UI, a control plane and a Postgres
+# with seed data, and nothing else: no Temporal, no agents, no model gateway, no
+# builds. The Flux Operator renders these resources once per entry of
+# spec.inputs, which Frankie's flux-preview driver writes in inputs.yaml, and
+# deletes them when the entry goes. An entry is
+#   {changeRequest: "<n>", tag: sha-<short>, sha: <full commit>, slot: "<0-9>",
+#    key: "<preview key>", hosts: ["frk-<n>.<domain>"]}
+# and the images are the ones Frankie's CI pushes for every change request head.
+#
+# Nothing in a preview is a secret: the data is seed rows, the keys below are
+# placeholders no one else holds, and nothing in the namespace reaches the
+# internet or another namespace. A person reaches the web service only through
+# Frankie's preview proxy (ns frankie), which signs them in first (D219 (5)).
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSet
+metadata:
+  name: frankie-previews
+  namespace: flux-system
+spec:
+  # Set by inputs.yaml.
+  inputs: []
+  # Without an input provider a ResourceSet with no entries renders its
+  # resources once with no inputs, which fails; this selector matches no
+  # provider, so no entries renders nothing.
+  inputsFrom:
+    - selector:
+        matchLabels:
+          frankie.dev/previews-provider: none
+  # A preview that fails to start holds up only itself: Frankie learns that it
+  # runs from its version URL, not from Flux.
+  wait: false
+  commonMetadata:
+    labels:
+      app.kubernetes.io/part-of: frankie-previews
+  resources:
+    - apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: frankie-pr-<< inputs.changeRequest >>
+        labels:
+          frankie.dev/preview: "true"
+          pod-security.kubernetes.io/enforce: restricted
+          pod-security.kubernetes.io/warn: restricted
+        annotations:
+          frankie.dev/commit: "<< inputs.sha >>"
+          frankie.dev/preview-key: "<< inputs.key >>"
+    # Counts and totals: a preview is small and holds no volume claims.
+    - apiVersion: v1
+      kind: ResourceQuota
+      metadata:
+        name: frankie-preview
+        namespace: frankie-pr-<< inputs.changeRequest >>
+      spec:
+        hard:
+          pods: "6"
+          services: "4"
+          persistentvolumeclaims: "0"
+          secrets: "0"
+          requests.memory: 640Mi
+          limits.memory: 768Mi
+    # Postgres on an emptyDir: a preview's data is its seed, made again whenever
+    # the namespace is. Trust authentication is safe here because only the
+    # control plane's pod can reach the port (the policies below).
+    - apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: frankie-postgres
+        namespace: frankie-pr-<< inputs.changeRequest >>
+        labels: {app.kubernetes.io/name: frankie-postgres}
+      spec:
+        replicas: 1
+        strategy: {type: Recreate}
+        selector:
+          matchLabels: {app.kubernetes.io/name: frankie-postgres}
+        template:
+          metadata:
+            labels: {app.kubernetes.io/name: frankie-postgres}
+          spec:
+            automountServiceAccountToken: false
+            nodeSelector:
+              k8s.scaleway.com/pool-name: frankie-control-plane
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 999
+              runAsGroup: 999
+              fsGroup: 999
+              seccompProfile: {type: RuntimeDefault}
+            containers:
+              - name: postgres
+                image: postgres:17.12-trixie
+                env:
+                  - {name: POSTGRES_DB, value: frankie}
+                  - {name: POSTGRES_HOST_AUTH_METHOD, value: trust}
+                  - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+                args: [-c, shared_buffers=32MB, -c, max_connections=40, -c, fsync=off]
+                ports:
+                  - {name: postgres, containerPort: 5432}
+                startupProbe:
+                  exec: {command: [pg_isready, -U, postgres]}
+                  periodSeconds: 3
+                  failureThreshold: 60
+                readinessProbe:
+                  exec: {command: [pg_isready, -U, postgres]}
+                  periodSeconds: 5
+                resources:
+                  requests: {cpu: 20m, memory: 128Mi}
+                  limits: {cpu: 500m, memory: 256Mi}
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  capabilities: {drop: [ALL]}
+                volumeMounts:
+                  - {name: data, mountPath: /var/lib/postgresql/data}
+                  - {name: run, mountPath: /var/run/postgresql}
+            volumes:
+              - name: data
+                emptyDir: {sizeLimit: 256Mi}
+              - name: run
+                emptyDir: {}
+    - apiVersion: v1
+      kind: Service
+      metadata:
+        name: frankie-postgres
+        namespace: frankie-pr-<< inputs.changeRequest >>
+      spec:
+        selector: {app.kubernetes.io/name: frankie-postgres}
+        ports:
+          - {name: postgres, port: 5432, targetPort: postgres}
+    # The control plane runs the schema, makes the preview user, creates the
+    # projects from `repos`, then applies the seed baked into its image (/seed)
+    # once. No temporalAddress: it starts no workflow, worker or scheduler.
+    - apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: frankie-controlplane-config
+        namespace: frankie-pr-<< inputs.changeRequest >>
+      data:
+        config.json: |
+          {
+            "maxConcurrentIssues": 1,
+            "agent": {"model": "anthropic/claude-sonnet-4-5"},
+            "auth": {"previewUser": true},
+            "seed": {"dir": "/seed"},
+            "repos": [
+              {"name": "misarescu/frankie", "upstream": "https://example.invalid/misarescu/frankie.git", "keyPrefix": "frk"},
+              {"name": "misarescu/other", "upstream": "https://example.invalid/misarescu/other.git", "keyPrefix": "oth"}
+            ]
+          }
+    - apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: frankie-controlplane
+        namespace: frankie-pr-<< inputs.changeRequest >>
+        labels: {app.kubernetes.io/name: frankie-controlplane}
+      spec:
+        replicas: 1
+        strategy: {type: Recreate}
+        selector:
+          matchLabels: {app.kubernetes.io/name: frankie-controlplane}
+        template:
+          metadata:
+            labels: {app.kubernetes.io/name: frankie-controlplane}
+          spec:
+            automountServiceAccountToken: false
+            nodeSelector:
+              k8s.scaleway.com/pool-name: frankie-control-plane
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 65532
+              runAsGroup: 65532
+              seccompProfile: {type: RuntimeDefault}
+            containers:
+              - name: controlplane
+                image: ghcr.io/misarescu/frankie-controlplane:<< inputs.tag >>
+                args: [--api-listen=:8080, --gitproxy-listen=:8081]
+                env:
+                  - {name: FRANKIE_CONFIG, value: /config/config.json}
+                  - {name: FRANKIE_DATABASE_URL, value: "postgres://postgres@frankie-postgres:5432/frankie?sslmode=disable"}
+                  # Placeholders: the git proxy and the credentials box are not
+                  # used here (no agent, no real connection), but start-up wants them.
+                  - {name: FRANKIE_GITPROXY_KEY, value: frankie-light-preview-placeholder-gitproxy-key}
+                  - {name: FRANKIE_CREDENTIALS_KEY, value: frankie-light-preview-placeholder-credentials-key}
+                ports:
+                  - {name: api, containerPort: 8080}
+                readinessProbe:
+                  httpGet: {path: /readyz, port: api}
+                  periodSeconds: 5
+                livenessProbe:
+                  httpGet: {path: /healthz, port: api}
+                  periodSeconds: 20
+                  failureThreshold: 6
+                resources:
+                  requests: {cpu: 50m, memory: 128Mi}
+                  limits: {cpu: 500m, memory: 256Mi}
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  capabilities: {drop: [ALL]}
+                volumeMounts:
+                  - {name: config, mountPath: /config, readOnly: true}
+            volumes:
+              - name: config
+                configMap: {name: frankie-controlplane-config}
+    - apiVersion: v1
+      kind: Service
+      metadata:
+        name: frankie-controlplane
+        namespace: frankie-pr-<< inputs.changeRequest >>
+      spec:
+        selector: {app.kubernetes.io/name: frankie-controlplane}
+        ports:
+          - {name: api, port: 8080, targetPort: api}
+    - apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: frankie-web
+        namespace: frankie-pr-<< inputs.changeRequest >>
+        labels: {app.kubernetes.io/name: frankie-web}
+      spec:
+        replicas: 1
+        selector:
+          matchLabels: {app.kubernetes.io/name: frankie-web}
+        template:
+          metadata:
+            labels: {app.kubernetes.io/name: frankie-web}
+          spec:
+            automountServiceAccountToken: false
+            nodeSelector:
+              k8s.scaleway.com/pool-name: frankie-control-plane
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 1000
+              runAsGroup: 1000
+              seccompProfile: {type: RuntimeDefault}
+            containers:
+              - name: web
+                image: ghcr.io/misarescu/frankie-web:<< inputs.tag >>
+                env:
+                  - {name: CONTROLPLANE_URL, value: "http://frankie-controlplane:8080"}
+                  # The preview proxy in front sets X-Forwarded-*; the host a
+                  # person sees is its, not this pod's.
+                  - {name: TRUST_PROXY, value: "true"}
+                ports:
+                  - {name: http, containerPort: 3000}
+                readinessProbe:
+                  httpGet: {path: /healthz, port: http}
+                livenessProbe:
+                  httpGet: {path: /healthz, port: http}
+                  periodSeconds: 20
+                resources:
+                  requests: {cpu: 20m, memory: 64Mi}
+                  limits: {cpu: 250m, memory: 128Mi}
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  capabilities: {drop: [ALL]}
+    - apiVersion: v1
+      kind: Service
+      metadata:
+        name: frankie-web
+        namespace: frankie-pr-<< inputs.changeRequest >>
+      spec:
+        selector: {app.kubernetes.io/name: frankie-web}
+        ports:
+          - {name: http, port: 3000, targetPort: http}
+    # Traffic inside the namespace, and nothing else: the preview proxy (ns
+    # frankie) reaches web, web reaches the control plane, the control plane
+    # reaches Postgres. Nothing reaches the internet, the cluster or another
+    # preview; Postgres, which trusts whoever connects, hears only the control plane.
+    - apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: default-deny
+        namespace: frankie-pr-<< inputs.changeRequest >>
+      spec:
+        podSelector: {}
+        policyTypes: [Ingress, Egress]
+    - apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: web
+        namespace: frankie-pr-<< inputs.changeRequest >>
+      spec:
+        podSelector:
+          matchLabels: {app.kubernetes.io/name: frankie-web}
+        policyTypes: [Ingress, Egress]
+        ingress:
+          - from:
+              - namespaceSelector:
+                  matchLabels: {kubernetes.io/metadata.name: frankie}
+            ports:
+              - {port: 3000, protocol: TCP}
+        egress:
+          - to:
+              - namespaceSelector:
+                  matchLabels: {kubernetes.io/metadata.name: kube-system}
+                podSelector:
+                  matchLabels: {k8s-app: kube-dns}
+            ports:
+              - {port: 53, protocol: UDP}
+              - {port: 53, protocol: TCP}
+          - to:
+              - podSelector:
+                  matchLabels: {app.kubernetes.io/name: frankie-controlplane}
+            ports:
+              - {port: 8080, protocol: TCP}
+    - apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: controlplane
+        namespace: frankie-pr-<< inputs.changeRequest >>
+      spec:
+        podSelector:
+          matchLabels: {app.kubernetes.io/name: frankie-controlplane}
+        policyTypes: [Ingress, Egress]
+        ingress:
+          - from:
+              - podSelector:
+                  matchLabels: {app.kubernetes.io/name: frankie-web}
+            ports:
+              - {port: 8080, protocol: TCP}
+        egress:
+          - to:
+              - namespaceSelector:
+                  matchLabels: {kubernetes.io/metadata.name: kube-system}
+                podSelector:
+                  matchLabels: {k8s-app: kube-dns}
+            ports:
+              - {port: 53, protocol: UDP}
+              - {port: 53, protocol: TCP}
+          - to:
+              - podSelector:
+                  matchLabels: {app.kubernetes.io/name: frankie-postgres}
+            ports:
+              - {port: 5432, protocol: TCP}
+    - apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: postgres
+        namespace: frankie-pr-<< inputs.changeRequest >>
+      spec:
+        podSelector:
+          matchLabels: {app.kubernetes.io/name: frankie-postgres}
+        policyTypes: [Ingress, Egress]
+        ingress:
+          - from:
+              - podSelector:
+                  matchLabels: {app.kubernetes.io/name: frankie-controlplane}
+            ports:
+              - {port: 5432, protocol: TCP}

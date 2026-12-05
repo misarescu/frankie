@@ -430,3 +430,112 @@ func TestRunOpensFSObjectStore(t *testing.T) {
 		t.Errorf("Run after cancel: %v", err)
 	}
 }
+
+// getJSON reads a JSON answer from the API of a running control plane.
+func getJSON(t *testing.T, url string, header http.Header) (int, any) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range header {
+		req.Header[k] = v
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var out any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+// M20.1 (D266): a light Frankie preview runs without Temporal, a gateway or
+// agents, applies the committed seed once, and serves the UI's data to the
+// preview user with no sign-in, across a restart.
+func TestRunLightPreviewServesTheSeededUI(t *testing.T) {
+	dbURL := storetest.DatabaseURL(t)
+	cfg := Config{
+		DatabaseURL:    dbURL,
+		GitProxyKey:    []byte("0123456789abcdef0123456789abcdef"),
+		CredentialsKey: []byte("fedcba9876543210fedcba9876543210"),
+		SeedDir:        filepath.Join("..", "..", "deploy", "seed", "frankie-preview"),
+		Auth:           AuthConfig{PreviewUser: true},
+		Repos: []RepoConfig{
+			{Name: "misarescu/frankie", Upstream: "https://example.invalid/misarescu/frankie.git", KeyPrefix: "frk", BaseBranch: "main"},
+			{Name: "misarescu/other", Upstream: "https://example.invalid/misarescu/other.git", KeyPrefix: "oth", BaseBranch: "main"},
+		},
+	}
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	boot := func(t *testing.T, check func(apiURL string)) {
+		t.Helper()
+		apiLis, gitLis := listen(t), listen(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- Run(ctx, cfg, Listeners{API: apiLis, GitProxy: gitLis}, quiet) }()
+		apiURL := "http://" + apiLis.Addr().String()
+		deadline := time.Now().Add(60 * time.Second)
+		for get(t, apiURL+"/readyz") != http.StatusOK {
+			if time.Now().After(deadline) {
+				cancel()
+				t.Fatal("control plane never became ready")
+			}
+			select {
+			case err := <-done:
+				t.Fatalf("Run stopped before it was ready: %v", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		check(apiURL)
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatalf("Run after cancel: %v", err)
+		}
+	}
+
+	issueCount := func(t *testing.T, apiURL string) int {
+		t.Helper()
+		code, body := getJSON(t, apiURL+"/api/issues?project=misarescu%2Ffrankie", nil)
+		list, _ := body.([]any)
+		if code != http.StatusOK {
+			t.Fatalf("GET /api/issues = %d", code)
+		}
+		return len(list)
+	}
+
+	var first int
+	boot(t, func(apiURL string) {
+		code, body := getJSON(t, apiURL+"/api/auth/me", http.Header{"X-Frankie-User": {"Ada"}})
+		me, _ := body.(map[string]any)
+		if code != http.StatusOK || me["admin"] != true || me["user"].(map[string]any)["display_name"] != "Ada" {
+			t.Fatalf("GET /api/auth/me = %d %v, want the preview administrator named Ada", code, body)
+		}
+		if first = issueCount(t, apiURL); first < 18 {
+			t.Errorf("seeded issues = %d, want at least 18", first)
+		}
+		for _, path := range []string{"/api/projects", "/api/runs", "/api/approvals", "/api/releases?project=misarescu%2Ffrankie",
+			"/api/projects/frk/merge-queue", "/api/projects/frk/flags", "/api/projects/frk/verify", "/api/issues/frk-1", "/api/version"} {
+			if code, _ := getJSON(t, apiURL+path, nil); code != http.StatusOK {
+				t.Errorf("GET %s = %d, want 200 without Temporal", path, code)
+			}
+		}
+		// What needs a workflow answers instead of crashing (the same as without Temporal today).
+		resp, err := http.Post(apiURL+"/api/issues/start", "application/json", strings.NewReader(`{"keys":["frk-2"]}`)) //nolint:noctx // test
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 500 {
+			t.Errorf("POST /api/issues/start = %d, want an answer below 500", resp.StatusCode)
+		}
+	})
+
+	// A restart finds the seed in place and does not apply it again.
+	boot(t, func(apiURL string) {
+		if n := issueCount(t, apiURL); n != first {
+			t.Errorf("issues after a restart = %d, want %d", n, first)
+		}
+	})
+}

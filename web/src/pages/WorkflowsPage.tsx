@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { CheckCircle2Icon, CodeIcon, GitBranchIcon, GitPullRequestIcon, Loader2Icon, LockIcon, PlusIcon, WorkflowIcon } from "lucide-react";
+import { Loader2Icon, LockIcon, WorkflowIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSaveWorkflows } from "@/api/mutations";
 import { meQuery, modelsQuery, workflowCheckQuery, workflowsQuery } from "@/api/queries";
@@ -25,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Segmented } from "@/components/ui/segmented";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { projectCrumb, projectTitle } from "@/crumbs";
@@ -57,18 +58,23 @@ export function WorkflowsPage() {
   const navigate = route.useNavigate();
   useCrumbs([projectCrumb(project), { label: "Workflows" }]);
   const view = useQuery(workflowsQuery(project.key_prefix, repo));
-  const header = (
-    <PageHeader title="Workflows" icon={<WorkflowIcon className="size-5 text-muted-fg" aria-hidden />}
-      sub={`what ${projectTitle(project)}'s issues run, and the roles that run them; a change is a change request that a person approves`} />
-  );
   const repos = reposOf(project.repositories);
+  const sub = (data?: WorkflowsView) => {
+    const current = data?.repository ?? repo ?? repos[0]?.full_name;
+    const here = repos.find((r) => r.full_name === current);
+    const branch = data?.base_branch ?? here?.base_branch;
+    return (
+      <>Editing the <span className="mono">.factory/</span> of {current ?? "the project's repository"}{branch && <> on {branch}</>}{here?.primary && <> (the primary)</>}</>
+    );
+  };
   const bar = (dirty: boolean, data?: WorkflowsView) => (
-    <RepoBar repos={repos} current={data?.repository ?? repo ?? repos[0]?.full_name} branch={data?.base_branch} dirty={dirty}
+    <RepoBar repos={repos} current={data?.repository ?? repo ?? repos[0]?.full_name} dirty={dirty}
       onPick={(r) => void navigate({ search: { repo: r.primary ? undefined : r.full_name } })} />
   );
-  if (view.isPending) return <div className="space-y-5">{header}{bar(false)}<LoadingState rows={4} /></div>;
+  const header = (data?: WorkflowsView, actions?: ReactNode) => <PageHeader title="Workflows" sub={sub(data)} actions={actions} />;
+  if (view.isPending) return <div className="space-y-3.5">{header()}{bar(false)}<LoadingState rows={4} /></div>;
   if (view.isError && !view.data) {
-    return <div className="space-y-5">{header}{bar(false)}<ErrorState error={view.error} what="the workflows" onRetry={() => void view.refetch()} /></div>;
+    return <div className="space-y-3.5">{header()}{bar(false)}<ErrorState error={view.error} what="the workflows" onRetry={() => void view.refetch()} /></div>;
   }
   return <Editor key={view.data.repository} view={view.data} project={project.key_prefix} repo={repo} header={header} bar={bar} stale={view.isError ? view.error.message : undefined} />;
 }
@@ -79,31 +85,22 @@ function reposOf(repos: ProjectRepo[]): ProjectRepo[] {
   return [...repos].sort((a, b) => Number(b.primary) - Number(a.primary) || a.position - b.position);
 }
 
-// RepoBar says which repository's `.factory/` the editor shows, on which
-// branch, and where a saved change opens its change request. A project with
-// several repositories also gets a switcher; leaving a repository with unsaved
-// edits asks first, since the edits belong to that repository.
-function RepoBar({ repos, current, branch, dirty, onPick }: {
-  repos: ProjectRepo[]; current?: string; branch?: string; dirty: boolean; onPick: (r: ProjectRepo) => void;
+// RepoBar is the switcher between a project's repositories, shown only when it
+// has several; leaving a repository with unsaved edits asks first, since the
+// edits belong to that repository.
+function RepoBar({ repos, current, dirty, onPick }: {
+  repos: ProjectRepo[]; current?: string; dirty: boolean; onPick: (r: ProjectRepo) => void;
 }) {
-  const here = repos.find((r) => r.full_name === current);
+  if (repos.length < 2) return null;
   return (
-    <section aria-label="Repository" className="space-y-2">
-      {repos.length > 1 && (
-        <Segmented label="Repository" value={current ?? ""} options={repos.map((r) => ({ value: r.full_name, label: <span className="mono">{r.full_name}</span> }))}
-          onValueChange={(v) => {
-            const r = repos.find((x) => x.full_name === v);
-            if (!r || r.full_name === current) return;
-            if (dirty && !window.confirm("Switching repository discards the edits you have not saved. Switch anyway?")) return;
-            onPick(r);
-          }} />
-      )}
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-fg">
-        <GitBranchIcon className="size-3.5" aria-hidden />
-        <span>Editing the <span className="mono">.factory/</span> of <span className="mono font-medium text-fg">{current ?? "the project's repository"}</span>
-          {(branch ?? here?.base_branch) && <> on <span className="mono font-medium text-fg">{branch ?? here?.base_branch}</span></>}
-          {here?.primary && <> (the primary)</>}. Saving opens the change request there.</span>
-      </p>
+    <section aria-label="Repository">
+      <Segmented label="Repository" value={current ?? ""} options={repos.map((r) => ({ value: r.full_name, label: <span className="mono">{r.full_name}</span> }))}
+        onValueChange={(v) => {
+          const r = repos.find((x) => x.full_name === v);
+          if (!r || r.full_name === current) return;
+          if (dirty && !window.confirm("Switching repository discards the edits you have not saved. Switch anyway?")) return;
+          onPick(r);
+        }} />
     </section>
   );
 }
@@ -131,7 +128,7 @@ function useModelCatalog() {
 }
 
 function Editor({ view, project, repo, header, bar, stale }: {
-  view: WorkflowsView; project: string; repo?: string; header: ReactNode; bar: (dirty: boolean, data: WorkflowsView) => ReactNode; stale?: string;
+  view: WorkflowsView; project: string; repo?: string; header: (data: WorkflowsView, actions?: ReactNode) => ReactNode; bar: (dirty: boolean, data: WorkflowsView) => ReactNode; stale?: string;
 }) {
   const search = route.useSearch();
   const navigate = route.useNavigate();
@@ -165,7 +162,7 @@ function Editor({ view, project, repo, header, bar, stale }: {
   const validation = files.length > 0 ? check.data : undefined;
   const checking = files.length > 0 && (waiting || check.isFetching);
 
-  const mode = search.view === "code" ? "code" : "visual";
+  const mode = search.view === "code" ? "code" : "flow";
   const role = search.role ? entries.find((e) => e.kind === "role" && e.name === search.role) : undefined;
   const workflow = role ? undefined : entries.find((e) => e.kind === "workflow" && e.name === search.workflow) ?? defaultWorkflow(view, entries);
 
@@ -193,7 +190,7 @@ function Editor({ view, project, repo, header, bar, stale }: {
   };
   const here: WorkflowsSearch = role ? { role: role.name } : { workflow: workflow?.name };
   const file = search.file && entries.some((e) => e.path === search.file) ? search.file : openPath(role ?? workflow);
-  const switchTo = (m: "visual" | "code") => {
+  const switchTo = (m: "flow" | "code") => {
     if (m === "code") go({ ...here, view: "code", file: openPath(role ?? workflow) });
     else go(search.file ? { ...contextOf(search.file) } : here);
   };
@@ -221,9 +218,17 @@ function Editor({ view, project, repo, header, bar, stale }: {
 
   // The files whose problems the page shows itself; the change panel lists the rest.
   const shown = mode === "code" ? files.map((f) => f.path) : role ? [role.path, ...filesOf(entries, "role", role.name)] : workflow ? [workflow.path] : [];
+  const ready = writable && files.length > 0 && validation?.ok === true && !checking && !save.isPending;
+  const actions = writable && (
+    <>
+      <Button variant="outline" onClick={() => openWin("workflow")}>New workflow</Button>
+      <Button variant="outline" onClick={() => openWin("role")}>New role</Button>
+      <Button disabled={!ready} onClick={submit}>{save.isPending ? "Saving…" : "Save as change"}</Button>
+    </>
+  );
   return (
-    <div className="space-y-5">
-      {header}
+    <div className="space-y-3.5">
+      {header(view, actions)}
       {bar(files.length > 0, view)}
       {stale && <Alert tone="warn">Could not refresh the workflows: {stale}. Showing what loaded last.</Alert>}
       {view.incomplete && <Alert tone="warn">The git host did not list every file, so a workflow of the repo may be missing here.</Alert>}
@@ -231,23 +236,21 @@ function Editor({ view, project, repo, header, bar, stale }: {
         <p className="flex items-center gap-2 text-xs text-muted-fg"><LockIcon className="size-3" aria-hidden />Your role here does not include editing workflows and roles.</p>
       )}
       {saved && <SavedAlert saved={saved} />}
-      <div className="flex flex-wrap items-center gap-2">
-        <Segmented label="View" value={mode} onValueChange={switchTo}
-          options={[{ value: "visual", label: "Visual" }, { value: "code", label: "Code" }]} />
-        <div className="flex-1" />
-        {writable && (
-          <>
-            <Button variant="outline" size="sm" onClick={() => openWin("workflow")}><PlusIcon className="size-3.5" aria-hidden />New workflow</Button>
-            <Button variant="outline" size="sm" onClick={() => openWin("role")}><PlusIcon className="size-3.5" aria-hidden />New role</Button>
-          </>
-        )}
-      </div>
+      <Tabs value={mode} onValueChange={(v) => switchTo(v as "flow" | "code")}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <TabsList aria-label="Editor view" className="min-w-0 flex-1">
+            <TabsTrigger value="flow" aria-controls={undefined}>Flow</TabsTrigger>
+            <TabsTrigger value="code" aria-controls={undefined}>Code</TabsTrigger>
+          </TabsList>
+          <CheckBadge view={view} validation={validation} checking={checking} />
+        </div>
+      </Tabs>
       {mode === "code" ? (
         <CodeSide ed={ed} file={file} onSelect={(p) => go({ ...contextOf(p), view: "code", file: p })} onDiscardFile={(p) => edit(without(drafts, p))} />
       ) : (
-        <div className="grid gap-4 md:grid-cols-[14rem_minmax(0,1fr)]">
-          <Picker href={href} entries={entries} selected={role ? { role: role.name } : { workflow: workflow?.name }} go={go} />
-          <div className="min-w-0 space-y-4">
+        <div className="grid items-start gap-3.5 lg:grid-cols-[190px_minmax(0,1fr)]">
+          <Picker href={href} entries={entries} selected={role ? { role: role.name } : { workflow: workflow?.name }} />
+          <div className="min-w-0 space-y-3.5">
             {role && <RoleEditor key={role.name} ed={ed} role={role} />}
             {workflow && <WorkflowEditor key={workflow.name} ed={ed} entry={workflow} step={search.step} />}
             {!role && !workflow && <EmptyState title="Nothing to show" icon={<WorkflowIcon className="size-6" />}>This project has no workflow or role to list.</EmptyState>}
@@ -255,7 +258,7 @@ function Editor({ view, project, repo, header, bar, stale }: {
         </div>
       )}
       {writable && files.length > 0 && (
-        <ChangePanel files={files} validation={validation} checking={checking} note={note} onNote={setNote} onSave={submit} onDiscard={discard}
+        <ChangePanel files={files} validation={validation} note={note} onNote={setNote} onDiscard={discard}
           saving={save.isPending} refusal={refusal} error={refusal ? null : save.error} shown={shown} />
       )}
       {wins.map((w) => {
@@ -272,6 +275,19 @@ function Editor({ view, project, repo, header, bar, stale }: {
   );
 }
 
+// CheckBadge says at a glance whether what is open passes the checks a run
+// makes: the control plane's answer for the change, or what the base itself
+// reports before there is a change.
+function CheckBadge({ view, validation, checking }: { view: WorkflowsView; validation?: Validation; checking: boolean }) {
+  const n = (c: number, word: string) => `${c} ${word}${c === 1 ? "" : "s"}`;
+  const base = view.workflows.filter((w) => w.error).length + view.roles.filter((r) => r.error).length;
+  if (checking) return <Badge tone="neutral">checking</Badge>;
+  if (validation && !validation.ok) return <Badge tone="bad">{n(Math.max(validation.problems.length, 1), "problem")}</Badge>;
+  if (!validation && base > 0) return <Badge tone="bad">{n(base, "problem")}</Badge>;
+  if (validation && validation.warnings.length > 0) return <Badge tone="warn">passes the checks a run makes, {n(validation.warnings.length, "warning")}</Badge>;
+  return <Badge tone="ok">passes the checks a run makes</Badge>;
+}
+
 // without is the draft minus one file.
 function without(drafts: Drafts, path: string): Drafts {
   return Object.fromEntries(Object.entries(drafts).filter(([p]) => p !== path));
@@ -283,35 +299,34 @@ function defaultWorkflow(view: WorkflowsView, entries: FileEntry[]): FileEntry |
   return entries.find((e) => e.kind === "workflow" && e.name === name);
 }
 
-// Picker lists the workflows and the roles; the one open and the ones with an
-// edit in the draft are marked.
-function Picker({ href, entries, selected, go }: {
-  href: (s: WorkflowsSearch) => string; entries: FileEntry[]; selected: { workflow?: string; role?: string }; go: (s: WorkflowsSearch) => void;
+// Picker is the mock's list of the workflows and the roles, together: each a
+// row with its name and where it comes from, the open one marked.
+function Picker({ href, entries, selected }: {
+  href: (s: WorkflowsSearch) => string; entries: FileEntry[]; selected: { workflow?: string; role?: string };
 }) {
-  const [tab, setTab] = useState<"workflows" | "roles">(selected.role ? "roles" : "workflows");
-  useEffect(() => { setTab(selected.role ? "roles" : "workflows"); }, [selected.role]);
-  const items = entries.filter((e) => e.kind === (tab === "roles" ? "role" : "workflow"));
-  const current = tab === "roles" ? selected.role : selected.workflow;
-  return (
-    <div className="min-w-0 space-y-2">
-      <Segmented label="What to edit" value={tab} onValueChange={(v) => {
-        setTab(v);
-        const first = entries.find((e) => e.kind === (v === "roles" ? "role" : "workflow") && !e.removed);
-        if (first) go(v === "roles" ? { role: first.name } : { workflow: first.name });
-      }} options={[{ value: "workflows", label: "Workflows" }, { value: "roles", label: "Roles" }]} />
-      <ul aria-label={tab === "roles" ? "Roles" : "Workflows"} className="flex flex-wrap gap-1.5 md:flex-col md:gap-0.5">
-        {items.map((i) => (
-          <li key={i.name} className="min-w-0">
-            <AppLink href={href(tab === "roles" ? { role: i.name } : { workflow: i.name })} aria-current={i.name === current ? "page" : undefined}
-              className={cn("flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-[13px] md:border-transparent", i.name === current ? "border-primary bg-primary-soft text-fg" : "border-line text-muted-fg hover:bg-muted hover:text-fg")}>
-              <span className={cn("mono min-w-0 flex-1 truncate", i.removed && "line-through")}>{i.name}</span>
-              {i.mark && <span className="size-1.5 shrink-0 rounded-full bg-warn" title={stateWord(i)} role="img" aria-label={stateWord(i)} />}
-              {i.inRepo && <Badge tone="outline" className="hidden shrink-0 md:inline-flex">repo</Badge>}
+  const source = (e: FileEntry) => e.removed ? "removed in your change" : e.inRepo ? "repo" : !e.builtin ? "new in your change" : e.mark ? "edited in your change" : "built in";
+  const list = (kind: "workflow" | "role", title: string, current: string | undefined) => (
+    <>
+      <p className="field-label">{title}</p>
+      <ul aria-label={title} className="grid gap-0.5">
+        {entries.filter((e) => e.kind === kind).map((i) => (
+          <li key={i.name}>
+            <AppLink href={href(kind === "role" ? { role: i.name } : { workflow: i.name })} aria-current={i.name === current ? "page" : undefined}
+              className={cn("flex min-h-[30px] items-start justify-between gap-2 px-2 py-1 text-[13px] font-medium pointer-coarse:min-h-11 pointer-coarse:items-center",
+                i.name === current ? "bg-primary-soft text-primary shadow-[inset_3px_0_0_var(--primary)]" : "text-fg hover:bg-hover")}>
+              <span className={cn("min-w-0 [overflow-wrap:anywhere]", i.removed && "line-through")}>{i.name}</span>
+              <span className="shrink-0 text-right text-xs font-normal text-muted-fg" title={i.mark ? stateWord(i) : undefined}>{source(i)}</span>
             </AppLink>
           </li>
         ))}
       </ul>
-    </div>
+    </>
+  );
+  return (
+    <nav aria-label="Workflows and roles" className="plate grid max-h-72 min-w-0 gap-1 overflow-auto bg-card p-3 lg:max-h-none lg:overflow-visible outline -outline-offset-1 outline-line">
+      {list("workflow", "Workflows", selected.role ? undefined : selected.workflow)}
+      <div className="mt-2.5 grid gap-1">{list("role", "Roles", selected.role)}</div>
+    </nav>
   );
 }
 
@@ -334,19 +349,18 @@ function ValidationPanel({ paths: shown, validation, checking, path }: { paths: 
     <div role="status" aria-live="polite" aria-label="Checks of this change" className="space-y-1.5 text-[13px]">
       {!edited && <p className="text-muted-fg">No change yet: edit the definition and it is checked as you type.</p>}
       {edited && checking && <p className="flex items-center gap-1.5 text-muted-fg"><Loader2Icon className="size-3.5 animate-spin" aria-hidden />Checking…</p>}
-      {edited && !checking && validation.ok && <p className="flex items-center gap-1.5 text-ok"><CheckCircle2Icon className="size-3.5" aria-hidden />Passes the checks a run makes.</p>}
       {edited && !checking && !validation.ok && here.length === 0 && elsewhere.length === 0 && <p className="text-bad">The change does not pass its checks (see below).</p>}
       {here.length > 0 && (
         <ul aria-label="Problems" className="space-y-1">
-          {here.map((p, i) => <li key={i} className="rounded-md border border-bad/40 bg-bad-soft px-2.5 py-1.5 text-xs [overflow-wrap:anywhere]">{p.message}</li>)}
+          {here.map((p, i) => <li key={i} className="border-l-[3px] border-bad bg-card px-2 py-1.5 text-[13px] outline -outline-offset-1 outline-line [overflow-wrap:anywhere]">{p.message}</li>)}
         </ul>
       )}
       {elsewhere.length > 0 && (
         <ul aria-label="Problems in other files" className="space-y-1">
-          {elsewhere.map((p, i) => <li key={i} className="rounded-md border border-bad/40 bg-bad-soft px-2.5 py-1.5 text-xs [overflow-wrap:anywhere]"><span className="mono">{p.path}</span>: {p.message}</li>)}
+          {elsewhere.map((p, i) => <li key={i} className="border-l-[3px] border-bad bg-card px-2 py-1.5 text-[13px] outline -outline-offset-1 outline-line [overflow-wrap:anywhere]"><span className="mono">{p.path}</span>: {p.message}</li>)}
         </ul>
       )}
-      {validation?.warnings.map((w, i) => <p key={i} className="text-xs text-warn [overflow-wrap:anywhere]">{w}</p>)}
+      {validation?.warnings.map((w, i) => <p key={i} className="border-l-[3px] border-warn bg-card px-2 py-1.5 text-[13px] outline -outline-offset-1 outline-line [overflow-wrap:anywhere]"><b className="mono mr-1 text-[11.5px] tracking-[0.05em] text-warn uppercase">warning</b>{w}</p>)}
     </div>
   );
 }
@@ -382,17 +396,18 @@ function WorkflowEditor({ ed, entry, step: selectedId }: { ed: Ed; entry: FileEn
     return [s.role, s.harness || d.harness || ed.view.default_harness, label].filter(Boolean).join(" · ");
   };
   const select = (id: string | undefined) => { setAdding(null); ed.go({ workflow: entry.name, step: id }); };
+  // The step the person picked; the inspector shows the first one until then.
   const selected = outline ? findStep(outline, selectedId) : undefined;
-  const parent = selected?.at.branch !== undefined && outline ? outline.steps[selected.at.index] : undefined;
+  const shown = selected ?? outline?.steps[0];
+  const shownParent = shown?.at.branch !== undefined && outline ? outline.steps[shown.at.index] : undefined;
   const write = (next: string) => ed.editFile(entry.path, next);
 
   const used = info?.used_for ?? [];
   return (
-    <section aria-label={`Workflow ${entry.name}`} className="space-y-3">
-      <div className="space-y-1">
+    <section aria-label={`Workflow ${entry.name}`} className="space-y-3.5">
+      <div className="space-y-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="mono text-base font-semibold [overflow-wrap:anywhere]">{entry.name}</h2>
-          <Badge tone={entry.inRepo || entry.mark === "A" ? "primary" : "neutral"}>{entry.inRepo || entry.mark === "A" ? "repo" : "built-in"}</Badge>
+          <h2 className="display text-base [overflow-wrap:anywhere]">{entry.name}</h2>
           {entry.mark && <Badge tone={entry.removed ? "bad" : "warn"}>{stateWord(entry)}</Badge>}
         </div>
         <SourceLine e={entry} />
@@ -404,7 +419,7 @@ function WorkflowEditor({ ed, entry, step: selectedId }: { ed: Ed; entry: FileEn
         {ed.writable && (
           <div className="flex flex-wrap items-center gap-3 pt-1">
             {removalControl(ed, "workflow", entry.name)}
-            {entry.mark && !entry.removed && (entry.inRepo || entry.builtin) && <Button variant="outline" size="sm" onClick={() => ed.edit(without(ed.drafts, entry.path))}>Revert this file</Button>}
+            {entry.mark && !entry.removed && (entry.inRepo || entry.builtin) && <Button variant="outline" onClick={() => ed.edit(without(ed.drafts, entry.path))}>Revert this file</Button>}
           </div>
         )}
       </div>
@@ -417,49 +432,51 @@ function WorkflowEditor({ ed, entry, step: selectedId }: { ed: Ed; entry: FileEn
       )}
       {!entry.removed && outline && (
         <>
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
+          <div className="grid items-start gap-3.5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <Card className="min-w-0">
-              <CardHeader><div><CardTitle>Steps</CardTitle><CardDescription>in the order they run; pick one to edit it</CardDescription></div></CardHeader>
-              <CardContent className="bg-[radial-gradient(var(--border)_1px,transparent_1px)] [background-size:20px_20px]">
-                <FlowCanvas outline={outline} selected={selected?.id} onSelect={select} labels={labels} writable={ed.writable}
+              <CardHeader><CardTitle>Steps</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-[13px] leading-normal text-muted-fg">In the order they run; pick one to edit it.</p>
+                <FlowCanvas outline={outline} selected={shown?.id} onSelect={select} labels={labels} writable={ed.writable}
                   onAddStep={() => { ed.go({ workflow: entry.name }); setAdding({ kind: "step" }); }} onAddBranch={(g) => setAdding({ kind: "branch", group: g })} />
               </CardContent>
             </Card>
-            <Card className="min-w-0 self-start">
-              <CardContent className="pt-4">
-                {adding?.kind === "step" && (
-                  <AddStepPanel roles={roleNames} defaultRole="coder" loopTo={lastAgent(outline, selected)} onCancel={() => setAdding(null)}
-                    onAdd={(s: NewStep) => {
-                      const at = selected && selected.at.branch === undefined ? selected.at.index + 1 : defaultInsertIndex(outline);
-                      const end = outline.steps.findIndex((x) => x.action === "merge-queue.enqueue");
-                      const r = addStep(text, s, end === -1 ? at : Math.min(at, end));
-                      write(r.text);
-                      setAdding(null);
-                      ed.go({ workflow: entry.name, step: r.id });
-                    }} />
-                )}
-                {adding?.kind === "branch" && (
-                  <AddBranchPanel group={adding.group.id} roles={roleNames} defaultRole="code-reviewer" onCancel={() => setAdding(null)}
-                    onAdd={(role) => { write(addBranch(text, adding.group.at.index, role)); setAdding(null); }} />
-                )}
-                {!adding && selected && (
-                  <StepInspector key={selected.id} step={selected} parent={parent} text={text} onText={write} roles={roleNames} roleDefault={roleDefault}
-                    harnesses={ed.view.harnesses} defaultHarness={ed.view.default_harness} models={ed.catalog} writable={ed.writable}
-                    earlier={earlierIds(outline, selected)} onAddBranch={(g) => setAdding({ kind: "branch", group: g })}
-                    removeBlock={referencesTo(outline, selected.id).length > 0 ? `${referencesTo(outline, selected.id).join(", ")} refer${referencesTo(outline, selected.id).length === 1 ? "s" : ""} to it. Change those first.` : undefined}
-                    onRemove={() => { write(removeStep(text, selected.at)); ed.go({ workflow: entry.name }); }} />
-                )}
-                {!adding && !selected && <p className="py-6 text-center text-[13px] text-muted-fg">Pick a step in the flow to change its role, harness, model and budget.</p>}
-              </CardContent>
-            </Card>
+            {adding ? (
+              <Card className="min-w-0 self-start">
+                <CardContent className="pt-3">
+                  {adding.kind === "step" && (
+                    <AddStepPanel roles={roleNames} defaultRole="coder" loopTo={lastAgent(outline, selected)} onCancel={() => setAdding(null)}
+                      onAdd={(s: NewStep) => {
+                        const at = selected && selected.at.branch === undefined ? selected.at.index + 1 : defaultInsertIndex(outline);
+                        const end = outline.steps.findIndex((x) => x.action === "merge-queue.enqueue");
+                        const r = addStep(text, s, end === -1 ? at : Math.min(at, end));
+                        write(r.text);
+                        setAdding(null);
+                        ed.go({ workflow: entry.name, step: r.id });
+                      }} />
+                  )}
+                  {adding.kind === "branch" && (
+                    <AddBranchPanel group={adding.group.id} roles={roleNames} defaultRole="code-reviewer" onCancel={() => setAdding(null)}
+                      onAdd={(role) => { write(addBranch(text, adding.group.at.index, role)); setAdding(null); }} />
+                  )}
+                </CardContent>
+              </Card>
+            ) : shown ? (
+              <StepInspector key={shown.id} step={shown} parent={shownParent} text={text} onText={write} roles={roleNames} roleDefault={roleDefault}
+                harnesses={ed.view.harnesses} defaultHarness={ed.view.default_harness} models={ed.catalog} writable={ed.writable}
+                earlier={earlierIds(outline, shown)} onAddBranch={(g) => setAdding({ kind: "branch", group: g })}
+                removeBlock={referencesTo(outline, shown.id).length > 0 ? `${referencesTo(outline, shown.id).join(", ")} refer${referencesTo(outline, shown.id).length === 1 ? "s" : ""} to it. Change those first.` : undefined}
+                onRemove={() => { write(removeStep(text, shown.at)); ed.go({ workflow: entry.name }); }} />
+            ) : (
+              <Card className="min-w-0 self-start"><CardContent className="py-6 text-center text-[13px] text-muted-fg">This workflow has no steps yet. Add one.</CardContent></Card>
+            )}
           </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line px-3 py-2 text-xs">
-            <CodeIcon className="size-3.5 text-muted-fg" aria-hidden />
-            <span className="font-medium">YAML</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-line px-3 py-2 text-xs">
+            <span className="field-label">YAML</span>
             <span className="mono text-muted-fg">{entry.path}</span>
             {selected && <span className="text-muted-fg">lines {selected.line} to {selected.endLine} match the selected step</span>}
             <div className="flex-1" />
-            <AppLink href={ed.href({ workflow: entry.name, view: "code", file: entry.path })} className="font-medium link">Open in the code view</AppLink>
+            <AppLink href={ed.href({ workflow: entry.name, view: "code", file: entry.path })} className="link">Open in the code view</AppLink>
           </div>
         </>
       )}
@@ -491,11 +508,10 @@ function RoleEditor({ ed, role }: { ed: Ed; role: FileEntry }) {
   const problemShown = promptPath ? [role.path, promptPath] : [role.path];
   const disabled = !ed.writable || role.removed;
   return (
-    <section aria-label={`Role ${role.name}`} className="space-y-3">
-      <div className="space-y-1">
+    <section aria-label={`Role ${role.name}`} className="space-y-3.5">
+      <div className="space-y-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="mono text-base font-semibold [overflow-wrap:anywhere]">{role.name}</h2>
-          <Badge tone={role.inRepo || role.mark === "A" ? "primary" : "neutral"}>{role.inRepo || role.mark === "A" ? "repo" : "built-in"}</Badge>
+          <h2 className="display text-base [overflow-wrap:anywhere]">{role.name}</h2>
           {info?.parsed && <Badge tone="outline">version {info.parsed.version}</Badge>}
           {info?.parsed?.output_contract && <Badge tone="outline">returns {info.parsed.output_contract}</Badge>}
           {role.mark && <Badge tone={role.removed ? "bad" : "warn"}>{stateWord(role)}</Badge>}
@@ -514,7 +530,7 @@ function RoleEditor({ ed, role }: { ed: Ed; role: FileEntry }) {
       {!role.removed && (
         <>
           <Card>
-            <CardHeader><div><CardTitle>Harness, model and budget</CardTitle><CardDescription>a step of this role that sets none of them takes these</CardDescription></div></CardHeader>
+            <CardHeader><div><CardTitle>Harness, model and budget</CardTitle><CardDescription>A step of this role that sets none of them takes these.</CardDescription></div></CardHeader>
             <CardContent>
               <RoleFields yaml={role.content} harnesses={ed.view.harnesses} defaultHarness={ed.view.default_harness} models={ed.catalog} disabled={disabled}
                 onChange={(next) => ed.editFile(role.path, next)} />
@@ -528,7 +544,7 @@ function RoleEditor({ ed, role }: { ed: Ed; role: FileEntry }) {
               {promptPath && problemsAt(ed.validation, promptPath).map((p, i) => <p key={i} className="text-xs text-bad [overflow-wrap:anywhere]">{p.message}</p>)}
               <div className="flex flex-wrap items-center gap-3 text-xs">
                 {(role.mark || prompt?.mark) && ed.writable && (
-                  <Button variant="outline" size="sm" onClick={() => ed.edit(without(without(ed.drafts, role.path), promptPath ?? ""))}>Revert this role</Button>
+                  <Button variant="outline" onClick={() => ed.edit(without(without(ed.drafts, role.path), promptPath ?? ""))}>Revert this role</Button>
                 )}
                 <AppLink href={ed.href({ role: role.name, view: "code", file: role.path })} className="font-medium link">Edit the role file in the code view</AppLink>
               </div>
@@ -557,11 +573,10 @@ function CodeRemoval({ ed, e }: { ed: Ed; e: FileEntry }) {
 
 // ChangePanel is the change as it stands: the files it writes, what the
 // checks say, a note for the reviewer and the button that saves it.
-function ChangePanel({ files, validation, checking, note, onNote, onSave, onDiscard, saving, refusal, error, shown }: {
-  files: { path: string; delete?: boolean }[]; validation?: Validation; checking: boolean; note: string; onNote: (s: string) => void;
-  onSave: () => void; onDiscard: () => void; saving: boolean; refusal: SaveRefused | null; error: Error | null; shown: string[];
+function ChangePanel({ files, validation, note, onNote, onDiscard, saving, refusal, error, shown }: {
+  files: { path: string; delete?: boolean }[]; validation?: Validation; note: string; onNote: (s: string) => void;
+  onDiscard: () => void; saving: boolean; refusal: SaveRefused | null; error: Error | null; shown: string[];
 }) {
-  const ready = validation?.ok === true && !checking && !saving;
   const actions = new Map((validation?.changes ?? []).map((c) => [c.path, c.action]));
   const elsewhere = otherProblems(validation, shown);
   return (
@@ -578,15 +593,15 @@ function ChangePanel({ files, validation, checking, note, onNote, onSave, onDisc
           </ul>
           {elsewhere.length > 0 && (
             <ul aria-label="Problems of the change" className="space-y-1">
-              {elsewhere.map((p, i) => <li key={i} className="rounded-md border border-bad/40 bg-bad-soft px-2.5 py-1.5 text-xs [overflow-wrap:anywhere]">{p.path && <span className="mono">{p.path}: </span>}{p.message}</li>)}
+              {elsewhere.map((p, i) => <li key={i} className="border-l-[3px] border-bad bg-card px-2 py-1.5 text-[13px] outline -outline-offset-1 outline-line [overflow-wrap:anywhere]">{p.path && <span className="mono">{p.path}: </span>}{p.message}</li>)}
             </ul>
           )}
           <label className="block space-y-1">
-            <span className="text-xs font-medium">Note for the reviewer (optional)</span>
+            <span className="field-label">Note for the reviewer (optional)</span>
             <Textarea aria-label="Note for the reviewer" rows={2} value={note} maxLength={2000} onChange={(e) => onNote(e.target.value)} placeholder="Why this change" />
           </label>
-          <p className="text-xs text-muted-fg">
-            Frankie opens a change request for it. The project's checks run on it, a person approves it in the inbox (it changes <span className="mono">.factory/</span>) and the merge queue merges it. Issues that started before keep what they started with.
+          <p className="text-[13px] leading-normal text-muted-fg">
+            Save as change opens a change request in the repository you are editing. The project's checks run on it, a person approves it in the inbox (it changes <span className="mono">.factory/</span>) and the merge queue merges it. Issues that started before keep what they started with.
           </p>
           {refusal && (
             <Alert tone="bad" className="flex-col">
@@ -596,9 +611,8 @@ function ChangePanel({ files, validation, checking, note, onNote, onSave, onDisc
           )}
           {error && <Alert tone="bad">Could not save the change: {error.message}</Alert>}
           <div className="flex flex-wrap items-center gap-2">
-            <Button disabled={!ready} onClick={onSave}><GitPullRequestIcon className="size-3.5" aria-hidden />{saving ? "Saving…" : "Save as change request"}</Button>
             <Button variant="outline" disabled={saving} onClick={onDiscard}>Discard changes</Button>
-            {validation && !validation.ok && !checking && <span className="text-xs text-bad">Fix the problems to save.</span>}
+            {validation && !validation.ok && <span className="text-xs text-bad">Fix the problems to save.</span>}
           </div>
         </CardContent>
       </Card>

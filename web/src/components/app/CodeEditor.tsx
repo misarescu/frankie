@@ -3,9 +3,9 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { markdown } from "@codemirror/lang-markdown";
 import { yaml } from "@codemirror/lang-yaml";
 import { bracketMatching, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
-import { lintGutter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
-import { Compartment, EditorState } from "@codemirror/state";
-import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
+import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
+import { Compartment, EditorState, StateEffect, StateField, type Range } from "@codemirror/state";
+import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, WidgetType } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
 import { modelLabel } from "@/workflow-files";
@@ -16,14 +16,16 @@ export type EditorProblem = { line: number; message: string; severity?: "error" 
 // The editor's look, from the page's own tokens so light and dark follow the
 // theme with no second palette.
 const theme = EditorView.theme({
-  "&": { height: "100%", fontSize: "12.5px", color: "var(--fg)", backgroundColor: "var(--card)" },
+  "&": { minHeight: "340px", maxHeight: "70vh", fontSize: "13px", color: "var(--fg)", backgroundColor: "var(--card)" },
   "&.cm-focused": { outline: "2px solid var(--ring)", outlineOffset: "-2px" },
-  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6", overflow: "auto" },
+  ".cm-scroller": { fontFamily: "var(--font-mono)", fontWeight: "500", lineHeight: "1.65", overflow: "auto" },
   ".cm-content": { caretColor: "var(--fg)", padding: "8px 0" },
+  ".cm-line": { padding: "0 12px 0 8px" },
   ".cm-cursor": { borderLeftColor: "var(--fg)" },
-  ".cm-gutters": { backgroundColor: "var(--code)", color: "var(--muted-fg)", border: "none", borderRight: "1px solid var(--border)" },
+  ".cm-gutters": { backgroundColor: "transparent", color: "var(--muted-fg)", border: "none" },
+  ".cm-lineNumbers .cm-gutterElement": { minWidth: "38px", padding: "0 6px 0 0" },
   ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--primary) 6%, transparent)" },
-  ".cm-activeLineGutter": { backgroundColor: "var(--hover)", color: "var(--fg)" },
+  ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--fg)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "color-mix(in srgb, var(--primary) 22%, transparent)" },
   ".cm-tooltip": { backgroundColor: "var(--card)", color: "var(--fg)", border: "1px solid var(--border)", borderRadius: "0", boxShadow: "0 8px 24px rgb(0 0 0 / 0.18)" },
   ".cm-tooltip-autocomplete > ul": { fontFamily: "var(--font-mono)", maxHeight: "14em" },
@@ -32,13 +34,73 @@ const theme = EditorView.theme({
   ".cm-diagnostic": { fontFamily: "var(--font-sans)", fontSize: "12px", padding: "4px 8px" },
   ".cm-diagnostic-error": { borderLeft: "3px solid var(--bad)" },
   ".cm-diagnostic-warning": { borderLeft: "3px solid var(--warn)" },
-  ".cm-lintRange-error": { backgroundImage: "none", textDecoration: "underline wavy var(--bad)", textUnderlineOffset: "3px" },
-  ".cm-lintRange-warning": { backgroundImage: "none", textDecoration: "underline wavy var(--warn)", textUnderlineOffset: "3px" },
-  ".cm-lint-marker-error": { content: "none" },
+  ".cm-lintRange-error": { backgroundImage: "none", textDecoration: "underline wavy var(--bad)", textDecorationThickness: "1.5px", textUnderlineOffset: "4px" },
+  ".cm-lintRange-warning": { backgroundImage: "none", textDecoration: "underline wavy var(--warn)", textDecorationThickness: "1.5px", textUnderlineOffset: "4px" },
+  ".cm-problem-warning": { backgroundColor: "var(--warn-soft)" },
+  ".cm-problem-error": { backgroundColor: "var(--bad-soft)" },
+  // The mock's .dg: the problem under its line, a coloured bar, a triangle and the severity in bold capitals.
+  ".cm-dg": { whiteSpace: "normal", margin: "2px 12px 4px 38px", padding: "6px 8px", borderLeft: "3px solid var(--warn)", backgroundColor: "var(--card)", font: "500 13px/1.45 var(--font-sans)", color: "var(--fg)" },
+  ".cm-dg-error": { borderLeftColor: "var(--bad)" },
+  ".cm-dg b": { color: "var(--warn)", textTransform: "uppercase", font: "600 11.5px var(--font-mono)", letterSpacing: ".05em", marginRight: "4px" },
+  ".cm-dg-error b": { color: "var(--bad)" },
+  ".cm-dg [data-t]::before": { content: "attr(data-t)" },
+  ".cm-dg-icon": { color: "var(--warn)", marginRight: "6px", fontSize: "11px" },
+  ".cm-dg-error .cm-dg-icon": { color: "var(--bad)" },
+});
+
+// The problem a line carries, drawn under it. The widget is part of the
+// editor's content, so it moves with the line as the text changes.
+class ProblemWidget extends WidgetType {
+  constructor(readonly message: string, readonly severity: "error" | "warning") { super(); }
+  eq(o: ProblemWidget) { return o.message === this.message && o.severity === this.severity; }
+  // The words are generated content, so they are not part of the text a person
+  // copies or a script reads from the editor; the note's label carries them.
+  toDOM() {
+    const el = document.createElement("div");
+    el.className = `cm-dg cm-dg-${this.severity}`;
+    el.setAttribute("role", "note");
+    el.setAttribute("aria-label", `${this.severity}: ${this.message}`);
+    el.dataset.message = this.message;
+    const icon = document.createElement("span");
+    icon.className = "cm-dg-icon";
+    icon.dataset.t = "\u25B2";
+    const word = document.createElement("b");
+    word.dataset.t = this.severity;
+    const msg = document.createElement("span");
+    msg.dataset.t = this.message;
+    for (const c of [icon, word, msg]) c.setAttribute("aria-hidden", "true");
+    el.append(icon, word, msg);
+    return el;
+  }
+  ignoreEvent() { return true; }
+}
+
+const setProblemRows = StateEffect.define<EditorProblem[]>();
+
+const problemRows = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(rows, tr) {
+    rows = rows.map(tr.changes);
+    for (const e of tr.effects) {
+      if (!e.is(setProblemRows)) continue;
+      const doc = tr.state.doc;
+      const ranges: Range<Decoration>[] = [];
+      for (const p of e.value) {
+        const line = doc.line(Math.min(Math.max(p.line, 1), doc.lines));
+        const severity = p.severity ?? "error";
+        ranges.push(Decoration.line({ class: `cm-problem-${severity}` }).range(line.from));
+        ranges.push(Decoration.widget({ widget: new ProblemWidget(p.message, severity), block: true, side: 1 }).range(line.to));
+      }
+      rows = Decoration.set(ranges, true);
+    }
+    return rows;
+  },
+  provide: (f) => EditorView.decorations.from(f),
 });
 
 const highlight = HighlightStyle.define([
-  { tag: [t.propertyName, t.definition(t.propertyName)], color: "var(--primary)" },
+  { tag: [t.propertyName, t.definition(t.propertyName)], color: "var(--primary)", fontWeight: "600" },
+  { tag: [t.separator, t.punctuation], color: "var(--muted-fg)" },
   { tag: [t.string, t.special(t.string)], color: "var(--ok)" },
   { tag: [t.number, t.bool, t.null, t.atom], color: "var(--warn)" },
   { tag: [t.comment, t.lineComment], color: "var(--muted-fg)", fontStyle: "italic" },
@@ -99,8 +161,8 @@ export function CodeEditor({ value, onChange, language, readOnly = false, label,
         doc: value,
         extensions: [
           lineNumbers(), highlightActiveLineGutter(), history(), drawSelection(), indentOnInput(), bracketMatching(), closeBrackets(), highlightActiveLine(),
-          syntaxHighlighting(highlight), theme, lintGutter(),
-          language === "yaml" ? yaml() : [markdown(), EditorView.lineWrapping],
+          syntaxHighlighting(highlight), theme, problemRows,
+          language === "yaml" ? yaml() : markdown(), EditorView.lineWrapping,
           autocompletion({ override: language === "yaml" ? [(ctx) => modelCompletions(cb.current.models)(ctx)] : [] }),
           keymap.of([...completionKeymap, ...historyKeymap, ...defaultKeymap, indentWithTab]),
           readOnlyCompartment.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
@@ -112,6 +174,8 @@ export function CodeEditor({ value, onChange, language, readOnly = false, label,
         ],
       }),
     });
+    // A scrolling region a keyboard can reach even when the text is read only.
+    v.scrollDOM.tabIndex = 0;
     view.current = v;
     return () => { v.destroy(); view.current = null; };
     // One editor per file and language: the parent keys it by file.
@@ -150,7 +214,7 @@ export function CodeEditor({ value, onChange, language, readOnly = false, label,
       const indent = text.length - text.trimStart().length;
       return { from: line.from + indent, to: Math.max(line.to, line.from + indent + 1), severity: p.severity ?? "error", message: p.message };
     });
-    v.dispatch(setDiagnostics(v.state, diagnostics));
+    v.dispatch(setDiagnostics(v.state, diagnostics), { effects: setProblemRows.of(problems) });
     // problems are compared by value through key
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, value]);

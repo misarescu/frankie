@@ -12,7 +12,7 @@
     {"waitFor": {"text": "Passes the checks a run makes"}},
     {"expectPresent": {"text": ".factory/roles/coder.yaml", "within": {"role": "region", "name": "Your change"}}},
     {"fill": {"label": "Note for the reviewer"}, "value": "verify-frankie flow: coder budget"},
-    {"click": {"role": "button", "name": "Save as change request"}},
+    {"click": {"role": "button", "name": "Save as change"}},
     {"waitFor": {"text": "Saved. Frankie opened change request #1"}, "note": "the change panel shows the change request"},
     {"screenshot": "saved"},
     {"request": {"url": "${FAKE_GH}/_control/repo", "bodyIncludes": ["agent/vfy-", "verify-frankie flow: coder budget"]}, "note": "the fake host holds the branch and its pull request"},
@@ -26,7 +26,6 @@
     {"expectPresent": {"text": "delete", "within": {"role": "region", "name": "Your change"}}, "note": "both files are deleted"},
     {"screenshot": "reset"},
 
-    {"click": {"role": "radio", "name": "Workflows"}},
     {"click": {"role": "link", "name": "quick-fix"}},
     {"expectPresent": {"role": "button", "name": "Remove workflow"}, "enabled": false, "note": "config.yaml still names quick-fix"},
     {"expectPresent": {"text": "bug issues"}, "note": "with the reason"},

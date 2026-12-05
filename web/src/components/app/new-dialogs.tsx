@@ -17,7 +17,7 @@ const STARTS: { name: string; what: string }[] = [
 
 function Choice({ name, value, checked, onChange, title, what }: { name: string; value: string; checked: boolean; onChange: () => void; title: ReactNode; what?: string }) {
   return (
-    <label className={cn("flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-[13px]", checked ? "border-primary bg-primary-soft" : "border-line hover:bg-muted")}>
+    <label className={cn("flex cursor-pointer items-start gap-2.5 border px-3 py-2 text-[13px]", checked ? "border-primary bg-primary-soft" : "border-line hover:bg-muted")}>
       <input type="radio" name={name} value={value} checked={checked} onChange={onChange} className="mt-0.5 accent-[var(--primary)]" />
       <span className="min-w-0"><span className="block">{title}</span>{what && <span className="block text-xs text-muted-fg">{what}</span>}</span>
     </label>

@@ -41,11 +41,9 @@
     {"click": {"role": "button", "name": "Undo the removal"}},
     {"expectAbsent": {"text": ".factory/roles/docs-writer.yaml", "within": {"role": "region", "name": "Your change"}}},
 
-    {"click": {"role": "radio", "name": "Workflows"}},
     {"click": {"role": "link", "name": "quick-fix"}},
     {"click": {"role": "button", "name": "agent step implement"}},
     {"select": {"label": "Role", "exact": true}, "value": "docs-writer", "note": "a workflow now runs docs-writer"},
-    {"click": {"role": "radio", "name": "Roles"}},
     {"click": {"role": "link", "name": "docs-writer"}},
     {"expectPresent": {"role": "button", "name": "Remove role"}, "enabled": false, "note": "a role in use cannot be removed"},
     {"expectPresent": {"text": "quick-fix still runs it"}, "note": "and the page says who runs it"},

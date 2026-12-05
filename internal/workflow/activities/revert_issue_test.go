@@ -2,6 +2,7 @@ package activities
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,6 +29,13 @@ type mergedIssueFixture struct {
 
 func newMergedIssueFixture(t *testing.T) *mergedIssueFixture {
 	t.Helper()
+	return newMergedIssueFixtureWith(t, revertSnapshot)
+}
+
+// newMergedIssueFixtureWith is newMergedIssueFixture for a run that merged
+// under snapshot.
+func newMergedIssueFixtureWith(t *testing.T, snapshot string) *mergedIssueFixture {
+	t.Helper()
 	ctx := t.Context()
 	st := storetest.New(t)
 	conn, err := st.CreateGitConnection(ctx, store.NewGitConnection{Name: "GitHub", Provider: domain.GitProviderGitHub, AuthType: domain.AuthTypeToken,
@@ -44,7 +52,7 @@ func newMergedIssueFixture(t *testing.T) *mergedIssueFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := st.CreateRun(ctx, store.NewRun{IssueID: is.ID, WorkflowSnapshot: json.RawMessage(revertSnapshot), WorkflowVersion: "default-build@1",
+	run, err := st.CreateRun(ctx, store.NewRun{IssueID: is.ID, WorkflowSnapshot: json.RawMessage(snapshot), WorkflowVersion: "default-build@1",
 		TemporalWorkflowID: "issue-" + is.Key, TemporalRunID: "the-merged-run"})
 	if err != nil {
 		t.Fatal(err)
@@ -197,5 +205,27 @@ func TestFinishRevert(t *testing.T) {
 		if is.Status != domain.IssueMerged {
 			t.Errorf("issue %s", is.Status)
 		}
+	}
+}
+
+// M20 (D244): a gate that selects suites hands the revert's queue every
+// queue-phase suite, none checked: nothing of Frankie's has seen the revert.
+func TestStartRevertHandsTheQueueSuites(t *testing.T) {
+	const snap = `{"workflow":{"name":"default-build","version":3,"steps":[
+ {"id":"code","agent":{"role":"coder"}},
+ {"id":"checks","gate":{"type":"command","suites":{"phase":"run"}}}]},
+ "suites":[{"Name":"test","Run":["mise run test"]},{"Name":"slow","Run":["mise run slow"],"Phases":["queue"]},{"Name":"run-only","Run":["x"],"Phases":["run"]}],
+ "mergeMethod":"merge"}`
+	f := newMergedIssueFixtureWith(t, snap)
+	out := f.start(t, "broke search")
+	if out.Refused != "" || len(out.Request.Gates) != 1 {
+		t.Fatalf("started = %+v", out)
+	}
+	var got []string
+	for _, s := range out.Request.Gates[0].Suites {
+		got = append(got, s.Name+"@"+s.Repo+"="+s.CheckedSHA)
+	}
+	if want := []string{"test@acme/app=", "slow@acme/app="}; !slices.Equal(got, want) {
+		t.Errorf("queue suites = %v, want test and slow, unchecked", got)
 	}
 }

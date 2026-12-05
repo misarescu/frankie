@@ -447,6 +447,9 @@ func summarize(d domain.CommandGateDetails) string {
 // summarizeExpectFail is the reason for a gate that expects failure: which
 // command failed as it should, or that nothing did.
 func summarizeExpectFail(d domain.CommandGateDetails) string {
+	if d.NoSuiteRan() {
+		return "the change touched no suite's paths, so nothing ran: " + skippedWhy(d.Suites)
+	}
 	for _, c := range d.Commands {
 		if c.ExitCode != nil && *c.ExitCode != 0 {
 			return fmt.Sprintf("%s failed as expected (exit %d)", c.Command, *c.ExitCode)
@@ -460,6 +463,10 @@ func summarizeExpectFail(d domain.CommandGateDetails) string {
 func feedback(d domain.CommandGateDetails) string {
 	if d.Passed() {
 		return ""
+	}
+	if d.ExpectFail && d.NoSuiteRan() {
+		return fmt.Sprintf("Your commit touched no suite's paths, so no test ran (%s), and a gate that expects a failing test cannot tell whether the bug is shown. "+
+			"Put the reproducing test where a suite that runs tests covers it, so that it runs and fails because of the bug.\n", skippedWhy(d.Suites))
 	}
 	if d.ExpectFail && d.Error == "" {
 		var cmds []string

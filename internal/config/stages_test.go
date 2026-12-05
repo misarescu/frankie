@@ -449,3 +449,21 @@ func TestStageVerifySuiteM20(t *testing.T) {
 		}
 	})
 }
+
+// M20, D244: the verification kind a release snapshot and a verify request
+// carry: the suite e2e keeps the form histories recorded; another suite is a
+// kind and a name.
+func TestStageVerifyKind(t *testing.T) {
+	for _, tt := range []struct {
+		verify      StageVerify
+		kind, suite string
+	}{
+		{StageVerify{}, "", ""},
+		{StageVerify{Suite: "e2e"}, VerifyE2ESuite, ""},
+		{StageVerify{Suite: "api:e2e"}, VerifyNamedSuite, "api:e2e"},
+	} {
+		if kind, suite := tt.verify.Kind(); kind != tt.kind || suite != tt.suite {
+			t.Errorf("%+v.Kind() = %q, %q; want %q, %q", tt.verify, kind, suite, tt.kind, tt.suite)
+		}
+	}
+}

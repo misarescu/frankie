@@ -10,8 +10,8 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 )
 
-// Verifier checks a stage that runs a release, e.g. by running the project's
-// end-to-end suite against the stage's URL (verify: e2e-suite).
+// Verifier checks a stage that runs a release, e.g. by running one of the
+// project's suites against the stage's URL (verify: {suite: <name>}).
 type Verifier interface {
 	Verify(ctx context.Context, req VerifyRequest) (Verification, error)
 }
@@ -24,8 +24,11 @@ type VerifyRequest struct {
 	BaseBranch   string // the branch SHA is on; main when empty
 	SHA          string
 	Stage        string
-	Kind         string // the stage's verify, e.g. e2e-suite
-	URL          string
+	Kind         string // the stage's verify: config.VerifyE2ESuite or config.VerifyNamedSuite
+	// Suite is the suite a stage that verifies with a named suite runs
+	// (config.VerifyNamedSuite, D244); empty for e2e-suite, which runs the suite e2e.
+	Suite string `json:",omitempty"`
+	URL   string
 	// For a change request's preview (D126, D158): Branch is the branch that
 	// holds SHA, and RunID and IssueKey are the run's; ReleaseID is then empty.
 	Branch   string `json:",omitempty"`
@@ -70,7 +73,7 @@ func (a *Activities) VerifyStage(ctx context.Context, req StageRequest) (Verific
 	}
 	subject := req.subject()
 	vr := VerifyRequest{ReleaseID: req.ReleaseID, DeploymentID: req.DeploymentID, Repo: subject.Repo,
-		BaseBranch: subject.BaseBranch, SHA: subject.SHA, Stage: req.Stage.Name, Kind: req.Stage.Verify, URL: req.Stage.URL}
+		BaseBranch: subject.BaseBranch, SHA: subject.SHA, Stage: req.Stage.Name, Kind: req.Stage.Verify, Suite: req.Stage.VerifySuite, URL: req.Stage.URL}
 	if req.FlagState != "" && req.Stage.Flags != nil {
 		vr.Flags, vr.FlagState = req.Stage.Flags.Keys, req.FlagState
 	}

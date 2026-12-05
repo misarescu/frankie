@@ -723,3 +723,40 @@ func TestRunGateRunsSuitesAcrossRepositories(t *testing.T) {
 		t.Errorf("statuses: %v, %v", onWeb, onMobile)
 	}
 }
+
+// M20 (D244): bug-fix's gate that must fail runs the suites tagged test. When
+// the change touches none of their paths nothing ran, which shows nothing: the
+// gate fails, saying so, and the reproducer gets feedback that is not "your test
+// passed".
+func TestRunGateExpectingFailureWithEverySuiteSkippedFails(t *testing.T) {
+	f := newGateFixture(t)
+	out, d := f.suiteGate(t, GateRequest{ExpectFail: true, Suites: []SuiteRun{
+		{Name: "backend", Repo: f.in.Repo, Commands: []string{"go test ./..."}, Skip: SkipNoMatchingPaths},
+	}})
+	if out.Passed || len(f.created) != 0 {
+		t.Fatalf("outcome = %+v, pods %d: a gate that expects a failure cannot pass on nothing", out, len(f.created))
+	}
+	if !strings.Contains(out.Summary, "touched no suite's paths") || !strings.Contains(out.Feedback, "touched no suite's paths") ||
+		strings.Contains(out.Feedback, "passed on your commit") {
+		t.Errorf("summary %q, feedback %q", out.Summary, out.Feedback)
+	}
+	if !d.ExpectFail || len(d.Suites) != 1 || d.Suites[0].Verdict != domain.SuiteSkipped {
+		t.Errorf("details = %+v", d)
+	}
+	step, _ := f.a.Store.GetStepRun(t.Context(), uuid.MustParse(out.StepRunID))
+	if step.Status != domain.ExecFailed {
+		t.Errorf("step is %s, want failed", step.Status)
+	}
+}
+
+// With one of the suites run and failing, as the bug shows, the gate passes.
+func TestRunGateExpectingFailurePassesWhenASuiteFails(t *testing.T) {
+	f := newGateFixture(t, code(0), code(1))
+	out, _ := f.suiteGate(t, GateRequest{ExpectFail: true, Suites: []SuiteRun{
+		{Name: "backend", Repo: f.in.Repo, Commands: []string{"go test ./..."}},
+		{Name: "web", Repo: f.in.Repo, Commands: []string{"bun test"}, Skip: SkipNoMatchingPaths},
+	}})
+	if !out.Passed || !strings.Contains(out.Summary, "failed as expected") {
+		t.Errorf("outcome = %+v", out)
+	}
+}

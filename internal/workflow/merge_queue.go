@@ -395,8 +395,11 @@ func processQueueEntry(ctx workflow.Context, e QueueEntry, h *holdState) QueueOu
 		// An unchanged commit already passed them, except a revert's: its commit
 		// sits on the base tip, so its update changes nothing, and nothing of
 		// Frankie's has checked it yet (invariant 2).
-		if u.Outcome == activities.BranchUpdated || e.Revert {
-			if o, failed := runQueueGates(ctx, e, head, attempt); failed {
+		// A suite the run's gate checked on another commit, or skipped for its
+		// paths, still runs here (M20, D244).
+		changed := u.Outcome == activities.BranchUpdated || e.Revert
+		if changed || e.HasQueueSuites() {
+			if o, failed := runQueueGates(ctx, e, head, attempt, changed); failed {
 				o.StepID, o.Attempt = out.StepID, out.Attempt
 				return o
 			}
@@ -466,12 +469,32 @@ func processQueueEntry(ctx workflow.Context, e QueueEntry, h *holdState) QueueOu
 }
 
 // runQueueGates re-runs the entry's command gates on head; failed is true with
-// the outcome when one did not pass.
-func runQueueGates(ctx workflow.Context, e QueueEntry, head string, attempt int) (QueueOutcome, bool) {
+// the outcome when one did not pass. changed is whether the queue's update
+// changed the commit (or the entry is a revert): every gate then runs, each
+// suite of it too. Otherwise only the suites the run did not pass at head run:
+// those its path filter skipped, or that passed on another commit (M20, D244).
+func runQueueGates(ctx workflow.Context, e QueueEntry, head string, attempt int, changed bool) (QueueOutcome, bool) {
 	var a *activities.Activities
+	suitesOn := e.HasQueueSuites() && workflow.GetVersion(ctx, "queue-suites", workflow.DefaultVersion, 1) >= 1
 	for _, g := range e.Gates {
 		if g.Repo != "" && g.Repo != e.Issue.Repo {
 			continue // a project-level gate runs in the primary's queue alone (D184)
+		}
+		var suites []activities.SuiteRun
+		if len(g.Suites) > 0 {
+			if !suitesOn {
+				continue
+			}
+			for _, s := range g.Suites {
+				if s.Repo == e.Issue.Repo && (changed || s.CheckedSHA != head) {
+					suites = append(suites, s.SuiteRun)
+				}
+			}
+			if len(suites) == 0 {
+				continue
+			}
+		} else if !changed {
+			continue
 		}
 		stepID := e.StepID + "-" + g.StepID
 		var id string
@@ -480,12 +503,16 @@ func runQueueGates(ctx workflow.Context, e QueueEntry, head string, attempt int)
 			return QueueOutcome{Kind: QueueOutcomeError, Reason: err.Error(), HeadSHA: head}, true
 		}
 		opts := gateOptions
-		if g.Timeout > 0 {
-			opts.StartToCloseTimeout = g.Timeout + 120*time.Minute
+		timeout := g.Timeout
+		if d := activities.SuiteDeadline(suites); d > 0 {
+			timeout = d
+		}
+		if timeout > 0 {
+			opts.StartToCloseTimeout = timeout + 120*time.Minute
 		}
 		var o activities.GateOutcome
 		err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, opts), a.RunGate, e.Issue, activities.GateRequest{
-			RunID: e.RunID, StepRunID: id, StepID: stepID, Commands: g.Commands, Timeout: g.Timeout,
+			RunID: e.RunID, StepRunID: id, StepID: stepID, Commands: g.Commands, Timeout: g.Timeout, Suites: suites,
 			Branch: e.Branch, CommitSHA: head,
 		}).Get(ctx, &o)
 		switch {

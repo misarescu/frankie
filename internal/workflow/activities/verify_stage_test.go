@@ -45,3 +45,33 @@ func TestVerifyStage(t *testing.T) {
 		t.Error("verification without a verifier passed")
 	}
 }
+
+// M20, D244: a stage that verifies with a named suite asks the verifier for it
+// by name, and the release snapshots the suite in a field of its own.
+func TestVerifyStageNamedSuite(t *testing.T) {
+	const config = `
+checks:
+  api:e2e: {run: bru run, phases: []}
+stages:
+  - name: staging
+    driver: flux
+    config: {path: apps/goodreads/staging}
+    url: https://goodreads-stg.example.ts.net
+    verify: {suite: 'api:e2e'}
+`
+	f := newReleaseFixture(t, config)
+	plan := f.prepare(t)
+	if plan.Failed != "" || len(plan.Stages) != 1 || plan.Stages[0].Verify != "suite" || plan.Stages[0].VerifySuite != "api:e2e" {
+		t.Fatalf("plan = %+v, want the stage to verify with the suite api:e2e", plan)
+	}
+
+	req := f.stageRequest(t, 0)
+	req.Stage = plan.Stages[0]
+	f.verdict = Verification{Passed: true, Summary: "3 tests passed"}
+	if _, err := activityEnv(f.a).ExecuteActivity(f.a.VerifyStage, req); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.asked) != 1 || f.asked[0].Kind != "suite" || f.asked[0].Suite != "api:e2e" {
+		t.Errorf("verifier asked %+v, want the named suite", f.asked)
+	}
+}

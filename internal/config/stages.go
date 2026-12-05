@@ -52,6 +52,23 @@ func (v StageVerify) String() string {
 	return "suite:" + v.Suite
 }
 
+// VerifyNamedSuite is the verification kind of a suite other than e2e (D244):
+// the activities carry it with the suite's name, not a "suite:<name>" string.
+const VerifyNamedSuite = "suite"
+
+// Kind is the verification as a release's stage snapshot and a verify request
+// carry it (D244): "" for none, VerifyE2ESuite for the suite e2e, which keeps
+// the form recorded histories hold, else VerifyNamedSuite with the suite's name.
+func (v StageVerify) Kind() (kind, suite string) {
+	switch v.Suite {
+	case "":
+		return "", ""
+	case SuiteE2E:
+		return VerifyE2ESuite, ""
+	}
+	return VerifyNamedSuite, v.Suite
+}
+
 func (v StageVerify) display() string {
 	if v.IsE2ESuite() {
 		return VerifyE2ESuite

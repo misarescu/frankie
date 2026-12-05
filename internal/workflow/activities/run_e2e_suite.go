@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,14 +31,15 @@ const releaseIssueKey = "release"
 // output and its JUnit results.
 const e2eLogLimit = 4 << 20
 
-// SuiteVerifier runs a project's end-to-end suite against a stage (verify:
-// e2e-suite, D116): the e2e command of `.factory/config.yaml` at the release's
-// commit, in that commit's toolchain image, in a sandboxed gate pod that checks
-// the commit out from the base branch with a read-only token. The suite's exit
-// code, which the kubelet records, decides the verdict (invariant 2); its JUnit
-// results, read back from the pod's log, name the failing tests and the issues
-// they are tagged with. The stage's host joins the project's egress hosts for
-// the pod.
+// SuiteVerifier runs one of a project's suites against a stage (verify:
+// e2e-suite, D116, or verify: {suite: <name>}, M20 D244): the suite
+// `.factory/config.yaml` declares at the release's commit, its commands in
+// order, in that commit's toolchain image, in a sandboxed gate pod that checks
+// the commit out from the base branch with a read-only token. The commands'
+// exit codes, which the kubelet records, decide the verdict (invariant 2); the
+// suite's JUnit results, read back from the pod's log, name the failing tests
+// and the issues they are tagged with. The stage's host joins the project's
+// egress hosts for the pod.
 type SuiteVerifier struct {
 	A *Activities
 }
@@ -46,8 +48,15 @@ type SuiteVerifier struct {
 // deployment, and a retry adopts it.
 func (v SuiteVerifier) Verify(ctx context.Context, req VerifyRequest) (Verification, error) {
 	a := v.A
-	if req.Kind != config.VerifyE2ESuite {
-		return Verification{}, temporal.NewNonRetryableApplicationError("unknown verification "+req.Kind, "config", nil)
+	suiteName := ""
+	switch req.Kind {
+	case config.VerifyE2ESuite:
+		suiteName = config.SuiteE2E
+	case config.VerifyNamedSuite:
+		suiteName = req.Suite
+	}
+	if suiteName == "" {
+		return Verification{}, temporal.NewNonRetryableApplicationError("unknown verification "+req.Kind+" "+req.Suite, "config", nil)
 	}
 	depID, err := uuid.Parse(req.DeploymentID)
 	if err != nil {
@@ -68,8 +77,12 @@ func (v SuiteVerifier) Verify(ctx context.Context, req VerifyRequest) (Verificat
 	if err != nil {
 		return Verification{}, err
 	}
-	if cfg.E2E == nil {
+	suite, ok := config.SuiteByName(cfg.Suites(), suiteName)
+	switch {
+	case !ok && suiteName == config.SuiteE2E:
 		return Verification{Inconclusive: true, Summary: "the release's " + config.ProjectConfigPath + " has no e2e.command"}, nil
+	case !ok:
+		return Verification{Inconclusive: true, Summary: fmt.Sprintf("the release's %s has no suite %s", config.ProjectConfigPath, suiteName)}, nil
 	}
 
 	// A release is on the base branch; a preview's head on its agent branch.
@@ -84,7 +97,20 @@ func (v SuiteVerifier) Verify(ctx context.Context, req VerifyRequest) (Verificat
 		return Verification{}, fmt.Errorf("toolchain image for %s: %w", req.SHA, err)
 	}
 	image = cmp.Or(image, a.Agent.RunnerImage)
-	deadline := cmp.Or(a.Gate.Deadline, 30*time.Minute)
+	deadline := cmp.Or(time.Duration(suite.Timeout), a.Gate.Deadline, 30*time.Minute)
+	// A stage is already deployed: a suite runs services only when it names
+	// them, unlike a gate, which runs all of the project's by default (D244).
+	var services []sandbox.Service
+	if len(suite.Services) > 0 {
+		all, err := a.projectServices(ctx, req.Repo, req.SHA)
+		if errors.Is(err, errInvalidProjectConfig) {
+			return Verification{Inconclusive: true, Summary: err.Error()}, nil
+		}
+		if err != nil {
+			return Verification{}, err
+		}
+		services = slices.DeleteFunc(all, func(s sandbox.Service) bool { return !slices.Contains(suite.Services, s.Name) })
+	}
 	token, err := a.Signer.Issue(gitproxy.Grant{Repo: req.Repo, IssueKey: issueKey, StepRunID: req.DeploymentID, ReadOnly: true}, deadline+10*time.Minute)
 	if err != nil {
 		return Verification{}, err
@@ -93,12 +119,16 @@ func (v SuiteVerifier) Verify(ctx context.Context, req VerifyRequest) (Verificat
 	if err != nil {
 		return Verification{}, err
 	}
+	commands := make([]string, len(suite.Run))
+	for i, c := range suite.Run {
+		commands[i] = e2e.Script(c, "E2E_RESULTS")
+	}
 	env := map[string]string{}
 	for k, val := range a.Agent.Env {
 		env[k] = val
 	}
 	env["E2E_BASE_URL"] = strings.TrimSuffix(req.URL, "/")
-	env["E2E_RESULTS"] = path.Join(sandbox.GateRepoDir, cfg.E2E.ResultsPath())
+	env["E2E_RESULTS"] = path.Join(sandbox.GateRepoDir, suite.ResultsPath())
 	env["E2E_STAGE"] = req.Stage
 	env["E2E_COMMIT"] = req.SHA
 	name := "e2e-" + req.Stage + "-" + strings.ReplaceAll(depID.String(), "-", "")[20:]
@@ -118,7 +148,7 @@ func (v SuiteVerifier) Verify(ctx context.Context, req VerifyRequest) (Verificat
 		GuestMemoryHeadroom: a.Agent.GuestMemoryHeadroom,
 		CloneURL:            strings.TrimSuffix(a.Agent.GitProxyURL, "/") + "/git/" + req.Repo + ".git", Token: token,
 		Branch: cmp.Or(req.Branch, in.BaseBranch), Released: !preview, Verification: true, CommitSHA: req.SHA,
-		Commands: []string{e2e.Script(cfg.E2E.Command, "E2E_RESULTS")}, Env: env,
+		Commands: commands, Services: services, Env: env,
 	})
 	if err != nil {
 		return Verification{}, temporal.NewNonRetryableApplicationError("invalid verification pod spec: "+err.Error(), "config", err)
@@ -131,16 +161,17 @@ func (v SuiteVerifier) Verify(ctx context.Context, req VerifyRequest) (Verificat
 	if err != nil {
 		return Verification{}, err
 	}
-	out := a.suiteVerdict(ctx, finished, project.KeyPrefix, cfg.E2E.Command)
+	out := a.suiteVerdict(ctx, finished, project.KeyPrefix, suite.Run)
 	if err := pods.Delete(context.WithoutCancel(ctx), pod.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 		a.Log.Warn("verification pod not deleted", "pod", pod.Name, "error", err)
 	}
 	return out, nil
 }
 
-// suiteVerdict reads a finished verification pod: the suite's exit code
-// decides; its results name the failures.
-func (a *Activities) suiteVerdict(ctx context.Context, p *corev1.Pod, keyPrefix, command string) Verification {
+// suiteVerdict reads a finished verification pod: the exit code of each of the
+// suite's commands decides, in order, and the first that did not pass is the
+// verdict; the results name the failures.
+func (a *Activities) suiteVerdict(ctx context.Context, p *corev1.Pod, keyPrefix string, commands []string) Verification {
 	status := map[string]corev1.ContainerStatus{}
 	for _, s := range p.Status.InitContainerStatuses {
 		status[s.Name] = s
@@ -148,22 +179,31 @@ func (a *Activities) suiteVerdict(ctx context.Context, p *corev1.Pod, keyPrefix,
 	if c, ok := status[sandbox.GateCloneContainer]; !ok || c.State.Terminated == nil || c.State.Terminated.ExitCode != 0 {
 		return Verification{Inconclusive: true, Summary: "checking out the release failed: " + lastLine(a.logTail(ctx, p.Name, sandbox.GateCloneContainer))}
 	}
-	suite, ok := status[sandbox.GateCommandContainer(0)]
-	if !ok || suite.State.Terminated == nil {
-		reason := "the e2e suite did not run"
-		if p.Status.Reason == "DeadlineExceeded" {
-			reason = "the e2e suite exceeded its deadline"
+	// The pod stops at the first command that fails: later containers never ran.
+	var last Verification
+	for i, command := range commands {
+		c, ok := status[sandbox.GateCommandContainer(i)]
+		if !ok || c.State.Terminated == nil {
+			reason := "the e2e suite did not run"
+			if p.Status.Reason == "DeadlineExceeded" {
+				reason = "the e2e suite exceeded its deadline"
+			}
+			return Verification{Inconclusive: true, Summary: reason}
 		}
-		return Verification{Inconclusive: true, Summary: reason}
+		log, err := a.Kube.CoreV1().Pods(a.Agent.Namespace).GetLogs(p.Name, &corev1.PodLogOptions{
+			Container: sandbox.GateCommandContainer(i), LimitBytes: ptr(int64(e2eLogLimit)),
+		}).Do(ctx).Raw()
+		if err != nil {
+			log = []byte("(log unavailable: " + err.Error() + ")")
+		}
+		if last = verdict(c.State.Terminated.ExitCode, log, keyPrefix, command); !last.Passed {
+			return last
+		}
 	}
-	code := suite.State.Terminated.ExitCode
-	log, err := a.Kube.CoreV1().Pods(a.Agent.Namespace).GetLogs(p.Name, &corev1.PodLogOptions{
-		Container: sandbox.GateCommandContainer(0), LimitBytes: ptr(int64(e2eLogLimit)),
-	}).Do(ctx).Raw()
-	if err != nil {
-		log = []byte("(log unavailable: " + err.Error() + ")")
+	if len(commands) > 1 {
+		last.Summary = fmt.Sprintf("the suite's %d commands passed: %s", len(commands), last.Summary)
 	}
-	return verdict(code, log, keyPrefix, command)
+	return last
 }
 
 // verdict judges a suite from its exit code and its log (D116): exit 0 passes;

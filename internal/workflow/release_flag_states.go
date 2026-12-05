@@ -6,7 +6,6 @@ import (
 
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
@@ -45,11 +44,11 @@ func verifyOnce(ctx workflow.Context, req activities.StageRequest, in string) (r
 }
 
 // verifiesFlagStates reports whether the stage verifies the release in both
-// flag states: it runs the e2e suite, its flag driver is set and the release
-// ships flags.
+// flag states: it verifies with a suite (any, D244), its flag driver is set and
+// the release ships flags.
 func verifiesFlagStates(ctx workflow.Context, req activities.StageRequest) bool {
 	f := req.Stage.Flags
-	return req.Stage.Verify == config.VerifyE2ESuite && f != nil && len(f.Keys) > 0 &&
+	return req.Stage.Verify != "" && f != nil && len(f.Keys) > 0 &&
 		workflow.GetVersion(ctx, "flag-states", workflow.DefaultVersion, 1) >= 1
 }
 

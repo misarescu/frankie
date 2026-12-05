@@ -253,3 +253,117 @@ func TestSuiteVerifierFlagState(t *testing.T) {
 		}
 	}
 }
+
+const namedSuiteConfig = `
+services: [postgres]
+checks:
+  api:e2e:
+    run: [mise run e2e:api, mise run e2e:report]
+    results: out/api.xml
+    phases: []
+    timeout: 20m
+    services: [postgres]
+  smoke:
+    run: mise run smoke
+    phases: []
+egress: {allow: [registry.npmjs.org]}
+`
+
+func newNamedSuiteFixture(t *testing.T, exits ...*int32) (*gateFixture, VerifyRequest) {
+	t.Helper()
+	f := newGateFixtureWithFiles(t, map[string]string{relSHA + ":" + config.ProjectConfigPath: namedSuiteConfig}, exits...)
+	signer, err := egress.NewSigner([]byte(strings.Repeat("e", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.a.Egress = signer
+	return f, VerifyRequest{ReleaseID: uuid.NewString(), DeploymentID: uuid.NewString(), Repo: relRepo, BaseBranch: "main",
+		SHA: relSHA, Stage: "staging", Kind: config.VerifyNamedSuite, Suite: "api:e2e", URL: "https://goodreads-stg.example.ts.net/"}
+}
+
+// M20 (D244): a stage that verifies with a named suite runs that suite's commands
+// in order, with the suite's results path, deadline and services.
+func TestSuiteVerifierNamedSuite(t *testing.T) {
+	f, req := newNamedSuiteFixture(t, nil, code(0), code(0), code(0))
+	v, err := SuiteVerifier{A: f.a}.Verify(t.Context(), req)
+	if err != nil || !v.Passed || v.Inconclusive || !strings.Contains(v.Summary, "2 commands passed") {
+		t.Fatalf("verification = %+v, %v", v, err)
+	}
+	p := f.created[0]
+	var cmds []corev1.Container
+	var sidecars int
+	for _, c := range p.Spec.InitContainers {
+		switch {
+		case strings.HasPrefix(c.Name, "check-"):
+			cmds = append(cmds, c)
+		case c.Name != sandbox.GateCloneContainer:
+			sidecars++
+		}
+	}
+	if len(cmds) != 2 || !strings.Contains(cmds[0].Command[2], "mise run e2e:api") || !strings.Contains(cmds[1].Command[2], "mise run e2e:report") {
+		t.Fatalf("commands = %+v", cmds)
+	}
+	for _, c := range cmds {
+		for k, want := range map[string]string{"E2E_RESULTS": "/workspace/repo/out/api.xml", "E2E_BASE_URL": "https://goodreads-stg.example.ts.net", "E2E_STAGE": "staging"} {
+			if got := containerEnv(c.Env, k); got != want {
+				t.Errorf("%s = %q, want %q", k, got, want)
+			}
+		}
+	}
+	if sidecars != 1 {
+		t.Errorf("%d service containers, want the suite's postgres", sidecars)
+	}
+	if p.Spec.ActiveDeadlineSeconds == nil || *p.Spec.ActiveDeadlineSeconds != 20*60 {
+		t.Errorf("deadline = %v, want the suite's timeout", p.Spec.ActiveDeadlineSeconds)
+	}
+}
+
+// The first command that fails decides; the later ones never ran.
+func TestSuiteVerifierNamedSuiteStopsAtTheFirstFailure(t *testing.T) {
+	f, req := newNamedSuiteFixture(t, nil, code(0), code(3))
+	v, err := SuiteVerifier{A: f.a}.Verify(t.Context(), req)
+	if err != nil || v.Passed || !strings.Contains(v.Summary, "`mise run e2e:api` exited 3") {
+		t.Errorf("verification = %+v, %v", v, err)
+	}
+}
+
+// A suite without services runs none, though the project declares some: the
+// stage is already deployed. A suite the release lacks cannot judge it.
+func TestSuiteVerifierSuiteWithoutServicesAndMissingSuite(t *testing.T) {
+	f, req := newNamedSuiteFixture(t, code(0), code(0))
+	req.Suite = "smoke"
+	if v, err := (SuiteVerifier{A: f.a}).Verify(t.Context(), req); err != nil || !v.Passed {
+		t.Fatalf("verification = %+v, %v", v, err)
+	}
+	if n := len(f.created[0].Spec.InitContainers); n != 2 {
+		t.Errorf("%d init containers, want the checkout and the one command", n)
+	}
+
+	req.Suite = "ghost"
+	v, err := SuiteVerifier{A: f.a}.Verify(t.Context(), req)
+	if err != nil || !v.Inconclusive || !strings.Contains(v.Summary, "has no suite ghost") {
+		t.Errorf("missing suite = %+v, %v", v, err)
+	}
+	req.Suite = ""
+	if _, err := (SuiteVerifier{A: f.a}).Verify(t.Context(), req); err == nil {
+		t.Error("a named suite verification without a name was accepted")
+	}
+}
+
+// The legacy e2e-suite kind runs the suite e2e, which `checks` may declare
+// itself and then overrides the e2e section.
+func TestSuiteVerifierLegacyKindFindsTheSuiteE2E(t *testing.T) {
+	files := map[string]string{relSHA + ":" + config.ProjectConfigPath: "checks:\n  e2e: {run: mise run e2e:checks, phases: [], results: r.xml}\ne2e: {command: mise run e2e}\n"}
+	f := newGateFixtureWithFiles(t, files, code(0), code(0))
+	signer, _ := egress.NewSigner([]byte(strings.Repeat("e", 32)))
+	f.a.Egress = signer
+	req := VerifyRequest{ReleaseID: uuid.NewString(), DeploymentID: uuid.NewString(), Repo: relRepo, BaseBranch: "main",
+		SHA: relSHA, Stage: "staging", Kind: config.VerifyE2ESuite, URL: "https://goodreads-stg.example.ts.net/"}
+	if v, err := (SuiteVerifier{A: f.a}).Verify(t.Context(), req); err != nil || !v.Passed {
+		t.Fatalf("verification = %+v, %v", v, err)
+	}
+	c := f.created[0].Spec.InitContainers[1]
+	if !strings.Contains(c.Command[2], "mise run e2e:checks") || containerEnv(c.Env, "E2E_RESULTS") != "/workspace/repo/r.xml" {
+		t.Errorf("command %q results %q", c.Command[2], containerEnv(c.Env, "E2E_RESULTS"))
+	}
+}

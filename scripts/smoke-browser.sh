@@ -14,6 +14,8 @@ image="${1:-${FRANKIE_VERIFIER_IMAGE:-frankie-verifier:local}}"
 arch="$(docker image inspect --format '{{.Architecture}}' "$image")"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
+# mktemp makes a private directory; the pod's user (10001) must read the test binaries.
+chmod 755 "$out"
 
 pkgs=(runner claudecode opencode pi codex antigravity)
 for p in "${pkgs[@]}"; do

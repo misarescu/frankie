@@ -363,17 +363,35 @@ func TestFileVerifyFindingsNeutralizesAgentText_M20(t *testing.T) {
 	}
 }
 
-func TestUnfence_M20(t *testing.T) {
+// A report a model closed with stray tool-call markup is still the run's
+// report: its findings are filed and the run does not end in error.
+func TestFileVerifyFindingsReadsAReportWithTrailingMarkup_M20(t *testing.T) {
+	f := newFilingFx(t)
+	out, err := f.file(t, VerifyFilingRequest{Result: reportJSON(t, finding("login-fails", "Login fails")) + "</parameter>\n</parameter>"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Status != domain.VerifyFailed || len(f.tr.created) != 1 {
+		t.Errorf("outcome = %+v, created %d", out, len(f.tr.created))
+	}
+}
+
+func TestReportObject_M20(t *testing.T) {
 	for in, want := range map[string]string{
 		`{"a":1}`:                 `{"a":1}`,
 		"```json\n{\"a\":1}\n```": `{"a":1}`,
 		"```\n{\"a\":1}\n```":     `{"a":1}`,
 		"  ```{\"a\":1}```  ":     `{"a":1}`,
-		"```":                     "```",
-		"text ``` more":           "text ``` more",
+		// DeepSeek through opencode closed its report with tool-call markup
+		// (frk staging, 2026-12-05).
+		"{\"a\":{\"b\":\"}\"}}</parameter>\n</parameter>": `{"a":{"b":"}"}}`,
+		"Here is the report:\n{\"a\":1}\nDone.":           `{"a":1}`,
+		"```":                                             "```",
+		"text ``` more":                                   "text ``` more",
+		`{"a":`:                                           `{"a":`,
 	} {
-		if got := unfence(in); got != want {
-			t.Errorf("unfence(%q) = %q, want %q", in, got, want)
+		if got := reportObject(in); got != want {
+			t.Errorf("reportObject(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

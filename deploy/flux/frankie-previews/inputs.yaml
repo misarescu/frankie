@@ -6,6 +6,6 @@ apiVersion: fluxcd.controlplane.io/v1
 kind: ResourceSet
 metadata:
   name: frankie-previews
-  namespace: flux-system
+  namespace: frankie-previews
 spec:
   inputs: []

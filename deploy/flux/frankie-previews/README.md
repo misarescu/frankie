@@ -11,4 +11,6 @@ administrator, shown under the name in the `X-Frankie-User` header the preview p
   `frankie-controlplane:8080`; about 320Mi requested, 640Mi limit, on pool `frankie-control-plane`.
 - Only namespace `frankie` (the preview proxy) reaches web; only web reaches the control plane. Upstream for the
   proxy and the version URL: `http://frankie-web.frankie-pr-<n>.svc.cluster.local:3000` (`/api/version`).
-- Install it from a GitOps repository with a Kustomization over this directory (the applying account needs to create namespaces).
+- Kapsule runs it from the `frankie-previews` branch of this repository (directory `previews/`, a copy of this one), which
+  the flux-preview driver commits to; frankie-cd applies it as restricted accounts (`applier`, `deployer` in namespace
+  `frankie-previews`), so the ResourceSet must keep `serviceAccountName: deployer`.

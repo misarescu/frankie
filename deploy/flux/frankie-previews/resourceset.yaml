@@ -16,8 +16,11 @@ apiVersion: fluxcd.controlplane.io/v1
 kind: ResourceSet
 metadata:
   name: frankie-previews
-  namespace: flux-system
+  namespace: frankie-previews
 spec:
+  # Applied as the restricted deployer account (frankie-cd
+  # apps/kapsule/frankie-previews), never as the Flux Operator's own.
+  serviceAccountName: deployer
   # Set by inputs.yaml.
   inputs: []
   # Without an input provider a ResourceSet with no entries renders its

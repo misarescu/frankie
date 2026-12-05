@@ -1,0 +1,14 @@
+# Frankie's Verify runs (M20, D217) drive its staging factory with DeepSeek V4.1
+# Flash through OpenRouter in opencode, a cheaper model than the platform's
+# default verifier. It reads no images: screenshots stay evidence files. The
+# prompt is the platform's (roles/prompts/verifier.md), copied.
+name: verifier
+version: 1
+system_prompt_file: prompts/verifier.md
+allowed_tools: [read, grep, glob, bash]
+default_harness: opencode
+default_model: openrouter/deepseek/deepseek-v4.1-flash
+default_budget_usd: 1
+verify: true
+output_contract:
+  schema: verify-report

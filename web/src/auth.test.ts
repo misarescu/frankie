@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { accessSummary, accessText, can, displayUserName, initials, inviteProjectKey, issueProject, meFrom, safeNextPath, ssoErrorMessage, withSession, type Me, type User } from "./auth";
+import { accessSummary, accessText, can, displayUserName, initials, inviteProjectKey, issueProject, isServerPath, meFrom, safeNextPath, ssoErrorMessage, withSession, type Me, type User } from "./auth";
 
 describe("auth helpers (M10)", () => {
   test("D187, D188: a person holds a permission in a project through their role there", () => {
@@ -25,6 +25,14 @@ describe("auth helpers (M10)", () => {
   test("displayUserName prefers display_name over username", () => {
     expect(displayUserName({ display_name: "Mihai", username: "mihai" })).toBe("Mihai");
     expect(displayUserName({ display_name: "  ", username: "mihai" })).toBe("mihai");
+  });
+
+  test("isServerPath tells the control plane's pages from routes (M20.1)", () => {
+    expect(isServerPath("/api/previews/authorize?host=gc-1.xmischu.org&state=abc")).toBe(true);
+    expect(isServerPath("/api")).toBe(true);
+    expect(isServerPath("/projects/frk/board")).toBe(false);
+    expect(isServerPath("/apiary")).toBe(false);
+    expect(isServerPath("/")).toBe(false);
   });
 
   test("safeNextPath rejects open redirects and auth loops", () => {

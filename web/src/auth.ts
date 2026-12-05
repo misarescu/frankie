@@ -158,6 +158,13 @@ export function safeNextPath(raw: string | undefined): string {
   return trimmed;
 }
 
+// isServerPath says a next path is answered by the control plane, not by this
+// app (M20.1, D263: the preview handshake at /api/previews/authorize), so the
+// browser must load it rather than the router try to match it.
+export function isServerPath(path: string): boolean {
+  return path === "/api" || path.startsWith("/api/") || path.startsWith("/api?");
+}
+
 const SSO_ERRORS: Record<string, string> = {
   sso_failed: "Sign-in with the identity provider did not complete. Please try again.",
   sso_denied: "Sign-in was canceled at the identity provider.",

@@ -21,6 +21,7 @@ import (
 	"github.com/misarescu/frankie/internal/connectors/router"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/objectstore"
+	"github.com/misarescu/frankie/internal/previewproxy"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/tracker"
@@ -132,6 +133,9 @@ type Server struct {
 	// Editor changes a project's workflows and roles (M14, D169); nil without
 	// a git connection router.
 	Editor *configedit.Editor
+	// Previews is the preview proxy's gate, which also serves the handshake
+	// and forward-auth routes (M20.1, D263); nil answers 404 on both.
+	Previews *previewproxy.Gate
 	// hashPasswordFn overrides auth.HashPassword in unit tests.
 	hashPasswordFn func(string) (string, error)
 }
@@ -162,6 +166,10 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/auth/invites/{token}", s.getInvitePreview)
 	mux.HandleFunc("POST /api/auth/invites/accept", s.acceptInvite)
 	mux.HandleFunc("GET /api/auth/sso/{provider}/start", s.ssoStart)
+	// Preview reach (M20.1, D263): both do their own sign-in checks, because the
+	// caller of the second has no Frankie session.
+	mux.HandleFunc("GET /api/previews/authorize", s.previewAuthorize)
+	mux.HandleFunc("GET /api/previews/auth", s.previewForwardAuth)
 	mux.HandleFunc("GET /api/auth/sso/{provider}/callback", s.ssoCallback)
 
 	// Authenticated self-service account & token routes: any signed-in person.

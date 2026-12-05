@@ -93,9 +93,16 @@ sha-{{ trunc 7 $commit }}
 {{- if and .Values.webhooks.publicURL (not .Values.webhooks.enabled) -}}
 {{- fail "webhooks.publicURL needs webhooks.enabled: the control plane would register webhooks no receiver serves" -}}
 {{- end -}}
+{{- if and .Values.previews.domain (not $auth.publicURL) -}}
+{{- fail "previews.domain needs controlPlane.auth.publicURL: a browser is sent to Frankie to sign in to a preview" -}}
+{{- end -}}
+{{- if and .Values.previews.ingress.enabled (not .Values.previews.domain) -}}
+{{- fail "previews.ingress.enabled needs previews.domain" -}}
+{{- end -}}
 {{- $cfg := dict
   "objectStore" (include "frankie.objectStoreConfig" . | fromJson)
   "webhooks" (dict "publicURL" (toString (.Values.webhooks.publicURL | default "")))
+  "previews" (dict "domain" (toString (.Values.previews.domain | default "")) "listen" (printf ":%v" .Values.previews.proxy.port))
   "repos" $repos
   "intakeLabel" .Values.controlPlane.intake.label
   "pollInterval" .Values.controlPlane.intake.pollInterval

@@ -43,6 +43,7 @@ Single deployable with these internal modules:
 - **drivers**: the `ReleaseDriver` implementations the release workflow's Activities call. M7's `flux` and `flux-preview` run in-process; a host that loads out-of-process plugins over the same gRPC contract (hashicorp/go-plugin) comes with the first driver built outside this repository (D109).
 - **events**: normalized event stream ingestion, persistence and fan-out.
 - **images**: toolchain image hashing/building/registry lookup.
+- **previewproxy**: the public reach of preview environments (M20.1, D263): a proxy on its own listener that serves `<key>.<domain>`, admits a signed-in person with `project.view` in the preview's project through a handshake with the API (`/api/previews/authorize`, forward-auth at `/api/previews/auth`) and reverse-proxies to the preview's upstream, never passing Frankie's session cookie or `Authorization` to it.
 - **gitproxy**: git smart-HTTP proxy for agent pods (D21). Validates the per-step token, allows reads of the bound repo and ref updates only under `refs/heads/agent/<issue-key>/`, and forwards with the `GitProvider` credential.
 
 ### Runner (Go, runs inside every agent pod)

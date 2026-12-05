@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useLogin } from "@/api/mutations";
 import { meQuery, providersQuery } from "@/api/queries";
-import { safeNextPath, ssoErrorMessage } from "@/auth";
+import { isServerPath, safeNextPath, ssoErrorMessage } from "@/auth";
 import { Brand, LogoSlot } from "@/components/app/plate";
 import { WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
@@ -25,16 +25,21 @@ export function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
 
+  // A next path the control plane answers (the preview handshake, D263) is a
+  // page load, not a route.
+  const proceed = useCallback(() => {
+    if (isServerPath(next)) window.location.replace(next);
+    else void navigate({ href: next, replace: true });
+  }, [navigate, next]);
+
   useEffect(() => {
-    if (me.data) {
-      void navigate({ href: next, replace: true });
-    }
-  }, [me.data, navigate, next]);
+    if (me.data) proceed();
+  }, [me.data, proceed]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     login.mutate({ username: username.trim(), password }, {
-      onSuccess: () => void navigate({ href: next, replace: true }),
+      onSuccess: proceed,
     });
   };
 

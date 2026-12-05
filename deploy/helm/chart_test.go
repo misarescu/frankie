@@ -756,3 +756,81 @@ func TestVerifierPodResourcesChart_M20(t *testing.T) {
 		t.Errorf("verifierMemory = %q, want 4Gi", a["verifierMemory"])
 	}
 }
+
+// M20.1, D263: previews.domain gives the control plane a preview proxy port, a
+// Service for it and the config the control plane reads; the wildcard Ingress is
+// opt-in; a domain without Frankie's public URL does not render.
+func TestPreviewsChart_M20_1(t *testing.T) {
+	find := func(objs []object, kind, name string) *object {
+		i := slices.IndexFunc(objs, func(o object) bool { return o.Kind == kind && o.Name == name })
+		if i < 0 {
+			return nil
+		}
+		return &objs[i]
+	}
+	dump := func(o *object) string {
+		b, _ := yaml.Marshal(o.Doc)
+		return string(b)
+	}
+
+	off := render(t, "frankie", "frankie", "-f", "frankie/values-concrete.yaml")
+	if find(off, "Service", "frankie-previews") != nil || find(off, "Ingress", "frankie-previews") != nil {
+		t.Error("preview objects rendered without previews.domain")
+	}
+	if cp := find(off, "Deployment", "frankie-controlplane"); cp == nil || strings.Contains(dump(cp), "name: previews") {
+		t.Error("the control plane exposes a previews port without previews.domain")
+	}
+
+	args := []string{"-f", "frankie/values-concrete.yaml", "--set", "previews.domain=xmischu.org", "--set", "controlPlane.auth.publicURL=https://frankie.xmischu.org"}
+	on := render(t, "frankie", "frankie", args...)
+	svc := find(on, "Service", "frankie-previews")
+	if svc == nil {
+		t.Fatal("no Service frankie-previews")
+	}
+	if s := dump(svc); !strings.Contains(s, "port: 8083") || !strings.Contains(s, "targetPort: previews") || !strings.Contains(s, "controlplane") {
+		t.Errorf("Service does not reach the control plane's previews port:\n%s", s)
+	}
+	if cp := find(on, "Deployment", "frankie-controlplane"); cp == nil || !strings.Contains(dump(cp), "name: previews") || !strings.Contains(dump(cp), "containerPort: 8083") {
+		t.Error("the control plane does not expose the previews port")
+	}
+	cm := find(on, "ConfigMap", "frankie-controlplane-config")
+	if cm == nil {
+		t.Fatal("no control plane config")
+	}
+	cfg := fmt.Sprint(cm.Doc["data"])
+	if !strings.Contains(cfg, `"domain":"xmischu.org"`) && !strings.Contains(cfg, `"domain": "xmischu.org"`) || !strings.Contains(cfg, ":8083") {
+		t.Errorf("the control plane's config lacks previews.domain and listen:\n%s", cfg)
+	}
+	if find(on, "Ingress", "frankie-previews") != nil {
+		t.Error("the wildcard Ingress rendered without previews.ingress.enabled")
+	}
+	// previews.maxConcurrent (D131) is untouched.
+	if pc := find(on, "ConfigMap", "frankie-platform"); pc == nil || !strings.Contains(fmt.Sprint(pc.Doc["data"]), "maxConcurrent") {
+		t.Error("platform config lost previews.maxConcurrent")
+	}
+
+	withIngress := render(t, "frankie", "frankie", append(args, "--set", "previews.ingress.enabled=true", "--set", "previews.ingress.tlsSecretName=wild")...)
+	ing := find(withIngress, "Ingress", "frankie-previews")
+	if ing == nil {
+		t.Fatal("no Ingress frankie-previews")
+	}
+	if s := dump(ing); !strings.Contains(s, "'*.xmischu.org'") && !strings.Contains(s, `"*.xmischu.org"`) || !strings.Contains(s, "ingressClassName: traefik") || !strings.Contains(s, "secretName: wild") || !strings.Contains(s, "name: frankie-previews") {
+		t.Errorf("Ingress:\n%s", s)
+	}
+
+	if _, err := exec.LookPath("helm"); err != nil {
+		return
+	}
+	for name, set := range map[string][]string{
+		"domain without publicURL": {"previews.domain=xmischu.org"},
+		"ingress without domain":   {"previews.ingress.enabled=true"},
+	} {
+		a := []string{"template", "frankie", "frankie", "--set", "images.tag=sha-test"}
+		for _, s := range set {
+			a = append(a, "--set", s)
+		}
+		if out, err := exec.CommandContext(t.Context(), "helm", a...).CombinedOutput(); err == nil || !strings.Contains(string(out), "previews.") {
+			t.Errorf("%s: expected a helm failure naming previews, got %v:\n%s", name, err, out)
+		}
+	}
+}

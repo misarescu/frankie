@@ -10,6 +10,26 @@ scheduler:
 previews:
   # Maximum concurrent preview environments; 0 disables previews.
   maxConcurrent: 4
+  # Where people open previews (M20.1, D219, D263): each preview is at
+  # https://<key>.<domain>, one label under the domain, behind a wildcard DNS
+  # record and certificate. With a domain the control plane serves a preview
+  # proxy beside its API (Service <release>-previews), which admits only a
+  # person signed in to Frankie with access to the preview's project. Needs
+  # controlPlane.auth.publicURL: a browser without a preview cookie is sent
+  # there to sign in. Empty turns the proxy off.
+  domain: ""
+  proxy:
+    port: 8083
+  # An Ingress for the wildcard host, for a cluster with an ingress controller.
+  # A deployment behind a tunnel (Cloudflare) routes *.<domain> to the Service
+  # instead and leaves this off. The control plane's pod has no NetworkPolicy,
+  # so it reaches preview upstreams; add egress for them wherever one is set.
+  ingress:
+    enabled: false
+    className: traefik
+    annotations: {}
+    # TLS Secret for *.<domain>; empty serves plain HTTP at the Ingress.
+    tlsSecretName: ""
 
 # Pod resources per pod type. The concrete-profile numbers are the documented baseline (FR-PR-3).
 # Memory is requested at its limit; CPU requests are below the limits (D77), sized

@@ -1,7 +1,6 @@
 package flux
 
 import (
-	"slices"
 	"strings"
 	"testing"
 )
@@ -41,7 +40,7 @@ func TestInputsRoundTrip(t *testing.T) {
 		t.Errorf("rendered:\n%s", s)
 	}
 	back, err := parseInputs(out)
-	if err != nil || !slices.Equal(back.entries, []previewEntry{entries[1], entries[0]}) {
+	if err != nil || !sameEntries(back.entries, []previewEntry{entries[1], entries[0]}) {
 		t.Errorf("read back = %+v, %v", back.entries, err)
 	}
 	if e, ok := back.entry(153); !ok || e.Tag != "sha-bbbbbbb" {

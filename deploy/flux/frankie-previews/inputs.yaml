@@ -1,0 +1,11 @@
+# Written by Frankie's flux-preview driver (D124, D261): one entry per Frankie
+# change request with a preview, {changeRequest, tag, sha, slot, key, hosts}.
+# The driver rewrites this whole file, so edit it by hand only to remove a
+# preview. Patched into resourceset.yaml.
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSet
+metadata:
+  name: frankie-previews
+  namespace: frankie-previews
+spec:
+  inputs: []

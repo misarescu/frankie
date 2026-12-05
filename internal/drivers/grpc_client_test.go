@@ -94,6 +94,9 @@ func TestClientRoundTrip(t *testing.T) {
 	}
 
 	p := previewRequest()
+	// M20.1, D261: a preview's key, hosts and commits cross the wire.
+	p.Subject.PreviewKey, p.Subject.Hosts = "frk-7", map[string]string{"app": "frk-7.example.org"}
+	p.Subject.Commits = []drivers.Commit{{Repo: p.Subject.Repo, SHA: p.Subject.SHA}, {Repo: "misarescu/toy-mobile", SHA: "def456"}}
 	previewFake := &driverstest.Fake{DriverName: "flux-preview", Caps: drivers.Capabilities{Preview: true}}
 	if _, err := remote(t, previewFake).Publish(ctx, p); err != nil {
 		t.Fatal(err)

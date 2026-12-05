@@ -92,7 +92,8 @@ func requestToProto(r Request) (*driverv1.Stage, *driverv1.Subject, *driverv1.De
 	}
 	return &driverv1.Stage{Name: r.Stage.Name, ConfigJson: r.Stage.Config},
 		&driverv1.Subject{Repo: r.Subject.Repo, Sha: r.Subject.SHA, ReleaseId: releaseID, ChangeRequest: int64(r.Subject.ChangeRequest), Flags: r.Subject.Flags,
-			Commits: commitsToProto(r.Subject.Commits), Version: r.Subject.Version, Notes: r.Subject.Notes},
+			Commits: commitsToProto(r.Subject.Commits), Version: r.Subject.Version, Notes: r.Subject.Notes,
+			PreviewKey: r.Subject.PreviewKey, Hosts: r.Subject.Hosts},
 		&driverv1.Deployment{Id: r.Deployment.ID.String(), StateJson: r.Deployment.State}
 }
 

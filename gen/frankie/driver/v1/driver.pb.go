@@ -235,7 +235,8 @@ type Subject struct {
 	Flags []string `protobuf:"bytes,5,rep,name=flags,proto3" json:"flags,omitempty"`
 	// commits are the commit of every repository of the project a release
 	// records (D180), the subject's own included, in the project's order. Empty
-	// for a preview and for a release of a project with one repository. A driver
+	// for a release of a project with one repository; a preview carries one per
+	// repository it deploys (M20.1, D261). A driver
 	// deploys the commits it knows how to and reports the others in the
 	// not_deployed field of Status.
 	Commits []*Commit `protobuf:"bytes,6,rep,name=commits,proto3" json:"commits,omitempty"`
@@ -244,7 +245,13 @@ type Subject struct {
 	// version in the release.
 	Version string `protobuf:"bytes,7,opt,name=version,proto3" json:"version,omitempty"`
 	// notes are that version's release notes, Markdown.
-	Notes         string `protobuf:"bytes,8,opt,name=notes,proto3" json:"notes,omitempty"`
+	Notes string `protobuf:"bytes,8,opt,name=notes,proto3" json:"notes,omitempty"`
+	// preview_key is a preview environment's key, a DNS label (M20.1, D261);
+	// empty for a release.
+	PreviewKey string `protobuf:"bytes,9,opt,name=preview_key,json=previewKey,proto3" json:"preview_key,omitempty"`
+	// hosts is the public host of each entry a preview serves, by entry name;
+	// empty for a release and for a preview without a public domain.
+	Hosts         map[string]string `protobuf:"bytes,10,rep,name=hosts,proto3" json:"hosts,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -333,6 +340,20 @@ func (x *Subject) GetNotes() string {
 		return x.Notes
 	}
 	return ""
+}
+
+func (x *Subject) GetPreviewKey() string {
+	if x != nil {
+		return x.PreviewKey
+	}
+	return ""
+}
+
+func (x *Subject) GetHosts() map[string]string {
+	if x != nil {
+		return x.Hosts
+	}
+	return nil
 }
 
 // Commit is the commit of one repository.
@@ -1141,7 +1162,7 @@ const file_frankie_driver_v1_driver_proto_rawDesc = "" +
 	"\x05Stage\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
 	"\vconfig_json\x18\x02 \x01(\fR\n" +
-	"configJson\"\xf0\x01\n" +
+	"configJson\"\x88\x03\n" +
 	"\aSubject\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x10\n" +
 	"\x03sha\x18\x02 \x01(\tR\x03sha\x12\x1d\n" +
@@ -1151,7 +1172,15 @@ const file_frankie_driver_v1_driver_proto_rawDesc = "" +
 	"\x05flags\x18\x05 \x03(\tR\x05flags\x123\n" +
 	"\acommits\x18\x06 \x03(\v2\x19.frankie.driver.v1.CommitR\acommits\x12\x18\n" +
 	"\aversion\x18\a \x01(\tR\aversion\x12\x14\n" +
-	"\x05notes\x18\b \x01(\tR\x05notes\".\n" +
+	"\x05notes\x18\b \x01(\tR\x05notes\x12\x1f\n" +
+	"\vpreview_key\x18\t \x01(\tR\n" +
+	"previewKey\x12;\n" +
+	"\x05hosts\x18\n" +
+	" \x03(\v2%.frankie.driver.v1.Subject.HostsEntryR\x05hosts\x1a8\n" +
+	"\n" +
+	"HostsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\".\n" +
 	"\x06Commit\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x10\n" +
 	"\x03sha\x18\x02 \x01(\tR\x03sha\";\n" +
@@ -1239,7 +1268,7 @@ func file_frankie_driver_v1_driver_proto_rawDescGZIP() []byte {
 }
 
 var file_frankie_driver_v1_driver_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_frankie_driver_v1_driver_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_frankie_driver_v1_driver_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_frankie_driver_v1_driver_proto_goTypes = []any{
 	(Phase)(0),                     // 0: frankie.driver.v1.Phase
 	(*Capabilities)(nil),           // 1: frankie.driver.v1.Capabilities
@@ -1260,41 +1289,43 @@ var file_frankie_driver_v1_driver_proto_goTypes = []any{
 	(*PromoteResponse)(nil),        // 16: frankie.driver.v1.PromoteResponse
 	(*RollbackRequest)(nil),        // 17: frankie.driver.v1.RollbackRequest
 	(*RollbackResponse)(nil),       // 18: frankie.driver.v1.RollbackResponse
+	nil,                            // 19: frankie.driver.v1.Subject.HostsEntry
 }
 var file_frankie_driver_v1_driver_proto_depIdxs = []int32{
 	4,  // 0: frankie.driver.v1.Subject.commits:type_name -> frankie.driver.v1.Commit
-	1,  // 1: frankie.driver.v1.DescribeResponse.capabilities:type_name -> frankie.driver.v1.Capabilities
-	2,  // 2: frankie.driver.v1.PublishRequest.stage:type_name -> frankie.driver.v1.Stage
-	3,  // 3: frankie.driver.v1.PublishRequest.subject:type_name -> frankie.driver.v1.Subject
-	5,  // 4: frankie.driver.v1.PublishRequest.deployment:type_name -> frankie.driver.v1.Deployment
-	2,  // 5: frankie.driver.v1.StatusRequest.stage:type_name -> frankie.driver.v1.Stage
-	3,  // 6: frankie.driver.v1.StatusRequest.subject:type_name -> frankie.driver.v1.Subject
-	5,  // 7: frankie.driver.v1.StatusRequest.deployment:type_name -> frankie.driver.v1.Deployment
-	0,  // 8: frankie.driver.v1.StatusResponse.phase:type_name -> frankie.driver.v1.Phase
-	2,  // 9: frankie.driver.v1.PromoteRequest.stage:type_name -> frankie.driver.v1.Stage
-	3,  // 10: frankie.driver.v1.PromoteRequest.subject:type_name -> frankie.driver.v1.Subject
-	5,  // 11: frankie.driver.v1.PromoteRequest.deployment:type_name -> frankie.driver.v1.Deployment
-	6,  // 12: frankie.driver.v1.PromoteRequest.step:type_name -> frankie.driver.v1.RolloutStep
-	2,  // 13: frankie.driver.v1.RollbackRequest.stage:type_name -> frankie.driver.v1.Stage
-	3,  // 14: frankie.driver.v1.RollbackRequest.subject:type_name -> frankie.driver.v1.Subject
-	5,  // 15: frankie.driver.v1.RollbackRequest.deployment:type_name -> frankie.driver.v1.Deployment
-	7,  // 16: frankie.driver.v1.ReleaseDriverService.Describe:input_type -> frankie.driver.v1.DescribeRequest
-	9,  // 17: frankie.driver.v1.ReleaseDriverService.ValidateConfig:input_type -> frankie.driver.v1.ValidateConfigRequest
-	11, // 18: frankie.driver.v1.ReleaseDriverService.Publish:input_type -> frankie.driver.v1.PublishRequest
-	13, // 19: frankie.driver.v1.ReleaseDriverService.Status:input_type -> frankie.driver.v1.StatusRequest
-	15, // 20: frankie.driver.v1.ReleaseDriverService.Promote:input_type -> frankie.driver.v1.PromoteRequest
-	17, // 21: frankie.driver.v1.ReleaseDriverService.Rollback:input_type -> frankie.driver.v1.RollbackRequest
-	8,  // 22: frankie.driver.v1.ReleaseDriverService.Describe:output_type -> frankie.driver.v1.DescribeResponse
-	10, // 23: frankie.driver.v1.ReleaseDriverService.ValidateConfig:output_type -> frankie.driver.v1.ValidateConfigResponse
-	12, // 24: frankie.driver.v1.ReleaseDriverService.Publish:output_type -> frankie.driver.v1.PublishResponse
-	14, // 25: frankie.driver.v1.ReleaseDriverService.Status:output_type -> frankie.driver.v1.StatusResponse
-	16, // 26: frankie.driver.v1.ReleaseDriverService.Promote:output_type -> frankie.driver.v1.PromoteResponse
-	18, // 27: frankie.driver.v1.ReleaseDriverService.Rollback:output_type -> frankie.driver.v1.RollbackResponse
-	22, // [22:28] is the sub-list for method output_type
-	16, // [16:22] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	19, // 1: frankie.driver.v1.Subject.hosts:type_name -> frankie.driver.v1.Subject.HostsEntry
+	1,  // 2: frankie.driver.v1.DescribeResponse.capabilities:type_name -> frankie.driver.v1.Capabilities
+	2,  // 3: frankie.driver.v1.PublishRequest.stage:type_name -> frankie.driver.v1.Stage
+	3,  // 4: frankie.driver.v1.PublishRequest.subject:type_name -> frankie.driver.v1.Subject
+	5,  // 5: frankie.driver.v1.PublishRequest.deployment:type_name -> frankie.driver.v1.Deployment
+	2,  // 6: frankie.driver.v1.StatusRequest.stage:type_name -> frankie.driver.v1.Stage
+	3,  // 7: frankie.driver.v1.StatusRequest.subject:type_name -> frankie.driver.v1.Subject
+	5,  // 8: frankie.driver.v1.StatusRequest.deployment:type_name -> frankie.driver.v1.Deployment
+	0,  // 9: frankie.driver.v1.StatusResponse.phase:type_name -> frankie.driver.v1.Phase
+	2,  // 10: frankie.driver.v1.PromoteRequest.stage:type_name -> frankie.driver.v1.Stage
+	3,  // 11: frankie.driver.v1.PromoteRequest.subject:type_name -> frankie.driver.v1.Subject
+	5,  // 12: frankie.driver.v1.PromoteRequest.deployment:type_name -> frankie.driver.v1.Deployment
+	6,  // 13: frankie.driver.v1.PromoteRequest.step:type_name -> frankie.driver.v1.RolloutStep
+	2,  // 14: frankie.driver.v1.RollbackRequest.stage:type_name -> frankie.driver.v1.Stage
+	3,  // 15: frankie.driver.v1.RollbackRequest.subject:type_name -> frankie.driver.v1.Subject
+	5,  // 16: frankie.driver.v1.RollbackRequest.deployment:type_name -> frankie.driver.v1.Deployment
+	7,  // 17: frankie.driver.v1.ReleaseDriverService.Describe:input_type -> frankie.driver.v1.DescribeRequest
+	9,  // 18: frankie.driver.v1.ReleaseDriverService.ValidateConfig:input_type -> frankie.driver.v1.ValidateConfigRequest
+	11, // 19: frankie.driver.v1.ReleaseDriverService.Publish:input_type -> frankie.driver.v1.PublishRequest
+	13, // 20: frankie.driver.v1.ReleaseDriverService.Status:input_type -> frankie.driver.v1.StatusRequest
+	15, // 21: frankie.driver.v1.ReleaseDriverService.Promote:input_type -> frankie.driver.v1.PromoteRequest
+	17, // 22: frankie.driver.v1.ReleaseDriverService.Rollback:input_type -> frankie.driver.v1.RollbackRequest
+	8,  // 23: frankie.driver.v1.ReleaseDriverService.Describe:output_type -> frankie.driver.v1.DescribeResponse
+	10, // 24: frankie.driver.v1.ReleaseDriverService.ValidateConfig:output_type -> frankie.driver.v1.ValidateConfigResponse
+	12, // 25: frankie.driver.v1.ReleaseDriverService.Publish:output_type -> frankie.driver.v1.PublishResponse
+	14, // 26: frankie.driver.v1.ReleaseDriverService.Status:output_type -> frankie.driver.v1.StatusResponse
+	16, // 27: frankie.driver.v1.ReleaseDriverService.Promote:output_type -> frankie.driver.v1.PromoteResponse
+	18, // 28: frankie.driver.v1.ReleaseDriverService.Rollback:output_type -> frankie.driver.v1.RollbackResponse
+	23, // [23:29] is the sub-list for method output_type
+	17, // [17:23] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_frankie_driver_v1_driver_proto_init() }
@@ -1308,7 +1339,7 @@ func file_frankie_driver_v1_driver_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_frankie_driver_v1_driver_proto_rawDesc), len(file_frankie_driver_v1_driver_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   18,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

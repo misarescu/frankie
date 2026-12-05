@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -27,6 +28,28 @@ type previewEntry struct {
 	// previews but cannot be named after the change request, such as a
 	// cluster-wide NodePort (D131). Entries written before slots have none.
 	Slot string `json:"slot,omitempty"`
+	// Key is the preview environment's key, a DNS label, and Hosts the public
+	// host of each entry the environment serves, by entry name (M20.1, D261).
+	Key   string            `json:"key,omitempty"`
+	Hosts map[string]string `json:"hosts,omitempty"`
+	// Repos is the image tag and commit of each repository the environment
+	// deploys, only when it deploys more than one (M20.1, D261); Tag and SHA
+	// stay the anchor's.
+	Repos []entryRepo `json:"repos,omitempty"`
+}
+
+// entryRepo is one repository's deployment in a multi-repository entry.
+type entryRepo struct {
+	Repo string `json:"repo"`
+	Tag  string `json:"tag"`
+	SHA  string `json:"sha"`
+}
+
+// same reports whether two entries deploy the same thing under the same key
+// and hosts, slot aside.
+func (e previewEntry) same(o previewEntry) bool {
+	e.Slot, o.Slot = "", ""
+	return reflect.DeepEqual(e, o)
 }
 
 // number is the entry's change request number.
@@ -37,6 +60,10 @@ func (e previewEntry) number() int {
 
 var (
 	shaRE  = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+	keyRE  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$`)
+	nameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
+	hostRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
+	repoRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 	slotRE = regexp.MustCompile(`^[0-9]$`) // maxPreviews is at most 10
 )
 
@@ -53,6 +80,25 @@ func (e previewEntry) check() error {
 		return fmt.Errorf("entry %s: sha %q is not a commit", e.ChangeRequest, e.SHA)
 	case e.Slot != "" && !slotRE.MatchString(e.Slot):
 		return fmt.Errorf("entry %s: slot %q is not a slot", e.ChangeRequest, e.Slot)
+	case e.Key != "" && !keyRE.MatchString(e.Key):
+		return fmt.Errorf("entry %s: key %q is not a DNS label", e.ChangeRequest, e.Key)
+	}
+	for name, host := range e.Hosts {
+		if !nameRE.MatchString(name) || !hostRE.MatchString(host) {
+			return fmt.Errorf("entry %s: host %q of %q is not a host", e.ChangeRequest, host, name)
+		}
+	}
+	for i, r := range e.Repos {
+		switch {
+		case !repoRE.MatchString(r.Repo):
+			return fmt.Errorf("entry %s: repo %q is not a repository", e.ChangeRequest, r.Repo)
+		case !gitops.TagRE.MatchString(r.Tag):
+			return fmt.Errorf("entry %s: tag %q of %s is not an image tag", e.ChangeRequest, r.Tag, r.Repo)
+		case !shaRE.MatchString(r.SHA):
+			return fmt.Errorf("entry %s: sha %q of %s is not a commit", e.ChangeRequest, r.SHA, r.Repo)
+		case slices.ContainsFunc(e.Repos[:i], func(o entryRepo) bool { return o.Repo == r.Repo }):
+			return fmt.Errorf("entry %s: repo %s is listed twice", e.ChangeRequest, r.Repo)
+		}
 	}
 	return nil
 }
@@ -155,8 +201,14 @@ func (f inputsFile) render(entries []previewEntry) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("flux-preview: the written inputs file does not read back: %w", err)
 	}
-	if !slices.Equal(back.entries, entries) && (len(back.entries) != 0 || len(entries) != 0) {
+	if !slices.EqualFunc(back.entries, entries, func(a, b previewEntry) bool { return reflect.DeepEqual(a, b) }) {
 		return nil, fmt.Errorf("flux-preview: the written inputs file reads back as %v", back.entries)
 	}
 	return out, nil
+}
+
+// replace is the entries with e in place of the one for its change request.
+func (f inputsFile) replace(e previewEntry) []previewEntry {
+	out := slices.DeleteFunc(slices.Clone(f.entries), func(o previewEntry) bool { return o.number() == e.number() })
+	return append(out, e)
 }

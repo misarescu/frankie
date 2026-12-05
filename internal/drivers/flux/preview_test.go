@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -153,7 +154,7 @@ func TestPreviewPublishAndRollback(t *testing.T) {
 	if st := decodePreview(t, s); st.Commit != "c1" || st.Tag != "sha-abcdef1" || len(st.Removed) != 0 {
 		t.Errorf("state = %+v", st)
 	}
-	if got := g.entries(t); !slices.Equal(got, []previewEntry{inSlot(entryFor(152, headSHA), "0")}) {
+	if got := g.entries(t); !sameEntries(got, []previewEntry{inSlot(entryFor(152, headSHA), "0")}) {
 		t.Errorf("entries = %+v", got)
 	}
 	for _, want := range []string{"Preview misarescu/Goodreads-Clone#152 at abcdef1", "runs change request #152 as sha-abcdef1.", "Frankie-Deployment: " + r.Deployment.ID.String()} {
@@ -198,7 +199,7 @@ func TestPreviewRoom(t *testing.T) {
 		t.Fatal(err)
 	}
 	if st := decodePreview(t, s); !slices.Equal(st.Removed, []int{149, 150}) ||
-		!slices.Equal(g.entries(t), []previewEntry{open, inSlot(entryFor(152, headSHA), "0")}) ||
+		!sameEntries(g.entries(t), []previewEntry{open, inSlot(entryFor(152, headSHA), "0")}) ||
 		!strings.Contains(g.head().Message, "Removes the previews of #149, #150, no longer open.") {
 		t.Errorf("state = %+v, entries %+v, message %q", st, g.entries(t), g.head().Message)
 	}
@@ -210,7 +211,7 @@ func TestPreviewRoom(t *testing.T) {
 	// Once one closes, there is room.
 	g.status[151] = domain.ChangeRequestClosed
 	if _, err := d.Publish(t.Context(), previewRequest(153, headSHA, goodPreviewConfig)); err != nil ||
-		!slices.Equal(g.entries(t), []previewEntry{inSlot(entryFor(152, headSHA), "0"), inSlot(entryFor(153, headSHA), "1")}) {
+		!sameEntries(g.entries(t), []previewEntry{inSlot(entryFor(152, headSHA), "0"), inSlot(entryFor(153, headSHA), "1")}) {
 		t.Errorf("after #151 closed = %v, entries %+v", err, g.entries(t))
 	}
 	// A change request whose status cannot be read is not dropped: nothing is written.
@@ -227,7 +228,7 @@ func TestPreviewRollbackOfUnchangedEntry(t *testing.T) {
 	d := drivers.Checked(NewPreview(g, gone))
 	r := previewRequest(152, headSHA, goodPreviewConfig)
 	r.Deployment.State = json.RawMessage(`{"tag":"sha-abcdef1"}`)
-	if _, err := d.Rollback(t.Context(), r); err != nil || g.writes != 1 || !slices.Equal(g.entries(t), []previewEntry{entryFor(150, releaseSHA)}) ||
+	if _, err := d.Rollback(t.Context(), r); err != nil || g.writes != 1 || !sameEntries(g.entries(t), []previewEntry{entryFor(150, releaseSHA)}) ||
 		strings.Contains(g.head().Message, "Reverts") {
 		t.Errorf("rollback = %v, %d writes, entries %+v, message %q", err, g.writes, g.entries(t), g.head().Message)
 	}
@@ -262,14 +263,11 @@ func TestPreviewRollbackWhenMovedOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	later := previewRequest(152, headSHA, goodPreviewConfig)
-	if _, err := d.Publish(t.Context(), later); !errors.Is(err, drivers.ErrNoRoom) {
-		t.Fatalf("publish over the first = %v, want it removed and ErrNoRoom", err)
-	}
 	if _, err := d.Publish(t.Context(), later); err != nil {
-		t.Fatal(err)
+		t.Fatalf("publish over the first = %v, want it replaced in place (M20.1, D261)", err)
 	}
 	first.Deployment.State = s
-	if _, err := d.Rollback(t.Context(), first); !errors.Is(err, ErrMovedOn) || !slices.Equal(g.entries(t), []previewEntry{inSlot(entryFor(152, headSHA), "0")}) {
+	if _, err := d.Rollback(t.Context(), first); !errors.Is(err, ErrMovedOn) || !sameEntries(g.entries(t), []previewEntry{inSlot(entryFor(152, headSHA), "0")}) {
 		t.Errorf("rollback = %v, entries %+v; want ErrMovedOn and the later head kept", err, g.entries(t))
 	}
 }
@@ -322,14 +320,14 @@ func TestPreviewSlots(t *testing.T) {
 	}
 	publish(152, headSHA)
 	publish(153, headSHA)
-	if got := g.entries(t); !slices.Equal(got, []previewEntry{legacy, inSlot(entryFor(152, headSHA), "0"), inSlot(entryFor(153, headSHA), "1")}) {
+	if got := g.entries(t); !sameEntries(got, []previewEntry{legacy, inSlot(entryFor(152, headSHA), "0"), inSlot(entryFor(153, headSHA), "1")}) {
 		t.Fatalf("entries = %+v", got)
 	}
 
 	// #152 closes: its slot goes to the next preview, once #152's entry is dropped.
 	g.status[152], g.status[150] = domain.ChangeRequestClosed, domain.ChangeRequestMerged
 	s154 := publish(154, headSHA)
-	if got := g.entries(t); !slices.Equal(got, []previewEntry{inSlot(entryFor(153, headSHA), "1"), inSlot(entryFor(154, headSHA), "0")}) {
+	if got := g.entries(t); !sameEntries(got, []previewEntry{inSlot(entryFor(153, headSHA), "1"), inSlot(entryFor(154, headSHA), "0")}) {
 		t.Fatalf("after #152 closed, entries = %+v", got)
 	}
 
@@ -340,7 +338,7 @@ func TestPreviewSlots(t *testing.T) {
 		t.Fatal(err)
 	}
 	publish(155, headSHA)
-	if got := g.entries(t); !slices.Equal(got, []previewEntry{inSlot(entryFor(153, headSHA), "1"), inSlot(entryFor(155, headSHA), "0")}) {
+	if got := g.entries(t); !sameEntries(got, []previewEntry{inSlot(entryFor(153, headSHA), "1"), inSlot(entryFor(155, headSHA), "0")}) {
 		t.Errorf("after #154 rolled back, entries = %+v", got)
 	}
 }
@@ -362,43 +360,95 @@ func versionServer(t *testing.T, running *atomic.Value) (string, *http.Client) {
 	return strings.Replace(goodPreviewConfig, "http://goodreads-previews.stages.svc.cluster.local", srv.URL, 1), srv.Client()
 }
 
-// M7.1, D137: an entry the deployment did not write was left
-// by an earlier check whose removal failed. Its preview holds the earlier
-// check's state, so Publish removes it and waits until that preview is gone
-// before adding the head, and Rollback removes the entry rather than putting
-// the leftover back.
+// M20.1, D261 (supersedes D137's leftover removal): an entry the deployment
+// did not write is replaced in place with the new head, in its slot, without
+// waiting for room; the same head only takes over the entry.
 func TestPreviewLeftoverEntry(t *testing.T) {
 	for name, leftover := range map[string]string{"earlier head": releaseSHA, "same head": headSHA} {
 		t.Run(name, func(t *testing.T) {
-			var running atomic.Value
-			running.Store(short(leftover))
-			cfg, client := versionServer(t, &running)
 			g := newPreviewRepo(t, inSlot(entryFor(168, leftover), "1"))
-			d := drivers.Checked(NewPreview(g, client))
-			r := previewRequest(168, headSHA, cfg)
+			d := drivers.Checked(NewPreview(g, gone))
+			r := previewRequest(168, headSHA, goodPreviewConfig)
 
-			if _, err := d.Publish(t.Context(), r); !errors.Is(err, drivers.ErrNoRoom) || g.writes != 1 || len(g.entries(t)) != 0 ||
-				!strings.Contains(g.head().Message, "Remove the preview of misarescu/Goodreads-Clone#168 left from before") {
-				t.Fatalf("publish over the leftover = %v, %d writes, entries %+v, message %q; want it removed and ErrNoRoom", err, g.writes, g.entries(t), g.head().Message)
-			}
-			if _, err := d.Publish(t.Context(), r); !errors.Is(err, drivers.ErrNoRoom) || !strings.Contains(err.Error(), "still runs "+short(leftover)) || g.writes != 1 {
-				t.Fatalf("publish while the leftover still runs = %v, %d writes; want ErrNoRoom and nothing written", err, g.writes)
-			}
-
-			running.Store("")
 			s, err := d.Publish(t.Context(), r)
-			if err != nil || g.writes != 2 || !slices.Equal(g.entries(t), []previewEntry{inSlot(entryFor(168, headSHA), "0")}) {
-				t.Fatalf("publish once the leftover is gone = %v, %d writes, entries %+v", err, g.writes, g.entries(t))
+			if err != nil || !sameEntries(g.entries(t), []previewEntry{inSlot(entryFor(168, headSHA), "1")}) {
+				t.Fatalf("publish over the leftover = %v, entries %+v; want the head in slot 1", err, g.entries(t))
 			}
 			r.Deployment.State = s
-			if _, err := d.Rollback(t.Context(), r); err != nil || g.writes != 3 || len(g.entries(t)) != 0 {
-				t.Errorf("rollback = %v, %d writes, entries %+v; want the entry removed", err, g.writes, g.entries(t))
+			if _, err := d.Rollback(t.Context(), r); err != nil || len(g.entries(t)) != 0 {
+				t.Errorf("rollback = %v, entries %+v; want the entry removed", err, g.entries(t))
 			}
 		})
 	}
 }
 
-// A preview runs the head once its own version URL reports the commit.
+// M20.1, D261: a change request that already has a preview and is full keeps
+// its slot and needs no room when its head moves.
+func TestPreviewRedeployInPlace(t *testing.T) {
+	g := newPreviewRepo(t, inSlot(entryFor(150, releaseSHA), "0"), inSlot(entryFor(152, releaseSHA), "1"))
+	d := drivers.Checked(NewPreview(g, gone))
+	r := previewRequest(152, headSHA, goodPreviewConfig)
+	s, err := d.Publish(t.Context(), r)
+	if err != nil || g.writes != 1 || !sameEntries(g.entries(t), []previewEntry{inSlot(entryFor(150, releaseSHA), "0"), inSlot(entryFor(152, headSHA), "1")}) {
+		t.Fatalf("redeploy = %v, %d writes, entries %+v", err, g.writes, g.entries(t))
+	}
+	// A retry finds the same entry and writes nothing more.
+	r.Deployment.State = s
+	if _, err := d.Publish(t.Context(), r); err != nil || g.writes != 1 {
+		t.Errorf("retry = %v, %d writes; want none", err, g.writes)
+	}
+}
+
+// M20.1, D261: key, hosts and a repository list reach the entry, the list
+// only for more than one repository; Rollback removes only while the entry
+// still holds this deployment's repositories.
+func TestPreviewEntryKeyHostsAndRepos(t *testing.T) {
+	g := newPreviewRepo(t)
+	d := drivers.Checked(NewPreview(g, gone))
+	other := "1234567890abcdef1234567890abcdef12345678"
+	r := previewRequest(152, headSHA, goodPreviewConfig)
+	r.Subject.PreviewKey = "frk-152"
+	r.Subject.Hosts = map[string]string{"app": "frk-152.xmischu.org"}
+
+	// One repository: a key and hosts, no repository list.
+	if _, err := d.Publish(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	want := inSlot(entryFor(152, headSHA), "0")
+	want.Key, want.Hosts = "frk-152", map[string]string{"app": "frk-152.xmischu.org"}
+	if got := g.entries(t); !sameEntries(got, []previewEntry{want}) {
+		t.Fatalf("one repository: entries %+v, want %+v", got, want)
+	}
+
+	// Two repositories: the list appears, in place.
+	r.Subject.Commits = []drivers.Commit{{Repo: r.Subject.Repo, SHA: headSHA}, {Repo: "misarescu/Goodreads-Mobile", SHA: other}}
+	r.Deployment.ID = uuid.New()
+	s, err := d.Publish(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want.Repos = []entryRepo{{Repo: r.Subject.Repo, Tag: "sha-abcdef1", SHA: headSHA}, {Repo: "misarescu/Goodreads-Mobile", Tag: "sha-1234567", SHA: other}}
+	if got := g.entries(t); !sameEntries(got, []previewEntry{want}) {
+		t.Fatalf("two repositories: entries %+v, want %+v", got, want)
+	}
+
+	// Only the other repository's head moves: the entry moves, so the old state no longer owns it.
+	r2 := r
+	r2.Subject.Commits = []drivers.Commit{{Repo: r.Subject.Repo, SHA: headSHA}, {Repo: "misarescu/Goodreads-Mobile", SHA: "fedcba0987654321fedcba0987654321fedcba09"}}
+	r2.Deployment.ID = uuid.New()
+	if _, err := d.Publish(t.Context(), r2); err != nil {
+		t.Fatal(err)
+	}
+	r.Deployment.State = s
+	if _, err := d.Rollback(t.Context(), r); !errors.Is(err, ErrMovedOn) || len(g.entries(t)) != 1 {
+		t.Errorf("rollback of the earlier deployment = %v, entries %+v; want ErrMovedOn and the entry kept", err, g.entries(t))
+	}
+}
+
+func sameEntries(a, b []previewEntry) bool {
+	return slices.EqualFunc(a, b, func(x, y previewEntry) bool { return reflect.DeepEqual(x, y) })
+}
+
 func TestPreviewStatus(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/pr-152/api/version" {
@@ -415,5 +465,23 @@ func TestPreviewStatus(t *testing.T) {
 	}
 	if st, err := d.Status(t.Context(), previewRequest(153, headSHA, cfg)); err != nil || st.Phase != drivers.PhaseProgressing || !strings.Contains(st.Message, "answered 404") {
 		t.Errorf("another preview's status = %+v, %v", st, err)
+	}
+}
+
+// D137 still holds for a new entry: a removed preview that still answers
+// blocks the next one until it is gone.
+func TestPreviewStillRunningAfterRemoval(t *testing.T) {
+	var running atomic.Value
+	running.Store(short(releaseSHA))
+	cfg, client := versionServer(t, &running)
+	g := newPreviewRepo(t)
+	d := drivers.Checked(NewPreview(g, client))
+	r := previewRequest(168, headSHA, cfg)
+	if _, err := d.Publish(t.Context(), r); !errors.Is(err, drivers.ErrNoRoom) || g.writes != 0 {
+		t.Fatalf("publish while the old preview runs = %v, %d writes; want ErrNoRoom", err, g.writes)
+	}
+	running.Store("")
+	if _, err := d.Publish(t.Context(), r); err != nil || g.writes != 1 {
+		t.Errorf("publish once it is gone = %v, %d writes", err, g.writes)
 	}
 }

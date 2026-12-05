@@ -19,6 +19,9 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=build /out/controlplane /controlplane
 COPY --from=build /out/webhooks /webhooks
+# The seed of a light Frankie preview (M20.1, D266): applied once with
+# `--seed /seed` or seed.dir; a production deployment never names it.
+COPY --from=build /src/deploy/seed/frankie-preview /seed
 # Numeric (distroless "nonroot") so runAsNonRoot can be verified by the kubelet.
 USER 65532:65532
 EXPOSE 8080 8081 8082

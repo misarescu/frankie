@@ -77,7 +77,8 @@ message Subject {
   repeated string flags = 5;
   // commits are the commit of every repository of the project a release
   // records (D180), the subject's own included, in the project's order. Empty
-  // for a preview and for a release of a project with one repository. A driver
+  // for a release of a project with one repository; a preview carries one per
+  // repository it deploys (M20.1, D261). A driver
   // deploys the commits it knows how to and reports the others in the
   // not_deployed field of Status.
   repeated Commit commits = 6;
@@ -87,6 +88,12 @@ message Subject {
   string version = 7;
   // notes are that version's release notes, Markdown.
   string notes = 8;
+  // preview_key is a preview environment's key, a DNS label (M20.1, D261);
+  // empty for a release.
+  string preview_key = 9;
+  // hosts is the public host of each entry a preview serves, by entry name;
+  // empty for a release and for a preview without a public domain.
+  map<string, string> hosts = 10;
 }
 
 // Commit is the commit of one repository.

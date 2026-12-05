@@ -94,6 +94,21 @@ export function timeline(plan: PlanStep[], ran: Step[], ended: boolean): Step[] 
   return out;
 }
 
+// runProgress is how far a run is through its workflow, counted in steps of the
+// plan, not executions: a step that ran again after a loop counts once, by its
+// latest execution, and a skipped step counts as done.
+export function runProgress(plan: PlanStep[], ran: Step[], ended: boolean): { done: number; total: number } {
+  const latest = new Map<string, Step>();
+  for (const s of timeline(plan, ran, ended)) latest.set(s.step_id, s);
+  const ids = new Set([...plan.map((p) => p.step_id), ...latest.keys()]);
+  let done = 0;
+  for (const id of ids) {
+    const s = latest.get(id);
+    if (s && (s.status === "succeeded" || s.status === "skipped")) done++;
+  }
+  return { done, total: ids.size };
+}
+
 // who says what does a step's work: "coder · claude-code · anthropic/claude-sonnet-5-5"
 // for an agent, "command gate" for a gate.
 export function who(s: Step): string {

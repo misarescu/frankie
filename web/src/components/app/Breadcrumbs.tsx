@@ -57,3 +57,9 @@ export function Kicker() {
     </nav>
   );
 }
+
+// KickerLine is the same line with parts a page names itself (the issue's
+// "vfy-11 · task · part of vfy-9", the run's "run 3f2a · vfy-11 · feature").
+export function KickerLine({ children }: { children: ReactNode }) {
+  return <div className="mono mb-0.5 text-xs font-medium text-muted-fg [overflow-wrap:anywhere]">{children}</div>;
+}

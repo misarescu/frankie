@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { LockIcon, PencilIcon } from "lucide-react";
+import { LockIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useEditSpec } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
@@ -24,29 +24,32 @@ type Newer = { spec: string; updated_at: string };
 // modes this spec is: the issue page's spec is the provider's or Frankie's
 // copy, the refined spec waiting for approval is the proposal. A viewer sees no
 // control; a locked spec says why.
-export function SpecEditable({ issue, text, modes, children }: { issue: IssueDetail; text: string; modes: SpecEditMode[]; children: ReactNode }) {
+export function SpecEditable({ issue, text, modes, heading, children }: { issue: IssueDetail; text: string; modes: SpecEditMode[]; heading?: ReactNode; children: ReactNode }) {
   const me = useQuery(meQuery());
   const state = specEditOf(issue);
   const [editing, setEditing] = useState<{ base?: string } | null>(null);
-  if (!can(me.data, issueProject(issue.key), "specs.edit") || (!modes.includes(state.mode) && !(state.mode === "locked" && state.reason))) return <>{children}</>;
+  // heading is the plate's title; the Edit control sits at its right, as in the mock.
+  const head = (action?: ReactNode) => (heading ? <div className="flex flex-wrap items-center justify-between gap-3">{heading}{action}</div> : action ? <div className="flex justify-end">{action}</div> : null);
+  if (!can(me.data, issueProject(issue.key), "specs.edit") || (!modes.includes(state.mode) && !(state.mode === "locked" && state.reason))) return <>{head()}{children}</>;
   if (state.mode === "locked") {
     return (
       <>
-        <p className="flex items-start gap-2 text-xs text-muted-fg"><LockIcon className="mt-0.5 size-3 shrink-0" aria-hidden="true" /><span>{state.reason}</span></p>
+        {head()}
+        <p className="mt-2 flex items-start gap-2 text-xs text-muted-fg"><LockIcon className="mt-0.5 size-3 shrink-0" aria-hidden="true" /><span>{state.reason}</span></p>
         {children}
       </>
     );
   }
   if (editing) {
-    return <SpecEditor issue={issue} mode={state.mode} initial={text} base={editing.base} onDone={() => setEditing(null)} />;
+    return <>{head()}<SpecEditor issue={issue} mode={state.mode} initial={text} base={editing.base} onDone={() => setEditing(null)} /></>;
   }
   return (
     <>
-      <div className="flex justify-end">
+      {head(
         <Button variant="outline" size="sm" onClick={() => setEditing({ base: issue.source_updated_at })}>
-          <PencilIcon className="size-3" aria-hidden="true" />Edit<span className="sr-only"> the spec</span>
-        </Button>
-      </div>
+          Edit<span className="sr-only"> the spec</span>
+        </Button>,
+      )}
       {children}
     </>
   );
@@ -74,7 +77,7 @@ function SpecEditor({ issue, mode, initial, base, onDone }: { issue: IssueDetail
       onError: (e) => { if (e instanceof SourceChangedError) setNewer(e.newer); },
     });
   return (
-    <div className="space-y-3" role="group" aria-label={words.title}>
+    <div className="mt-2 space-y-3" role="group" aria-label={words.title}>
       <p className="text-xs text-muted-fg">{words.hint}</p>
       {newer && (
         <Alert tone="warn" className="flex-col">

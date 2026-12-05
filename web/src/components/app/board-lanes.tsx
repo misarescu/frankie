@@ -1,4 +1,4 @@
-import { FilterIcon } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useRef, useState, type UIEvent } from "react";
 import { AppLink } from "@/components/app/AppLink";
 import { StatusBadge } from "@/components/app/StatusBadge";
@@ -7,11 +7,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Rail } from "@/components/ui/progress";
-import { boardLanes, laneSelectable, type Lane } from "@/board";
+import { mergeQueueQuery, runPlanQuery, runStepsQuery } from "@/api/queries";
+import { boardLanes, cardActivity, laneSelectable, laneWhyNot, queueBatch, releaseVersion, type Lane } from "@/board";
+import type { ReleaseSummary } from "@/releases";
 import type { IssueSummary } from "@/issues";
 import { cn } from "@/lib/utils";
 import { paths } from "@/paths";
-import { rail } from "@/status";
 
 // Every type an issue can carry (D214); the filter lists the ones the board has.
 const TYPES = ["issue", "epic", "story", "task", "bug"] as const;
@@ -20,9 +21,10 @@ const TYPES = ["issue", "epic", "story", "task", "bug"] as const;
 // Ready, Running, In queue and Merged, searched and filtered by type. A
 // person selects cards in the first two to run or stop them. At phone width a
 // lane fills the screen, the others a swipe away, with a chip per lane above.
-export function BoardLanes({ project, issues, runnable, pending, onRun, onStop }: {
+export function BoardLanes({ project, issues, releases, runnable, pending, onRun, onStop }: {
   project: string;
   issues: IssueSummary[];
+  releases?: ReleaseSummary[];
   runnable: boolean;
   pending: boolean;
   // done is called once the issues were started or stopped, to clear them.
@@ -35,6 +37,9 @@ export function BoardLanes({ project, issues, runnable, pending, onRun, onStop }
   const [current, setCurrent] = useState(0);
   const cols = useRef<HTMLDivElement>(null);
   const lanes = boardLanes(issues, { query, types });
+  const queued = lanes.some((l) => l.id === "queue" && l.issues.length > 0);
+  const queue = useQuery({ ...mergeQueueQuery(project), enabled: queued });
+  const batchOf = (key: string) => queueBatch([...(queue.data?.entries ?? []), ...(queue.data?.queues?.flatMap((q) => q.entries) ?? [])].find((e) => e.issue_key === key));
 
   const pick = (lane: Lane): string[] => lane.issues.filter((i) => laneSelectable(lane, i) && selected.has(i.key)).map((i) => i.key);
   const toggle = (keys: string[], on: boolean) => setSelected((s) => {
@@ -69,14 +74,14 @@ export function BoardLanes({ project, issues, runnable, pending, onRun, onStop }
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="block max-w-[360px] min-w-0 flex-[1_1_240px] space-y-1">
+      <div className="flex items-end gap-2">
+        <label className="block max-w-[360px] min-w-0 flex-1 space-y-1">
           <span className="block field-label">Search issues</span>
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Key, title or label" />
         </label>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline"><FilterIcon className="size-3.5" />Filter{types.size > 0 ? ` (${types.size})` : ""}</Button>
+            <Button variant="outline" className="shrink-0">Filter{types.size > 0 ? ` (${types.size})` : ""}</Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuLabel>Issue types</DropdownMenuLabel>
@@ -152,6 +157,8 @@ export function BoardLanes({ project, issues, runnable, pending, onRun, onStop }
                     issue={i}
                     lane={lane}
                     selectable={runnable && laneSelectable(lane, i)}
+                    whyNot={laneWhyNot(lane, i)}
+                    badge={lane.id === "queue" ? batchOf(i.key) : lane.id === "merged" ? releaseVersion(i.key, releases) : undefined}
                     selected={selected.has(i.key)}
                     onSelect={(on) => toggle([i.key], on)}
                   />
@@ -171,32 +178,54 @@ export function BoardLanes({ project, issues, runnable, pending, onRun, onStop }
   );
 }
 
-function LaneCard({ issue: i, lane, selectable, selected, onSelect }: {
+function LaneCard({ issue: i, lane, selectable, whyNot, badge, selected, onSelect }: {
   issue: IssueSummary;
   lane: Lane;
   selectable: boolean;
+  // Why a card of a lane with an action cannot be selected: its checkbox shows disabled.
+  whyNot?: string;
+  // What the badge reads in place of the status: a batch position, a version.
+  badge?: string;
   selected: boolean;
   onSelect: (on: boolean) => void;
 }) {
-  const r = rail([i.status]);
+  const runId = i.latest_run?.id ?? "";
+  const live = lane.id === "running" && runId !== "";
+  const steps = useQuery({ ...runStepsQuery(runId, true), enabled: live });
+  const plan = useQuery({ ...runPlanQuery(runId), enabled: live });
+  const act = live && steps.data && plan.data ? cardActivity(plan.data, steps.data) : undefined;
+  const label = i.status === "running" ? act?.current?.replaceAll("-", " ").replaceAll("_", " ") ?? badge : badge;
+  const merged = lane.id === "merged";
   const body = (
     <div className="min-w-0">
       <div className="mono text-xs text-muted-fg">{i.key}</div>
-      <AppLink href={paths.issue(i.key)} className="my-0.5 line-clamp-2 text-[13.5px] font-medium [overflow-wrap:anywhere] hover:underline">{i.title}</AppLink>
+      <div className="mt-0.5 mb-1.5 line-clamp-2 text-[13.5px] font-semibold [overflow-wrap:anywhere]"><AppLink href={paths.issue(i.key)} className="link">{i.title}</AppLink></div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <StatusBadge status={i.status} />
-        {i.stopped_at && <span className="rounded bg-muted px-1.5 text-xs2 text-muted-fg" title="a person stopped it; it waits until someone starts it again">stopped</span>}
-        {i.start_requested_at && lane.id === "ready" && <span className="rounded bg-muted px-1.5 text-xs2 text-muted-fg" title="someone asked to start it">requested</span>}
+        <StatusBadge status={i.status} label={label} />
+        {i.stopped_at && <span className="bg-muted px-1.5 text-xs2 text-muted-fg" title="a person stopped it; it waits until someone starts it again">stopped</span>}
+        {i.start_requested_at && lane.id === "ready" && <span className="bg-muted px-1.5 text-xs2 text-muted-fg" title="someone asked to start it">requested</span>}
       </div>
-      {(lane.id === "running" || lane.id === "merged") && (
-        <Rail className="mt-2" value={lane.id === "merged" ? 100 : r.value} state={lane.id === "merged" ? "done" : r.state} label={lane.id === "merged" ? "Merged" : "Run in progress"} />
+      {(lane.id === "running" || merged) && (
+        <Rail
+          className="mt-2"
+          value={merged ? 100 : act && act.total > 0 ? (100 * act.done) / act.total : 0}
+          state={merged ? "done" : i.status === "awaiting_human" || i.status === "running" ? "running" : "idle"}
+          label={merged ? "Merged" : act && act.total > 0 ? `Run ${act.done} of ${act.total} steps` : "Run in progress"}
+        />
       )}
     </div>
   );
-  if (!selectable) return <div className="bg-card px-2.5 py-2 outline-1 -outline-offset-1 outline-line">{body}</div>;
+  const frame = "bg-card px-2.5 py-[9px] outline-1 -outline-offset-1 outline-line";
+  if (!selectable && !whyNot) return <div className={frame}>{body}</div>;
   return (
-    <div className={cn("grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2.5 bg-card px-2.5 py-2 outline-1 -outline-offset-1 outline-line", selected && "outline-2 -outline-offset-2 outline-primary")}>
-      <Checkbox aria-label={`Select ${i.key} to ${lane.action === "run" ? "run" : "stop"}`} checked={selected} onCheckedChange={(v) => onSelect(v === true)} />
+    <div className={cn("grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2.5", frame, selected && "outline-2 -outline-offset-2 outline-primary")}>
+      <Checkbox
+        aria-label={`Select ${i.key} to ${lane.action === "run" ? "run" : "stop"}`}
+        title={selectable ? undefined : whyNot}
+        disabled={!selectable}
+        checked={selected}
+        onCheckedChange={(v) => onSelect(v === true)}
+      />
       {body}
     </div>
   );

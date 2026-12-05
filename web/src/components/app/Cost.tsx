@@ -7,11 +7,11 @@ export function Cost({ own, total, parent = false, className }: { own: number; t
   if (parent) {
     const all = total ?? own;
     return (
-      <span className={cn("tnum", className)} title={`own ${usd(own)} + ${usd(Math.max(0, all - own))} from the issues under it`}>
+      <span className={cn("mono tnum", className)} title={`own ${usd(own)} + ${usd(Math.max(0, all - own))} from the issues under it`}>
         <span className="font-medium">{usd(all)}</span>
         <span className="block text-xs2 text-muted-fg">own {usd(own)}</span>
       </span>
     );
   }
-  return own > 0 ? <span className={cn("tnum", className)}>{usd(own)}</span> : <span className={cn("text-muted-fg", className)}>-</span>;
+  return own > 0 ? <span className={cn("mono tnum", className)}>{usd(own)}</span> : <span className={cn("text-muted-fg", className)}>—</span>;
 }

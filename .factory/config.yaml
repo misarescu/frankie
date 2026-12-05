@@ -40,6 +40,44 @@ egress:
 e2e:
   command: mise run e2e:factory
 
+# Named test suites (D215, D242). A run's checks gate runs the suites whose
+# paths the change touches, so a docs-only change runs none and a web change
+# skips the Go suites; the merge queue runs all of them. Each suite has a
+# timeout, which sets the gate pod's deadline (the sum of the suites it runs):
+# the Go tests take about half an hour in a 2-CPU gate pod (internal/api and
+# internal/store about 10 minutes each), longer than the 30-minute default.
+# The Go tests read roles/, workflows/, deploy/ and testdata, hence their paths.
+checks:
+  go:lint:
+    run: golangci-lint run
+    paths: &go ["**/*.go", go.mod, go.sum, .golangci.yml, mise.toml, mise.lock]
+    services: []
+    timeout: 25m
+    tags: [lint, go]
+  go:test:
+    run: go test ./...
+    paths: ["**/*.go", go.mod, go.sum, go-packages.txt, "internal/**", "cmd/**", "gen/**", "roles/**", "workflows/**", "deploy/**", "proto/**", mise.toml, mise.lock]
+    timeout: 60m
+    tags: [test, go]
+  web:lint:
+    run: [mise run web:install, cd web && bun run typecheck]
+    paths: &web ["web/**", mise.toml, mise.lock]
+    services: []
+    timeout: 15m
+    tags: [lint, web]
+  web:test:
+    run: [mise run web:install, cd web && bun test]
+    paths: *web
+    services: []
+    timeout: 15m
+    tags: [test, web]
+  repo:lint:
+    run: [scripts/lint-proto.sh, shellcheck scripts/*.sh, actionlint, scripts/lint-deploy.sh]
+    paths: ["proto/**", "scripts/**", ".github/**", "deploy/**", mise.toml, mise.lock]
+    services: []
+    timeout: 15m
+    tags: [lint]
+
 # Frankie's own previews are off (D204): no preview stage, so default-build's
 # preview gate is skipped and open change requests get no frankie/preview
 # check. Each preview started a whole factory on Kapsule for about 20 minutes

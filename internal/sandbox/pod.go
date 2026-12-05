@@ -6,6 +6,7 @@
 package sandbox
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -21,11 +22,14 @@ import (
 
 // Labels on every agent pod (FR-SB-8). RoleLabel is what NetworkPolicies select.
 const (
-	RoleLabel      = "frankie.dev/role"
-	RoleAgent      = "agent"
-	RunIDLabel     = "frankie.dev/run-id"
-	StepRunIDLabel = "frankie.dev/step-run-id"
-	IssueKeyLabel  = "frankie.dev/issue"
+	RoleLabel = "frankie.dev/role"
+	RoleAgent = "agent"
+	// RoleVerifyAgent labels the pod of a Verify run's agent session (M20,
+	// D249): an agent's egress plus the stages it verifies (agents.verify.stageEgress).
+	RoleVerifyAgent = "verify-agent"
+	RunIDLabel      = "frankie.dev/run-id"
+	StepRunIDLabel  = "frankie.dev/step-run-id"
+	IssueKeyLabel   = "frankie.dev/issue"
 )
 
 // SafeToEvictAnnotation set to "false" keeps a cluster autoscaler from evicting
@@ -133,19 +137,22 @@ type PodSpec struct {
 	Image              string
 	RuntimeClassName   string // "kata"
 	ServiceAccountName string // has no RBAC bindings (FR-SB-5)
-	RunID              string
-	StepRunID          string
-	IssueKey           string
-	Limits             corev1.ResourceList // cpu and memory, from the profile (FR-SB-7)
-	CPURequest         resource.Quantity   // reserved of the CPU limit; zero means the limit (D77)
-	WorkspaceSize      resource.Quantity   // emptyDir and ephemeral-storage limit
-	Deadline           time.Duration       // activeDeadlineSeconds (FR-SB-8)
-	EgressProxyURL     string              // e.g. http://frankie-egress-proxy.frankie.svc:3128
-	NoProxy            []string            // cluster-internal names reached directly
-	Env                map[string]string   // extra environment
-	Services           []Service           // sidecars; their limits come out of Limits
-	NodeSelector       map[string]string   // nodes it may run on, e.g. the agent pool (D100); empty means any
-	Tolerations        []corev1.Toleration // taints it tolerates, e.g. the agent pool's (D101)
+	// Role is the pod's RoleLabel, which selects its NetworkPolicy: RoleAgent
+	// when empty, or RoleVerifyAgent.
+	Role           string
+	RunID          string
+	StepRunID      string
+	IssueKey       string
+	Limits         corev1.ResourceList // cpu and memory, from the profile (FR-SB-7)
+	CPURequest     resource.Quantity   // reserved of the CPU limit; zero means the limit (D77)
+	WorkspaceSize  resource.Quantity   // emptyDir and ephemeral-storage limit
+	Deadline       time.Duration       // activeDeadlineSeconds (FR-SB-8)
+	EgressProxyURL string              // e.g. http://frankie-egress-proxy.frankie.svc:3128
+	NoProxy        []string            // cluster-internal names reached directly
+	Env            map[string]string   // extra environment
+	Services       []Service           // sidecars; their limits come out of Limits
+	NodeSelector   map[string]string   // nodes it may run on, e.g. the agent pool (D100); empty means any
+	Tolerations    []corev1.Toleration // taints it tolerates, e.g. the agent pool's (D101)
 	// GuestMemoryHeadroom is VM memory beyond the containers' limits, for the
 	// guest kernel and agent (D103); zero adds none.
 	GuestMemoryHeadroom resource.Quantity
@@ -170,6 +177,9 @@ func (s PodSpec) validate() error {
 		if msgs := validation.IsValidLabelValue(v); len(msgs) > 0 {
 			errs = append(errs, fmt.Errorf("label value %q: %s", v, strings.Join(msgs, "; ")))
 		}
+	}
+	if s.Role != "" && s.Role != RoleAgent && s.Role != RoleVerifyAgent {
+		errs = append(errs, fmt.Errorf("role %q is not %s or %s", s.Role, RoleAgent, RoleVerifyAgent))
 	}
 	if _, ok := s.Limits[corev1.ResourceCPU]; !ok {
 		errs = append(errs, errors.New("cpu limit is required"))
@@ -225,7 +235,7 @@ func AgentPod(s PodSpec) (*corev1.Pod, error) {
 			Namespace:   s.Namespace,
 			Annotations: noEvict(),
 			Labels: map[string]string{
-				RoleLabel:      RoleAgent,
+				RoleLabel:      cmp.Or(s.Role, RoleAgent),
 				RunIDLabel:     s.RunID,
 				StepRunIDLabel: s.StepRunID,
 				IssueKeyLabel:  s.IssueKey,

@@ -128,6 +128,8 @@ sha-{{ trunc 7 $commit }}
     "cpuRequest" (toString (dig "requests" "cpu" "" .Values.podResources.coder))
     "reviewerCPURequest" (toString (dig "reviewer" "requests" "cpu" "" .Values.podResources))
     "reviewerMemory" (toString (dig "reviewer" "limits" "memory" "" .Values.podResources))
+    "verifierCPURequest" (toString (dig "verifier" "requests" "cpu" "" .Values.podResources))
+    "verifierMemory" (toString (dig "verifier" "limits" "memory" "" .Values.podResources))
     "workspaceSize" $a.workspaceSize "podDeadline" $a.podDeadline
     "gitProxyURL" (printf "http://%s-controlplane.%s.svc:%v" $full .Release.Namespace .Values.controlPlane.gitProxyPort)
     "gatewayURL" (printf "http://%s-llm-gateway.%s.svc:%v" $full .Release.Namespace .Values.llmGateway.port)

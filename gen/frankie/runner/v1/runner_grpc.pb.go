@@ -26,6 +26,7 @@ const (
 	RunnerService_Answer_FullMethodName      = "/frankie.runner.v1.RunnerService/Answer"
 	RunnerService_IssueOpened_FullMethodName = "/frankie.runner.v1.RunnerService/IssueOpened"
 	RunnerService_ToolResult_FullMethodName  = "/frankie.runner.v1.RunnerService/ToolResult"
+	RunnerService_ReadFile_FullMethodName    = "/frankie.runner.v1.RunnerService/ReadFile"
 	RunnerService_Events_FullMethodName      = "/frankie.runner.v1.RunnerService/Events"
 )
 
@@ -59,6 +60,13 @@ type RunnerServiceClient interface {
 	// the factory-driver server (EVENT_TYPE_FACTORY_CALL); the agent's tool call
 	// returns it (M17, D211).
 	ToolResult(ctx context.Context, in *ToolResultRequest, opts ...grpc.CallOption) (*ToolResultResponse, error)
+	// ReadFile streams a file of the pod, for the evidence a Verify session
+	// saved (M20, D249): the control plane reads it and keeps it in the object
+	// store, since the pod has no credential for the store and is gone after the
+	// session. The path must name a regular file under the evidence directory
+	// (a relative path is taken from it) or the workspace, and the file at most
+	// 10 MiB; anything else is refused.
+	ReadFile(ctx context.Context, in *ReadFileRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ReadFileResponse], error)
 	// Events replays the session's events after after_seq, then follows live
 	// events until done. Reconnect with the last seen seq to resume.
 	Events(ctx context.Context, in *EventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[EventsResponse], error)
@@ -142,9 +150,28 @@ func (c *runnerServiceClient) ToolResult(ctx context.Context, in *ToolResultRequ
 	return out, nil
 }
 
+func (c *runnerServiceClient) ReadFile(ctx context.Context, in *ReadFileRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ReadFileResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &RunnerService_ServiceDesc.Streams[0], RunnerService_ReadFile_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ReadFileRequest, ReadFileResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type RunnerService_ReadFileClient = grpc.ServerStreamingClient[ReadFileResponse]
+
 func (c *runnerServiceClient) Events(ctx context.Context, in *EventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[EventsResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &RunnerService_ServiceDesc.Streams[0], RunnerService_Events_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &RunnerService_ServiceDesc.Streams[1], RunnerService_Events_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -191,6 +218,13 @@ type RunnerServiceServer interface {
 	// the factory-driver server (EVENT_TYPE_FACTORY_CALL); the agent's tool call
 	// returns it (M17, D211).
 	ToolResult(context.Context, *ToolResultRequest) (*ToolResultResponse, error)
+	// ReadFile streams a file of the pod, for the evidence a Verify session
+	// saved (M20, D249): the control plane reads it and keeps it in the object
+	// store, since the pod has no credential for the store and is gone after the
+	// session. The path must name a regular file under the evidence directory
+	// (a relative path is taken from it) or the workspace, and the file at most
+	// 10 MiB; anything else is refused.
+	ReadFile(*ReadFileRequest, grpc.ServerStreamingServer[ReadFileResponse]) error
 	// Events replays the session's events after after_seq, then follows live
 	// events until done. Reconnect with the last seen seq to resume.
 	Events(*EventsRequest, grpc.ServerStreamingServer[EventsResponse]) error
@@ -224,6 +258,9 @@ func (UnimplementedRunnerServiceServer) IssueOpened(context.Context, *IssueOpene
 }
 func (UnimplementedRunnerServiceServer) ToolResult(context.Context, *ToolResultRequest) (*ToolResultResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ToolResult not implemented")
+}
+func (UnimplementedRunnerServiceServer) ReadFile(*ReadFileRequest, grpc.ServerStreamingServer[ReadFileResponse]) error {
+	return status.Error(codes.Unimplemented, "method ReadFile not implemented")
 }
 func (UnimplementedRunnerServiceServer) Events(*EventsRequest, grpc.ServerStreamingServer[EventsResponse]) error {
 	return status.Error(codes.Unimplemented, "method Events not implemented")
@@ -375,6 +412,17 @@ func _RunnerService_ToolResult_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RunnerService_ReadFile_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(ReadFileRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(RunnerServiceServer).ReadFile(m, &grpc.GenericServerStream[ReadFileRequest, ReadFileResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type RunnerService_ReadFileServer = grpc.ServerStreamingServer[ReadFileResponse]
+
 func _RunnerService_Events_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(EventsRequest)
 	if err := stream.RecvMsg(m); err != nil {
@@ -423,6 +471,11 @@ var RunnerService_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "ReadFile",
+			Handler:       _RunnerService_ReadFile_Handler,
+			ServerStreams: true,
+		},
 		{
 			StreamName:    "Events",
 			Handler:       _RunnerService_Events_Handler,

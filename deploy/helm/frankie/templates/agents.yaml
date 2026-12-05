@@ -215,3 +215,92 @@ spec:
         - { port: {{ . }}, protocol: TCP }
         {{- end }}
     {{- end }}
+---
+# Verify sessions (M20, D249) are agents that drive a browser at a deployed
+# target and keep evidence: an agent's egress (cluster DNS, the egress proxy,
+# the git proxy for the workspace, the LLM gateway), no Go module proxy (they
+# build nothing), plus the stage endpoints listed in agents.verify.stageEgress
+# like release verification pods (D118). Only the control plane reaches the
+# runner. A target outside the cluster is reached through the egress proxy,
+# which the project's egress.allow opens for it (D80).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: verify-agent
+  namespace: {{ .Values.agents.namespace }}
+  labels:
+    {{- include "frankie.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      frankie.dev/role: verify-agent
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "frankie.componentLabels" (list . "controlplane") | nindent 14 }}
+      ports:
+        - port: {{ .Values.agents.runnerPort }}
+          protocol: TCP
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "frankie.componentLabels" (list . "egress-proxy") | nindent 14 }}
+      ports:
+        - port: {{ .Values.egressProxy.port }}
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "frankie.componentLabels" (list . "controlplane") | nindent 14 }}
+      ports:
+        - port: {{ .Values.controlPlane.gitProxyPort }}
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "frankie.componentLabels" (list . "llm-gateway") | nindent 14 }}
+      ports:
+        - port: {{ .Values.llmGateway.port }}
+          protocol: TCP
+    {{- range .Values.agents.verify.stageEgress }}
+    {{- if eq (empty .namespace) (empty .namespaceLabels) }}
+    {{- fail "agents.verify.stageEgress[]: give a namespace or namespaceLabels, not both" }}
+    {{- end }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- if .namespace }}
+              kubernetes.io/metadata.name: {{ .namespace | quote }}
+              {{- else }}
+              {{- toYaml .namespaceLabels | nindent 14 }}
+              {{- end }}
+      ports:
+        {{- range (required "agents.verify.stageEgress[].ports is required" .ports) }}
+        - { port: {{ . }}, protocol: TCP }
+        {{- end }}
+    {{- end }}

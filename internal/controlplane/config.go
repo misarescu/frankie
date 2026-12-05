@@ -67,6 +67,8 @@ type fileConfig struct {
 		CPURequest     string   `json:"cpuRequest"`         // D77; empty means the CPU limit
 		ReviewerCPU    string   `json:"reviewerCPURequest"` // read-only steps; empty means cpuRequest
 		ReviewerMemory string   `json:"reviewerMemory"`     // read-only steps' memory limit (D104); empty means memory
+		VerifierCPU    string   `json:"verifierCPURequest"` // Verify sessions (D249); empty means cpuRequest
+		VerifierMemory string   `json:"verifierMemory"`     // Verify sessions' memory limit (D249); empty means memory
 		WorkspaceSize  string   `json:"workspaceSize"`
 		PodDeadline    string   `json:"podDeadline"`
 		GitProxyURL    string   `json:"gitProxyURL"`
@@ -464,6 +466,16 @@ func LoadConfigFile(path string, cfg *Config) error {
 			return fmt.Errorf("controlplane: config: agent reviewerMemory %q invalid", a.ReviewerMemory)
 		}
 		agent.ReviewerMemory = q
+	}
+	if agent.VerifierCPURequest, err = cpuRequest("agent verifier", firstNonEmpty(a.VerifierCPU, a.CPURequest), agent.Limits); err != nil {
+		return err
+	}
+	if a.VerifierMemory != "" {
+		q, err := resource.ParseQuantity(a.VerifierMemory)
+		if err != nil || q.Sign() <= 0 {
+			return fmt.Errorf("controlplane: config: agent verifierMemory %q invalid", a.VerifierMemory)
+		}
+		agent.VerifierMemory = q
 	}
 	cfg.Agent = agent
 	if cfg.Gate, err = fc.gate(); err != nil {

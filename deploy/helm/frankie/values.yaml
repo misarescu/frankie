@@ -24,6 +24,12 @@ podResources:
   reviewer:
     requests: { cpu: 250m }
     # limits: { memory: 2Gi }
+  # Verify sessions (M20, D249) run a headless browser against a deployed
+  # target and build nothing: the coder's limits, except what is set here. Raise
+  # the memory limit if a browser is killed for it.
+  verifier:
+    requests: { cpu: 500m }
+    # limits: { memory: 4Gi }
   commandGate:
     requests: { cpu: "1" }
     limits: { cpu: "2", memory: 3Gi }

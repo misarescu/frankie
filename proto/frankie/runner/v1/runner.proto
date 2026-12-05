@@ -31,6 +31,13 @@ service RunnerService {
   // the factory-driver server (EVENT_TYPE_FACTORY_CALL); the agent's tool call
   // returns it (M17, D211).
   rpc ToolResult(ToolResultRequest) returns (ToolResultResponse);
+  // ReadFile streams a file of the pod, for the evidence a Verify session
+  // saved (M20, D249): the control plane reads it and keeps it in the object
+  // store, since the pod has no credential for the store and is gone after the
+  // session. The path must name a regular file under the evidence directory
+  // (a relative path is taken from it) or the workspace, and the file at most
+  // 10 MiB; anything else is refused.
+  rpc ReadFile(ReadFileRequest) returns (stream ReadFileResponse);
   // Events replays the session's events after after_seq, then follows live
   // events until done. Reconnect with the last seen seq to resume.
   rpc Events(EventsRequest) returns (stream EventsResponse);
@@ -222,6 +229,15 @@ message ToolResultRequest {
 }
 
 message ToolResultResponse {}
+
+message ReadFileRequest {
+  string path = 1;
+}
+
+message ReadFileResponse {
+  // The next bytes of the file, in order.
+  bytes data = 1;
+}
 
 message AbortRequest {
   string reason = 1;

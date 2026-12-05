@@ -116,6 +116,12 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 		if err != nil {
 			return SessionResult{}, err
 		}
+		if set.verify {
+			// The browser and the target's credentials (D249).
+			if req.Verify, err = a.verifySession(ctx, run, api); err != nil {
+				return SessionResult{}, err
+			}
+		}
 		_, err = runner.Start(rctx, req)
 		if ended := podEndedCause(rctx); ended != nil {
 			return lostRunner(ended), nil
@@ -127,7 +133,7 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 		}
 		prompt := Prompt(in, run.Branch, start.Continuing)
 		switch {
-		case run.ReleaseID != "":
+		case run.ReleaseID != "" || run.VerifyRunID != "":
 			prompt = releasePrompt(in, set.contract)
 		case run.Step != nil:
 			answers, err := a.issueAnswers(ctx, in.IssueID)
@@ -231,6 +237,7 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 			return SessionResult{}, err
 		}
 		reason := cmp.Or(budgetReason(done.Status, spend, progress.KeyBudget), done.Reason)
+		budgetUsed := budgetSpent(done.Status, spend, progress.KeyBudget)
 		pushed := done.Pushed
 		if repos != nil && !set.readOnly && done.Status == "succeeded" {
 			// Each repository may end on a retried run's work (D82, D175).
@@ -248,7 +255,7 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 				pushed = true
 			}
 		}
-		return SessionResult{Status: done.Status, Reason: reason, Result: done.Result, Branch: done.Branch, CommitSHA: done.CommitSHA, Pushed: pushed, Repos: repos}, nil
+		return SessionResult{Status: done.Status, Reason: reason, Result: done.Result, Branch: done.Branch, CommitSHA: done.CommitSHA, Pushed: pushed, BudgetUsed: budgetUsed, Repos: repos}, nil
 	}
 }
 
@@ -301,6 +308,7 @@ type sessionSettings struct {
 	askHuman            bool
 	openIssue           bool
 	factoryDriver       bool
+	verify              bool   // a Verify run's session: browser, credentials and the verify tools (D249)
 	contract            string // the step's output contract, if any
 	// beta is the Anthropic beta the model's context window needs (D170).
 	beta string
@@ -312,6 +320,7 @@ func (a *Activities) sessionSettings(run StartRunResult) sessionSettings {
 		set.model, set.budget, set.timeout = cmp.Or(s.Model, set.model), cmp.Or(s.BudgetUSD, set.budget), cmp.Or(s.Timeout, set.timeout)
 		set.systemPrompt, set.allowedTools, set.readOnly, set.contract = s.SystemPrompt, s.AllowedTools, s.Contract != "", s.Contract
 		set.harness, set.askHuman, set.openIssue, set.factoryDriver = s.Harness, s.AskHuman, s.OpenIssue, s.FactoryDriver
+		set.verify = s.Verify && run.VerifyRunID != ""
 	}
 	return set
 }

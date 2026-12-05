@@ -629,6 +629,53 @@ func (q *Queries) ListVerifyRuns(ctx context.Context, arg ListVerifyRunsParams) 
 	return items, nil
 }
 
+const lockVerifyRun = `-- name: LockVerifyRun :one
+SELECT id FROM verify_runs WHERE id = $1 FOR UPDATE
+`
+
+// Holds the run's row until the transaction ends, so that its agent run is
+// created once.
+func (q *Queries) LockVerifyRun(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockVerifyRun, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const setVerifyRunBudget = `-- name: SetVerifyRunBudget :one
+UPDATE verify_runs SET budget_usd = $1 WHERE id = $2 AND status IN ('queued', 'running') RETURNING id, project_id, target, trigger, release_id, map_sha, status, summary, report, budget_usd, temporal_workflow_id, requested_by, created_at, started_at, finished_at
+`
+
+type SetVerifyRunBudgetParams struct {
+	BudgetUsd float64
+	ID        uuid.UUID
+}
+
+// The budget the run resolved (the target's, else the verifier role's), once
+// known.
+func (q *Queries) SetVerifyRunBudget(ctx context.Context, arg SetVerifyRunBudgetParams) (VerifyRun, error) {
+	row := q.db.QueryRow(ctx, setVerifyRunBudget, arg.BudgetUsd, arg.ID)
+	var i VerifyRun
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Target,
+		&i.Trigger,
+		&i.ReleaseID,
+		&i.MapSha,
+		&i.Status,
+		&i.Summary,
+		&i.Report,
+		&i.BudgetUsd,
+		&i.TemporalWorkflowID,
+		&i.RequestedBy,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
 const setVerifyRunMapSHA = `-- name: SetVerifyRunMapSHA :one
 UPDATE verify_runs SET map_sha = $1 WHERE id = $2 AND status IN ('queued', 'running') RETURNING id, project_id, target, trigger, release_id, map_sha, status, summary, report, budget_usd, temporal_workflow_id, requested_by, created_at, started_at, finished_at
 `

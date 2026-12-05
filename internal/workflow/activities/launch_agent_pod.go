@@ -63,7 +63,20 @@ func repoStepPodName(issueKey, stepID, repoSuffix, stepRunID string) string {
 func (a *Activities) agentPodSpec(in IssueRunInput, run StartRunResult, services []sandbox.Service) (*corev1.Pod, error) {
 	// Read-only steps mostly wait for the model (D77) and build nothing (D104).
 	cpuRequest, limits := a.Agent.CPURequest, a.Agent.Limits
-	if a.sessionSettings(run).readOnly {
+	role := ""
+	switch {
+	case run.VerifyRunID != "":
+		// A Verify session runs a browser, which a reviewer's pod does not, under
+		// a network policy of its own (D249).
+		role = sandbox.RoleVerifyAgent
+		if !a.Agent.VerifierCPURequest.IsZero() {
+			cpuRequest = a.Agent.VerifierCPURequest
+		}
+		if !a.Agent.VerifierMemory.IsZero() {
+			limits = limits.DeepCopy()
+			limits[corev1.ResourceMemory] = a.Agent.VerifierMemory
+		}
+	case a.sessionSettings(run).readOnly:
 		cpuRequest = a.Agent.ReviewerCPURequest
 		if !a.Agent.ReviewerMemory.IsZero() {
 			limits = limits.DeepCopy()
@@ -77,7 +90,7 @@ func (a *Activities) agentPodSpec(in IssueRunInput, run StartRunResult, services
 	return sandbox.AgentPod(sandbox.PodSpec{
 		Name: podName(in, run), Namespace: a.Agent.Namespace, Image: cmp.Or(run.ToolchainImage, a.Agent.RunnerImage),
 		RuntimeClassName: a.Agent.RuntimeClass, ServiceAccountName: a.Agent.ServiceAccount,
-		RunID: run.RunID, StepRunID: run.StepRunID, IssueKey: in.IssueKey,
+		RunID: run.RunID, StepRunID: run.StepRunID, IssueKey: in.IssueKey, Role: role,
 		Limits: limits, CPURequest: cpuRequest, WorkspaceSize: a.Agent.WorkspaceSize, Deadline: a.Agent.PodDeadline,
 		EgressProxyURL: proxy, NoProxy: a.Agent.NoProxy, Services: services, Env: a.Agent.Env, NodeSelector: a.Agent.NodeSelector, Tolerations: a.Agent.Tolerations, GuestMemoryHeadroom: a.Agent.GuestMemoryHeadroom,
 	})
@@ -85,17 +98,21 @@ func (a *Activities) agentPodSpec(in IssueRunInput, run StartRunResult, services
 
 // LaunchAgentPod creates the sandboxed agent pod and waits for its IP.
 func (a *Activities) LaunchAgentPod(ctx context.Context, in IssueRunInput, run StartRunResult) (AgentPod, error) {
-	// Services come from the code the agent starts from.
-	start, err := a.startPoint(ctx, in, run.Branch)
-	if err != nil {
-		return AgentPod{}, err
-	}
-	services, err := a.projectServices(ctx, in.Repo, start.FilesRef)
-	if errors.Is(err, errInvalidProjectConfig) {
-		return AgentPod{}, temporal.NewNonRetryableApplicationError(err.Error(), "config", err)
-	}
-	if err != nil {
-		return AgentPod{}, err
+	// Services come from the code the agent starts from. A Verify session drives
+	// a deployed target and builds nothing, so it has none (D249).
+	var services []sandbox.Service
+	if run.VerifyRunID == "" {
+		start, err := a.startPoint(ctx, in, run.Branch)
+		if err != nil {
+			return AgentPod{}, err
+		}
+		services, err = a.projectServices(ctx, in.Repo, start.FilesRef)
+		if errors.Is(err, errInvalidProjectConfig) {
+			return AgentPod{}, temporal.NewNonRetryableApplicationError(err.Error(), "config", err)
+		}
+		if err != nil {
+			return AgentPod{}, err
+		}
 	}
 	spec, err := a.agentPodSpec(in, run, services)
 	if err != nil {

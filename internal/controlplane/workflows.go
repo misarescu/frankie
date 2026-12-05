@@ -39,8 +39,10 @@ import (
 	"github.com/misarescu/frankie/internal/intake"
 	"github.com/misarescu/frankie/internal/issuewrite"
 	"github.com/misarescu/frankie/internal/mergequeue"
+	"github.com/misarescu/frankie/internal/objectstore"
 	"github.com/misarescu/frankie/internal/previewcheck"
 	"github.com/misarescu/frankie/internal/scheduler"
+	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/snapshot"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/tracker"
@@ -267,7 +269,7 @@ func withEgress(snap snapshot.Snapshot, in activities.IssueRunInput, allowed boo
 
 // startWorkflows connects to Temporal, runs the worker and the intake loop. It
 // returns the client, which the API uses to signal human gate decisions.
-func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gitproxy.Signer, prov *router.Router, hintBus *hints.Bus, creds drivers.Credentials, trackers tracker.Resolver, log *slog.Logger) (client.Client, func(), error) {
+func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gitproxy.Signer, prov *router.Router, hintBus *hints.Bus, creds drivers.Credentials, trackers tracker.Resolver, objects objectstore.Store, box *secrets.Box, log *slog.Logger) (client.Client, func(), error) {
 	if cfg.Kube == nil {
 		return nil, nil, errors.New("controlplane: workflows need Kubernetes access to launch agent pods")
 	}
@@ -331,6 +333,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	w.RegisterWorkflow(workflow.Release)
 	w.RegisterWorkflow(workflow.PreviewCheck)
 	w.RegisterWorkflow(workflow.FlagRollout)
+	w.RegisterWorkflow(workflow.VerifyRun)
 	var egressSigner *egress.Signer
 	if cfg.EgressProjectAllow {
 		if egressSigner, err = egress.NewSigner(cfg.EgressKey); err != nil {
@@ -342,6 +345,14 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 		IssueWriter: &issuewrite.Writer{Trackers: trackers, Store: st, Label: cfg.IntakeLabel}, FactoryDriver: &factorydriver.Driver{Store: st}, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
 	// Stages that verify with e2e-suite run the project's suite in a gate pod (D116).
 	acts.Verifier = activities.SuiteVerifier{A: acts}
+	// A Verify run keeps its evidence in the object store, nil when the
+	// deployment has none, and opens its target's credentials with the
+	// credentials key (D249); without the key a target with credentials fails
+	// for good.
+	acts.Objects = objects
+	if box != nil {
+		acts.Secrets = box
+	}
 	// Release drivers run in-process (D109): flux commits to a stage's GitOps
 	// repository with the provider credential (D117), flux-preview to a
 	// preview stage's ResourceSet inputs (D124, D125), and flagd to a flag

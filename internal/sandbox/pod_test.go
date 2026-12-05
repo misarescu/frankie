@@ -318,3 +318,22 @@ func TestAgentPodGuestMemory(t *testing.T) {
 		t.Error("a negative headroom was accepted")
 	}
 }
+
+// M20, D249: a Verify run's agent pod carries the verify-agent role label,
+// which its NetworkPolicy selects, and keeps every other guarantee; an unknown
+// role is refused.
+func TestAgentPodRole(t *testing.T) {
+	spec := validSpec()
+	spec.Role = RoleVerifyAgent
+	pod, err := AgentPod(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pod.Labels[RoleLabel] != "verify-agent" || *pod.Spec.AutomountServiceAccountToken || *pod.Spec.Containers[0].SecurityContext.AllowPrivilegeEscalation {
+		t.Errorf("labels %v, spec %+v", pod.Labels, pod.Spec)
+	}
+	spec.Role = "gate"
+	if _, err := AgentPod(spec); err == nil || !strings.Contains(err.Error(), "role") {
+		t.Errorf("AgentPod with role gate = %v", err)
+	}
+}

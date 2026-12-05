@@ -29,6 +29,9 @@ func (a *Activities) sessionBudget(ctx context.Context, in IssueRunInput, run St
 	if run.ReleaseID != "" {
 		return a.releaseSessionBudget(ctx, run, set)
 	}
+	if run.VerifyRunID != "" {
+		return a.verifySessionBudget(ctx, run, set)
+	}
 	issueBudget := a.Agent.IssueBudgetUSD
 	if run.Step != nil {
 		issueBudget = cmp.Or(run.Step.IssueBudgetUSD, issueBudget)
@@ -66,6 +69,25 @@ func (a *Activities) releaseSessionBudget(ctx context.Context, run StartRunResul
 	left := total - spent
 	if left <= 0.005 {
 		return 0, fmt.Sprintf("the release's model budget of $%.2f is used up ($%.2f spent)", total, spent), nil
+	}
+	return min(set.budget, left), "", nil
+}
+
+// verifySessionBudget caps a Verify session at what is left of the run's
+// budget (D249), which PrepareVerifySession resolved from the target, the
+// verifier role and the platform.
+func (a *Activities) verifySessionBudget(ctx context.Context, run StartRunResult, set sessionSettings) (float64, string, error) {
+	vr, err := a.verifyRun(ctx, run)
+	if err != nil {
+		return 0, "", err
+	}
+	spent, err := a.Store.VerifyRunSpend(ctx, vr.ID)
+	if err != nil {
+		return 0, "", err
+	}
+	left := vr.BudgetUSD - spent
+	if left <= 0.005 {
+		return 0, fmt.Sprintf("the run's model budget of $%.2f is used up ($%.2f spent)", vr.BudgetUSD, spent), nil
 	}
 	return min(set.budget, left), "", nil
 }
@@ -134,6 +156,19 @@ func (a *Activities) recordUsage(ctx context.Context, stepRunID uuid.UUID, alias
 		a.Log.Warn("record session usage", "step_run", stepRunID, "error", err)
 	}
 	return spend
+}
+
+// budgetSpent says a session's key spent its whole cap: a session that did not
+// succeed spent at least 98% of it (the gateway refused its last requests), and
+// one that did spent all of it. A Verify run is inconclusive when it did (D249).
+func budgetSpent(status string, spend, keyBudget float64) bool {
+	if keyBudget <= 0 {
+		return false
+	}
+	if status == "succeeded" {
+		return spend >= keyBudget
+	}
+	return spend >= keyBudget*0.98
 }
 
 // budgetReason explains a failed session whose key spent its whole cap: the

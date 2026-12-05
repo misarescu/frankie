@@ -22,6 +22,7 @@ import (
 	"github.com/misarescu/frankie/internal/gitproxy"
 	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/images"
+	"github.com/misarescu/frankie/internal/objectstore"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/tracker"
 )
@@ -183,6 +184,10 @@ type StartRunResult struct {
 	// the release agent, spends from the release's budget and gets the task
 	// PrepareReleaseSession wrote.
 	ReleaseID string `json:",omitempty"`
+	// VerifyRunID is set when the run is a Verify run's (M20, D249): the session
+	// runs the verifier, spends from the Verify run's budget, gets the task
+	// PrepareVerifySession wrote, and has the verify tools.
+	VerifyRunID string `json:",omitempty"`
 }
 
 // AgentStep is one execution of a definition's agent step, resolved by the
@@ -342,6 +347,10 @@ type SessionResult struct {
 	Branch    string
 	CommitSHA string
 	Pushed    bool
+	// BudgetUsed says the session's key spent its whole cap, whatever the
+	// session's status: the model could do no more (D53). A Verify run ends
+	// inconclusive on it (D249).
+	BudgetUsed bool `json:",omitempty"`
 	// Repos is each repository's outcome of a session that worked in several
 	// (M15), in the order of IssueRunInput.Repos. Branch, CommitSHA and Pushed
 	// above are then the primary repository's. Empty for a single repository.
@@ -414,6 +423,10 @@ type AgentConfig struct {
 	// ReviewerMemory is the memory limit of a read-only step's pod (a reviewer
 	// or the refiner); zero means the coder's (D104).
 	ReviewerMemory resource.Quantity
+	// VerifierMemory and VerifierCPURequest size a Verify session's pod, which
+	// runs a browser: zero means the coder's memory limit and CPU request (D249).
+	VerifierMemory     resource.Quantity
+	VerifierCPURequest resource.Quantity
 }
 
 // GateConfig describes how command gates run (docs/spec/03). They share the
@@ -542,6 +555,12 @@ type Activities struct {
 	// FactoryDriver answers the calls agents make to the factory-driver MCP
 	// server (M17, D211); nil refuses them, and the agent is told so.
 	FactoryDriver FactoryDriver
+	// Objects keeps the evidence of Verify runs (M20, D216); nil keeps none, and
+	// the agent is told so when it tries to save any.
+	Objects objectstore.Store
+	// Secrets opens the sealed credentials of a Verify run's target (D247); nil
+	// leaves the session without any.
+	Secrets SecretOpener
 	// PublicURL is the web UI's origin; the preview check's commit status
 	// links to its run there (D158). Empty links to the preview instead.
 	PublicURL string

@@ -21,6 +21,16 @@ RETURNING *;
 -- name: SetVerifyRunMapSHA :one
 UPDATE verify_runs SET map_sha = @map_sha WHERE id = @id AND status IN ('queued', 'running') RETURNING *;
 
+-- The budget the run resolved (the target's, else the verifier role's), once
+-- known.
+-- name: SetVerifyRunBudget :one
+UPDATE verify_runs SET budget_usd = @budget_usd WHERE id = @id AND status IN ('queued', 'running') RETURNING *;
+
+-- Holds the run's row until the transaction ends, so that its agent run is
+-- created once.
+-- name: LockVerifyRun :one
+SELECT id FROM verify_runs WHERE id = @id FOR UPDATE;
+
 -- A run that is not over ends with a status, its summary and report. A run
 -- that is over is left as it is.
 -- name: FinishVerifyRun :one

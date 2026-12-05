@@ -496,6 +496,9 @@ func TestRecordInterpretHistories(t *testing.T) {
 		// back changes nothing, the test writer fixes its tests with the
 		// coder's report, and the merged fix passes.
 		{"interpret_disputed_tests.json", loopSnapshot(t, disputeDefinition), failFirst("e2e"), nil, false, false, false, false, false, false, false},
+		// side-writer-no-changes version (M20, D254): the side writer has nothing to add
+		// on the first pass, so the run goes on to its gates without a merge for it.
+		{"interpret_side_writer_no_changes.json", loopSnapshot(t, disputeDefinition), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
 		// config-change version (D169): the branch the control plane wrote is
 		// adopted, its checks pass, the protected change is approved and the
 		// queue merges it; no agent runs.
@@ -539,8 +542,9 @@ func TestRecordInterpretHistories(t *testing.T) {
 	}
 	// setup adjusts the stub Activities of the scenarios that need more.
 	setup := map[string]func(*stubActivities){
-		"interpret_disputed_tests.json": func(s *stubActivities) { s.unchanged = nthSession("implement", 2) },
-		"interpret_multi_repo.json":     func(s *stubActivities) { s.multi = true },
+		"interpret_disputed_tests.json":         func(s *stubActivities) { s.unchanged = nthSession("implement", 2) },
+		"interpret_side_writer_no_changes.json": func(s *stubActivities) { s.unchanged = nthSession("e2e-tests", 1) },
+		"interpret_multi_repo.json":             func(s *stubActivities) { s.multi = true },
 		"interpret_multi_repo_primary_gate.json": func(s *stubActivities) {
 			s.multi, s.submits = true, make(chan activities.SubmitSetRequest, 2)
 		},

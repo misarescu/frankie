@@ -45,7 +45,7 @@ steps:
     action: merge-queue.enqueue
 ```
 
-Notes versus the earliest sketch: `implement` and `e2e-tests` are in a `parallel` group because the e2e test agent runs in parallel with the coder (D9). Since D122 the writers of such a group run at the same time: the first works on the issue's branch, each other one on `<issue branch>--<step id>` from the base branch, merged into the issue's branch once all succeeded. A group with more than one writer has no reviewers and no gate; reviewer groups still run one after another (D42). Model names above are placeholders; real refs are resolved against provider profiles.
+Notes versus the earliest sketch: `implement` and `e2e-tests` are in a `parallel` group because the e2e test agent runs in parallel with the coder (D9). Since D122 the writers of such a group run at the same time: the first works on the issue's branch, each other one on `<issue branch>--<step id>` from the base branch, merged into the issue's branch once all succeeded. A writer other than the first that pushes nothing on a pass that is not a loop back succeeds without a merge (D254); the first must push. A group with more than one writer has no reviewers and no gate; reviewer groups still run one after another (D42). Model names above are placeholders; real refs are resolved against provider profiles.
 
 ### Where definitions come from (D39)
 

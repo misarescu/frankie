@@ -1231,7 +1231,7 @@ func TestInterpretBuiltInBuildE2E(t *testing.T) {
 	// The coder knows the e2e test writer works alongside it, and so leaves
 	// it the suite, and that it can report a wrong test to it (D128).
 	coder := f.session(t, "sr-implement-1")
-	if !slices.Equal(coder.Step.Alongside, []string{"e2e-test-writer"}) || coder.Step.RoleVersion != 3 ||
+	if !slices.Equal(coder.Step.Alongside, []string{"e2e-test-writer"}) || coder.Step.RoleVersion != 4 ||
 		!strings.Contains(coder.Step.SystemPrompt, "Leave the end-to-end suite to it") ||
 		!strings.Contains(coder.Step.SystemPrompt, "the factory sends your report to the e2e-test-writer") {
 		t.Errorf("coder step = %+v", coder.Step)

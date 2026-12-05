@@ -33,6 +33,7 @@ import (
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/trackerconn"
+	"github.com/misarescu/frankie/internal/verifymap"
 	"github.com/misarescu/frankie/internal/verifyschedule"
 	"github.com/misarescu/frankie/internal/webhookreg"
 	"github.com/misarescu/frankie/internal/workflow"
@@ -249,6 +250,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		verifier = &VerifyStarter{Store: st, Files: connRouter, Client: c}
 		// Targets with a cron schedule start their runs (D250).
 		vs := &verifyschedule.Poller{Store: st, Files: connRouter, Starter: verifier, Log: log.With("component", "verify-schedule"),
+			Maintainer: &verifymap.Maintainer{Files: connRouter, Service: &verifymap.Service{Issues: st, Writer: &issuewrite.Writer{Trackers: trackers, Store: st, Label: cfg.IntakeLabel}}},
 			ListProjects: func(ctx context.Context) ([]verifyschedule.Project, error) {
 				active, err := st.ListPrimaryProjectRepos(ctx)
 				if err != nil {

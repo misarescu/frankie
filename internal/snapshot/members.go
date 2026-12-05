@@ -37,6 +37,13 @@ type MemberRepo struct {
 // cannot be read fails like any read of the primary's does, and one whose
 // files are invalid fails as ErrInvalid.
 func (s Snapshot) WithMembers(ctx context.Context, r FileReader, repos []MemberRepo) (Snapshot, error) {
+	names := make([]string, len(repos))
+	for i, m := range repos {
+		names[i] = m.Repo
+	}
+	if err := s.CheckSuiteRepos(names); err != nil {
+		return Snapshot{}, err
+	}
 	s.Members = make([]Member, 0, len(repos))
 	for _, m := range repos {
 		if m.Primary {
@@ -67,6 +74,16 @@ func (s Snapshot) WithMembers(ctx context.Context, r FileReader, repos []MemberR
 		s.Members = append(s.Members, member)
 	}
 	return s, nil
+}
+
+// CheckSuiteRepos fails as ErrInvalid when a suite names a repository outside
+// repos, the project's (D242). WithMembers calls it for a project of several
+// repositories; the caller of a project of one does with that repository.
+func (s Snapshot) CheckSuiteRepos(repos []string) error {
+	if err := config.CheckSuiteRepos(s.Suites, repos); err != nil {
+		return fmt.Errorf("snapshot: %w: %w", ErrInvalid, err)
+	}
+	return nil
 }
 
 // MemberFor is the member entry for repo, if the snapshot has one.

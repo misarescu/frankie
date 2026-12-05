@@ -53,6 +53,9 @@ func TestChooseWorkflow(t *testing.T) {
 		{"a model the gateway does not serve fails on the run", map[string]string{".factory/config.yaml": "workflow: fast\n",
 			".factory/workflows/fast.yaml": strings.Replace(runnableDefinition, "{role: coder}", "{role: coder, model: anthropic/claude-opus-5-5}", 1)},
 			"the platform does not serve this workflow's models: steps[0].agent: model anthropic/claude-opus-5-5 is not served"},
+		{"M20 a suite that names its repository runs", map[string]string{".factory/config.yaml": "checks:\n  unit: {run: go test ./..., repos: [acme/app]}\n"}, ""},
+		{"M20 a suite that names another repository fails on the run", map[string]string{".factory/config.yaml": "checks:\n  unit: {run: go test ./..., repos: [acme/other]}\n"},
+			`checks.unit: repos: "acme/other" is not a repository of the project`},
 		{"a repo role defaulting to an unserved model fails on the run", map[string]string{".factory/roles/coder.yaml": "name: coder\nversion: 1\nsystem_prompt_file: c.md\ndefault_model: anthropic/claude-haiku-5-5\n",
 			".factory/roles/c.md": "Code.\n"}, "role coder default model anthropic/claude-haiku-5-5 is not served"},
 	}

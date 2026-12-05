@@ -129,6 +129,9 @@ type Gate struct {
 	OnFail *OnFail `json:"onFail,omitempty"`
 	// Run lists the commands of a command gate, run in order in one fresh pod.
 	Run []string `json:"run,omitempty"`
+	// Suites selects the project's named suites instead of listing commands
+	// (M20, D215, D242): by phase, tag or name. Exclusive with Run.
+	Suites *SuiteSelector `json:"suites,omitempty"`
 	// Require is how an agent-verdict gate combines its reviewers' verdicts.
 	Require Require `json:"require,omitempty"`
 	// Timeout bounds a command gate's pod or a human gate's wait.
@@ -362,7 +365,7 @@ func (s *Step) applyDefaults() {
 	}
 	switch g.Type {
 	case domain.GateCommand:
-		if len(g.Run) == 0 {
+		if len(g.Run) == 0 && g.Suites == nil {
 			g.Run = []string{defaultCommandLint, defaultCommandTest}
 		}
 		if g.Expect == "" {
@@ -592,6 +595,9 @@ func (v *validator) gate(path string, g Gate, trailing bool) {
 	if g.Type != domain.GateCommand && g.Run != nil {
 		v.errf(path+".run", "applies to command gates only")
 	}
+	if g.Type != domain.GateCommand && g.Suites != nil {
+		v.errf(path+".suites", "applies to command gates only")
+	}
 	if g.Type != domain.GateAgentVerdict && g.Require != "" {
 		v.errf(path+".require", "applies to agent-verdict gates only")
 	}
@@ -636,6 +642,14 @@ func (v *validator) gate(path string, g Gate, trailing bool) {
 		v.commandGates++
 		if len(g.Run) > maxCommandsPerGate {
 			v.errf(path+".run", "%d commands, at most %d", len(g.Run), maxCommandsPerGate)
+		}
+		if g.Suites != nil {
+			if len(g.Run) > 0 {
+				v.errf(path+".suites", "is exclusive with run: a gate lists commands or selects suites")
+			}
+			for _, err := range g.Suites.validate() {
+				v.errf(path+".suites", "%s", err)
+			}
 		}
 		for i, c := range g.Run {
 			if strings.TrimSpace(c) == "" {

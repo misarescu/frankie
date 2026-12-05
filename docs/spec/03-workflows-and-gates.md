@@ -88,6 +88,29 @@ Every gate has:
 - `policy: blocking | advisory`: advisory results are recorded and shown but do not stop the run, so advisory gates have no `onFail`.
 - `onFail`: `{ goto: <step-id>, maxLoops: N }`, `fail`, or `escalate` (route to a human gate). `goto` targets an earlier agent step, parallel group or branch, never the gate's own group; `maxLoops` is 1 to 10.
 
+### Test suites (M20, D215, D242)
+
+A project names its test suites under `checks` in `.factory/config.yaml`; a command gate selects them instead of listing commands.
+
+```yaml
+checks:
+  backend:unit:
+    run: go test ./...             # a command or a list, run in order
+    paths: ["**/*.go", go.mod, go.sum, "db/**"]   # globs from the repo root; omitted: always
+    repos: [misarescu/Goodreads-Clone]            # default: the primary
+    services: [postgres]           # from `services`; omitted: all of them; []: none
+    phases: [run, queue]           # default [run, queue]; []: only when named
+    tags: [test, backend]          # labels gates select by
+    timeout: 20m                   # 10s to 2h; omitted: the gate's
+    results: junit.xml             # JUnit path, read when a stage verifies with the suite
+```
+
+- **Names** match `^[a-z0-9][a-z0-9:._-]{0,62}$`; at most 50 suites. `config.Project.Suites()` is the effective list sorted by name: `checks`, or, when there are none, the implicit `lint` and `test` (`mise run lint`, `mise run test`); plus the suite `e2e` (the `e2e` section's command and results, run by no phase) unless `checks.e2e` exists.
+- **Gate selection.** `gate: {type: command, suites: {phase: run}}`, `{tags: [test]}` or `{names: [a, b]}`: exactly one, exclusive with `run`, command gates only. A phase picks the suites that run in `run` (a run's gates) or `queue` (the merge queue's re-check); tags pick any suite carrying one of them, whatever its phases; names pick in the order given. A gate that names a suite the project lacks, or selects none, fails when the run starts and in the editor's validation.
+- **Path filter.** A suite with `paths` runs only when a change touches a matching path (`config.MatchPaths`); one that cannot list the change completely runs.
+- **Stage verification.** `verify: e2e-suite` is the suite `e2e`; `verify: {suite: <name>}` runs any suite against the stage's URL.
+- **Snapshot.** The effective suites are read from the base branch when a run starts and snapshotted into the workflow input (`Snapshot.Suites`, invariant 4). Running them by suite, with per-suite results and commit statuses, comes with D243 and D244; until then the interpreter does not read `suites`, and no built-in workflow uses it.
+
 ### Built-in protections
 
 Regardless of the definition, the interpreter forces a human gate when a change touches **protected paths** or removes/skips tests (see `05-sandbox-and-toolchains.md`). A workflow author cannot disable this. The gate comes after the definition's last step, so after `change-request.open` (D44), or, in a definition that enqueues, right before `merge-queue.enqueue`, so a protected change is approved before it can merge (D88). A project can also require a person to approve every change before it merges (`mergeApproval: required`, or the `needs-merge-approval` label): the run then opens a `merge-approval` gate there instead. Both gates before a merge take approve, request changes (back to the coder with the comment, through the enqueue step's `onFail`) and reject (closes the change request with the comment) (D92).

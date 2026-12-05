@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"path"
 	"regexp"
 	"slices"
@@ -309,6 +310,22 @@ func checkWorkflow(ctx context.Context, r snapshot.FileReader, repo, sha, name s
 	}
 	if len(models.Providers) > 0 {
 		if err := config.CheckModels(def.Workflow, def.Roles, models.Default, models.Providers); err != nil {
+			problems = append(problems, err)
+		}
+	}
+	// A gate that selects suites must find them in the project's `checks`
+	// (D242). A project config that does not parse is its own problem, not the
+	// workflow's.
+	raw, found, err := r.FileAt(ctx, repo, config.ProjectConfigPath, sha)
+	if err != nil {
+		return nil, nil, fmt.Errorf("configedit: read %s: %w", config.ProjectConfigPath, err)
+	}
+	var project config.Project
+	if found {
+		project, err = config.ParseProject(raw, math.MaxInt)
+	}
+	if err == nil {
+		if err := def.Workflow.CheckSuites(project.Suites()); err != nil {
 			problems = append(problems, err)
 		}
 	}

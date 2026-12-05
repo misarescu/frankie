@@ -142,6 +142,51 @@ func TestWorkflowSnapshotRoundTrip(t *testing.T) {
 	}
 }
 
+// M20, D242: a command gate selects suites instead of listing commands; the
+// default commands are not filled in for it, and it survives a snapshot.
+func TestParseWorkflowSuiteGatesM20(t *testing.T) {
+	w, err := ParseWorkflow([]byte(`
+name: w
+version: 1
+steps:
+  - id: by-phase
+    gate: {type: command, suites: {phase: run}}
+  - id: by-tag
+    gate: {type: command, suites: {tags: [test]}, expect: fail}
+  - id: by-name
+    gate: {type: command, suites: {names: [a, b]}}
+  - id: plain
+    gate: {type: command}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	phase, tag, name, plain := w.Steps[0].Gate, w.Steps[1].Gate, w.Steps[2].Gate, w.Steps[3].Gate
+	if phase.Suites == nil || phase.Suites.Phase != PhaseRun || len(phase.Run) != 0 {
+		t.Errorf("by-phase = %+v: no default commands for a suites gate", phase)
+	}
+	if tag.Suites == nil || !slices.Equal(tag.Suites.Tags, []string{"test"}) || tag.Expect != ExpectFail {
+		t.Errorf("by-tag = %+v", tag)
+	}
+	if name.Suites == nil || !slices.Equal(name.Suites.Names, []string{"a", "b"}) {
+		t.Errorf("by-name = %+v", name)
+	}
+	if plain.Suites != nil || !slices.Equal(plain.Run, []string{"mise run lint", "mise run test"}) {
+		t.Errorf("plain = %+v: a gate with neither keeps its default commands", plain)
+	}
+	b, err := json.Marshal(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Workflow
+	if err := json.Unmarshal(b, &back); err != nil || !reflect.DeepEqual(w, back) {
+		t.Fatalf("round trip changed the definition (%v):\n%s", err, b)
+	}
+	if strings.Contains(string(b), `"suites":null`) || strings.Count(string(b), `"suites"`) != 3 {
+		t.Errorf("a gate without suites must not write the field: %s", b)
+	}
+}
+
 // FR-WF-5: invalid definitions are rejected at save time.
 func TestParseWorkflowRejects(t *testing.T) {
 	const head = "name: w\nversion: 1\nsteps:\n"
@@ -188,6 +233,12 @@ func TestParseWorkflowRejects(t *testing.T) {
 		{"repos on a human gate", head + "  - id: g\n    gate: {type: human, repos: primary}\n", "repos: applies to command gates only"},
 		{"unknown repos", head + "  - id: g\n    gate: {type: command, repos: all}\n", `"all" must be changed or primary`},
 		{"unknown expectation", head + "  - id: g\n    gate: {type: command, expect: maybe}\n", `"maybe" must be pass or fail`},
+		{"M20 suites and run", head + "  - id: g\n    gate: {type: command, run: [make], suites: {phase: run}}\n", "suites: is exclusive with run"},
+		{"M20 suites on a human gate", head + "  - id: g\n    gate: {type: human, suites: {phase: run}}\n", "suites: applies to command gates only"},
+		{"M20 empty selector", head + "  - id: g\n    gate: {type: command, suites: {}}\n", "suites: needs exactly one of phase, tags or names"},
+		{"M20 two selectors", head + "  - id: g\n    gate: {type: command, suites: {phase: run, tags: [test]}}\n", "needs exactly one of phase, tags or names"},
+		{"M20 unknown phase", head + "  - id: g\n    gate: {type: command, suites: {phase: merge}}\n", `phase "merge" must be run or queue`},
+		{"M20 unknown selector key", head + "  - id: g\n    gate: {type: command, suites: {kind: test}}\n", "unknown field"},
 		{"preserve without a step", head + "  - id: g\n    gate: {type: preserve}\n", `"" is not an earlier agent step`},
 		{"preserve a later step", head + "  - id: g\n    gate: {type: preserve, step: implement}\n" + impl, `"implement" is not an earlier agent step`},
 		{"step on a command gate", head + impl + "  - id: g\n    gate: {type: command, step: implement}\n", "step: applies to preserve gates only"},

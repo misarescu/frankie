@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -207,6 +208,9 @@ func chooseWorkflow(ctx context.Context, files snapshot.FileReader, models Model
 			members[i] = snapshot.MemberRepo{Repo: r.FullName, BaseBranch: r.BaseBranch, Primary: r.Primary}
 		}
 		snap, err = snap.WithMembers(ctx, files, members)
+	} else if err == nil {
+		// A suite may name only the project's repository (D242).
+		err = snap.CheckSuiteRepos([]string{cmp.Or(in.PrimaryRepo, in.Repo)})
 	}
 	var served config.Providers
 	if models.Providers != nil && err == nil {

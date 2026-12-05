@@ -65,6 +65,12 @@ type Snapshot struct {
 	// workflow has no preview gate or the project no preview stage, and the
 	// gate is then skipped.
 	PreviewStage *config.Stage `json:"previewStage,omitempty"`
+	// Suites are the project's effective test suites (M20, D215, D242), read
+	// from the primary's `.factory/config.yaml` at the base commit: its
+	// `checks`, or the implicit lint and test, and the suite `e2e` when it has
+	// an `e2e` section. A gate selects from them (config.SelectSuites). Empty
+	// in snapshots taken before it, whose gates run their commands as written.
+	Suites []config.Suite `json:"suites,omitempty"`
 	// Members are the repositories of a project that spans several (M15,
 	// D175), in the project's declared order, the primary included; empty for
 	// a project with one repository. BaseSHA and ProtectedPaths above are the
@@ -171,6 +177,12 @@ func ResolveForRepository(ctx context.Context, r FileReader, repo, baseBranch, p
 		return Snapshot{}, err
 	}
 	s.Workflow, s.Roles, s.Source = def.Workflow, def.Roles, def.Source
+	// The suites a gate selects must exist, so a run never starts towards a
+	// gate that finds none (D242).
+	s.Suites = policy.Suites()
+	if err := s.Workflow.CheckSuites(s.Suites); err != nil {
+		return Snapshot{}, fmt.Errorf("snapshot: %w: %w", ErrInvalid, err)
+	}
 	// The e2e test writer writes the project's end-to-end suite (D122), so
 	// the project must say which suite that is.
 	if _, writes := s.Roles[E2ETestWriterRole]; writes && policy.E2E == nil {

@@ -1226,7 +1226,7 @@ func TestInterpretBuiltInBuildE2E(t *testing.T) {
 	// M7 (D126): with a preview stage, the open change request is checked in
 	// a preview before it is enqueued.
 	f = newInterpretFixture(t)
-	stage := &config.Stage{Name: "preview", Driver: "flux-preview", Config: json.RawMessage(`{}`), URL: "http://p/pr-{changeRequest}", Verify: config.VerifyE2ESuite}
+	stage := &config.Stage{Name: "preview", Driver: "flux-preview", Config: json.RawMessage(`{}`), URL: "http://p/pr-{changeRequest}", Verify: config.StageVerify{Suite: config.SuiteE2E}}
 	out = f.run(t, snapshot.Snapshot{Workflow: w, Roles: rs, Source: "built-in", BaseSHA: "base", PreviewStage: stage})
 	if !out.Succeeded || !out.Merged {
 		t.Fatalf("result = %+v", out)

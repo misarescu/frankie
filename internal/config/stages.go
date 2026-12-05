@@ -18,8 +18,89 @@ import (
 const MaxStages = 10
 
 // Stage verifications (D113). e2e-suite runs the project's end-to-end suite
-// against the stage's URL.
+// against the stage's URL; it is `verify: {suite: e2e}` written the old way.
 const VerifyE2ESuite = "e2e-suite"
+
+// StageVerify is how a deployment is checked once the stage runs it (D113,
+// D242): the zero value does not check; Suite names the suite of the project's
+// effective suites (Project.Suites) that runs against the stage's URL. In the
+// file it is the string "e2e-suite", which means the suite e2e, or {suite:
+// <name>}.
+type StageVerify struct {
+	Suite string
+}
+
+// Set reports whether the stage verifies.
+func (v StageVerify) Set() bool { return v.Suite != "" }
+
+// IsZero is Set's opposite, for encoding/json's omitzero.
+func (v StageVerify) IsZero() bool { return v.Suite == "" }
+
+// IsE2ESuite reports whether the stage verifies with the suite e2e, however the
+// file wrote it.
+func (v StageVerify) IsE2ESuite() bool { return v.Suite == SuiteE2E }
+
+// String is the verification kind the activities carry (VerifyRequest.Kind):
+// VerifyE2ESuite for the suite e2e, "suite:<name>" for another, "" for none.
+func (v StageVerify) String() string {
+	switch v.Suite {
+	case "":
+		return ""
+	case SuiteE2E:
+		return VerifyE2ESuite
+	}
+	return "suite:" + v.Suite
+}
+
+func (v StageVerify) display() string {
+	if v.IsE2ESuite() {
+		return VerifyE2ESuite
+	}
+	return "suite " + v.Suite
+}
+
+// UnmarshalJSON accepts "e2e-suite" or the strict object {suite: <name>}.
+func (v *StageVerify) UnmarshalJSON(b []byte) error {
+	var short *string
+	if err := json.Unmarshal(b, &short); err == nil {
+		switch {
+		case short == nil || *short == "":
+			*v = StageVerify{}
+		case *short == VerifyE2ESuite:
+			*v = StageVerify{Suite: SuiteE2E}
+		default:
+			return fmt.Errorf("verify %q must be %q or {suite: <name>}", *short, VerifyE2ESuite)
+		}
+		return nil
+	}
+	var obj struct {
+		Suite string `json:"suite"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&obj); err != nil {
+		return fmt.Errorf("verify: %w", err)
+	}
+	if !suiteNameRE.MatchString(obj.Suite) {
+		return fmt.Errorf("verify.suite: %q is not a suite name", obj.Suite)
+	}
+	*v = StageVerify(obj)
+	return nil
+}
+
+// MarshalJSON writes what a snapshot of an older control plane wrote for the
+// suite e2e, so a recorded history replays: the string "e2e-suite".
+func (v StageVerify) MarshalJSON() ([]byte, error) {
+	switch v.Suite {
+	case "":
+		return []byte(`""`), nil
+	case SuiteE2E:
+		return json.Marshal(VerifyE2ESuite)
+	}
+	return json.Marshal(struct {
+		Suite string `json:"suite"`
+	}{v.Suite})
+}
 
 // ChangeRequestPlaceholder in a preview stage's URL is the number of the
 // change request whose preview it is (D126).
@@ -63,9 +144,9 @@ type Stage struct {
 	// URL is where the stage serves the project, which verification runs
 	// against, e.g. https://goodreads-stg.example.ts.net.
 	URL string `json:"url,omitempty"`
-	// Verify is how a deployment is checked once the stage runs it: "" (not
-	// checked) or VerifyE2ESuite.
-	Verify string `json:"verify,omitempty"`
+	// Verify is how a deployment is checked once the stage runs it: not at
+	// all, or with a suite of the project (D242).
+	Verify StageVerify `json:"verify,omitzero"`
 	// Gate is "" or GateHuman: a person approves before the stage deploys.
 	Gate string `json:"gate,omitempty"`
 	// Rollback: true requires rolling a failed deployment back, so the
@@ -172,14 +253,8 @@ func validateStages(stages []Stage) []error {
 				errs = append(errs, fmt.Errorf("%s: url: %w", at, err))
 			}
 		}
-		switch s.Verify {
-		case "":
-		case VerifyE2ESuite:
-			if s.URL == "" {
-				errs = append(errs, fmt.Errorf("%s: verify %s needs the stage's url", at, VerifyE2ESuite))
-			}
-		default:
-			errs = append(errs, fmt.Errorf("%s: verify %q must be %q or empty", at, s.Verify, VerifyE2ESuite))
+		if s.Verify.Set() && s.URL == "" {
+			errs = append(errs, fmt.Errorf("%s: verify %s needs the stage's url", at, s.Verify.display()))
 		}
 		if s.Gate != "" && s.Gate != GateHuman {
 			errs = append(errs, fmt.Errorf("%s: gate %q must be %q or empty", at, s.Gate, GateHuman))
@@ -290,7 +365,7 @@ func ValidateStages(ctx context.Context, stages []Stage, ds StageDrivers) error 
 			continue
 		}
 		caps := d.Capabilities()
-		need := drivers.Capabilities{Health: s.Verify != ""}
+		need := drivers.Capabilities{Health: s.Verify.Set()}
 		if s.Rollback != nil && *s.Rollback {
 			need.Rollback = true
 		}
@@ -322,7 +397,7 @@ func ValidateStages(ctx context.Context, stages []Stage, ds StageDrivers) error 
 			case i != len(stages)-1:
 				errs = append(errs, fmt.Errorf("%s: the progressive stage comes last", at))
 			}
-			if s.Verify != "" {
+			if s.Verify.Set() {
 				errs = append(errs, fmt.Errorf("%s: a progressive stage deploys nothing to verify, so it has no verify", at))
 			}
 			if len(s.Steps) == 0 {

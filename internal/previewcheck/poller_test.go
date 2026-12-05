@@ -163,7 +163,7 @@ func TestPollStartsACheckOfAnOutsideChangeRequest(t *testing.T) {
 	in := f.starter.started[0]
 	if in.Repo != repoName || in.Number != 7 || in.HeadSHA != head(7) || in.Branch != "feature/7" || in.BaseBranch != "main" || in.Title != "change 7" ||
 		in.ChangeRequestURL != "https://github.com/acme/app/pull/7" || in.Mode != config.PreviewChecksAuto ||
-		in.Stage.Name != "preview" || in.Stage.URLFor(7) != "http://previews.example/pr-7" || in.Stage.Verify != config.VerifyE2ESuite {
+		in.Stage.Name != "preview" || in.Stage.URLFor(7) != "http://previews.example/pr-7" || !in.Stage.Verify.IsE2ESuite() {
 		t.Errorf("started %+v", in)
 	}
 }

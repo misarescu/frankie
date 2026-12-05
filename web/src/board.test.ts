@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Approval } from "./approvals";
-import { boardLanes, boardRows, boardSummary, graphIssues, laneSelectable, MERGED_SHOWN, waitsFor, type Inbox, type Lane } from "./board";
+import { boardLanes, boardRows, boardSummary, cardActivity, graphIssues, laneSelectable, laneWhyNot, listSelectable, queueBatch, releaseVersion, MERGED_SHOWN, waitsFor, type Inbox, type Lane } from "./board";
 import type { RunSummary } from "./events";
 import type { IssueSummary, Project } from "./issues";
 import type { Question } from "./questions";
@@ -130,7 +130,7 @@ test("boardLanes sorts the leaves into Ready, Running, In queue and Merged; draf
   expect(laneKeys(lanes)).toEqual({ ready: ["gc-5", "gc-6", "gc-12"], running: ["gc-3", "gc-4"], queue: ["gc-7"], merged: ["gc-9", "gc-8"] });
   expect(lanes.map((l) => l.action)).toEqual(["run", "stop", undefined, undefined]);
   const [ready, running] = lanes as [Lane, Lane];
-  expect(ready.issues.filter((i) => laneSelectable(ready, i)).map((i) => i.key)).toEqual(["gc-5", "gc-12"]);
+  expect(ready.issues.filter((i) => laneSelectable(ready, i)).map((i) => i.key)).toEqual(["gc-5", "gc-6", "gc-12"]);
   expect(running.issues.filter((i) => laneSelectable(running, i)).map((i) => i.key)).toEqual(["gc-3", "gc-4"]);
 });
 
@@ -148,4 +148,40 @@ test("boardLanes searches keys, titles and labels, narrows to types and shows th
   expect(merged.issues.length).toBe(MERGED_SHOWN);
   expect(merged.issues[0]!.key).toBe(`gc-${10 + MERGED_SHOWN + 1}`);
   expect(merged.more).toBe(2);
+});
+
+test("a refining card has a disabled checkbox with a reason; a failed one is selectable to retry (D226)", () => {
+  const lanes = boardLanes([issue("gc-1", { status: "refining" }), issue("gc-2", { status: "failed" })]);
+  const [ready, running] = lanes as [Lane, Lane];
+  const refining = running.issues[0]!;
+  expect(laneSelectable(running, refining)).toBe(false);
+  expect(laneWhyNot(running, refining)).toContain("only a running issue is stopped");
+  expect(laneSelectable(ready, ready.issues[0]!)).toBe(true);
+  expect(laneWhyNot(ready, ready.issues[0]!)).toBeUndefined();
+  expect(laneWhyNot(lanes[2] as Lane, refining)).toBeUndefined();
+});
+
+test("cardActivity reads the current step and the steps done of the plan", () => {
+  const st = (step_id: string, status: string) => ({ id: step_id + status, step_id, attempt: 1, kind: "agent", status, cost_usd: 0, input_tokens: 0, output_tokens: 0 });
+  const plan = ["code", "gates", "review", "merge", "release"].map((step_id) => ({ step_id }));
+  const a = cardActivity(plan, [st("code", "failed"), st("code", "succeeded"), st("gates", "succeeded"), st("review", "running")]);
+  expect(a).toEqual({ current: "review", done: 2, total: 5 });
+  expect(cardActivity([], [])).toEqual({ current: undefined, done: 0, total: 0 });
+});
+
+test("queueBatch and releaseVersion word a card's badge", () => {
+  expect(queueBatch({ batch_position: 2, batch_size: 3 })).toBe("batch 2 of 3");
+  expect(queueBatch({ batch_position: 1, batch_size: 1 })).toBeUndefined();
+  expect(queueBatch(undefined)).toBeUndefined();
+  const rel = { id: "r", version: "v0.6.0", issues: ["gc-9"] } as never;
+  expect(releaseVersion("gc-9", [rel])).toBe("v0.6.0");
+  expect(releaseVersion("gc-8", [rel])).toBeUndefined();
+});
+
+test("the list offers a checkbox on leaves that can be started or stopped only", () => {
+  const parents = new Set(["gc-1"]);
+  const ok = (key: string, status: string) => listSelectable(issue(key, { status }), parents);
+  expect(["ready", "draft", "failed", "running", "awaiting_human"].map((s) => ok("gc-2", s))).toEqual([true, true, true, true, true]);
+  expect(["queued", "merged", "released", "canceled", "refining"].map((s) => ok("gc-2", s))).toEqual([false, false, false, false, false]);
+  expect(ok("gc-1", "ready")).toBe(false);
 });

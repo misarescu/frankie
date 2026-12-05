@@ -1,17 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { UserPlusIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAcceptInvite } from "@/api/mutations";
 import { invitePreviewQuery, providersQuery } from "@/api/queries";
 import { inviteProjectKey } from "@/auth";
 import { AppLink } from "@/components/app/AppLink";
-import { StarMark } from "@/components/app/StarMark";
+import { Brand, LogoSlot } from "@/components/app/plate";
 import { WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { formatWhen } from "@/format";
 import { paths } from "@/paths";
@@ -48,19 +47,14 @@ export function InvitePage() {
   const lockedEmail = Boolean(preview.data?.email);
 
   return (
-    <div className="blueprint flex min-h-dvh items-center justify-center px-4 py-10">
-      <div className="w-full max-w-sm space-y-5">
-        <div className="flex items-center justify-center gap-2.5">
-          <StarMark className="size-8" />
-          <span className="display text-2xl leading-none">Frankie</span>
-        </div>
-
-        <Card>
-          <CardHeader className="flex-col items-start gap-1">
-            <CardTitle>Accept invitation</CardTitle>
-            <CardDescription>Create your Frankie account from this single-use invite.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
+    <div className="blueprint flex min-h-dvh items-start justify-center px-4 pt-[60px] pb-10">
+      <Card className="w-full max-w-[380px]">
+        <CardContent className="space-y-3 py-3">
+          <div>
+            <Brand />
+            <h1 className="display text-[22px] leading-tight">Accept invitation</h1>
+            <p className="mt-1 text-[13px] leading-normal text-muted-fg">Create your Frankie account from this single-use invite.</p>
+          </div>
             {preview.isPending && <p className="text-[13px] text-muted-fg">Checking invite…</p>}
 
             {preview.isError && (
@@ -76,7 +70,7 @@ export function InvitePage() {
 
             {preview.data && (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-muted px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-muted px-3 py-2 text-xs outline outline-1 -outline-offset-1 outline-line">
                   <span className="flex flex-wrap items-center gap-1.5">
                     Access:
                     {preview.data.admin && <Badge tone="primary">Administrator</Badge>}
@@ -87,7 +81,7 @@ export function InvitePage() {
                 </div>
 
                 <form onSubmit={submit} className="grid gap-3">
-                  <label className="grid gap-1.5 text-[13px] font-medium">
+                  <label className="grid gap-1.5 field-label">
                     Username
                     <Input
                       autoFocus
@@ -98,7 +92,7 @@ export function InvitePage() {
                       placeholder="e.g. ana"
                     />
                   </label>
-                  <label className="grid gap-1.5 text-[13px] font-medium">
+                  <label className="grid gap-1.5 field-label">
                     Display name
                     <Input
                       autoComplete="name"
@@ -108,7 +102,7 @@ export function InvitePage() {
                       placeholder="e.g. Ana"
                     />
                   </label>
-                  <label className="grid gap-1.5 text-[13px] font-medium">
+                  <label className="grid gap-1.5 field-label">
                     Email
                     <Input
                       type="email"
@@ -119,7 +113,7 @@ export function InvitePage() {
                       placeholder="ana@example.com"
                     />
                   </label>
-                  <label className="grid gap-1.5 text-[13px] font-medium">
+                  <label className="grid gap-1.5 field-label">
                     Password (at least 12 characters)
                     <Input
                       type="password"
@@ -131,23 +125,18 @@ export function InvitePage() {
                   </label>
                   <WriteError error={accept.error} what="create account" />
                   <Button type="submit" className="w-full" disabled={accept.isPending || username.trim() === "" || password.length < 12}>
-                    <UserPlusIcon className="size-3.5" />
                     {accept.isPending ? "Creating account…" : "Create account"}
                   </Button>
                 </form>
 
                 {ssoList.length > 0 && (
                   <>
-                    <div className="relative flex items-center py-1">
-                      <div className="flex-1 border-t border-line" />
-                      <span className="px-2.5 text-xs text-muted-fg">or accept with SSO</span>
-                      <div className="flex-1 border-t border-line" />
-                    </div>
+                    <div className="field-label text-center">or accept with SSO</div>
                     <div className="grid gap-2">
                       {ssoList.map((p) => (
                         <Button key={p.id} asChild variant="outline" className="w-full">
                           <a href={`/api/auth/sso/${encodeURIComponent(p.id)}/start?invite=${encodeURIComponent(token)}`}>
-                            Accept with {p.name}
+                            <LogoSlot />Accept with {p.name}
                           </a>
                         </Button>
                       ))}
@@ -156,9 +145,8 @@ export function InvitePage() {
                 )}
               </>
             )}
-          </CardContent>
-        </Card>
-      </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

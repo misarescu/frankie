@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { KeyRoundIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import { KeyRoundIcon } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { useCreateVerifyCredential, useDeleteVerifyCredential, useRotateVerifyCredential } from "@/api/mutations";
 import { verifyCredentialsQuery, verifyQuery } from "@/api/queries";
@@ -9,16 +9,16 @@ import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Note, PlateHead } from "@/components/app/plate";
+import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { ago } from "@/format";
 import { blankForm, byTarget, requestOf, type VerifyCredential, type VerifyCredentialForm } from "@/verify-credentials";
 
-const selectClass =
-  "flex h-9 w-full border border-edge bg-bg px-3 py-1 text-sm text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 // VerifyCredentialsCard is where a project's people keep the secrets a Verify
 // run's session logs in with (M20, D247, D252): per target, named by the
@@ -35,15 +35,7 @@ export function VerifyCredentialsCard({ project }: { project: string }) {
 
   return (
     <Card role="region" aria-label="Verify credentials">
-      <CardHeader>
-        <div>
-          <CardTitle>Verify credentials</CardTitle>
-          <CardDescription>
-            What a Verify run's session signs in with, as environment variables the feature map names. Stored encrypted; a secret is never shown again.
-          </CardDescription>
-        </div>
-        <Button size="sm" variant="outline" onClick={openAdd}><PlusIcon className="size-3.5" />Add credential</Button>
-      </CardHeader>
+      <PlateHead title="Verify credentials" right={<Button size="sm" variant="outline" onClick={openAdd}>Add credential</Button>} />
       <CardContent className="space-y-4">
         {credentials.isPending ? <LoadingState rows={2} />
           : credentials.isError && !credentials.data ? <ErrorState what="the Verify credentials" error={credentials.error} onRetry={() => void credentials.refetch()} />
@@ -64,6 +56,7 @@ export function VerifyCredentialsCard({ project }: { project: string }) {
                 </section>
               ))
           )}
+        <Note>What a Verify run&apos;s session signs in with, as environment variables. Stored encrypted; a secret is never shown again.</Note>
       </CardContent>
     </Card>
   );
@@ -73,17 +66,17 @@ function CredentialRow({ project, credential: c }: { project: string; credential
   const windows = useWindows();
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-[13px]">
-      <span className="mono min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{c.name}</span>
+      <span className="mono min-w-0 flex-1 basis-full font-medium [overflow-wrap:anywhere] sm:basis-0">{c.name}</span>
       <Badge tone="ok"><KeyRoundIcon className="size-3" /><span className="mono">{c.secret_hint}</span></Badge>
       <span className="text-xs text-muted-fg">{c.updated_by ? `changed by ${c.updated_by}, ` : "changed "}{ago(c.updated_at)}</span>
-      <span className="flex items-center gap-1">
-        <Button size="sm" variant="ghost" aria-label={`Rotate ${c.name} of ${c.target}`}
+      <span className="flex items-center gap-2">
+        <Button size="sm" variant="outline" aria-label={`Rotate ${c.name} of ${c.target}`}
           onClick={() => windows.open(`rotate ${c.id}`, (close) => <RotateDialog project={project} credential={c} close={close} />)}>
-          <RefreshCwIcon className="size-3.5" />
+          Rotate
         </Button>
-        <Button size="sm" variant="ghost" aria-label={`Delete ${c.name} of ${c.target}`}
+        <Button size="sm" variant="destructive" aria-label={`Delete ${c.name} of ${c.target}`}
           onClick={() => windows.open(`delete ${c.id}`, (close) => <DeleteDialog project={project} credential={c} close={close} />)}>
-          <Trash2Icon className="size-3.5" />
+          Delete
         </Button>
       </span>
     </div>
@@ -118,23 +111,23 @@ function AddDialog({ project, targets, close }: { project: string; targets: stri
           {formError && <p role="alert" className="text-xs text-bad">{formError}</p>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-target`}>Target</label>
+              <label className="field-label" htmlFor={`${id}-target`}>Target</label>
               {targets.length > 0 ? (
-                <select id={`${id}-target`} className={selectClass} value={form.target} onChange={(e) => patch({ target: e.target.value })}>
+                <Select id={`${id}-target`} value={form.target} onChange={(e) => patch({ target: e.target.value })}>
                   <option value="">Choose a target</option>
                   {targets.map((t) => <option key={t} value={t}>{t}</option>)}
-                </select>
+                </Select>
               ) : (
                 <Input id={`${id}-target`} value={form.target} onChange={(e) => patch({ target: e.target.value })} placeholder="staging" />
               )}
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-name`}>Variable name</label>
+              <label className="field-label" htmlFor={`${id}-name`}>Variable name</label>
               <Input id={`${id}-name`} className="mono" autoComplete="off" value={form.name} onChange={(e) => patch({ name: e.target.value })} placeholder="ADMIN_PASSWORD" />
             </div>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-secret`}>Secret</label>
+            <label className="field-label" htmlFor={`${id}-secret`}>Secret</label>
             <Input id={`${id}-secret`} type="password" autoComplete="new-password" value={form.secret} onChange={(e) => patch({ secret: e.target.value })} placeholder="Paste the secret" />
             <p className="text-xs text-muted-fg">Stored encrypted. It cannot be read back.</p>
           </div>
@@ -174,7 +167,7 @@ function RotateDialog({ project, credential: c, close }: { project: string; cred
           <WriteError error={rotate.error} />
           {formError && <p role="alert" className="text-xs text-bad">{formError}</p>}
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-secret`}>New secret</label>
+            <label className="field-label" htmlFor={`${id}-secret`}>New secret</label>
             <Input id={`${id}-secret`} type="password" autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Paste the new secret" />
           </div>
           <DialogFooter>
@@ -203,7 +196,7 @@ function DeleteDialog({ project, credential: c, close }: { project: string; cred
         <WriteError error={remove.error} />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={remove.isPending}>Keep it</AlertDialogCancel>
-          <Button variant="destructive" disabled={remove.isPending} onClick={confirm}><Trash2Icon className="size-3.5" />Delete credential</Button>
+          <Button variant="destructive" disabled={remove.isPending} onClick={confirm}>Delete credential</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

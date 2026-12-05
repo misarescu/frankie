@@ -87,7 +87,7 @@ export function EvidenceGallery({ evidence }: { evidence: Evidence[] }) {
               </div>
               <p className="min-w-0 [overflow-wrap:anywhere]">{e.caption || <span className="text-muted-fg">No caption</span>}</p>
               <div className="mt-auto pt-1">
-                <a href={e.url} download className="inline-flex items-center gap-1 text-xs text-primary hover:underline"><DownloadIcon className="size-3.5" />Download</a>
+                <a href={e.url} download className="inline-flex items-center gap-1 text-xs link"><DownloadIcon className="size-3.5" />Download</a>
               </div>
             </div>
           </Card>

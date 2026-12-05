@@ -1,16 +1,16 @@
-import { ChevronDownIcon, ClipboardCheckIcon, EyeIcon, ExternalLinkIcon, FileTextIcon, FlagIcon, GavelIcon, GitPullRequestIcon, MessageCircleQuestionIcon, RocketIcon, ShieldAlertIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { AdviceNote } from "@/components/app/advice-note";
 import { AppLink } from "@/components/app/AppLink";
 import { GateDecision, QuestionAnswer, SpecDecision } from "@/components/app/decisions";
 import { IssueLink } from "@/components/app/IssueLink";
+import { StatusBadge } from "@/components/app/StatusBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { expiresIn, type Approval } from "@/approvals";
 import { ago, shortSHA } from "@/format";
 import { flagGateKey, gateTitle, isProtected, previewGateNumber, releaseGateSHA } from "@/inbox";
-import { cn } from "@/lib/utils";
 import { paths } from "@/paths";
 import type { Question } from "@/questions";
 import type { Spec } from "@/specs";
@@ -18,34 +18,30 @@ import { editedNote } from "@/spec-edit";
 import { statusTone } from "@/status";
 import { gateVerifyText, verifyWords } from "@/verify";
 
-const link = "inline-flex items-center gap-1 text-xs text-primary hover:underline";
+const link = "link text-[13px]";
 
-// InboxCard is one item of the approvals inbox (the mockup's card): what kind
-// it is and how long it waited, what it asks, where it comes from, why, and
-// the decision beneath. Each is a section named by its key, so it can be
-// found by what it is about.
-export function InboxCard({ label, icon, tone = "warn", kind, meta, title, links, children, footer }: {
-  label: string; icon: ReactNode; tone?: "warn" | "bad"; kind: string; meta: ReactNode[]; title: string;
+// InboxCard is one item of the approvals inbox (the mock's plate): a kind line
+// in mono, the title, the "awaiting you" badge at the top right, what it is
+// about, and the decision inline beneath. Each is a section named by its key,
+// so it can be found by what it is about.
+export function InboxCard({ label, kind, meta, title, links, children, footer }: {
+  label: string; kind: string; meta: ReactNode[]; title: string;
   links: ReactNode; children?: ReactNode; footer: ReactNode;
 }) {
   return (
-    <section aria-label={label} className="min-w-0 overflow-hidden rounded-lg border border-line bg-card">
-      <div className="flex items-start gap-3 px-4 py-3">
-        <span className={cn("mt-0.5 shrink-0 rounded-md p-1.5 [&_svg]:size-4", tone === "bad" ? "bg-bad-soft text-bad" : "bg-warn-soft text-warn")}>{icon}</span>
-        <div className="min-w-0 flex-1">
-          {/* Each part has its dot before it; the one starting a line sits outside the box, so a wrapped line starts with words. */}
-          <div className="overflow-hidden text-xs text-muted-fg">
-            <div className="-ml-4 flex flex-wrap items-center gap-y-1 [&>*]:relative [&>*]:pl-4 [&>*]:before:absolute [&>*]:before:left-1.5 [&>*]:before:content-['·']">
-              <span className="font-medium uppercase tracking-wider">{kind}</span>
-              {meta.map((m, n) => <span key={n}>{m}</span>)}
-            </div>
+    <section aria-label={label} className="plate min-w-0 bg-card px-[13px] py-3 outline -outline-offset-1 outline-line">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="mono text-xs text-muted-fg lowercase [overflow-wrap:anywhere]">
+            {[kind, ...meta].map((m, n) => <span key={n}>{n > 0 && " · "}{m}</span>)}
           </div>
-          <h3 className="mt-0.5 text-[14px] font-semibold [overflow-wrap:anywhere]">{title}</h3>
-          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] [overflow-wrap:anywhere]">{links}</div>
-          {children}
+          <h2 className="display mt-0.5 text-[15px] leading-5 [overflow-wrap:anywhere]">{title}</h2>
         </div>
+        <StatusBadge status="awaiting_human" className="shrink-0" />
       </div>
-      <div className="border-t border-line bg-muted px-4 py-3">{footer}</div>
+      <div className="row mt-2 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 [overflow-wrap:anywhere]">{links}</div>
+      {children}
+      <div className="mt-3">{footer}</div>
     </section>
   );
 }
@@ -72,16 +68,14 @@ export function GateCard({ approval: a, release, findingRelease = false }: {
   return (
     <InboxCard
       label={a.issue_key}
-      icon={sha ? <RocketIcon /> : check ? <EyeIcon /> : flag ? <FlagIcon /> : prot ? <ShieldAlertIcon /> : <GavelIcon />}
-      tone={prot ? "bad" : "warn"}
-      kind={sha ? "Release gate" : check ? "Preview check" : flag ? "Flag rollout step" : prot ? "Protected paths" : "Human gate"}
-      meta={[<span title={a.created_at}>waiting {ago(a.created_at)}</span>, <span className={cn(expiry === "expired" && "text-bad")} title={a.expires_at}>{expiry === "expired" ? "expired" : `expires in ${expiry}`}</span>]}
+      kind={sha ? "release gate" : check ? "preview check" : flag ? "flag rollout step" : prot ? "protected paths" : a.can_request_changes ? "merge approval" : "human gate"}
+      meta={[...(sha || check || flag ? [] : [a.issue_key]), <span title={a.created_at}>{ago(a.created_at)}</span>, <span title={a.expires_at}>{expiry === "expired" ? "expired" : `expires in ${expiry}`}</span>]}
       title={gateTitle(a, release?.name)}
       links={
         <>
           {sha
             ? release?.id
-              ? <AppLink href={paths.release(release.id)} className="text-primary hover:underline">{a.issue_title}</AppLink>
+              ? <AppLink href={paths.release(release.id)} className="link">{a.issue_title}</AppLink>
               : findingRelease
                 ? <span className="text-muted-fg">{a.issue_title} <span role="status" className="text-xs">finding the release</span></span>
                 : <span>{a.issue_title}</span>
@@ -89,16 +83,14 @@ export function GateCard({ approval: a, release, findingRelease = false }: {
               ? <span className="[overflow-wrap:anywhere]">{a.issue_title}</span>
               : flag
                 ? (a.flag_project
-                  ? <AppLink href={paths.flags(a.flag_project)} className="text-primary hover:underline">{a.issue_title}</AppLink>
+                  ? <AppLink href={paths.flags(a.flag_project)} className="link">{a.issue_title}</AppLink>
                   : <span className="[overflow-wrap:anywhere]">{a.issue_title}</span>)
                 : <IssueLink issueKey={a.issue_key} title={a.issue_title} />}
-          <AppLink href={paths.run(a.run_id, a.step_run_id)} className={link}>Run · {a.step}</AppLink>
+          <AppLink href={paths.run(a.run_id, a.step_run_id)} className={link} title={`the ${a.step} step`}>Watch the run</AppLink>
           {a.change_request_url && (
-            <a href={a.change_request_url} target="_blank" rel="noreferrer" className={link}>
-              <GitPullRequestIcon className="size-3.5" />Review the change request<ExternalLinkIcon className="size-3" />
-            </a>
+            <a href={a.change_request_url} target="_blank" rel="noreferrer" className={link}>Review the change request</a>
           )}
-          {a.commit_sha && <span className="text-xs text-muted-fg">at <span className="mono" title={a.commit_sha}>{shortSHA(a.commit_sha)}</span></span>}
+          {a.commit_sha && <span className="meta text-xs text-muted-fg">at <span className="mono" title={a.commit_sha}>{shortSHA(a.commit_sha)}</span></span>}
         </>
       }
       footer={<GateDecision approval={a} />}
@@ -117,11 +109,10 @@ function VerifyNote({ approval: a }: { approval: Approval }) {
   if (!text) return null;
   return (
     <p aria-label="Verify result" className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
-      <ClipboardCheckIcon className="size-4 shrink-0 text-muted-fg" aria-hidden />
       {a.verify ? (
         <>
           <Badge tone={statusTone(a.verify.status)}>{verifyWords(a.verify.status)}</Badge>
-          <AppLink href={paths.verifyRun(a.verify.id)} className="text-primary hover:underline">{text}</AppLink>
+          <AppLink href={paths.verifyRun(a.verify.id)} className="link">{text}</AppLink>
         </>
       ) : <span className="text-muted-fg">{text}</span>}
     </p>
@@ -133,19 +124,18 @@ export function QuestionCard({ question: q }: { question: Question }) {
   return (
     <InboxCard
       label={q.issue_key}
-      icon={<MessageCircleQuestionIcon />}
-      kind="Question from an agent"
-      meta={[<span title={q.created_at}>asked {ago(q.created_at)}</span>, <span>the agent is paused until you answer</span>]}
-      title={`The ${q.step} step of ${q.issue_key} asks`}
+      kind="question"
+      meta={[q.issue_key, `the ${q.step} step`, <span title={q.created_at}>{ago(q.created_at)}</span>]}
+      title={q.question}
       links={
         <>
           <IssueLink issueKey={q.issue_key} title={q.issue_title} />
-          <AppLink href={paths.run(q.run_id, q.step_run_id)} className={link}>Run · {q.step}</AppLink>
+          <AppLink href={paths.run(q.run_id, q.step_run_id)} className={link}>Watch the run</AppLink>
         </>
       }
       footer={<QuestionAnswer question={q} />}
     >
-      <p className="mt-2 max-w-[75ch] border-l-2 border-warn pl-3 text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{q.question}</p>
+      <p className="mt-1 max-w-[75ch] text-[13px] leading-relaxed text-muted-fg">The agent is paused until you answer. Your answer goes to the agent and to later steps of the issue.</p>
     </InboxCard>
   );
 }
@@ -157,15 +147,14 @@ export function SpecCard({ spec: s }: { spec: Spec }) {
   return (
     <InboxCard
       label={s.key}
-      icon={<FileTextIcon />}
-      kind="Spec approval"
-      meta={[<span>{s.type} in {s.project}</span>, ...(s.requested_by ? [<span>started by {s.requested_by}</span>] : [])]}
-      title={`Approve the refined spec of ${s.key}`}
+      kind="spec"
+      meta={[s.key, `${s.type} in ${s.project}`, ...(s.requested_by ? [`requested by ${s.requested_by}`] : [])]}
+      title={s.title}
       links={
         <>
           <IssueLink issueKey={s.key} title={s.title} />
           {s.run_id && <AppLink href={paths.run(s.run_id)} className={link}>Refinement run</AppLink>}
-          {s.source_ref && <a href={s.source_ref} target="_blank" rel="noreferrer" className={link}>Source<ExternalLinkIcon className="size-3" /></a>}
+          {s.source_ref && <a href={s.source_ref} target="_blank" rel="noreferrer" className={link}>Source issue</a>}
         </>
       }
       footer={
@@ -178,20 +167,20 @@ export function SpecCard({ spec: s }: { spec: Spec }) {
       {s.edited_by && <p className="mt-2 text-xs text-muted-fg">The refined spec was {editedNote(s.edited_by)}; the note above is the refiner's.</p>}
       <div className="mt-3 space-y-3 text-[13px]">
         <div>
-          <h4 className="text-xs2 font-medium uppercase tracking-wider text-muted-fg">Refined spec</h4>
-          <div className="scroll-thin mt-1 max-h-72 overflow-y-auto rounded-md bg-code px-3 py-2 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+          <h4 className="field-label">Refined spec</h4>
+          <div className="scroll-thin mt-1 max-h-72 overflow-y-auto bg-code px-3 py-2 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
             {s.spec || <span className="text-muted-fg">(no description)</span>}
           </div>
         </div>
         {s.acceptance_criteria.length > 0 && (
           <div>
-            <h4 className="text-xs2 font-medium uppercase tracking-wider text-muted-fg">Acceptance criteria</h4>
+            <h4 className="field-label">Acceptance criteria</h4>
             <ul className="mt-1 list-disc space-y-0.5 pl-5 [overflow-wrap:anywhere]">{s.acceptance_criteria.map((c, i) => <li key={i}>{c}</li>)}</ul>
           </div>
         )}
         {s.file_hints.length > 0 && (
           <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-fg">
-            touches {s.file_hints.map((f) => <span key={f} className="mono rounded bg-muted px-1.5 py-0.5 text-fg [overflow-wrap:anywhere]">{f}</span>)}
+            touches {s.file_hints.map((f) => <span key={f} className="mono bg-muted px-1.5 py-0.5 text-fg [overflow-wrap:anywhere]">{f}</span>)}
           </p>
         )}
         <Collapsible>
@@ -199,7 +188,7 @@ export function SpecCard({ spec: s }: { spec: Spec }) {
             <ChevronDownIcon className="size-3.5 transition-transform group-data-[state=closed]:-rotate-90" />
             Original text
           </CollapsibleTrigger>
-          <CollapsibleContent className="scroll-thin mt-1 max-h-72 overflow-y-auto rounded-md border border-line px-3 py-2 whitespace-pre-wrap text-muted-fg [overflow-wrap:anywhere]">
+          <CollapsibleContent className="scroll-thin mt-1 max-h-72 overflow-y-auto border border-line px-3 py-2 whitespace-pre-wrap text-muted-fg [overflow-wrap:anywhere]">
             {s.original_spec || "(no description)"}
           </CollapsibleContent>
         </Collapsible>

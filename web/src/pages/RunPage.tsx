@@ -5,21 +5,21 @@ import { useMemo, type ReactNode } from "react";
 import { approvalsQuery, ApiError, issueQuery, projectsQuery, releaseQuery, runPlanQuery, runStepsQuery, verifyRunQuery } from "@/api/queries";
 import { useRunEvents } from "@/api/stream";
 import { AppLink } from "@/components/app/AppLink";
-import { useCrumbs, useIssueCrumbs } from "@/components/app/Breadcrumbs";
+import { Kicker, KickerLine, useCrumbs, useIssueCrumbs } from "@/components/app/Breadcrumbs";
 import { GateDecision } from "@/components/app/decisions";
 import { IssueLink } from "@/components/app/IssueLink";
-import { PageHeader } from "@/components/app/PageHeader";
 import { useRunSummary } from "@/components/app/project";
 import { RunningMark } from "@/components/app/RunningMark";
 import { Intervene } from "@/components/app/run-intervene";
-import { StepIcon, StepList, StepNotes, StepPills, stepFacts, useNow } from "@/components/app/run-steps";
+import { StepList, StepNotes, stepFacts, useNow } from "@/components/app/run-steps";
 import { Transcript } from "@/components/app/run-transcript";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
+import { Stat, Stats } from "@/components/app/Stat";
 import { StatusBadge } from "@/components/app/StatusBadge";
 import { Card } from "@/components/ui/card";
 import { projectCrumb, projectTitle, type Crumb } from "@/crumbs";
 import type { RunSummary } from "@/events";
-import { formatWhen, shortID, shortSHA } from "@/format";
+import { shortID, shortSHA } from "@/format";
 import { duration } from "@/live";
 import { cn } from "@/lib/utils";
 import { paths } from "@/paths";
@@ -45,7 +45,7 @@ export function RunPage() {
       <Crumbs tail={runCrumbs(id, undefined)}>
         {missing ? (
           <EmptyState level={1} icon={<SearchXIcon className="size-6" />} title="No such run"
-            action={<AppLink href="/" className="text-[13px] text-primary hover:underline">Go to the board</AppLink>}>
+            action={<AppLink href="/" className="text-[13px] link">Go to the board</AppLink>}>
             <span className="[overflow-wrap:anywhere]">Frankie has no run <span className="mono">{id}</span>. The link may be mistyped, or from another Frankie.</span>
           </EmptyState>
         ) : (
@@ -111,6 +111,9 @@ function ConnectionChip({ state }: { state: Connection }) {
   );
 }
 
+// compact writes a token count the way the mock does: 182k.
+const compact = (n: number): string => (n >= 10000 ? `${Math.round(n / 1000)}k` : n.toLocaleString("en-US"));
+
 function RunView({ id, run }: { id: string; run: RunSummary | undefined }) {
   const { step: requested } = route.useSearch();
   const stream = useRunEvents(id);
@@ -136,64 +139,73 @@ function RunView({ id, run }: { id: string; run: RunSummary | undefined }) {
   const status = run?.Status ?? stream.end ?? undefined;
   const started = run?.StartedAt ?? run?.CreatedAt;
   const what = run?.VerifyRunID
-    ? <>the verifier for <AppLink href={paths.verifyRun(run.VerifyRunID)} className="text-primary hover:underline">its Verify run</AppLink></>
+    ? <>the verifier for <AppLink href={paths.verifyRun(run.VerifyRunID)} className="link">its Verify run</AppLink></>
     : run?.ReleaseID
-    ? <>the release agent for <AppLink href={paths.release(run.ReleaseID)} className="text-primary hover:underline">release {releaseName({ version: run.ReleaseVersion, sha: run.ReleaseSHA ?? "" })}</AppLink></>
+    ? <>the release agent for <AppLink href={paths.release(run.ReleaseID)} className="link">release {releaseName({ version: run.ReleaseVersion, sha: run.ReleaseSHA ?? "" })}</AppLink></>
     : run?.PreviewCheckID
       ? <>the preview check of {run.PreviewCheckURL
-        ? <a href={run.PreviewCheckURL} target="_blank" rel="noreferrer" className="text-primary hover:underline">{previewCheckName(run)}</a>
+        ? <a href={run.PreviewCheckURL} target="_blank" rel="noreferrer" className="link">{previewCheckName(run)}</a>
         : <span className="mono">{previewCheckName(run)}</span>}{run.PreviewCheckTitle && <> {run.PreviewCheckTitle}</>}</>
       : run?.IssueKey ? <>{workflow ?? "run"} for <IssueLink issueKey={run.IssueKey} title={run.IssueTitle} /></> : null;
 
+  // "Run · review": the step it is on, or the last one it reached.
+  const current = (running ?? tl.filter((s) => s.status === "running").at(-1) ?? tl.filter(hasRun).at(-1));
+  const position = tl.findIndex((s) => s.id === current?.id) + 1;
+  const startedAt = started ? new Date(started) : undefined;
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       {run?.VerifyRunID ? <VerifyRunCrumbs verifyRunID={run.VerifyRunID} tail={tail} />
         : run?.ReleaseID ? <ReleaseRunCrumbs releaseID={run.ReleaseID} name={releaseName({ version: run.ReleaseVersion, sha: run.ReleaseSHA ?? "" })} tail={tail} />
         : run?.PreviewCheckID ? <PreviewCheckCrumbs repo={run.PreviewCheckRepo ?? ""} tail={tail} />
         : run?.IssueKey ? <IssueRunCrumbs issueKey={run.IssueKey} title={run.IssueTitle} tail={tail} /> : <PlainCrumbs tail={tail} />}
-      <PageHeader
-        title={<>{run?.VerifyRunID ? <>Verify run on {run.VerifyTarget}</> : <>Run <span className="mono">{shortID(id)}</span></>}{status && <StatusBadge status={status} className="ml-1 tracking-normal" />}</>}
-        sub={
-          <span className="[overflow-wrap:anywhere]">
-            {what}{what && started && " · "}
-            {started && <>started {formatWhen(started)} · {duration(started, run?.FinishedAt ?? undefined, now)}</>}
-          </span>
-        }
-        actions={
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
-            <ConnectionChip state={conn} />
-            <span className="tnum"><span className="text-muted-fg">Cost </span><span className="font-medium">{usd(t.cost)}</span></span>
-            <span className="tnum"><span className="text-muted-fg">Tokens </span>{t.input.toLocaleString()} in · {t.output.toLocaleString()} out</span>
-          </div>
-        }
-      />
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2.5">
+        <div className="min-w-0 flex-[1_1_280px]">
+          {run && (run.VerifyRunID || run.ReleaseID || run.PreviewCheckID || !run.IssueKey) ? (
+            // A run that is not an issue's (a Verify run, a release, a preview
+            // check) keeps the crumbs as its kicker: they lead back to its page.
+            <Kicker />
+          ) : (
+            <KickerLine>
+              run {shortID(id)}
+              {run?.IssueKey && <> · <IssueLink issueKey={run.IssueKey} className="!min-h-0 !py-0 text-xs" /></>}
+              {workflow && <> · {workflow}</>}
+            </KickerLine>
+          )}
+          <h1 className="display text-[21px] leading-tight sm:text-2xl [overflow-wrap:anywhere]">
+            {run?.VerifyRunID ? <>Verify run on {run.VerifyTarget}</> : <>Run{current && <> · {current.step_id}</>}</>}
+          </h1>
+          {what && !(run?.IssueKey && !run.VerifyRunID && !run.ReleaseID && !run.PreviewCheckID) && <div className="mt-1 text-[13.5px] text-muted-fg [overflow-wrap:anywhere]">{what}</div>}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <ConnectionChip state={conn} />
+          {status && <StatusBadge status={status} />}
+        </div>
+      </div>
+      <Stats>
+        <Stat label="Cost" value={usd(t.cost)} sub="of this run" />
+        <Stat label="Tokens" value={compact(t.input + t.output)} sub={`${t.input.toLocaleString("en-US")} in · ${t.output.toLocaleString("en-US")} out`} />
+        <Stat label="Started" value={startedAt ? startedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "-"}
+          sub={started ? `${startedAt!.toLocaleDateString([], { month: "short", day: "numeric" })} · ${duration(started, run?.FinishedAt ?? undefined, now)}` : undefined} />
+        <Stat label="Step" tone="primary" value={tl.length > 0 && position > 0 ? `${position} of ${tl.length}` : "-"} sub={current?.step_id} />
+      </Stats>
       {tl.length === 0 && runEvents === 0 ? (
         <EmptyState icon={<WorkflowIcon className="size-6" />} title={live ? "No steps yet" : "This run has no steps"}>
           {live ? "The run's first step shows here once it starts, with its transcript beside it." : "The run ended before any step started."}
         </EmptyState>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-5">
-          <StepList runID={id} timeline={tl} selected={selID} runEvents={runEvents} />
-          <div className="min-w-0 space-y-3">
-            <StepPills runID={id} timeline={tl} selected={selID} runEvents={runEvents} />
-            <Card className="flex min-w-0 flex-col overflow-hidden">
-              <SelectedHead step={sel} timeline={tl} index={index} now={now} />
-              <Transcript events={events} follow={sel?.status === "running"} empty={emptyText(sel, live)} />
-              {approval && (
-                <div className="border-t border-line bg-muted px-4 py-3">
-                  <p className="mb-2 text-xs font-medium text-muted-fg [overflow-wrap:anywhere]">This gate waits for a decision: {approval.reason}</p>
-                  <GateDecision approval={approval} />
-                </div>
-              )}
-              {running && sel?.id === running.id && <Intervene key={running.id} step={running} issueKey={run?.IssueKey} />}
-              {running && sel?.id !== running.id && (
-                <p className="border-t border-line bg-muted px-4 py-2.5 text-xs text-muted-fg">
-                  <span className="mono">{stepName(running)}</span> is running.{" "}
-                  <AppLink href={paths.run(id, running.id)} className="text-primary hover:underline">Open it to steer or abort it</AppLink>
-                </p>
-              )}
-            </Card>
-          </div>
+        <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          <StepList runID={id} timeline={tl} selected={selID} runEvents={runEvents} className="lg:col-start-2 lg:row-start-1" />
+          <Card className="flex min-w-0 flex-col px-[13px] py-3 lg:col-start-1 lg:row-span-2 lg:row-start-1" aria-labelledby="run-transcript-title">
+            <SelectedHead step={sel} timeline={tl} index={index} now={now} />
+            <Transcript events={events} follow={sel?.status === "running"} empty={emptyText(sel, live)} role={sel?.role} />
+            {approval && (
+              <div className="mt-3 border-t border-line pt-3">
+                <p className="mb-2 text-xs font-medium text-muted-fg [overflow-wrap:anywhere]">This gate waits for a decision: {approval.reason}</p>
+                <GateDecision approval={approval} />
+              </div>
+            )}
+          </Card>
+          {running && <Intervene key={running.id} step={running} issueKey={run?.IssueKey} className="lg:col-start-2 lg:row-start-2" />}
         </div>
       )}
     </div>
@@ -208,11 +220,12 @@ function emptyText(s: Step | undefined, live: boolean): string {
   return "This step recorded no events.";
 }
 
+// SelectedHead titles the Transcript plate with the step whose events it shows.
 function SelectedHead({ step, timeline, index, now }: { step?: Step; timeline: Step[]; index: number; now: Date }) {
   if (!step) {
     return (
-      <div className="border-b border-line px-4 py-2.5">
-        <h2 className="display text-[14px]">Run</h2>
+      <div>
+        <h2 id="run-transcript-title" className="display text-[15px] leading-5">Transcript</h2>
         <p className="text-xs text-muted-fg">events of the run and its issue, not of a step</p>
       </div>
     );
@@ -220,19 +233,16 @@ function SelectedHead({ step, timeline, index, now }: { step?: Step; timeline: S
   const facts = stepFacts(step, now);
   const tokens = step.input_tokens + step.output_tokens > 0 ? `${step.input_tokens.toLocaleString()} in · ${step.output_tokens.toLocaleString()} out` : "";
   return (
-    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line px-4 py-2.5">
-      <div className="flex min-w-0 flex-1 items-start gap-2">
-        <StepIcon step={step} className="mt-0.5" />
-        <div className="min-w-0">
-          <h2 className="mono text-[13px] font-semibold [overflow-wrap:anywhere]">{stepName(step)}</h2>
-          <p className="text-xs text-muted-fg [overflow-wrap:anywhere]">
-            {[facts || step.kind, tokens, step.commit_sha ? `at ${shortSHA(step.commit_sha)}` : ""].filter(Boolean).join(" · ")}
-          </p>
-          <StepNotes timeline={timeline} index={index} />
-        </div>
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="min-w-0 flex-1">
+        <h2 id="run-transcript-title" className="display text-[15px] leading-5">Transcript</h2>
+        <p className="mt-0.5 text-xs text-muted-fg [overflow-wrap:anywhere]">
+          <span className="mono font-semibold text-fg">{stepName(step)}</span>
+          {" · "}{[facts || step.kind, tokens, step.commit_sha ? `at ${shortSHA(step.commit_sha)}` : ""].filter(Boolean).join(" · ")}
+        </p>
+        <StepNotes timeline={timeline} index={index} />
       </div>
       <StatusBadge status={shownStatus(step)} />
     </div>
   );
 }
-

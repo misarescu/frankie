@@ -3,8 +3,8 @@ import { useId } from "react";
 import { projectsQuery, rolesQuery } from "@/api/queries";
 import { defaultRole, accessNote, setProjectRole, toggleProject, type Access } from "@/access";
 import { projectTitle } from "@/crumbs";
+import { Select } from "@/components/ui/select";
 
-const selectClass = "h-8 border border-edge bg-bg px-2 text-xs font-medium disabled:opacity-50";
 
 // AccessFields is what a new person or an invite gets (D187, D188): whether
 // they administer the deployment, and a role in each project they may see.
@@ -17,7 +17,7 @@ export function AccessFields({ value, onChange, disabled }: { value: Access; onC
   const note = accessNote(value);
   return (
     <fieldset className="grid gap-2 text-[13px]">
-      <legend className="mb-1 font-medium">Access</legend>
+      <legend className="field-label mb-1.5">Access</legend>
       <label className="flex items-center gap-2">
         <input type="checkbox" className="accent-[var(--primary)]" checked={value.admin} disabled={disabled}
           onChange={(e) => onChange({ ...value, admin: e.target.checked })} />
@@ -34,10 +34,10 @@ export function AccessFields({ value, onChange, disabled }: { value: Access; onC
                 <span>{projectTitle(p)} <span className="mono text-xs text-muted-fg">{p.key_prefix}</span></span>
               </label>
               {on && (
-                <select id={`${id}-${p.key_prefix}`} aria-label={`Role in ${p.key_prefix}`} className={selectClass} disabled={disabled}
+                <Select id={`${id}-${p.key_prefix}`} aria-label={`Role in ${p.key_prefix}`} disabled={disabled}
                   value={value.projects[p.key_prefix]} onChange={(e) => onChange(setProjectRole(value, p.key_prefix, e.target.value))}>
                   {list.map((r) => <option key={r.name} value={r.name}>{r.name}</option>)}
-                </select>
+                </Select>
               )}
             </div>
           );

@@ -4,7 +4,7 @@
   "storage": {"frankie.project": "vfy"},
   "steps": [
     {"goto": "/settings/projects", "note": "every project with its repositories and issues (D183); set SUFFIX to 4 letters or digits"},
-    {"waitFor": {"role": "heading", "name": "All projects"}},
+    {"waitFor": {"role": "heading", "name": "Projects", "exact": true}},
     {"expectPresent": {"role": "list", "name": "Repositories of verify/demo"}},
     {"expectPresent": {"role": "row"}, "hasText": "open of"},
     {"screenshot": "listed"},

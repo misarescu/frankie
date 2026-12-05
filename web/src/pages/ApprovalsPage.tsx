@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { CheckCheckIcon, RotateCwIcon } from "lucide-react";
+import { CheckCheckIcon } from "lucide-react";
 import { approvalsQuery, plansQuery, projectsQuery, questionsQuery, releasesQuery, runsQuery, specsQuery } from "@/api/queries";
 import { GateCard, QuestionCard, SpecCard } from "@/components/app/approvals-cards";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
@@ -63,32 +63,29 @@ export function ApprovalsPage() {
     { value: "all", label: "All" }, { value: "gate", label: "Gates" }, { value: "question", label: "Questions" }, { value: "spec", label: "Specs" }, { value: "plan", label: "Plans" },
   ];
   const header = (
-    <PageHeader
-      title="Approvals"
-      sub="everything that waits for a person, across all projects"
-      actions={
-        <Segmented<Filter>
-          label="Show"
-          value={filter}
-          onValueChange={(v) => void navigate({ search: { kind: v === "all" ? undefined : v } })}
-          options={options.map((o) => ({
-            value: o.value,
-            label: <>{o.label}{loaded && <span className="tnum mono bg-muted px-1.5 text-xs text-muted-fg">{counts[o.value]}</span>}</>,
-          }))}
-        />
-      }
-    />
+    <>
+      <PageHeader
+        title="Approvals"
+        sub={loaded && counts.all > 0 ? `${counts.all} waiting on you: gates, questions, specs and plans` : "everything that waits for a person, across all projects"}
+      />
+      <Segmented<Filter>
+        label="Show"
+        value={filter}
+        onValueChange={(v) => void navigate({ search: { kind: v === "all" ? undefined : v } })}
+        options={options.map((o) => ({ value: o.value, label: loaded ? `${o.label} ${counts[o.value]}` : o.label }))}
+      />
+    </>
   );
 
-  if (parts.some((p) => p.q.isPending)) return <div className="space-y-5">{header}<LoadingState rows={3} /></div>;
+  if (parts.some((p) => p.q.isPending)) return <div className="space-y-3.5">{header}<LoadingState rows={3} /></div>;
   const failed = parts.filter((p) => p.q.isError);
   const retry = () => { for (const p of failed) void p.q.refetch(); };
   if (failed.length === parts.length && parts.every((p) => !p.q.data)) {
-    return <div className="space-y-5">{header}<ErrorState error={failed[0]!.q.error} what="the approvals inbox" onRetry={retry} /></div>;
+    return <div className="space-y-3.5">{header}<ErrorState error={failed[0]!.q.error} what="the approvals inbox" onRetry={retry} /></div>;
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       {header}
       {failed.length > 0 && (
         <Alert tone="warn" className="flex-wrap items-center">
@@ -96,7 +93,7 @@ export function ApprovalsPage() {
             {[...new Set(failed.map((p) => p.q.error?.message))].map((m) => `Could not load ${and(failed.filter((p) => p.q.error?.message === m).map((p) => p.what))}: ${m}.`).join(" ")}
             {failed.some((p) => p.q.data) && " Showing what loaded last."}
           </span>
-          <Button variant="outline" size="sm" onClick={retry}><RotateCwIcon className="size-3.5" />Try again</Button>
+          <Button variant="outline" size="sm" onClick={retry}>Try again</Button>
         </Alert>
       )}
       {shown.length === 0 && (

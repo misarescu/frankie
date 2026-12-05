@@ -314,6 +314,12 @@ export function confirmationMatches(expected: string | null, typed: string): boo
 
 /** One line of the recent changes list. */
 export function settingsChangeLabel(c: SettingsChange): string {
+  const { who, what } = settingsChangeParts(c);
+  return `${who} ${what}`;
+}
+
+/** A change split into who did it and what they did, so a list can set the actor in bold. */
+export function settingsChangeParts(c: SettingsChange): { who: string; what: string } {
   const verbs: Record<string, string> = {
     "repository.created": "added repository",
     "repository.updated": "edited repository",
@@ -323,5 +329,18 @@ export function settingsChangeLabel(c: SettingsChange): string {
     "connection.deleted": "deleted connection",
     "webhook_secret.rotated": "rotated the webhook secret of",
   };
-  return `${c.actor} ${verbs[c.kind] ?? c.kind} ${c.subject}`;
+  return { who: c.actor, what: `${verbs[c.kind] ?? readKind(c.kind)} ${c.subject}` };
 }
+
+// readKind words a change kind the list has no phrase for: "role.created"
+// reads "created role", never the raw key.
+function readKind(kind: string): string {
+  const dot = kind.lastIndexOf(".");
+  if (dot < 0) return kind.replaceAll("_", " ");
+  const verb = kind.slice(dot + 1).replaceAll("_", " ");
+  return `${verb === "updated" ? "edited" : verb} ${kind.slice(0, dot).replaceAll("_", " ").replaceAll(".", " ")}`;
+}
+
+/** A date alone, as the recent changes list reads it: "Nov 29". */
+export const shortDay = (iso: string, locale?: string, timeZone?: string): string =>
+  new Date(iso).toLocaleDateString(locale, { day: "numeric", month: "short", timeZone });

@@ -1,8 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  CheckCircle2Icon, FolderGit2Icon, GitBranchIcon, PencilIcon, PlusIcon,
-  RefreshCwIcon, Trash2Icon, XCircleIcon,
-} from "lucide-react";
+import { CheckCircle2Icon, RefreshCwIcon, XCircleIcon } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import {
   useCreateConnection, useCreateRepository, useDeleteConnection, useDeleteRepository,
@@ -15,24 +12,24 @@ import { PageHeader } from "@/components/app/PageHeader";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { useWindows } from "@/components/app/windows";
 import { Alert } from "@/components/ui/alert";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Note, PlateHead, SectionHead } from "@/components/app/plate";
+import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import {
-  authTypeLabel, defaultBaseURL, deleteConnectionConfirmation, deleteRepositoryConfirmation, findRegistered, lastDeliveryLabel, rotateSecretConfirmation, settingsChangeLabel, registeredHook, providerLabel, suggestKeyPrefix, webhookFailures, webhookState,
+  authTypeLabel, defaultBaseURL, deleteConnectionConfirmation, deleteRepositoryConfirmation, findRegistered, lastDeliveryLabel, rotateSecretConfirmation, settingsChangeParts, shortDay, registeredHook, providerLabel, suggestKeyPrefix, webhookFailures, webhookState,
   type Confirmation, type ConnectionAuthType, type ConnectionTestResult, type GitConnection, type GitProviderKind, type Repository,
   type WebhookResponse,
 } from "@/connections";
 
 const PROVIDERS: GitProviderKind[] = ["github", "gitlab", "bitbucket"];
 
-const selectClass =
-  "flex h-9 w-full border border-edge bg-bg px-3 py-1 text-sm text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 export function ConnectionsPage() {
   useCrumbs([{ label: "Settings" }, { label: "Git connections" }]);
@@ -66,7 +63,7 @@ export function ConnectionsPage() {
   if (me.isPending) return <LoadingState rows={4} />;
   if (!admin) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         <PageHeader title="Git connections" />
         <Alert tone="bad"><p>Administrator role is required to manage git connections and repositories.</p></Alert>
       </div>
@@ -112,18 +109,14 @@ export function ConnectionsPage() {
   const repoList = (repositories.data ?? []).map((r) => ({ ...r, webhook: registeredHook(r, connList) }));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3.5">
       <PageHeader
         title="Git connections"
-        sub="Connect GitHub, GitLab, and Bitbucket hosts and manage repositories tracked by Frankie."
+        sub="Credentials are encrypted at rest in Postgres and never returned by the API."
         actions={
           <>
-            <Button variant="outline" onClick={openNewRepo} disabled={connList.length === 0}>
-              <FolderGit2Icon className="size-3.5" />Add repository
-            </Button>
-            <Button onClick={openNewConn}>
-              <PlusIcon className="size-3.5" />Add connection
-            </Button>
+            <Button variant="outline" onClick={openNewConn}>Add connection</Button>
+            <Button onClick={openNewRepo} disabled={connList.length === 0}>Add repository</Button>
           </>
         }
       />
@@ -141,24 +134,17 @@ export function ConnectionsPage() {
 
       <WriteError error={deleteConn.error || deleteRepo.error || testConn.error || rotateSecret.error || registerHooks.error} />
 
+      <SectionHead>Connections</SectionHead>
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <GitBranchIcon className="size-4 text-muted-fg" />Connections
-          </CardTitle>
-          <CardDescription>
-            Credentials are encrypted at rest in Postgres and never returned by the API.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+        <CardContent className="p-0">
           {connections.isPending ? (
             <LoadingState rows={3} />
           ) : connections.isError ? (
             <ErrorState what="connections" error={connections.error} onRetry={() => void connections.refetch()} />
           ) : connList.length === 0 ? (
-            <p className="text-sm text-muted-fg">No git connections yet. Add GitHub, GitLab, or Bitbucket to register repositories.</p>
+            <p className="p-3 text-sm text-muted-fg">No git connections yet. Add GitHub, GitLab, or Bitbucket to register repositories.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -188,7 +174,7 @@ export function ConnectionsPage() {
                           )}
                         </TableCell>
                         <TableCell>
-                          <Badge tone="neutral">{providerLabel(c.provider)}</Badge>
+                          <span className="lowercase">{providerLabel(c.provider)}</span>
                         </TableCell>
                         <TableCell className="mono text-xs text-muted-fg">{c.base_url}</TableCell>
                         <TableCell className="text-xs">
@@ -224,18 +210,18 @@ export function ConnectionsPage() {
                             <Button size="sm" variant="outline" onClick={() => runTest(c)} disabled={testConn.isPending}>
                               Test
                             </Button>
-                            <Button size="sm" variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => openEditConn(c)}>
-                              <PencilIcon className="size-3.5" />
+                            <Button size="sm" variant="outline" aria-label={`Edit ${c.name}`} onClick={() => openEditConn(c)}>
+                              Edit
                             </Button>
                             <Button
                               size="sm"
-                              variant="ghost"
+                              variant="destructive"
                               aria-label={`Delete ${c.name}`}
                               disabled={c.repository_count > 0 || deleteConn.isPending}
                               title={c.repository_count > 0 ? "Remove repositories using this connection first" : "Delete connection"}
                               onClick={() => confirm(deleteConnectionConfirmation(c), () => deleteConn.mutate(c.id, { onSuccess: () => toast(`Deleted connection ${c.name}.`) }))}
                             >
-                              <Trash2Icon className="size-3.5" />
+                              Delete
                             </Button>
                           </div>
                         </TableCell>
@@ -249,24 +235,17 @@ export function ConnectionsPage() {
         </CardContent>
       </Card>
 
+      <SectionHead>Repositories</SectionHead>
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <FolderGit2Icon className="size-4 text-muted-fg" />Repositories
-          </CardTitle>
-          <CardDescription>
-            A repository can belong to several Frankie projects (the primary of one, a member of the others) and a project can have several repositories, ordered in its settings. Intake and the git proxy pick up changes immediately.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+        <CardContent className="p-0">
           {repositories.isPending ? (
             <LoadingState rows={3} />
           ) : repositories.isError ? (
             <ErrorState what="repositories" error={repositories.error} onRetry={() => void repositories.refetch()} />
           ) : repoList.length === 0 ? (
-            <p className="text-sm text-muted-fg">No repositories configured yet.</p>
+            <p className="p-3 text-sm text-muted-fg">No repositories configured yet.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -289,9 +268,9 @@ export function ConnectionsPage() {
                       </TableCell>
                       <TableCell>
                         {r.projects.length > 0 ? (
-                          <div className="flex flex-wrap gap-1" role="group" aria-label={`Projects of ${r.full_name}`}>
+                          <div className="flex flex-wrap gap-x-2" role="group" aria-label={`Projects of ${r.full_name}`}>
                             {r.projects.map((p) => (
-                              <Badge key={p.id} tone="neutral" className="mono" title={`${p.name}${p.primary ? ", primary repository" : ""}`}>{p.key_prefix}</Badge>
+                              <span key={p.id} className="mono text-[12.5px]" title={`${p.name}${p.primary ? ", primary repository" : ""}`}>{p.key_prefix}</span>
                             ))}
                           </div>
                         ) : "—"}
@@ -320,17 +299,17 @@ export function ConnectionsPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1.5">
-                          <Button size="sm" variant="ghost" aria-label={`Edit ${r.full_name}`} onClick={() => openEditRepo(r)}>
-                            <PencilIcon className="size-3.5" />
+                          <Button size="sm" variant="outline" aria-label={`Edit ${r.full_name}`} onClick={() => openEditRepo(r)}>
+                            Edit
                           </Button>
                           <Button
                             size="sm"
-                            variant="ghost"
+                            variant="destructive"
                             aria-label={`Remove ${r.full_name}`}
                             disabled={deleteRepo.isPending}
                             onClick={() => confirm(deleteRepositoryConfirmation(r), () => deleteRepo.mutate(r.id, { onSuccess: () => toast(`Removed repository ${r.full_name}.`) }))}
                           >
-                            <Trash2Icon className="size-3.5" />
+                            Remove
                           </Button>
                         </div>
                       </TableCell>
@@ -342,13 +321,12 @@ export function ConnectionsPage() {
           )}
         </CardContent>
       </Card>
+      <Note>A repository can belong to several projects, ordered in each project&apos;s settings. Intake and the git proxy pick up changes immediately.</Note>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Recent changes</CardTitle>
-          <CardDescription>Who added, edited or deleted a connection or repository, and rotated a webhook secret.</CardDescription>
-        </CardHeader>
+      <Card className="mt-3.5">
+        <PlateHead title="Recent changes" />
         <CardContent>
+          <Note className="mt-0 mb-2">Who added, edited or deleted a connection or repository, and rotated a webhook secret.</Note>
           {changes.isPending ? (
             <LoadingState rows={2} />
           ) : changes.isError ? (
@@ -356,13 +334,15 @@ export function ConnectionsPage() {
           ) : changes.data.length === 0 ? (
             <p className="text-sm text-muted-fg">No changes recorded yet.</p>
           ) : (
-            <ul className="space-y-1.5 text-sm" data-testid="recent-changes">
-              {changes.data.map((c) => (
-                <li key={c.id} className="flex flex-wrap justify-between gap-x-4">
-                  <span>{settingsChangeLabel(c)}</span>
-                  <span className="text-xs text-muted-fg">{new Date(c.created_at).toLocaleString()}</span>
-                </li>
-              ))}
+            <ul className="list-disc space-y-1 pl-[18px] text-[13.5px] [overflow-wrap:anywhere]" data-testid="recent-changes">
+              {changes.data.map((c) => {
+                const { who, what } = settingsChangeParts(c);
+                return (
+                  <li key={c.id}>
+                    <b className="font-semibold">{who}</b> {what} · <time dateTime={c.created_at} title={new Date(c.created_at).toLocaleString()}>{shortDay(c.created_at)}</time>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </CardContent>
@@ -510,41 +490,40 @@ function ConnectionDialog({ editing, close }: { editing: GitConnection | null; c
         <form onSubmit={submitConn} className="space-y-3">
           <WriteError error={createConn.error || updateConn.error} />
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-name`}>Name</label>
+            <label className="field-label" htmlFor={`${id}-name`}>Name</label>
             <Input id={`${id}-name`} required value={connName} onChange={(e) => setConnName(e.target.value)} placeholder="e.g. GitHub Cloud" />
           </div>
 
           {!editingConn && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor={`${id}-provider`}>Provider</label>
-                <select id={`${id}-provider`} className={selectClass} value={connProvider} onChange={(e) => onProviderChange(e.target.value as GitProviderKind)}>
+                <label className="field-label" htmlFor={`${id}-provider`}>Provider</label>
+                <Select id={`${id}-provider`} value={connProvider} onChange={(e) => onProviderChange(e.target.value as GitProviderKind)}>
                   {PROVIDERS.map((p) => <option key={p} value={p}>{providerLabel(p)}</option>)}
-                </select>
+                </Select>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor={`${id}-auth-type`}>Authentication</label>
-                <select
+                <label className="field-label" htmlFor={`${id}-auth-type`}>Authentication</label>
+                <Select
                   id={`${id}-auth-type`}
-                  className={selectClass}
                   value={connAuthType}
                   disabled={connProvider !== "github"}
                   onChange={(e) => setConnAuthType(e.target.value as ConnectionAuthType)}
                 >
                   <option value="token">Access token / PAT</option>
                   {connProvider === "github" && <option value="github_app">GitHub App</option>}
-                </select>
+                </Select>
               </div>
             </div>
           )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-base-url`}>Host URL</label>
+              <label className="field-label" htmlFor={`${id}-base-url`}>Host URL</label>
               <Input id={`${id}-base-url`} required value={connBaseURL} onChange={(e) => setConnBaseURL(e.target.value)} placeholder={defaultBaseURL(connProvider)} />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-api-url`}>API URL (optional)</label>
+              <label className="field-label" htmlFor={`${id}-api-url`}>API URL (optional)</label>
               <Input id={`${id}-api-url`} value={connAPIURL} onChange={(e) => setConnAPIURL(e.target.value)} placeholder="Auto-derived from Host URL" />
             </div>
           </div>
@@ -552,11 +531,11 @@ function ConnectionDialog({ editing, close }: { editing: GitConnection | null; c
           {connAuthType === "github_app" && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor={`${id}-app-id`}>GitHub App ID</label>
+                <label className="field-label" htmlFor={`${id}-app-id`}>GitHub App ID</label>
                 <Input id={`${id}-app-id`} type="number" min={1} required value={connAppID} onChange={(e) => setConnAppID(e.target.value)} placeholder="123456" />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor={`${id}-inst-id`}>Installation ID</label>
+                <label className="field-label" htmlFor={`${id}-inst-id`}>Installation ID</label>
                 <Input id={`${id}-inst-id`} type="number" min={1} required value={connInstallationID} onChange={(e) => setConnInstallationID(e.target.value)} placeholder="98765432" />
               </div>
             </div>
@@ -564,13 +543,13 @@ function ConnectionDialog({ editing, close }: { editing: GitConnection | null; c
 
           {connProvider === "bitbucket" && (
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-username`}>Username or email (optional)</label>
+              <label className="field-label" htmlFor={`${id}-username`}>Username or email (optional)</label>
               <Input id={`${id}-username`} value={connUsername} onChange={(e) => setConnUsername(e.target.value)} placeholder="Your Atlassian email for an API token, your username for an app password; blank for an access token" />
             </div>
           )}
 
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-cred`}>
+            <label className="field-label" htmlFor={`${id}-cred`}>
               {connAuthType === "github_app" ? "Private key (PEM)" : "Access token"}
               {editingConn ? " (leave blank to keep current)" : ""}
             </label>
@@ -718,17 +697,16 @@ function RepositoryDialog({ editing, close, onWarnings }: { editing: Repository 
           <WriteError error={createRepo.error || updateRepo.error || linkRepo.error} />
 
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-conn`}>Connection</label>
-            <select
+            <label className="field-label" htmlFor={`${id}-conn`}>Connection</label>
+            <Select
               id={`${id}-conn`}
-              className={selectClass}
               value={repoConnID}
               onChange={(e) => { setRepoConnID(e.target.value); setBrowseEnabled(false); }}
             >
               {connList.map((c) => (
                 <option key={c.id} value={c.id}>{c.name} ({providerLabel(c.provider)})</option>
               ))}
-            </select>
+            </Select>
           </div>
 
           {!editingRepo && (
@@ -750,10 +728,9 @@ function RepositoryDialog({ editing, close, onWarnings }: { editing: Repository 
               {browseEnabled && remoteRepos.isError && <WriteError error={remoteRepos.error} />}
               {browseEnabled && remoteRepos.data && (
                 <div className="space-y-1">
-                  <label className="text-xs font-medium" htmlFor={`${id}-picker`}>Available repositories</label>
-                  <select
+                  <label className="field-label" htmlFor={`${id}-picker`}>Available repositories</label>
+                  <Select
                     id={`${id}-picker`}
-                    className={selectClass}
                     value=""
                     onChange={(e) => {
                       const chosen = selectableRemoteRepos.find((x) => x.full_name === e.target.value);
@@ -772,13 +749,13 @@ function RepositoryDialog({ editing, close, onWarnings }: { editing: Repository 
                         {r.full_name} ({r.default_branch}){findRegistered(repoList, r.full_name) ? " - registered" : ""}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               )}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1 sm:col-span-2">
-                  <label className="text-xs font-medium" htmlFor={`${id}-full-name`}>Repository path</label>
+                  <label className="field-label" htmlFor={`${id}-full-name`}>Repository path</label>
                   <Input
                     id={`${id}-full-name`}
                     required
@@ -793,7 +770,7 @@ function RepositoryDialog({ editing, close, onWarnings }: { editing: Repository 
                 </div>
                 {!repoProject && !registered && (
                   <div className="space-y-1">
-                    <label className="text-xs font-medium" htmlFor={`${id}-prefix`}>Key prefix</label>
+                    <label className="field-label" htmlFor={`${id}-prefix`}>Key prefix</label>
                     <Input
                       id={`${id}-prefix`}
                       required
@@ -805,13 +782,13 @@ function RepositoryDialog({ editing, close, onWarnings }: { editing: Repository 
                 )}
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor={`${id}-project`}>Project</label>
-                <select id={`${id}-project`} className={selectClass} value={repoProject} onChange={(e) => setRepoProject(e.target.value)}>
+                <label className="field-label" htmlFor={`${id}-project`}>Project</label>
+                <Select id={`${id}-project`} value={repoProject} onChange={(e) => setRepoProject(e.target.value)}>
                   <option value="">{registered ? "Choose a project…" : "A new project, with this repository as its primary"}</option>
                   {linkable.map((p) => (
                     <option key={p.id} value={p.name}>Add to {p.name} ({p.key_prefix})</option>
                   ))}
-                </select>
+                </Select>
                 {registered && (
                   <p className="text-xs text-muted-fg" data-testid={`${id}-registered-note`}>
                     {registered.full_name} is registered already: it is linked to the project you choose as a member, and keeps its connection and base branch.
@@ -823,11 +800,11 @@ function RepositoryDialog({ editing, close, onWarnings }: { editing: Repository 
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-branch`}>Base branch</label>
+              <label className="field-label" htmlFor={`${id}-branch`}>Base branch</label>
               <Input id={`${id}-branch`} required value={repoBaseBranch} onChange={(e) => setRepoBaseBranch(e.target.value)} placeholder="main" />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-clone`}>Clone URL (optional)</label>
+              <label className="field-label" htmlFor={`${id}-clone`}>Clone URL (optional)</label>
               <Input id={`${id}-clone`} value={repoCloneURL} onChange={(e) => setRepoCloneURL(e.target.value)} placeholder="Auto-derived from connection" />
             </div>
           </div>

@@ -19,3 +19,15 @@ export function TypeIcon({ type, className }: { type: string; className?: string
     </span>
   );
 }
+
+const tagColor: Record<string, string> = { epic: "text-accent", story: "text-primary" };
+
+// TypeTag is the list's type mark (the mock's .tt): an outlined mono tag, the
+// epic in the accent colour, the story in the primary, the rest muted.
+export function TypeTag({ type }: { type: string }) {
+  return (
+    <span className={cn("mono shrink-0 px-[5px] py-px text-[11px] leading-4 font-semibold tracking-[0.04em] uppercase outline-1 -outline-offset-1 outline-current", tagColor[type] ?? "text-muted-fg")}>
+      {type}
+    </span>
+  );
+}

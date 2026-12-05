@@ -5,50 +5,50 @@ import { ApiError, issueQuery, issuesQuery } from "@/api/queries";
 import { useIssueCrumbs } from "@/components/app/Breadcrumbs";
 import { IssueActivity } from "@/components/app/issue-activity";
 import { IssueChildren } from "@/components/app/issue-children";
+import { useRunProgress } from "@/components/app/issue-live-run";
 import { IssueHeader } from "@/components/app/issue-header";
 import { IssueOverview } from "@/components/app/issue-overview";
 import { IssueRuns } from "@/components/app/issue-runs";
 import { IssueWaiting } from "@/components/app/issue-waiting";
-import { Stat } from "@/components/app/Stat";
+import { Stat, Stats } from "@/components/app/Stat";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
-import { Card } from "@/components/ui/card";
 import { TabCount, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { isFinished, leafStatuses, progress, subtree, type IssueDetail } from "@/issues";
+import { latestRun } from "@/live";
 import type { IssueTab } from "@/paths";
-import { statusLabel } from "@/status";
+import { isActive, statusLabel } from "@/status";
 import { usd } from "@/steps";
 
 const route = getRouteApi("/issues/$key");
 
-// Summary is the strip under the header (M9): what the issue cost (a parent
-// its total, D142), its change request or a parent's progress, its runs, and
-// what it waits for.
+// Summary is the strip under the header (M9, the mock's .stats): what the issue
+// cost (a parent its total, D142), how far it is (a leaf its run's steps, a
+// parent its issues), its change requests, and what it waits for.
 function Summary({ issue }: { issue: IssueDetail }) {
   const parent = issue.children.length > 0;
   const issues = useQuery({ ...issuesQuery(issue.project), enabled: parent }).data;
   const leaves = parent ? (issues ? leafStatuses(issues, issue.key) : issue.children.map((c) => c.status)) : [];
   const p = progress(leaves);
+  const run = latestRun(issue);
+  const steps = useRunProgress(run, run ? !isActive(run.status) : false).progress;
   const crs = issue.change_requests;
-  const cr = crs.at(-1);
   const waits = issue.depends_on.filter((d) => !isFinished(d.status));
   const own = issue.usage.cost_usd;
+  const tokens = `${(issue.usage.input_tokens + issue.usage.output_tokens).toLocaleString("en-US")} tokens`;
   return (
-    <Card className="grid grid-cols-2 divide-line max-sm:[&>*:nth-child(-n+2)]:border-b max-sm:[&>*:nth-child(odd)]:border-r sm:grid-cols-4 sm:divide-x [&>*]:border-line">
+    <Stats>
+      <Stat label="Total cost" value={usd(parent ? issue.total_cost_usd : own)} sub={parent ? `own ${usd(own)}` : tokens} />
       {parent
-        ? <Stat label="Total cost" value={usd(issue.total_cost_usd)} sub={`own ${usd(own)}`} />
-        : <Stat label="Cost" value={own > 0 ? usd(own) : "-"} sub={`${(issue.usage.input_tokens + issue.usage.output_tokens).toLocaleString("en-US")} tokens`} />}
-      {parent
-        ? <Stat label="Progress" value={`${p.merged} / ${p.total}`} sub={`issues merged${p.canceled ? `, ${p.canceled} canceled` : ""}`} />
-        : crs.length > 1 && new Set(crs.map((c) => c.repo)).size > 1
-          // One in each repository of an issue across several (M15, D175); the overview lists them.
-          ? <Stat label="Change requests" value={crs.length} sub={`${crs.filter((c) => c.status === "merged").length} merged, ${crs.filter((c) => c.status === "open").length} open`} />
-          : <Stat label="Change request" value={cr ? <a href={cr.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">#{cr.number}</a> : "-"}
-              sub={cr ? statusLabel(cr.status) : "none yet"} />}
-      <Stat label="Runs" value={issue.runs.length} sub={issue.runs[0] ? `latest: ${statusLabel(issue.runs[0].status)}` : "not started"} />
-      <Stat label="Waits for" value={waits.length || "nothing"} tone={waits.length ? "warn" : undefined}
-        sub={waits.length ? waits.map((d) => d.key).join(", ") : isFinished(issue.status) ? "finished" : issue.status === "draft" || issue.status === "ready" ? "can start now" : "its dependencies are done"} />
-    </Card>
+        ? <Stat label="Progress" tone="primary" value={`${p.merged} of ${p.total}`} sub={`issues merged${p.canceled ? `, ${p.canceled} canceled` : ""}`} />
+        : <Stat label="Progress" tone="primary" value={run && steps.total > 0 ? `${steps.done} of ${steps.total}` : "-"}
+            sub={run ? `steps of ${run.workflow}` : "not started"} />}
+      <Stat label="Change requests" value={crs.length || "-"}
+        sub={crs.length === 0 ? "none yet" : crs.length === 1 ? <><a href={crs[0]!.url} target="_blank" rel="noreferrer" className="link inline-block min-h-6 py-0.5">#{crs[0]!.number}</a>, {statusLabel(crs[0]!.status)}</>
+          : `${crs.filter((c) => c.status === "merged").length} merged, ${crs.filter((c) => c.status === "open").length} open`} />
+      <Stat label="Waits for" value={waits.length || "none"} tone={waits.length ? "warn" : undefined}
+        sub={waits.length ? waits.map((d) => d.key).join(", ") : isFinished(issue.status) ? "finished" : issue.status === "draft" || issue.status === "ready" ? "can start now" : "nothing blocks it"} />
+    </Stats>
   );
 }
 
@@ -78,7 +78,7 @@ export function IssuePage() {
   const shown: IssueTab = tab === "issues" && !parent ? "overview" : (tab ?? "overview");
   const go = (t: string) => void navigate({ search: (s) => ({ ...s, tab: t === "overview" ? undefined : (t as IssueTab) }) });
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       {q.isError && (
         <Alert tone="bad"><AlertTriangleIcon className="size-4" />Could not refresh {key}: {q.error.message}. Showing what was loaded last.</Alert>
       )}

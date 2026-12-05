@@ -1,107 +1,81 @@
-import { PlusIcon, UndoIcon, UserCheckIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Outline, StepOutline } from "@/workflow-yaml";
 
-const pill = {
-  agent: "bg-primary-soft text-primary",
-  gate: "bg-warn-soft text-warn",
-  action: "bg-muted text-muted-fg",
-  parallel: "bg-muted text-muted-fg",
-} as const;
-
-function Pill({ kind }: { kind: StepOutline["kind"] }) {
-  return <span className={cn("rounded-full px-2 py-px text-xs2", pill[kind])}>{kind}</span>;
+// What a node says under its name (the mock's .meta): its kind and who or what
+// runs it, in plain mono-free text, then where a failure goes.
+function meta(s: StepOutline, labels: (s: StepOutline) => string): string {
+  const g = s.gate;
+  if (s.kind === "agent") return ["agent", labels(s)].filter(Boolean).join(" · ");
+  if (s.kind === "action") return ["action", s.action].filter(Boolean).join(" · ");
+  if (s.kind === "gate" && g) {
+    return ["gate", g.type === "command" ? g.run.join(", ") || "command" : g.type === "human" ? "a person decides" : g.step ? `${g.type}, keeps ${g.step}` : g.type].join(" · ");
+  }
+  if (s.kind === "parallel") return ["in parallel", g?.require ? (g.require === "all" ? "all must approve" : g.require === "any" ? "any one may approve" : "a majority approves") : ""].filter(Boolean).join(" · ");
+  return s.kind;
 }
 
-function Link() {
-  return <div aria-hidden className="h-6 w-0.5 shrink-0 bg-line" />;
-}
-
-// What a node says under its name: who runs it, what it runs, where a failure goes.
 function Detail({ s, labels }: { s: StepOutline; labels: (s: StepOutline) => string }) {
   const g = s.gate;
   const loop = g?.goto ? { to: g.goto, max: g.maxLoops } : s.onFail?.goto ? { to: s.onFail.goto, max: s.onFail.maxLoops } : undefined;
   return (
-    <>
-      {s.kind === "agent" && <span className="text-xs text-muted-fg [overflow-wrap:anywhere]">{labels(s)}</span>}
-      {s.kind === "action" && <span className="text-xs text-muted-fg">{s.action}</span>}
-      {s.kind === "gate" && g && (
-        <span className="text-xs text-muted-fg [overflow-wrap:anywhere]">{g.type === "command" ? g.run.join(", ") || "command" : g.type === "human" ? "a person decides" : g.step ? `${g.type}, keeps ${g.step}` : g.type}</span>
-      )}
-      {s.when && <span className="text-xs text-muted-fg">{s.when}</span>}
-      {loop && (
-        <span className="flex items-center gap-1 text-xs text-warn">
-          <UndoIcon className="size-3 shrink-0" aria-hidden />fails back to {loop.to}{loop.max ? `, up to ${loop.max} ${loop.max === 1 ? "time" : "times"}` : ""}
-        </span>
-      )}
-    </>
+    <span className="flex flex-col gap-0.5 text-[12.5px] text-muted-fg">
+      <span className="[overflow-wrap:anywhere]">{meta(s, labels)}</span>
+      {s.when && <span>{s.when}</span>}
+      {loop && <span className="text-warn">fails back to {loop.to}{loop.max ? `, up to ${loop.max} ${loop.max === 1 ? "time" : "times"}` : ""}</span>}
+    </span>
   );
 }
 
-// FlowCanvas draws a definition as a flow: the steps top to bottom, a parallel
-// group's branches side by side, and under a gate where a failure goes back to.
-// A step is a button that selects it; the inspector next to it edits it. It is
-// drawn from the text of the definition, so it follows every edit at once.
+// FlowCanvas draws a definition as the mock's flow: a vertical line with a
+// diamond per step, primary for what an agent or an action does and gold for a
+// gate, each step a card, a parallel group's branches nested in the same style.
+// It is drawn from the text of the definition, so it follows every edit at once.
 export function FlowCanvas({ outline, selected, onSelect, labels, onAddStep, onAddBranch, writable }: {
   outline: Outline;
   selected: string | undefined;
   onSelect: (id: string) => void;
-  // Who runs an agent step, as a person reads it: "coder · Claude Code · Sonnet 5.5".
+  // Who runs an agent step, as a person reads it: "coder · claude-code · Sonnet 5.5".
   labels: (s: StepOutline) => string;
   onAddStep: () => void;
   onAddBranch: (group: StepOutline) => void;
   writable: boolean;
 }) {
-  const card = (s: StepOutline, children?: ReactNode, wide = false) => (
+  // A reviewer joins the parallel group of the selected step, else the first group.
+  const groups = outline.steps.filter((s) => s.kind === "parallel");
+  const group = groups.find((g) => g.id === selected || g.branches?.some((b) => b.id === selected)) ?? groups[0];
+  const diamond = (gold: boolean) => <span aria-hidden className={cn("absolute top-3.5 -left-[21px] size-2.5 rotate-45", gold ? "bg-gold" : "bg-primary")} />;
+  const card = (s: StepOutline, children?: ReactNode) => (
     <button type="button" aria-pressed={selected === s.id} aria-label={`${s.kind} step ${s.id}`} onClick={() => onSelect(s.id)}
-      className={cn("flex cursor-pointer flex-col items-start gap-1 border bg-card px-3.5 py-3 text-left text-[13px] shadow-xs hover:bg-muted/60",
-        wide ? "w-72 max-w-full" : "w-full sm:w-52", selected === s.id ? "border-2 border-primary ring-4 ring-primary-soft" : "border-line")}>
-      <span className="flex items-center gap-2">
-        <Pill kind={s.kind} />
-        <span className="mono text-[13px] font-medium [overflow-wrap:anywhere]">{s.id}</span>
-        {s.gate?.type === "human" && <UserCheckIcon className="size-3.5 text-warn" aria-label="a person decides" />}
-      </span>
+      className={cn("flex w-full cursor-pointer flex-col items-start gap-1 bg-card px-2.5 py-2.5 text-left text-[13px] outline -outline-offset-1 outline-line hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        selected === s.id && "outline-2 -outline-offset-2 outline-primary")}>
+      <span className="font-semibold [overflow-wrap:anywhere]">{s.id}</span>
       {children ?? <Detail s={s} labels={labels} />}
     </button>
   );
   return (
-    <div className="flex min-w-0 flex-col items-center py-2">
-      <ol aria-label={`Steps of ${outline.name}`} className="flex w-full min-w-0 flex-col items-center">
+    <div className="min-w-0 space-y-2.5">
+      <ol aria-label={`Steps of ${outline.name}`} className="my-1 ml-1.5 grid min-w-0 gap-0 border-l-2 border-edge pl-3.5">
         {outline.steps.map((s, i) => (
-          <li key={`${s.id}-${i}`} className="flex w-full min-w-0 flex-col items-center">
-            {i > 0 && <Link />}
+          <li key={`${s.id}-${i}`} className="relative my-1.5 min-w-0">
+            {diamond(s.kind === "gate" || s.kind === "parallel")}
             {s.kind === "parallel" ? (
-              <div className="flex max-w-full flex-col items-center gap-2.5 rounded-xl border border-dashed border-muted-fg/40 p-3" role="group" aria-label={`${s.id}, in parallel`}>
-                <button type="button" aria-pressed={selected === s.id} onClick={() => onSelect(s.id)}
-                  className={cn("cursor-pointer rounded-md px-2 py-0.5 text-xs text-muted-fg hover:bg-muted", selected === s.id && "bg-primary-soft text-fg ring-2 ring-primary")}>
-                  <span className="mono text-fg">{s.id}</span> runs in parallel{s.gate?.require ? `, ${s.gate.require === "all" ? "all must approve" : s.gate.require === "any" ? "any one may approve" : "a majority approves"}` : ""}
-                </button>
-                <ul className="flex w-full flex-wrap justify-center gap-2.5">
-                  {s.branches?.map((b) => <li key={b.id} className="w-full sm:w-auto">{card(b)}</li>)}
-                  {writable && (
-                    <li className="w-full sm:w-auto">
-                      <button type="button" aria-label="Add a reviewer" title="Add a reviewer" onClick={() => onAddBranch(s)}
-                        className="flex h-full min-h-14 w-full cursor-pointer items-center justify-center gap-1.5 border border-dashed border-muted-fg/40 bg-card px-3 text-xs text-muted-fg hover:bg-muted sm:w-11 sm:px-0">
-                        <PlusIcon className="size-3.5" aria-hidden /><span className="sm:hidden">Add a reviewer</span>
-                      </button>
-                    </li>
-                  )}
+              <div role="group" aria-label={`${s.id}, in parallel`} className="space-y-1.5 bg-card p-2 outline -outline-offset-1 outline-line">
+                {card(s, <Detail s={{ ...s, kind: "parallel" }} labels={labels} />)}
+                <ul className="ml-3 grid gap-1.5 border-l border-edge pl-2.5">
+                  {s.branches?.map((b) => <li key={b.id} className="min-w-0">{card(b)}</li>)}
                 </ul>
-                {s.gate && <Detail s={{ ...s, kind: "gate" }} labels={labels} />}
               </div>
-            ) : card(s, undefined, true)}
+            ) : card(s)}
           </li>
         ))}
       </ol>
       {writable && (
-        <>
-          <Link />
-          <button type="button" onClick={onAddStep}
-            className="flex h-8.5 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-muted-fg/40 bg-card px-3.5 text-[12.5px] text-muted-fg hover:bg-muted hover:text-fg">
-            <PlusIcon className="size-3" aria-hidden />Add a step
-          </button>
-        </>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" onClick={onAddStep}>Add a step</Button>
+          {group && <Button type="button" variant="outline" onClick={() => onAddBranch(group)}>Add a reviewer</Button>}
+        </div>
       )}
     </div>
   );

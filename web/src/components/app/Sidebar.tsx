@@ -19,12 +19,11 @@ export function useWaiting(): number {
   return gates + questions + specs + plans;
 }
 
-// WaitingCount is the approvals count, with the heartbeat ring (D223).
+// WaitingCount is the approvals count.
 function WaitingCount({ n }: { n: number }) {
   return (
     <span data-slot="waiting-count" className="tnum mono relative inline-grid h-[18px] min-w-5 place-items-center bg-accent px-[5px] text-xs font-semibold text-accent-fg">
       {n}<span className="sr-only"> waiting</span>
-      <span aria-hidden="true" className="heartbeat absolute -inset-[3px] outline-2 outline-accent" />
     </span>
   );
 }

@@ -10,7 +10,7 @@ export function Table({ className, ...props }: ComponentProps<"table">) {
 }
 
 export function TableHeader({ className, ...props }: ComponentProps<"thead">) {
-  return <thead data-slot="table-header" className={cn("border-b border-line text-left text-xs text-muted-fg", className)} {...props} />;
+  return <thead data-slot="table-header" className={cn("border-b border-edge text-left text-muted-fg", className)} {...props} />;
 }
 
 export function TableBody({ className, ...props }: ComponentProps<"tbody">) {
@@ -22,11 +22,11 @@ export function TableRow({ className, ...props }: ComponentProps<"tr">) {
 }
 
 export function TableHead({ className, ...props }: ComponentProps<"th">) {
-  return <th data-slot="table-head" className={cn("px-2 py-2 font-medium whitespace-nowrap first:pl-4 last:pr-4", className)} {...props} />;
+  return <th data-slot="table-head" className={cn("mono px-2 py-[7px] text-[11px] font-semibold tracking-[0.06em] whitespace-nowrap uppercase first:pl-4 last:pr-4", className)} {...props} />;
 }
 
 export function TableCell({ className, ...props }: ComponentProps<"td">) {
-  return <td data-slot="table-cell" className={cn("px-2 py-2 align-middle first:pl-4 last:pr-4", className)} {...props} />;
+  return <td data-slot="table-cell" className={cn("px-2 py-[7px] align-middle first:pl-4 last:pr-4", className)} {...props} />;
 }
 
 export function TableCaption({ className, ...props }: ComponentProps<"caption">) {

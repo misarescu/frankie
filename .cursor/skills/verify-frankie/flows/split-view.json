@@ -8,7 +8,7 @@
   ],
   "steps": [
     {"goto": "/approvals?kind=plan"},
-    {"expectPresent": {"role": "heading", "name": "Approve the split of vfy-30"}},
+    {"expectPresent": {"role": "heading", "name": "Show a todo's share link in the mobile app"}},
     {"expectPresent": {"text": "2 sub-issues, 1 dependency"}, "note": "the card says what the split holds"},
     {"expectPresent": {"role": "button", "name": "Approve and write 2 sub-issues"}, "enabled": true},
     {"expectPresent": {"label": "Title of api"}},

@@ -3,7 +3,8 @@
 
 import type { Approval } from "./approvals";
 import type { RunSummary } from "./events";
-import { isFinished, keyPrefix, tree, type IssueSummary, type Project } from "./issues";
+import type { Step } from "./steps";
+import { canStop, isFinished, keyPrefix, tree, type IssueSummary, type Project } from "./issues";
 import { paths } from "./paths";
 import type { Question } from "./questions";
 import type { ReleaseSummary } from "./releases";
@@ -154,9 +155,52 @@ export function boardLanes(issues: IssueSummary[], opts: { query?: string; types
 }
 
 // laneSelectable says whether a card offers its lane's action: Run for a
-// ready issue, Stop for one running or waiting for a person (D226).
+// ready issue, or a failed one (a retry), Stop for one running or waiting for
+// a person (D226).
 export function laneSelectable(lane: Lane, i: IssueSummary): boolean {
-  if (lane.action === "run") return i.status === "ready";
-  if (lane.action === "stop") return i.status === "running" || i.status === "awaiting_human";
+  if (lane.action === "run") return i.status === "ready" || i.status === "failed";
+  if (lane.action === "stop") return canStop(i.status);
   return false;
+}
+
+// laneWhyNot says why a card of a lane with an action has none: the checkbox
+// shows disabled with this as its title. Undefined when the card is selectable
+// or its lane has no action.
+export function laneWhyNot(lane: Lane, i: IssueSummary): string | undefined {
+  if (!lane.action || laneSelectable(lane, i)) return undefined;
+  if (lane.action === "stop") return `${i.key} is ${i.status}; only a running issue is stopped. Its spec is being written.`;
+  return `${i.key} is ${i.status}; it cannot be started from here.`;
+}
+
+// CardActivity is what a running card shows: the step the run is at and how
+// many of the plan's steps are done.
+export type CardActivity = { current?: string; done: number; total: number };
+
+// cardActivity reads a run's progress from its snapshotted plan and its steps:
+// the step going now (the newest one not finished) and the plan's steps that
+// succeeded or were skipped.
+export function cardActivity(plan: readonly { step_id: string }[], steps: readonly Step[]): CardActivity {
+  const ids = new Set(plan.map((p) => p.step_id));
+  const done = new Set(steps.filter((s) => s.status === "succeeded" || s.status === "skipped").map((s) => s.step_id));
+  const live = [...steps].reverse().find((s) => s.status === "running" || s.status === "awaiting_human" || s.status === "pending");
+  return { current: live?.step_id, done: [...done].filter((id) => ids.has(id)).length, total: ids.size };
+}
+
+// queueBatch words an entry's place among those tested together ("batch 2 of
+// 3"); undefined outside a batch.
+export function queueBatch(e: { batch_position?: number; batch_size?: number } | undefined): string | undefined {
+  return e?.batch_position && e.batch_size && e.batch_size > 1 ? `batch ${e.batch_position} of ${e.batch_size}` : undefined;
+}
+
+// releaseVersion is the version of the release an issue shipped in.
+export function releaseVersion(key: string, releases: readonly ReleaseSummary[] | undefined): string | undefined {
+  return releases?.find((r) => r.version && r.issues.includes(key))?.version;
+}
+
+// listSelectable says whether a row of the list offers a checkbox: a leaf that
+// can be started (a draft, a ready or a failed issue: a retry) or stopped. A
+// parent, an issue on the merge queue, one refining and a finished one have none.
+export function listSelectable(i: IssueSummary, parents: ReadonlySet<string>): boolean {
+  if (parents.has(i.key)) return false;
+  return canStop(i.status) || i.status === "draft" || i.status === "ready" || i.status === "failed";
 }

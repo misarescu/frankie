@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { Trash2Icon, UserPlusIcon } from "lucide-react";
 import { useState } from "react";
 import { useSetProjectMember } from "@/api/mutations";
 import { meQuery, projectMembersQuery, rolesQuery } from "@/api/queries";
@@ -7,11 +6,12 @@ import { defaultRole, holdsAll } from "@/access";
 import { can, displayUserName } from "@/auth";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select } from "@/components/ui/select";
+import { Note, PlateHead, RowList } from "@/components/app/plate";
+import { Card, CardContent } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { addable, type ProjectMember } from "@/members";
 
-const selectClass = "h-8 border border-edge bg-bg px-2 text-xs font-medium disabled:opacity-50";
 
 // ProjectMembers lists who belongs to this project with the role each holds
 // there (D187, D188). A person with members.manage changes a role, adds
@@ -46,70 +46,62 @@ export function ProjectMembers({ project }: { project: string }) {
 
   return (
     <Card>
-      <CardHeader>
-        <div>
-          <CardTitle>Members</CardTitle>
-          <CardDescription>
-            Only these people, and the deployment&apos;s administrators, see this project. A role is a named set of permissions
-            that administrators define under Settings &gt; Roles. Users, invites, roles, connections and providers stay with the administrators.
-          </CardDescription>
-        </div>
-      </CardHeader>
+      <PlateHead title="Members" />
       <CardContent>
         {members.isPending ? <LoadingState rows={3} />
           : members.isError ? <ErrorState error={members.error} what="the members" onRetry={() => void members.refetch()} />
           : (
             <>
-              <ul className="divide-y divide-line" aria-label="Project members">
+              <RowList aria-label="Project members">
                 {members.data.members.map((m) => (
-                  <li key={m.user_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
-                    <div className="min-w-0">
-                      <div className="truncate text-[13px] font-medium">{displayUserName(m)}</div>
-                      <div className="mono truncate text-xs text-muted-fg">{m.username}</div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {manage ? (
-                        <>
-                          <select aria-label={`Role of ${m.username} in this project`} value={m.role} disabled={set.isPending || !within(m.role)}
+                  <li key={m.user_id}>
+                    <span className="min-w-0 text-[13.5px] [overflow-wrap:anywhere]">{displayUserName(m)}</span>
+                    {manage ? (
+                      <>
+                        <div className="w-36">
+                          <Select aria-label={`Role of ${m.username} in this project`} value={m.role} disabled={set.isPending || !within(m.role)}
                             title={within(m.role) ? undefined : "This person holds more than you do here."}
-                            onChange={(e) => change(m, e.target.value)} className={selectClass}>
+                            onChange={(e) => change(m, e.target.value)}>
                             {!givable.includes(m.role) && <option value={m.role}>{m.role}</option>}
                             {givable.map((r) => <option key={r} value={r}>{r}</option>)}
-                          </select>
-                          <Button size="sm" variant="ghost" aria-label={`Remove ${m.username} from this project`} disabled={set.isPending || !within(m.role)} onClick={() => remove(m)}>
-                            <Trash2Icon className="size-3.5" />Remove
-                          </Button>
-                        </>
-                      ) : (
-                        <span className="text-xs text-muted-fg">{m.role}</span>
-                      )}
-                    </div>
+                          </Select>
+                        </div>
+                        <Button size="sm" variant="destructive" className="ml-auto" aria-label={`Remove ${m.username} from this project`} disabled={set.isPending || !within(m.role)} onClick={() => remove(m)}>
+                          Remove
+                        </Button>
+                      </>
+                    ) : (
+                      <span className="text-[13.5px] text-muted-fg">{m.role}</span>
+                    )}
                   </li>
                 ))}
-                {members.data.members.length === 0 && <li className="py-2.5 text-[13px] text-muted-fg">Nobody is a member yet.</li>}
-              </ul>
-              {manage ? (
-                <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); add(); }}>
-                  <label className="grid min-w-0 flex-1 basis-48 gap-1 text-[13px] font-medium">
+                {members.data.members.length === 0 && <li className="text-[13px] text-muted-fg">Nobody is a member yet.</li>}
+              </RowList>
+              {manage && (
+                <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); add(); }}>
+                  <label className="field-label grid min-w-0 flex-1 basis-40 gap-1">
                     Add a person
-                    <select className="h-9 border border-edge bg-card px-2.5 text-[13px]" value={person} disabled={set.isPending || people.length === 0}
+                    <Select value={person} disabled={set.isPending || people.length === 0}
                       onChange={(e) => setPerson(e.target.value)}>
                       <option value="">{people.length === 0 ? "Everyone with an account is a member" : "Choose a person…"}</option>
                       {people.map((p) => <option key={p.user_id} value={p.user_id}>{displayUserName(p)} ({p.username})</option>)}
-                    </select>
+                    </Select>
                   </label>
-                  <label className="grid gap-1 text-[13px] font-medium">
+                  <label className="field-label grid gap-1">
                     Role
-                    <select aria-label="Role of the person to add" className="h-9 border border-edge bg-card px-2.5 text-[13px]" value={chosenRole}
+                    <Select aria-label="Role of the person to add" value={chosenRole}
                       disabled={set.isPending} onChange={(e) => setRole(e.target.value)}>
                       {givable.map((r) => <option key={r} value={r}>{r}</option>)}
-                    </select>
+                    </Select>
                   </label>
-                  <Button type="submit" disabled={set.isPending || person === ""}><UserPlusIcon className="size-3.5" />Add</Button>
+                  <Button type="submit" variant="outline" disabled={set.isPending || person === ""}>Add</Button>
                 </form>
-              ) : (
-                <p className="mt-3 text-xs text-muted-fg">Your role does not include managing this project&apos;s members.</p>
               )}
+              <Note>
+                {manage
+                  ? "Only these people and the deployment's administrators see this project. Roles are set under Settings > Roles."
+                  : "Your role does not include managing this project's members."}
+              </Note>
               <WriteError error={set.error} what="change the members" className="mt-2" />
             </>
           )}

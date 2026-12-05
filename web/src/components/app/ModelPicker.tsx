@@ -1,7 +1,8 @@
-import { LoaderCircleIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from "lucide-react";
+import { PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useLookupModel } from "@/api/mutations";
 import { Badge } from "@/components/ui/badge";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -11,8 +12,6 @@ import {
   type DiscoveredModel, type ProviderForm, type ProviderKind, type ProviderModel, type VariantRow,
 } from "@/providers";
 
-const selectClass =
-  "flex h-8 w-full border border-edge bg-bg px-2 py-1 text-xs text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 // The price of a model as the checklist shows it: "$3 / $15", or a warning.
 function PriceChip({ m }: { m: DiscoveredModel }) {
@@ -78,10 +77,9 @@ export function ModelPicker({ kind, form, setForm, discovered, loading, loadErro
   return (
     <fieldset className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <legend className="text-xs font-medium">Models</legend>
+        <legend className="field-label mb-1.5">Models</legend>
         <Button type="button" variant="outline" size="sm" disabled={!canLoad || loading} onClick={onLoad}>
-          {loading ? <LoaderCircleIcon className="size-3.5 animate-spin" /> : <RefreshCwIcon className="size-3.5" />}
-          {discovered ? "Reload models" : "Load models"}
+          {loading ? "Loading…" : discovered ? "Reload models" : "Load models"}
         </Button>
       </div>
       {loadError && <p role="alert" className="text-xs text-bad [overflow-wrap:anywhere]">{loadError}</p>}
@@ -117,12 +115,12 @@ export function ModelPicker({ kind, form, setForm, discovered, loading, loadErro
       )}
 
       <div className="space-y-1">
-        <label className="text-xs font-medium" htmlFor="custom-model">Another model id</label>
+        <label className="field-label" htmlFor="custom-model">Another model id</label>
         <div className="flex gap-2">
           <Input id="custom-model" value={customId} onChange={(e) => setCustomId(e.target.value)} placeholder="An id the list above lacks"
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); look(); } }} />
           <Button type="button" variant="outline" disabled={!customId.trim() || lookup.isPending} onClick={look}>
-            {lookup.isPending ? <LoaderCircleIcon className="size-3.5 animate-spin" /> : <PlusIcon className="size-3.5" />}Look up price
+            {lookup.isPending ? "Looking up…" : "Look up price"}
           </Button>
         </div>
         {lookup.isError && <p role="alert" className="text-xs text-bad">{lookup.error.message}</p>}
@@ -130,7 +128,7 @@ export function ModelPicker({ kind, form, setForm, discovered, loading, loadErro
       </div>
 
       <div className="space-y-2">
-        <p className="text-xs font-medium">Picked ({form.variants.length})</p>
+        <p className="field-label">Picked ({form.variants.length})</p>
         {form.variants.length === 0 && <p className="text-xs text-muted-fg">Nothing picked yet.</p>}
         {form.variants.map((v) => (
           <VariantEditor key={v.key} v={v} info={byId.get(v.upstream)} stored={stored.get(v.upstream)} listLoaded={discovered !== null}
@@ -176,20 +174,20 @@ function VariantEditor({ v, info, stored, listLoaded, onChange, onAnother, onRem
       <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <label className="space-y-0.5 text-xs">
           <span className="font-medium">Reasoning</span>
-          <select aria-label={`Reasoning of ${label}`} className={selectClass} value={v.effort} disabled={efforts.length <= 1} onChange={(e) => onChange({ effort: e.target.value })}>
+          <Select aria-label={`Reasoning of ${label}`} value={v.effort} disabled={efforts.length <= 1} onChange={(e) => onChange({ effort: e.target.value })}>
             {efforts.map((e) => <option key={e} value={e}>{effortLabel(e)}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="space-y-0.5 text-xs">
           <span className="font-medium">Context window</span>
-          <select aria-label={`Context window of ${label}`} className={selectClass} value={v.window === null ? "" : String(v.window)} disabled={windows.length <= 1}
+          <Select aria-label={`Context window of ${label}`} value={v.window === null ? "" : String(v.window)} disabled={windows.length <= 1}
             onChange={(e) => onChange({ window: e.target.value === "" ? null : Number(e.target.value) })}>
             {(windows.length === 0 ? [null] : windows).map((w) => (
               <option key={w ?? "default"} value={w === null ? "" : String(w)}>
                 {w === null ? (info?.default_context_window ? `${contextLabel(info.default_context_window)} (default)` : "Model default") : contextLabel(w)}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
       {!listLoaded && !info && <p className="mt-1 text-xs text-muted-fg">Load the models to change the effort or the window.</p>}

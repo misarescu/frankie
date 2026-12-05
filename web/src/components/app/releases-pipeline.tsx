@@ -1,26 +1,28 @@
-import { ChevronRightIcon } from "lucide-react";
 import { Fragment } from "react";
-import { StatusBadge } from "@/components/app/StatusBadge";
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { statusLabel, statusTone } from "@/status";
 import type { StageStatus } from "@/releases";
 
-// Pipeline is a release's stages in order, each a chip with its status (the
-// mockup's): small in the releases list, boxed on the release page. checking:
-// the gates are still loading, so a stage that waits for a person may be missing.
-export function Pipeline({ stages, big = false, checking = false, className }: {
-  stages: StageStatus[]; big?: boolean; checking?: boolean; className?: string;
+// Pipeline is a release's stages in order (the mock's .pipe): a badge each, in
+// the tone of its state, joined by arrows. details adds words after a stage's
+// name ("verified 13:40", "waiting for you"). checking: the gates are still
+// loading, so a stage that waits for a person may be missing.
+export function Pipeline({ stages, details, checking = false, className }: {
+  stages: StageStatus[]; details?: Record<string, string>; checking?: boolean; className?: string;
 }) {
   const hint = checking && <span role="status" className="text-xs text-muted-fg">checking for a gate</span>;
   if (stages.length === 0) return hint || <span className={cn("text-xs text-muted-fg", className)}>no stage started</span>;
   return (
-    <div className={cn("flex min-w-0 flex-wrap items-center gap-1.5", className)} aria-label="Stages">
+    <div className={cn("inline-flex min-w-0 flex-wrap items-center gap-1.5 text-muted-fg", className)} aria-label="Stages">
       {stages.map((s, n) => (
         <Fragment key={s.stage}>
-          {n > 0 && <ChevronRightIcon className="size-3.5 shrink-0 text-muted-fg" aria-hidden="true" />}
-          <span className={cn("inline-flex min-w-0 items-center gap-1.5", big && "rounded-md border border-line bg-card px-2.5 py-1.5")}>
-            <span className="mono text-xs [overflow-wrap:anywhere]">{s.stage}</span>
-            <StatusBadge status={s.status} />
-          </span>
+          {n > 0 && <span aria-hidden="true">→</span>}
+          <Badge tone={statusTone(s.status)} title={`${s.stage}: ${statusLabel(s.status)}`}>
+            {s.status === "awaiting_human" && <span aria-hidden="true" className="heartbeat size-[7px] shrink-0 rounded-full bg-current shadow-[0_0_6px_currentColor]" />}
+            {s.stage}{details?.[s.stage] && <> · {details[s.stage]}</>}
+            <span className="sr-only"> {statusLabel(s.status)}</span>
+          </Badge>
         </Fragment>
       ))}
       {hint}

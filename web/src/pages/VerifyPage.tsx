@@ -34,14 +34,14 @@ export function VerifyPage() {
   const runs = useQuery(verifyRunsQuery(project.key_prefix));
 
   const header = <PageHeader title="Verify" sub="an agent drives each deployed target like a user, saves evidence and files the bugs it finds" />;
-  if (overview.isPending) return <div className="space-y-5">{header}<LoadingState rows={4} /></div>;
+  if (overview.isPending) return <div className="space-y-3.5">{header}<LoadingState rows={4} /></div>;
   if (overview.isError && !overview.data) {
-    return <div className="space-y-5">{header}<ErrorState error={overview.error} what="the Verify page" onRetry={() => void overview.refetch()} /></div>;
+    return <div className="space-y-3.5">{header}<ErrorState error={overview.error} what="the Verify page" onRetry={() => void overview.refetch()} /></div>;
   }
   const v = overview.data;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       {header}
       {overview.isError && <Alert tone="warn">Could not refresh the page: {overview.error.message}. Showing what loaded last.</Alert>}
       {v.error && <Alert tone="warn">Could not read the project's configuration: {v.error}. The targets below may be missing.</Alert>}
@@ -113,7 +113,7 @@ function TargetCard({ target: t, project }: { target: VerifyTarget; project: str
           <dt className="text-muted-fg">Latest</dt>
           <dd>
             {t.latest ? (
-              <AppLink href={paths.verifyRun(t.latest.id)} className="text-primary hover:underline">
+              <AppLink href={paths.verifyRun(t.latest.id)} className="link">
                 {isActiveVerify(t.latest.status) ? (t.latest.status === "queued" ? "waiting to start" : "running now") : `${findingsWords(t.latest.findings)}, ${t.latest.finished_at ? ago(t.latest.finished_at) : ""}`.replace(/, $/, "")}
               </AppLink>
             ) : <span className="text-muted-fg">no run yet</span>}
@@ -156,7 +156,7 @@ function MapCard({ map, maintain, project, hasTargets }: { map: VerifyMap; maint
           <TooltipContent>Add a Verify target to .factory/config.yaml first: the map is proved against one.</TooltipContent>
         </Tooltip>
       )}
-      {started && <p className="text-xs">Started <AppLink href={paths.issue(started.key)} className="mono text-primary hover:underline">{started.key}</AppLink>; its change request waits for a person to approve it.</p>}
+      {started && <p className="text-xs">Started <AppLink href={paths.issue(started.key)} className="mono link">{started.key}</AppLink>; its change request waits for a person to approve it.</p>}
       <WriteError error={ask.error} what="start the feature map issue" />
     </div>
   );
@@ -192,13 +192,13 @@ function MapCard({ map, maintain, project, hasTargets }: { map: VerifyMap; maint
   );
 }
 
-const th = "px-2 py-2 font-medium whitespace-nowrap";
+const th = "px-2 py-[7px] font-semibold whitespace-nowrap";
 
 function RunsTable({ runs }: { runs: VerifyRun[] }) {
   return (
     <Card className="hidden overflow-hidden md:block">
       <Table>
-        <TableHeader className="text-xs2 uppercase tracking-wider">
+        <TableHeader className="field-label">
           <TableRow className="hover:bg-transparent">
             <TableHead>Status</TableHead><TableHead>Target</TableHead><TableHead>Started</TableHead><TableHead>Findings</TableHead>
             <TableHead className={th}>Duration</TableHead><TableHead className="text-right">Cost</TableHead>
@@ -209,7 +209,7 @@ function RunsTable({ runs }: { runs: VerifyRun[] }) {
             <TableRow key={r.id}>
               <TableCell><StatusBadge status={r.status} label={verifyWords(r.status)} /></TableCell>
               <TableCell className="whitespace-normal">
-                <AppLink href={paths.verifyRun(r.id)} className="mono font-medium text-primary hover:underline">{r.target}</AppLink>
+                <AppLink href={paths.verifyRun(r.id)} className="mono font-medium link">{r.target}</AppLink>
                 <div className="text-xs text-muted-fg">{triggerWords(r)}</div>
               </TableCell>
               <TableCell className="tnum whitespace-nowrap text-muted-fg" title={formatWhen(r.started_at ?? r.created_at)}>{ago(r.started_at ?? r.created_at)}</TableCell>
@@ -229,7 +229,7 @@ function RunCard({ run: r }: { run: VerifyRun }) {
   return (
     <Card className="space-y-1.5 px-4 py-3 text-[13px]">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <AppLink href={paths.verifyRun(r.id)} className="mono font-medium text-primary hover:underline [overflow-wrap:anywhere]">{r.target}</AppLink>
+        <AppLink href={paths.verifyRun(r.id)} className="mono font-medium link [overflow-wrap:anywhere]">{r.target}</AppLink>
         <StatusBadge status={r.status} label={verifyWords(r.status)} />
       </div>
       <p className="text-xs text-muted-fg">{triggerWords(r)} · <time dateTime={r.started_at ?? r.created_at} title={formatWhen(r.started_at ?? r.created_at)}>{ago(r.started_at ?? r.created_at)}</time></p>

@@ -69,7 +69,7 @@ test("a registered hook shows only while the repository is on a token connection
   expect(registeredHook({ connection_id: "gone", webhook: hook }, conns)).toBeUndefined();
 });
 
-import { confirmationMatches, deleteConnectionConfirmation, findRegistered, deleteRepositoryConfirmation, rotateSecretConfirmation, settingsChangeLabel } from "./connections";
+import { confirmationMatches, deleteConnectionConfirmation, findRegistered, deleteRepositoryConfirmation, rotateSecretConfirmation, settingsChangeLabel, settingsChangeParts, shortDay } from "./connections";
 import type { GitConnection, Repository, RepositoryProject } from "./connections";
 
 const repo = (over: Partial<Repository> = {}) => ({
@@ -153,4 +153,13 @@ test("typing must match the full name exactly, ignoring surrounding space", () =
 
 test("a change reads as who did what to what", () => {
   expect(settingsChangeLabel({ id: "1", kind: "repository.deleted", subject: "a/b", actor: "mihai", detail: {}, created_at: "" })).toBe("mihai deleted repository a/b");
+  expect(settingsChangeParts({ id: "1", kind: "connection.created", subject: "GitLab", actor: "admin", detail: {}, created_at: "" })).toEqual({ who: "admin", what: "added connection GitLab" });
+  expect(shortDay("2026-11-29T12:00:00Z", "en-US", "UTC")).toBe("Nov 29");
+});
+
+test("a change of a kind the list has no phrase for reads in words, not as its key", () => {
+  const c = (kind: string) => settingsChangeParts({ id: "1", kind, subject: "x", actor: "admin", detail: {}, created_at: "" }).what;
+  expect(c("role.created")).toBe("created role x");
+  expect(c("driver_credential.updated")).toBe("edited driver credential x");
+  expect(c("reset")).toBe("reset x");
 });

@@ -6,7 +6,7 @@
   "steps": [
     {"goto": "/settings/roles", "note": "an administrator defines roles as permission sets (D188)"},
     {"waitFor": {"role": "heading", "name": "Roles", "exact": true}},
-    {"expectPresent": {"role": "list", "name": "Roles"}},
+    {"expectPresent": {"role": "table", "name": "Roles"}},
     {"expectPresent": {"role": "button", "name": "Edit releaser-less"}, "note": "the custom role the launch made"},
     {"expectPresent": {"role": "button", "name": "Delete member"}, "enabled": false, "note": "a preset is never deleted"},
     {"expectPresent": {"role": "button", "name": "Delete releaser-less"}, "enabled": false, "note": "a role in use is not deleted"},

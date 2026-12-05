@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, CopyIcon, LogOutIcon, MailPlusIcon, Trash2Icon, UserPlusIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import {
   useCreateInvite, useCreateUser, useDeleteInvite, useRevokeUserSessions, useUpdateUser,
@@ -15,7 +14,8 @@ import { useWindows } from "@/components/app/windows";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Note, SectionHead } from "@/components/app/plate";
+import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -38,7 +38,7 @@ export function UsersPage() {
   if (me.isPending) return <LoadingState rows={4} />;
   if (!admin) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         <PageHeader title="Users & invites" />
         <Alert tone="bad"><p>Administrator role is required to manage users and invites.</p></Alert>
       </div>
@@ -47,17 +47,17 @@ export function UsersPage() {
 
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3.5">
       <PageHeader
         title="Users & invites"
-        sub="Manage accounts, the projects each person can see, active sessions and single-use invitations. A person who is not a deployment administrator sees only the projects they belong to."
+        sub="At least one active administrator is always preserved."
         actions={
           <>
             <Button variant="outline" onClick={() => windows.open("invite", (close) => <InviteDialog close={close} />)}>
-              <MailPlusIcon className="size-3.5" />Create invite
+              Create invite
             </Button>
             <Button onClick={() => windows.open("add-user", (close) => <AddUserDialog close={close} />)}>
-              <UserPlusIcon className="size-3.5" />Add user
+              Add user
             </Button>
           </>
         }
@@ -65,14 +65,9 @@ export function UsersPage() {
 
       <WriteError error={updateUser.error ?? revokeSessions.error} />
 
+      <SectionHead>Users</SectionHead>
       <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Users</CardTitle>
-            <CardDescription>At least one active administrator is always preserved.</CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent>
+        <CardContent className="p-0">
           {users.isPending ? (
             <LoadingState rows={4} />
           ) : users.isError ? (
@@ -95,7 +90,7 @@ export function UsersPage() {
                   return (
                     <TableRow key={u.id}>
                       <TableCell>
-                        <div className="font-medium">{u.display_name || u.username}</div>
+                        <div className="font-semibold">{u.display_name || u.username}</div>
                         <div className="mono text-xs text-muted-fg">{u.username}{u.email ? ` · ${u.email}` : ""}</div>
                       </TableCell>
                       <TableCell>
@@ -133,7 +128,7 @@ export function UsersPage() {
                             disabled={revokeSessions.isPending}
                             onClick={() => revokeSessions.mutate(u.id, { onSuccess: () => toast(`Signed out all sessions for ${u.username}.`) })}
                           >
-                            <LogOutIcon className="size-3.5" />Revoke sessions
+                            Revoke sessions
                           </Button>
                           <Button
                             size="sm"
@@ -157,19 +152,14 @@ export function UsersPage() {
         </CardContent>
       </Card>
 
+      <SectionHead>Invitations</SectionHead>
       <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Invitations</CardTitle>
-            <CardDescription>Single-use links that let a person create a password or SSO account with the access chosen here.</CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <WriteError error={deleteInvite.error} what="delete invite" />
+        <CardContent className="space-y-3 p-0">
+          <WriteError error={deleteInvite.error} what="delete invite" className="m-3" />
           {invites.isPending ? (
-            <p className="text-[13px] text-muted-fg">Loading invites…</p>
+            <p className="p-3 text-[13px] text-muted-fg">Loading invites…</p>
           ) : (invites.data?.length ?? 0) === 0 ? (
-            <p className="text-[13px] text-muted-fg">No invitations yet.</p>
+            <p className="p-3 text-[13px] text-muted-fg">No invitations yet.</p>
           ) : (
             <Table>
               <TableHeader>
@@ -200,7 +190,7 @@ export function UsersPage() {
                           disabled={deleteInvite.isPending}
                           onClick={() => deleteInvite.mutate(inv.id, { onSuccess: () => toast("Invite revoked.") })}
                         >
-                          <Trash2Icon className="size-3.5" />Revoke
+                          Revoke
                         </Button>
                       )}
                     </TableCell>
@@ -211,8 +201,7 @@ export function UsersPage() {
           )}
         </CardContent>
       </Card>
-
-
+      <Note>Invitations are single-use links that let a person create a password or SSO account with the access chosen here. A person who is not an administrator sees only the projects they belong to.</Note>
     </div>
   );
 }
@@ -247,20 +236,20 @@ function AddUserDialog({ close }: { close: () => void }) {
             <DialogTitle>Add user</DialogTitle>
             <DialogDescription>Create an account with a local password.</DialogDescription>
           </DialogHeader>
-          <label className="grid gap-1 text-[13px] font-medium">
+          <label className="grid gap-1 field-label">
             Username
             <Input autoFocus value={username} disabled={createUser.isPending} onChange={(e) => setUsername(e.target.value)} placeholder="e.g. ana" />
           </label>
-          <label className="grid gap-1 text-[13px] font-medium">
+          <label className="grid gap-1 field-label">
             Display name
             <Input value={displayName} disabled={createUser.isPending} onChange={(e) => setDisplayName(e.target.value)} placeholder="e.g. Ana" />
           </label>
-          <label className="grid gap-1 text-[13px] font-medium">
+          <label className="grid gap-1 field-label">
             Email (optional)
             <Input type="email" value={email} disabled={createUser.isPending} onChange={(e) => setEmail(e.target.value)} placeholder="ana@example.com" />
           </label>
           <AccessFields value={access} onChange={setAccess} disabled={createUser.isPending} />
-          <label className="grid gap-1 text-[13px] font-medium">
+          <label className="grid gap-1 field-label">
             Initial password (at least 12 characters)
             <Input type="password" autoComplete="new-password" value={password} disabled={createUser.isPending} onChange={(e) => setPassword(e.target.value)} />
           </label>
@@ -325,8 +314,7 @@ function InviteDialog({ close }: { close: () => void }) {
             <div className="flex items-center gap-2">
               <Input readOnly value={createdInviteURL} className="mono text-xs" />
               <Button variant="outline" onClick={() => void copyInvite()}>
-                {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-                {copied ? "Copied" : "Copy"}
+                                {copied ? "Copied" : "Copy"}
               </Button>
             </div>
             <DialogFooter>
@@ -339,12 +327,12 @@ function InviteDialog({ close }: { close: () => void }) {
               <DialogTitle>Create invite link</DialogTitle>
               <DialogDescription>Optionally restrict the invite to a specific email address.</DialogDescription>
             </DialogHeader>
-            <label className="grid gap-1 text-[13px] font-medium">
+            <label className="grid gap-1 field-label">
               Email (optional)
               <Input autoFocus type="email" value={inviteEmail} disabled={createInvite.isPending} onChange={(e) => setInviteEmail(e.target.value)} placeholder="ana@example.com" />
             </label>
             <AccessFields value={inviteAccess} onChange={setInviteAccess} disabled={createInvite.isPending} />
-            <label className="grid gap-1 text-[13px] font-medium">
+            <label className="grid gap-1 field-label">
               Expires in hours (1–720)
               <Input type="number" min={1} max={720} value={inviteHours} disabled={createInvite.isPending} onChange={(e) => setInviteHours(e.target.value)} />
             </label>

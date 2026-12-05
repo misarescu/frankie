@@ -10,7 +10,7 @@ export function IssueProgress({ statuses }: { statuses: string[] }) {
   const r = rail(statuses);
   return (
     <div className="flex items-center gap-2" title={`${done} of ${p.total} done${p.canceled ? `, ${p.canceled} canceled` : ""}`}>
-      <Rail value={r.value} state={r.state} label={`${done} of ${p.total} done`} />
+      <Rail className="w-16 shrink-0" value={r.value} state={r.state} label={`${done} of ${p.total} done`} />
       <span className="tnum mono text-xs text-muted-fg">{done}/{p.total}</span>
     </div>
   );

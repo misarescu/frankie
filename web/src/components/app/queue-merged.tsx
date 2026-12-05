@@ -1,4 +1,3 @@
-import { ExternalLinkIcon, Undo2Icon } from "lucide-react";
 import { useId, useState } from "react";
 import { useRevertIssue } from "@/api/mutations";
 import { IssueLink } from "@/components/app/IssueLink";
@@ -30,7 +29,7 @@ export function QueueMerged({ merged, base, canRevert }: { merged: MergedChange[
     if (m.revert_refusal) return <span className="text-xs text-muted-fg">{m.revert_refusal}</span>;
     return (
       <Button size="sm" variant="destructive" onClick={() => { setDone(null); windows.open("revert", (close) => <RevertDialog change={m} base={base} onClose={close} onDone={(text) => { close(); setDone(text); }} />); }} aria-label={`Revert ${m.issue_key}`}>
-        <Undo2Icon className="size-3" />Revert
+        Revert
       </Button>
     );
   };
@@ -41,7 +40,7 @@ export function QueueMerged({ merged, base, canRevert }: { merged: MergedChange[
       <Card className="hidden overflow-hidden md:block">
         <Table aria-label="Recently merged">
           <TableHeader>
-            <TableRow>
+            <TableRow className="hover:bg-transparent">
               <TableHead>Issue</TableHead>
               <TableHead>Change request</TableHead>
               <TableHead>Merged</TableHead>
@@ -54,9 +53,9 @@ export function QueueMerged({ merged, base, canRevert }: { merged: MergedChange[
               const st = mergedState(m);
               return (
                 <TableRow key={`${m.repo}#${m.number}`}>
-                  <TableCell><IssueLink issueKey={m.issue_key} title={m.issue_title} className="[overflow-wrap:anywhere]" /></TableCell>
+                  <TableCell><IssueKey m={m} /></TableCell>
                   <TableCell>
-                    <a href={m.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">#{m.number}<ExternalLinkIcon className="size-3" /><span className="sr-only">(opens in a new tab)</span></a>
+                    <a href={m.url} target="_blank" rel="noreferrer" className="link">#{m.number}<span className="sr-only">(opens in a new tab)</span></a>
                     {m.merge_sha && <div className="mono text-xs text-muted-fg" title={m.merge_sha}>{shortSHA(m.merge_sha)}</div>}
                   </TableCell>
                   <TableCell className="text-xs whitespace-nowrap text-muted-fg">{m.merged_at ? <time dateTime={m.merged_at}>{formatWhen(m.merged_at)}</time> : "-"}</TableCell>
@@ -74,9 +73,9 @@ export function QueueMerged({ merged, base, canRevert }: { merged: MergedChange[
           return (
             <li key={`${m.repo}#${m.number}`}>
               <Card className="space-y-1.5 px-3 py-2.5">
-                <IssueLink issueKey={m.issue_key} title={m.issue_title} className="[overflow-wrap:anywhere]" />
+                <IssueKey m={m} />
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-fg">
-                  <a href={m.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">#{m.number}</a>
+                  <a href={m.url} target="_blank" rel="noreferrer" className="link">#{m.number}</a>
                   {m.merged_at && <time dateTime={m.merged_at}>{formatWhen(m.merged_at)}</time>}
                   <Badge tone={st.tone}>{st.label}</Badge>
                 </div>
@@ -87,6 +86,15 @@ export function QueueMerged({ merged, base, canRevert }: { merged: MergedChange[
         })}
       </ul>
     </section>
+  );
+}
+
+function IssueKey({ m }: { m: MergedChange }) {
+  return (
+    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+      <IssueLink issueKey={m.issue_key} />
+      <span className="[overflow-wrap:anywhere]">{m.issue_title}</span>
+    </span>
   );
 }
 
@@ -112,7 +120,7 @@ function RevertDialog({ change: m, base, onClose, onDone }: { change: MergedChan
             <DialogDescription>{revertNote(m, base)}</DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5 px-0.5">
-            <label htmlFor={`${id}-reason`} className="text-[12.5px] font-medium">Why revert it? <span className="font-normal text-muted-fg">(posted on the change request)</span></label>
+            <label htmlFor={`${id}-reason`} className="field-label">Why revert it? <span className="font-normal text-muted-fg">(posted on the change request)</span></label>
             <Textarea id={`${id}-reason`} rows={3} value={reason} disabled={revert.isPending} aria-invalid={tooLong ? true : undefined}
               onChange={(e) => setReason(e.target.value)} />
             {tooLong && <p role="alert" className="text-xs text-bad">The reason is longer than {MAX_REVERT_REASON} characters.</p>}
@@ -121,7 +129,7 @@ function RevertDialog({ change: m, base, onClose, onDone }: { change: MergedChan
           <DialogFooter>
             <Button type="button" variant="outline" disabled={revert.isPending} onClick={onClose}>Keep it</Button>
             <Button type="submit" variant="destructive" disabled={revert.isPending || reason.trim() === "" || tooLong}>
-              <Undo2Icon className="size-3.5" />{revert.isPending ? "Opening the revert..." : "Open revert"}
+              {revert.isPending ? "Opening the revert..." : "Open revert"}
             </Button>
           </DialogFooter>
         </form>

@@ -18,7 +18,7 @@
   --accent: #b8185a; --accent-fg: #ffffff;
   --ok: #3f6b0e; --ok-soft: #e6efcf; --warn: #855409; --warn-soft: #f6e7c2; --bad: #a82c17; --bad-soft: #f8ddd5;
   --gold: #9c7414; --hi: #cfe8ff; --ok-hi: #5a8a1c; --grid: rgba(26, 95, 173, 0.08);
-  --sidebar: #fffaf0; --ring: #b8185a; --code: #f9f2df;
+  --sidebar: #fffaf0; --ring: #1a5fad; --code: #f9f2df;
   color-scheme: light;
 }
 .dark {
@@ -28,7 +28,7 @@
   --accent: #ff5a9e; --accent-fg: #22071a;
   --ok: #bcdc4f; --ok-soft: #26341a; --warn: #f2c14e; --warn-soft: #3b3016; --bad: #ff7a5c; --bad-soft: #3e1f22;
   --gold: #e2b33c; --hi: #f2faff; --ok-hi: #e4f59a; --grid: rgba(78, 169, 242, 0.07);
-  --sidebar: #172048; --ring: #ff5a9e; --code: #141c42;
+  --sidebar: #172048; --ring: #4ea9f2; --code: #141c42;
   color-scheme: dark;
 }
 
@@ -118,6 +118,32 @@
       linear-gradient(var(--b), var(--b)) bottom right / var(--s) 2px no-repeat,
       linear-gradient(var(--b), var(--b)) bottom right / 2px var(--s) no-repeat;
   }
+}
+
+/* A form field's label: small mono capitals over the field (the mock's .fld label). */
+@utility field-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-fg);
+}
+
+/* A link in running text or a table: body colour, underlined in the edge colour, blue on hover. */
+/* The mock's .lnk without .il: a title that reads as text and underlines on hover (lane cards, backlog). */
+@utility link-quiet {
+  color: inherit;
+  &:hover { color: var(--primary); text-decoration-line: underline; text-underline-offset: 3px; }
+}
+
+@utility link {
+  color: var(--fg);
+  text-decoration-line: underline;
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+  &:hover { color: var(--primary); text-decoration-color: currentColor; }
 }
 
 /* Buttons with a frame read as [ LABEL ]. */

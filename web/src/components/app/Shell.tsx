@@ -95,7 +95,7 @@ export function Shell() {
     return null;
   }
 
-  const pad = { paddingLeft: "max(16px, env(safe-area-inset-left, 0px))", paddingRight: "max(16px, env(safe-area-inset-right, 0px))" };
+  const pad = { paddingLeft: "max(var(--gutter), env(safe-area-inset-left, 0px))", paddingRight: "max(var(--gutter), env(safe-area-inset-right, 0px))" };
   const toggleSearch = () => setPalette((p) => !p);
   return (
     <TooltipProvider delayDuration={300}>
@@ -108,7 +108,7 @@ export function Shell() {
           </aside>
           <PhoneHead className="md:hidden" />
           <div className="blueprint flex min-w-0 flex-1 flex-col">
-            <main className="mx-auto w-full max-w-6xl min-w-0 flex-1 py-5 md:py-6" style={{ ...pad, paddingBottom: "24px" }}>
+            <main className="w-full min-w-0 flex-1 py-4 [--gutter:16px] md:py-[18px] md:[--gutter:18px]" style={{ ...pad, paddingBottom: "24px" }}>
               <Outlet />
             </main>
           </div>

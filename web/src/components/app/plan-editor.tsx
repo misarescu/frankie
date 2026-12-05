@@ -6,12 +6,12 @@
 import { ChevronDownIcon, Trash2Icon } from "lucide-react";
 import { useId } from "react";
 import { IssueLink } from "@/components/app/IssueLink";
-import { TypeIcon } from "@/components/app/TypeIcon";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { blockerOptions, MAX_ITEM_TITLE, planTree, removeItem, toggleBlocker, updateItem, type PlanItem, type PlanNode } from "@/plan";
 
 type Ctx = {
@@ -33,11 +33,10 @@ function Item({ node, ctx, depth }: { node: PlanNode; ctx: Ctx; depth: number })
   const below = node.children.length;
   return (
     <li className="min-w-0">
-      <div className="rounded-md border border-line bg-card p-2.5">
+      <div className="border border-line bg-card p-2.5">
         <div className="flex min-w-0 items-center gap-2 text-xs text-muted-fg">
-          <TypeIcon type={item.type} />
-          {item.type !== "issue" && <span>{item.type}</span>}
-          <span className="mono rounded bg-muted px-1.5 py-0.5 text-fg" title="its name in this plan">{item.id}</span>
+          <span className={cn("mono px-[5px] py-px text-[11px] font-semibold tracking-[0.04em] uppercase outline outline-1 -outline-offset-1 outline-current", item.type === "story" ? "text-primary" : item.type === "bug" ? "text-bad" : "text-muted-fg")}>{item.type}</span>
+          <span className="mono bg-muted px-1.5 py-0.5 text-fg" title="its name in this plan">{item.id}</span>
           {key && <span className="inline-flex items-center gap-1">written as <IssueLink issueKey={key} /></span>}
           {!locked && (
             <Button type="button" variant="ghost" size="icon-sm" className="ml-auto"
@@ -56,7 +55,7 @@ function Item({ node, ctx, depth }: { node: PlanNode; ctx: Ctx; depth: number })
         )}
         {blockers.length > 0 && (
           <p className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-muted-fg">
-            waits for {blockers.map((b) => <span key={b} className="mono rounded bg-muted px-1.5 py-0.5 text-fg">{b}</span>)}
+            waits for {blockers.map((b) => <span key={b} className="mono bg-muted px-1.5 py-0.5 text-fg">{b}</span>)}
           </p>
         )}
         {item.flag && locked && <p className="mt-1 text-xs text-muted-fg">flag <span className="mono">{item.flag}</span></p>}
@@ -67,28 +66,28 @@ function Item({ node, ctx, depth }: { node: PlanNode; ctx: Ctx; depth: number })
           </CollapsibleTrigger>
           <CollapsibleContent className="mt-2 space-y-3">
             {locked ? (
-              <div className="scroll-thin max-h-60 overflow-y-auto rounded-md bg-code px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+              <div className="scroll-thin max-h-60 overflow-y-auto bg-code px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {item.body || <span className="text-muted-fg">(no description)</span>}
               </div>
             ) : (
               <>
                 <div className="space-y-1">
-                  <label htmlFor={`${id}-body`} className="text-xs font-medium">Description <span className="font-normal text-muted-fg">(markdown)</span></label>
+                  <label htmlFor={`${id}-body`} className="field-label">Description <span className="font-normal text-muted-fg">(markdown)</span></label>
                   <Textarea id={`${id}-body`} rows={5} value={item.body} onChange={(e) => patch({ body: e.target.value })} />
                 </div>
                 {ctx.flags && item.type !== "bug" && (
                   <div className="space-y-1">
-                    <label htmlFor={`${id}-flag`} className="text-xs font-medium">Feature flag <span className="font-normal text-muted-fg">(the change ships behind it)</span></label>
+                    <label htmlFor={`${id}-flag`} className="field-label">Feature flag <span className="font-normal text-muted-fg">(the change ships behind it)</span></label>
                     <Input id={`${id}-flag`} className="mono" value={item.flag ?? ""} autoComplete="off" placeholder="new-ui"
                       onChange={(e) => patch({ flag: e.target.value.trim() || undefined })} />
                   </div>
                 )}
                 <fieldset className="space-y-1">
-                  <legend className="mb-1 text-xs font-medium">Waits for{blockers.length > 0 && <span className="font-normal text-muted-fg"> · {blockers.length} chosen</span>}</legend>
+                  <legend className="field-label mb-1.5">Waits for{blockers.length > 0 && <span className="font-normal"> · {blockers.length} chosen</span>}</legend>
                   {options.length === 0 ? (
                     <p className="text-xs text-muted-fg">No other issue of the plan can block it.</p>
                   ) : (
-                    <ul className="scroll-thin max-h-40 overflow-y-auto rounded-md border border-line">
+                    <ul className="scroll-thin max-h-40 overflow-y-auto border border-line">
                       {options.map((o) => (
                         <li key={o.id}>
                           <label className="flex cursor-pointer items-start gap-2 px-3 py-1.5 text-[13px] hover:bg-hover">

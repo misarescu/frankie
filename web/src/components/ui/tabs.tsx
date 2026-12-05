@@ -7,7 +7,7 @@ export function Tabs({ className, ...props }: ComponentProps<typeof TabsPrimitiv
 }
 
 export function TabsList({ className, ...props }: ComponentProps<typeof TabsPrimitive.List>) {
-  return <TabsPrimitive.List data-slot="tabs-list" className={cn("scroll-thin flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line", className)} {...props} />;
+  return <TabsPrimitive.List data-slot="tabs-list" className={cn("scroll-thin flex gap-1 overflow-x-auto overflow-y-hidden border-b border-edge", className)} {...props} />;
 }
 
 export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsPrimitive.Trigger>) {
@@ -15,7 +15,7 @@ export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsP
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "-mb-px flex shrink-0 cursor-pointer items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-[13px] font-medium text-muted-fg transition-colors hover:text-fg data-[state=active]:border-primary data-[state=active]:text-fg",
+        "mono flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1.5 px-3 py-1.5 text-[11.5px] font-semibold tracking-[0.05em] text-fg uppercase shadow-[inset_0_-3px_0_transparent] transition-colors hover:text-primary data-[state=active]:text-primary data-[state=active]:shadow-[inset_0_-3px_0_var(--primary)] pointer-coarse:min-h-11",
         className,
       )}
       {...props}
@@ -29,5 +29,5 @@ export function TabsContent({ className, ...props }: ComponentProps<typeof TabsP
 
 // TabCount is the count a tab shows beside its label.
 export function TabCount({ className, ...props }: ComponentProps<"span">) {
-  return <span className={cn("tnum mono bg-muted px-1.5 text-xs text-muted-fg", className)} {...props} />;
+  return <span className={cn("tnum mono px-1 text-[11px] font-medium text-muted-fg", className)} {...props} />;
 }

@@ -1,6 +1,7 @@
 // Releases (D114, D129, D130): what GET /api/releases and
 // GET /api/releases/{id} return, and how the releases page names them.
 
+import type { Approval } from "./approvals";
 import { shortSHA } from "./format";
 
 // A stage belongs to the repository that declares it and deploys that
@@ -207,4 +208,24 @@ export function pipelineStages(stages: StageStatus[], waiting: string[]): StageS
   const out = stages.map((s) => (waiting.includes(s.stage) ? { ...s, status: "awaiting_human" } : s));
   for (const w of waiting) if (!out.some((s) => s.stage === w)) out.push({ stage: w, status: "awaiting_human" });
   return out;
+}
+
+// releaseGate is the human gate that holds a release before a stage (D139), if
+// one waits: the inbox's gate whose subject is a release and whose commit is
+// the release's. The list of releases carries no run ids to match on.
+export function releaseGate(r: Pick<ReleaseSummary, "sha" | "commits">, gates: Pick<Approval, "issue_key" | "commit_sha" | "step">[]): { step: string } | undefined {
+  const shas = new Set([r.sha, ...(r.commits ?? []).map((c) => c.sha)]);
+  return gates.find((g) => g.issue_key.startsWith("release-") && !!g.commit_sha && shas.has(g.commit_sha));
+}
+
+// NoteLine is a line of release notes: a bullet or a paragraph.
+export type NoteLine = { bullet: boolean; text: string };
+
+// notesLines splits release notes into bullets (lines starting with "- ", "* "
+// or "• ") and paragraphs, dropping blank lines.
+export function notesLines(notes: string): NoteLine[] {
+  return notes.split("\n").map((l) => l.trim()).filter((l) => l !== "").map((l) => {
+    const m = /^(?:[-*•]\s+)(.*)$/.exec(l);
+    return m ? { bullet: true, text: m[1] ?? "" } : { bullet: false, text: l };
+  });
 }

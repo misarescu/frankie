@@ -1,86 +1,61 @@
 import { useQuery } from "@tanstack/react-query";
-import { OctagonXIcon, SendIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { useAbort, useSteer } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
 import { can, issueProject } from "@/auth";
 import { WriteError } from "@/components/app/states";
-import { useWindows } from "@/components/app/windows";
 import { Button } from "@/components/ui/button";
-import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { Card, CardTitle } from "@/components/ui/card";
+import { Divider } from "@/components/ui/divider";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
 import { stepName, type Step } from "@/steps";
 
-// Intervene steers or aborts the running agent step (D52): a steer reaches
-// the agent at its next model call without stopping it; an abort stops the
-// session and fails the run with the person's reason.
-export function Intervene({ step, issueKey }: { step: Step; issueKey?: string }) {
+// Intervene is the Steer plate of the run page (D52): a steer reaches the
+// running agent at its next model call without stopping it; an abort stops the
+// session and fails the run with the person's reason, which is required.
+export function Intervene({ step, issueKey, className }: { step: Step; issueKey?: string; className?: string }) {
+  const id = useId();
   const me = useQuery(meQuery());
   const [text, setText] = useState("");
-  const m = useSteer();
+  const [reason, setReason] = useState("");
+  const steer = useSteer();
+  const abort = useAbort();
   const name = stepName(step);
   if (!can(me.data, issueProject(issueKey), "agents.interact")) return null;
+  const busy = steer.isPending || abort.isPending;
   return (
-    <div className="border-t border-line bg-muted px-4 py-3">
-      <label htmlFor="steer" className="text-xs font-medium text-muted-fg">
-        Steer {step.role ? `the ${step.role}` : name}: the message reaches the session at its next model call, without stopping it
-      </label>
-      <Textarea id="steer" rows={2} maxLength={8000} className="mt-1.5" placeholder="Check the error text against the failing test before you push"
-        value={text} disabled={m.isPending} onChange={(e) => { setText(e.target.value); m.reset(); }} />
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Button disabled={m.isPending || text.trim() === ""}
-          onClick={() => m.mutate({ stepID: step.id, text }, { onSuccess: () => { setText(""); toast(`Steer sent to ${name}.`); } })}>
-          <SendIcon className="size-3.5" />Steer
-        </Button>
-        <AbortStep step={step} />
-        {m.isSuccess && <span className="text-xs text-muted-fg">Sent; the agent gets it at its next model call.</span>}
+    <Card className={cn("px-[13px] py-3", className)} aria-labelledby={`${id}-title`}>
+      <CardTitle id={`${id}-title`} className="text-[15px]">Steer</CardTitle>
+      <div className="mt-2 grid gap-1">
+        <label htmlFor={`${id}-steer`} className="field-label">Message to the {step.role ?? name}</label>
+        <Textarea id={`${id}-steer`} rows={3} maxLength={8000} placeholder="Check the error text against the failing test before you push"
+          value={text} disabled={busy} onChange={(e) => { setText(e.target.value); steer.reset(); }} />
       </div>
-      <WriteError error={m.error} what="steer" className="mt-2" />
-    </div>
-  );
-}
-
-function AbortStep({ step }: { step: Step }) {
-  const windows = useWindows();
-  return (
-    <Button variant="destructive" onClick={() => windows.open("abort", (close) => <AbortDialog step={step} close={close} />)}>
-      <OctagonXIcon className="size-3.5" />Abort step
-    </Button>
-  );
-}
-
-// AbortDialog asks why before it aborts the step (a window, D229).
-function AbortDialog({ step, close }: { step: Step; close: () => void }) {
-  const id = useId();
-  const [reason, setReason] = useState("");
-  const m = useAbort();
-  const name = stepName(step);
-  return (
-    <AlertDialog open onOpenChange={(o) => { if (!o && !m.isPending) close(); }}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Abort {name}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            The session stops and pushes nothing, and the run fails with your reason. The issue can be run again.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <div className="grid gap-1.5">
-          <label htmlFor={`${id}-reason`} className="text-xs font-medium text-muted-fg">Reason (required; it goes in the run's failure)</label>
-          <Textarea id={`${id}-reason`} rows={3} maxLength={4000} placeholder="Wrong approach: register the PNG decoder instead"
-            value={reason} disabled={m.isPending} onChange={(e) => { setReason(e.target.value); m.reset(); }} />
-          <WriteError error={m.error} what="abort" />
-        </div>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Keep running</AlertDialogCancel>
-          <Button variant="destructive" disabled={m.isPending || reason.trim() === ""}
-            onClick={() => m.mutate({ stepID: step.id, reason }, { onSuccess: () => { close(); toast(`Abort sent to ${name}.`); } })}>
-            <OctagonXIcon className="size-3.5" />Abort step
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        <Button disabled={busy || text.trim() === ""}
+          onClick={() => steer.mutate({ stepID: step.id, text }, { onSuccess: () => { setText(""); toast(`Steer sent to ${name}.`); } })}>
+          Send
+        </Button>
+      </div>
+      <p className="mt-2 text-[12.5px] text-muted-fg">The agent gets it at its next model call.</p>
+      <WriteError error={steer.error} what="steer" className="mt-2" />
+      <Divider />
+      <div className="grid gap-1">
+        <label htmlFor={`${id}-reason`} className="field-label">Reason to abort the step (required; it goes in the run's failure)</label>
+        <Textarea id={`${id}-reason`} rows={2} maxLength={4000} placeholder="Wrong approach: register the PNG decoder instead"
+          value={reason} disabled={busy} onChange={(e) => { setReason(e.target.value); abort.reset(); }} />
+      </div>
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        <Button variant="destructive" disabled={busy || reason.trim() === ""}
+          onClick={() => abort.mutate({ stepID: step.id, reason }, { onSuccess: () => { setReason(""); toast(`Abort sent to ${name}.`); } })}>
+          Abort step
+        </Button>
+        <Button variant="outline" disabled={busy || reason === ""} onClick={() => { setReason(""); abort.reset(); }}>Keep running</Button>
+      </div>
+      <WriteError error={abort.error} what="abort" className="mt-2" />
+      <p className="mt-2.5 text-[13px] text-muted-fg">model <b className="font-semibold text-fg">{step.model || "default model"}</b></p>
+    </Card>
   );
 }

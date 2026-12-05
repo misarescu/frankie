@@ -6,13 +6,13 @@
   "storage": {"frankie.project": "vfy"},
   "steps": [
     {"goto": "/approvals?kind=plan"},
-    {"expectPresent": {"role": "heading", "name": "Approve the plan of vfy-29"}},
+    {"expectPresent": {"role": "heading", "name": "Offline mode for the todo app"}},
     {"expectPresent": {"role": "button", "name": "Send back with feedback"}, "enabled": false, "note": "feedback is required to send a plan back"},
     {"fill": {"label": "Feedback for the planner"}, "value": "Sync first, cache second: the cache needs the sync's queue."},
     {"expectPresent": {"role": "button", "name": "Send back with feedback"}, "enabled": true},
     {"screenshot": "feedback", "full": true},
     {"click": {"role": "button", "name": "Send back with feedback"}},
-    {"expectAbsent": {"role": "heading", "name": "Approve the plan of vfy-29"}, "note": "a rejected plan is not waiting for a decision any more"},
+    {"expectAbsent": {"role": "heading", "name": "Offline mode for the todo app"}, "note": "a rejected plan is not waiting for a decision any more"},
 
     {"goto": "/issues/vfy-29"},
     {"expectPresent": {"role": "region", "name": "The plan was sent back"}},

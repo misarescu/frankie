@@ -1,16 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { LogInIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useLogin } from "@/api/mutations";
 import { meQuery, providersQuery } from "@/api/queries";
 import { safeNextPath, ssoErrorMessage } from "@/auth";
-import { StarMark } from "@/components/app/StarMark";
+import { Brand, LogoSlot } from "@/components/app/plate";
 import { WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Divider } from "@/components/ui/divider";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
 const route = getRouteApi("/login");
@@ -43,71 +41,58 @@ export function LoginPage() {
   const ssoList = providers.data?.sso ?? [];
 
   return (
-    <div className="blueprint flex min-h-dvh items-center justify-center px-4 py-10">
-      <div className="w-full max-w-sm space-y-5">
-        <div className="flex items-center justify-center gap-2.5">
-          <StarMark className="size-8" />
-          <span className="display text-2xl leading-none">Frankie</span>
-        </div>
+    <div className="blueprint flex min-h-dvh items-start justify-center px-4 pt-[60px] pb-10">
+      <Card className="w-full max-w-[380px]">
+        <CardContent className="py-3">
+          <Brand />
+          <h1 className="display text-[22px] leading-tight">Sign in</h1>
+          <p className="mt-1 mb-3 text-[13px] leading-normal text-muted-fg">Use your Frankie account to view runs and approve work.</p>
+          {ssoError && <Alert tone="bad" className="mb-3"><p>{ssoError}</p></Alert>}
 
-        <Card>
-          <CardHeader className="flex-col items-start gap-1">
-            <CardTitle>Sign in</CardTitle>
-            <CardDescription>Use your Frankie account to view runs and approve work.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {ssoError && <Alert tone="bad"><p>{ssoError}</p></Alert>}
+          <form onSubmit={submit} className="grid gap-2.5">
+            <label className="grid gap-1 field-label">
+              Username or email
+              <Input
+                autoFocus
+                autoComplete="username"
+                value={username}
+                disabled={login.isPending}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="admin"
+              />
+            </label>
+            <label className="grid gap-1 field-label">
+              Password
+              <Input
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                disabled={login.isPending}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+            <WriteError error={login.error} what="sign in" />
+            <Button type="submit" className="w-full" disabled={login.isPending || username.trim() === "" || password === ""}>
+              {login.isPending ? "Signing in…" : "Sign in"}
+            </Button>
+          </form>
 
-            <form onSubmit={submit} className="grid gap-3">
-              <label className="grid gap-1.5 text-[13px] font-medium">
-                Username or email
-                <Input
-                  autoFocus
-                  autoComplete="username"
-                  value={username}
-                  disabled={login.isPending}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="admin"
-                />
-              </label>
-              <label className="grid gap-1.5 text-[13px] font-medium">
-                Password
-                <Input
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  disabled={login.isPending}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
-              <WriteError error={login.error} what="sign in" />
-              <Button type="submit" className="w-full" disabled={login.isPending || username.trim() === "" || password === ""}>
-                <LogInIcon className="size-3.5" />
-                {login.isPending ? "Signing in…" : "Sign in"}
-              </Button>
-            </form>
-
-            {ssoList.length > 0 && (
-              <>
-                <div className="relative flex items-center py-1">
-                  <Divider className="my-0 flex-1" />
-                  <span className="px-2.5 text-xs text-muted-fg">or continue with</span>
-                  <Divider className="my-0 flex-1" />
-                </div>
-                <div className="grid gap-2">
-                  {ssoList.map((p) => (
-                    <Button key={p.id} asChild variant="outline" className="w-full">
-                      <a href={`/api/auth/sso/${encodeURIComponent(p.id)}/start?next=${encodeURIComponent(next)}`}>
-                        Continue with {p.name}
-                      </a>
-                    </Button>
-                  ))}
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+          {ssoList.length > 0 && (
+            <>
+              <div className="field-label mt-3.5 mb-2 text-center">or continue with</div>
+              <div className="grid gap-2.5">
+                {ssoList.map((p) => (
+                  <Button key={p.id} asChild variant="outline" className="w-full">
+                    <a href={`/api/auth/sso/${encodeURIComponent(p.id)}/start?next=${encodeURIComponent(next)}`}>
+                      <LogoSlot />Continue with {p.name}
+                    </a>
+                  </Button>
+                ))}
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

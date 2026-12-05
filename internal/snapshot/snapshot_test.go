@@ -399,7 +399,7 @@ func TestResolvePreviewStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := s.PreviewStage; p == nil || p.Name != "preview" || p.URLFor(7) != "http://previews.example/pr-7" || p.Verify != config.VerifyE2ESuite {
+	if p := s.PreviewStage; p == nil || p.Name != "preview" || p.URLFor(7) != "http://previews.example/pr-7" || !p.Verify.IsE2ESuite() {
 		t.Errorf("preview stage = %+v", p)
 	}
 	// The JSON form, which workflow histories record, carries it.
@@ -529,4 +529,78 @@ func TestResolveMergeBatchSize(t *testing.T) {
 	if s, err := Resolve(t.Context(), &repo{files: map[string]string{}}, "acme/app", "main"); err != nil || s.MergeBatchSize != 0 {
 		t.Errorf("default: %d, %v", s.MergeBatchSize, err)
 	}
+}
+
+// M20, D242: the snapshot carries the project's effective suites, read from the base branch.
+func TestResolveSuitesM20(t *testing.T) {
+	names := func(s Snapshot) []string {
+		var out []string
+		for _, u := range s.Suites {
+			out = append(out, u.Name)
+		}
+		return out
+	}
+	t.Run("the implicit lint and test", func(t *testing.T) {
+		s, err := Resolve(t.Context(), &repo{files: map[string]string{}}, "acme/app", "main")
+		if err != nil || !slices.Equal(names(s), []string{"lint", "test"}) {
+			t.Errorf("suites = %v, %v", names(s), err)
+		}
+	})
+	t.Run("the project's checks and the e2e alias", func(t *testing.T) {
+		r := &repo{files: map[string]string{".factory/config.yaml": "e2e: {command: bru run}\nchecks:\n  unit: {run: go test ./..., paths: ['**/*.go']}\n"}}
+		s, err := Resolve(t.Context(), r, "acme/app", "main")
+		if err != nil || !slices.Equal(names(s), []string{"e2e", "unit"}) {
+			t.Fatalf("suites = %v, %v", names(s), err)
+		}
+		if !slices.Equal(s.Suites[1].Paths, []string{"**/*.go"}) {
+			t.Errorf("unit = %+v", s.Suites[1])
+		}
+	})
+	t.Run("they survive the workflow input", func(t *testing.T) {
+		r := &repo{files: map[string]string{".factory/config.yaml": "checks:\n  unit: {run: go test ./..., services: []}\n"}}
+		s, err := Resolve(t.Context(), r, "acme/app", "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(s)
+		var back Snapshot
+		if err := json.Unmarshal(raw, &back); err != nil || !reflect.DeepEqual(s.Suites, back.Suites) || back.Suites[0].Services == nil {
+			t.Errorf("suites = %+v (%v) after the round trip, want %+v", back.Suites, err, s.Suites)
+		}
+	})
+	t.Run("a snapshot recorded before them has none", func(t *testing.T) {
+		var old Snapshot
+		if err := json.Unmarshal([]byte(`{"workflow":{"name":"w","version":1,"steps":[]},"roles":{},"source":"built-in","baseSHA":"x"}`), &old); err != nil || old.Suites != nil {
+			t.Errorf("suites = %v, %v", old.Suites, err)
+		}
+		raw, _ := json.Marshal(Snapshot{BaseSHA: "x"})
+		if strings.Contains(string(raw), "suites") {
+			t.Errorf("an empty list is written: %s", raw)
+		}
+	})
+	t.Run("a gate that selects a suite the project lacks is invalid", func(t *testing.T) {
+		const wf = "name: fast\nversion: 1\nsteps:\n  - id: implement\n    agent: {role: coder}\n  - id: checks\n    gate: {type: command, suites: {names: [unit, ghost]}}\n"
+		r := &repo{files: map[string]string{
+			".factory/config.yaml":         "workflow: fast\nchecks:\n  unit: {run: go test ./...}\n",
+			".factory/workflows/fast.yaml": wf,
+		}}
+		_, err := Resolve(t.Context(), r, "acme/app", "main")
+		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "ghost") {
+			t.Errorf("err = %v", err)
+		}
+		r.files[".factory/config.yaml"] = "workflow: fast\nchecks:\n  unit: {run: go test ./...}\n  ghost: {run: make ghost}\n"
+		if s, err := Resolve(t.Context(), r, "acme/app", "main"); err != nil || s.Workflow.Steps[1].Gate.Suites == nil {
+			t.Errorf("with the suite: %+v, %v", s, err)
+		}
+	})
+	t.Run("a member issue reads the primary's suites", func(t *testing.T) {
+		repos := repoSet{
+			"acme/app":    {sha: baseSHA, files: map[string]string{config.ProjectConfigPath: "checks:\n  unit: {run: go test ./...}\n"}},
+			"acme/mobile": {sha: "2222222222222222222222222222222222222222", files: map[string]string{config.ProjectConfigPath: "checks:\n  other: {run: make}\n"}},
+		}
+		s, err := ResolveForRepository(t.Context(), repos, "acme/mobile", "main", "acme/app", "main", "", nil, nil)
+		if err != nil || !slices.Equal(names(s), []string{"unit"}) {
+			t.Errorf("suites = %v, %v", names(s), err)
+		}
+	})
 }

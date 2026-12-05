@@ -20,7 +20,7 @@ const (
 func outsideCheck() PreviewCheckInput {
 	return PreviewCheckInput{Repo: "misarescu/Goodreads-Clone", Number: 7, ChangeRequestURL: outsideCR, Title: "Add shelves", Branch: "feature/shelves",
 		BaseBranch: "main", HeadSHA: outsideHead, Mode: config.PreviewChecksAuto,
-		Stage: config.Stage{Name: "preview", Driver: "flux-preview", Verify: config.VerifyE2ESuite, URL: "http://previews.example/pr-{changeRequest}"}}
+		Stage: config.Stage{Name: "preview", Driver: "flux-preview", Verify: config.StageVerify{Suite: config.SuiteE2E}, URL: "http://previews.example/pr-{changeRequest}"}}
 }
 
 func startOutsideCheck(t *testing.T, a *Activities) PreviewCheckStarted {

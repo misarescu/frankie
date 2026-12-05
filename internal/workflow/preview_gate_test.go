@@ -34,7 +34,7 @@ func previewSnapshot(t *testing.T) snapshot.Snapshot {
 	t.Helper()
 	snap := loopSnapshot(t, previewDefinition)
 	snap.PreviewStage = &config.Stage{Name: "preview", Driver: "flux-preview", Config: json.RawMessage(`{}`),
-		URL: "http://goodreads-previews.stages.svc.cluster.local/pr-{changeRequest}", Verify: config.VerifyE2ESuite}
+		URL: "http://goodreads-previews.stages.svc.cluster.local/pr-{changeRequest}", Verify: config.StageVerify{Suite: config.SuiteE2E}}
 	return snap
 }
 

@@ -77,7 +77,7 @@ func TestParseProjectStages(t *testing.T) {
 	if string(staging.Config) != `{"path":"staging","repo":"misarescu/Goodreads-CD"}` || staging.Rollback == nil || !*staging.Rollback {
 		t.Errorf("staging = %+v (config %s)", staging, staging.Config)
 	}
-	if prod.Gate != GateHuman || prod.Verify != VerifyE2ESuite || prod.URL != "https://goodreads.example.ts.net" {
+	if prod.Gate != GateHuman || !prod.Verify.IsE2ESuite() || prod.URL != "https://goodreads.example.ts.net" {
 		t.Errorf("prod = %+v", prod)
 	}
 	// M7, D126: a preview stage's url names the change request.
@@ -341,4 +341,111 @@ func TestRolloutStepID(t *testing.T) {
 			t.Errorf("%+v.ID() = %q, want %q", step, got, want)
 		}
 	}
+}
+
+// M20, D242: a stage verifies with the string e2e-suite (the suite e2e) or {suite: name}.
+func TestStageVerifySuiteM20(t *testing.T) {
+	const suites = "e2e: {command: mise run e2e}\nchecks:\n  api:e2e: {run: bru run, phases: []}\n  unit: {run: go test ./...}\n"
+	stage := func(verify string) string {
+		return suites + "stages: [{name: stg, driver: flux, url: 'https://stg', verify: " + verify + "}]\n"
+	}
+	t.Run("the legacy string is the suite e2e", func(t *testing.T) {
+		p, err := ParseProject([]byte("e2e: {command: mise run e2e}\nstages: [{name: stg, driver: flux, url: 'https://stg', verify: e2e-suite}]\n"), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := p.Stages[0].Verify
+		if !v.Set() || !v.IsE2ESuite() || v.Suite != "e2e" || v.String() != VerifyE2ESuite {
+			t.Errorf("verify = %+v", v)
+		}
+	})
+	t.Run("an object names a suite", func(t *testing.T) {
+		p, err := ParseProject([]byte(stage("{suite: 'api:e2e'}")), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := p.Stages[0].Verify
+		if v.Suite != "api:e2e" || v.IsE2ESuite() || v.String() != "suite:api:e2e" {
+			t.Errorf("verify = %+v", v)
+		}
+	})
+	t.Run("{suite: e2e} is the legacy string", func(t *testing.T) {
+		p, err := ParseProject([]byte("e2e: {command: x}\nstages: [{name: stg, driver: flux, url: 'https://stg', verify: {suite: e2e}}]\n"), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := p.Stages[0].Verify; !v.IsE2ESuite() || v.String() != VerifyE2ESuite {
+			t.Errorf("verify = %+v", v)
+		}
+	})
+	t.Run("a stage without verify does not verify", func(t *testing.T) {
+		p, err := ParseProject([]byte("stages: [{name: stg, driver: flux}]\n"), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := p.Stages[0].Verify; v.Set() || v.String() != "" {
+			t.Errorf("verify = %+v", v)
+		}
+	})
+	t.Run("the suite must exist", func(t *testing.T) {
+		_, err := ParseProject([]byte(stage("{suite: ghost}")), 0)
+		if err == nil || !strings.Contains(err.Error(), `verify suite "ghost" is not a suite of the project`) || !strings.Contains(err.Error(), "api:e2e") {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("a suite that runs in both phases verifies too", func(t *testing.T) {
+		if _, err := ParseProject([]byte(stage("{suite: unit}")), 0); err != nil {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("the stage needs its url", func(t *testing.T) {
+		_, err := ParseProject([]byte(suites+"stages: [{name: stg, driver: flux, verify: {suite: unit}}]\n"), 0)
+		if err == nil || !strings.Contains(err.Error(), "verify suite unit needs the stage's url") {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("a bad name or extra key is refused", func(t *testing.T) {
+		for _, v := range []string{"{suite: 'No Way'}", "{suite: unit, run: x}", "{}", "[unit]", "true"} {
+			if _, err := ParseProject([]byte(stage(v)), 0); err == nil {
+				t.Errorf("verify: %s was accepted", v)
+			}
+		}
+	})
+	t.Run("a driver without health cannot verify with any suite", func(t *testing.T) {
+		p, err := ParseProject([]byte(stage("{suite: unit}")), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Stages[0].Driver = "plain"
+		if err := ValidateStages(t.Context(), p.Stages, testDrivers(t)); err == nil || !strings.Contains(err.Error(), "health") {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("JSON keeps the legacy form", func(t *testing.T) {
+		for _, tt := range []struct {
+			v    StageVerify
+			want string
+		}{
+			{StageVerify{}, `""`},
+			{StageVerify{Suite: "e2e"}, `"e2e-suite"`},
+			{StageVerify{Suite: "api:e2e"}, `{"suite":"api:e2e"}`},
+		} {
+			raw, err := json.Marshal(tt.v)
+			if err != nil || string(raw) != tt.want {
+				t.Errorf("Marshal(%+v) = %s, %v, want %s", tt.v, raw, err, tt.want)
+			}
+			var back StageVerify
+			if err := json.Unmarshal(raw, &back); err != nil || back != tt.v {
+				t.Errorf("Unmarshal(%s) = %+v, %v", raw, back, err)
+			}
+		}
+		raw, _ := json.Marshal(Stage{Name: "s", Driver: "flux"})
+		if strings.Contains(string(raw), "verify") {
+			t.Errorf("a stage that does not verify writes verify: %s", raw)
+		}
+		raw, _ = json.Marshal(Stage{Name: "s", Driver: "flux", Verify: StageVerify{Suite: "e2e"}})
+		if !strings.Contains(string(raw), `"verify":"e2e-suite"`) {
+			t.Errorf("an e2e stage = %s: recorded histories carry the string", raw)
+		}
+	})
 }

@@ -151,14 +151,14 @@ func (a *Activities) AwaitPreview(ctx context.Context, req PreviewRequest) (Stag
 // head checked out from its agent branch, the suite pointed at the
 // preview's URL (D126). A stage without verify passes.
 func (a *Activities) VerifyPreview(ctx context.Context, req PreviewRequest) (Verification, error) {
-	if req.Stage.Verify == "" {
+	if !req.Stage.Verify.Set() {
 		return Verification{Passed: true, Summary: "the preview runs the head; the stage verifies nothing more"}, nil
 	}
 	if a.Verifier == nil {
-		return Verification{}, temporal.NewNonRetryableApplicationError("no verifier for "+req.Stage.Verify, "config", nil)
+		return Verification{}, temporal.NewNonRetryableApplicationError("no verifier for "+req.Stage.Verify.String(), "config", nil)
 	}
 	v, err := a.Verifier.Verify(ctx, VerifyRequest{DeploymentID: req.StepRunID, Repo: req.Issue.Repo, BaseBranch: req.Issue.BaseBranch,
-		SHA: req.HeadSHA, Stage: req.Stage.Name, Kind: req.Stage.Verify, URL: req.URL(),
+		SHA: req.HeadSHA, Stage: req.Stage.Name, Kind: req.Stage.Verify.String(), URL: req.URL(),
 		Branch: req.Branch, RunID: req.RunID, IssueKey: req.Issue.IssueKey})
 	if err != nil {
 		return Verification{}, fmt.Errorf("verify the preview on %s: %w", req.Stage.Name, err)

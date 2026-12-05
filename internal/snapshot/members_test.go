@@ -89,6 +89,31 @@ func TestWithMembersInvalidAndUnreadable(t *testing.T) {
 	}
 }
 
+// M20, D242: a suite may name only repositories of the project.
+func TestWithMembersSuiteReposM20(t *testing.T) {
+	repos := repoSet{
+		"acme/app":    {sha: baseSHA, files: map[string]string{config.ProjectConfigPath: "checks:\n  unit: {run: make, repos: [acme/app]}\n  ui: {run: make ui, repos: [Acme/Mobile]}\n"}},
+		"acme/mobile": {sha: baseSHA},
+	}
+	s, err := Resolve(t.Context(), repos["acme/app"].asReader(), "acme/app", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := []MemberRepo{{Repo: "acme/app", BaseBranch: "main", Primary: true}, {Repo: "acme/mobile", BaseBranch: "main"}}
+	if _, err := s.WithMembers(t.Context(), repos, list); err != nil {
+		t.Errorf("repos of the project: %v", err)
+	}
+	if _, err := s.WithMembers(t.Context(), repos, list[:1]); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a suite naming a repository outside the project: %v, want ErrInvalid", err)
+	}
+	if err := s.CheckSuiteRepos([]string{"acme/app", "acme/mobile"}); err != nil {
+		t.Errorf("CheckSuiteRepos: %v", err)
+	}
+	if err := s.CheckSuiteRepos([]string{"acme/app"}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("CheckSuiteRepos for a single repository: %v", err)
+	}
+}
+
 // asReader serves the repository's files as the single-repository fake does.
 func (m *memberRepo) asReader() FileReader {
 	return &repo{files: m.files}

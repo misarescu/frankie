@@ -71,6 +71,10 @@ type Project struct {
 	// E2E runs the project's end-to-end suite for stages that verify with
 	// e2e-suite (D116).
 	E2E *E2E `json:"e2e,omitempty"`
+	// Checks are the project's named test suites (M20, D215, D242), by name: a
+	// command gate selects them by phase, tag or name, and a stage verifies
+	// with one. Suites is the effective list.
+	Checks map[string]Suite `json:"checks,omitempty"`
 	// Release configures how a release is prepared (D129).
 	Release ReleaseSettings `json:"release,omitempty"`
 	// Flags opts the project in to feature flags (D159). Enable them when the
@@ -79,6 +83,30 @@ type Project struct {
 	// Tracker configures what Frankie writes to the project's issue tracker
 	// (D233).
 	Tracker TrackerSettings `json:"tracker,omitempty"`
+}
+
+// validateStageSuites checks that the suite each stage verifies with exists.
+func (p Project) validateStageSuites() []error {
+	var errs []error
+	suites := p.Suites()
+	for _, s := range p.Stages {
+		if !s.Verify.Set() {
+			continue
+		}
+		if _, ok := SuiteByName(suites, s.Verify.Suite); ok {
+			continue
+		}
+		if s.Verify.IsE2ESuite() {
+			errs = append(errs, fmt.Errorf("stages.%s: verify %s needs e2e.command", s.Name, VerifyE2ESuite))
+			continue
+		}
+		names := make([]string, len(suites))
+		for i, u := range suites {
+			names[i] = u.Name
+		}
+		errs = append(errs, fmt.Errorf("stages.%s: verify suite %q is not a suite of the project (checks: %s)", s.Name, s.Verify.Suite, strings.Join(names, ", ")))
+	}
+	return errs
 }
 
 // MaxTrackerStatusLength bounds a status name in tracker.statuses.
@@ -476,12 +504,6 @@ func ParseProject(raw []byte, maxServices int) (Project, error) {
 	if p.Release.Agent && len(p.Stages) == 0 {
 		errs = append(errs, errors.New("release.agent: the release agent needs stages to release to"))
 	}
-	for _, s := range p.Stages {
-		if s.Verify == VerifyE2ESuite && p.E2E == nil {
-			errs = append(errs, fmt.Errorf("stages.%s: verify %s needs e2e.command", s.Name, VerifyE2ESuite))
-			break
-		}
-	}
 	seen := map[string]bool{}
 	for i := range p.Services {
 		s := &p.Services[i]
@@ -520,6 +542,8 @@ func ParseProject(raw []byte, maxServices int) (Project, error) {
 			}
 		}
 	}
+	errs = append(errs, p.validateChecks()...)
+	errs = append(errs, p.validateStageSuites()...)
 	if err := errors.Join(errs...); err != nil {
 		return Project{}, fmt.Errorf("%s: %w", ProjectConfigPath, err)
 	}

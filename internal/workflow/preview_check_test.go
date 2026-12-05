@@ -50,7 +50,7 @@ func (f *checkFixture) log(s string) {
 func previewCheckInput(mode string) activities.PreviewCheckInput {
 	return activities.PreviewCheckInput{Repo: "misarescu/Goodreads-Clone", Number: 7, ChangeRequestURL: "https://github.com/misarescu/Goodreads-Clone/pull/7",
 		Title: "Add shelves", Branch: "feature/shelves", BaseBranch: "main", HeadSHA: fmt.Sprintf("%040d", 3), Mode: mode,
-		Stage: config.Stage{Name: "preview", Driver: "flux-preview", URL: "http://previews.example/pr-{changeRequest}", Verify: config.VerifyE2ESuite}}
+		Stage: config.Stage{Name: "preview", Driver: "flux-preview", URL: "http://previews.example/pr-{changeRequest}", Verify: config.StageVerify{Suite: config.SuiteE2E}}}
 }
 
 func newCheckFixture(t *testing.T, opts ...func(*checkFixture)) *checkFixture {

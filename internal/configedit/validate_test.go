@@ -94,6 +94,25 @@ func TestValidate(t *testing.T) {
 			t.Fatalf("result = %+v", res)
 		}
 	})
+	t.Run("M20 a gate that selects suites finds them in the project's checks", func(t *testing.T) {
+		suited := strings.Replace(fastWorkflow, "gate: {type: command}", "gate: {type: command, suites: {names: [unit]}}", 1)
+		files := projectFiles()
+		files[".factory/config.yaml"] = "workflows: {bug: fast}\nchecks:\n  unit: {run: go test ./...}\n"
+		if res := validate(t, files, File{Path: ".factory/workflows/fast.yaml", Content: suited}); !res.OK {
+			t.Errorf("a suite the project declares: %+v", res.Problems)
+		}
+		files[".factory/config.yaml"] = "workflows: {bug: fast}\nchecks:\n  lint: {run: golangci-lint run}\n"
+		res := validate(t, files, File{Path: ".factory/workflows/fast.yaml", Content: suited})
+		if msg := problemAt(res, ".factory/workflows/fast.yaml"); res.OK || !strings.Contains(msg, "unit") {
+			t.Errorf("a suite the project lacks: %+v", res)
+		}
+		// Without a config.yaml the implicit lint and test are there.
+		delete(files, ".factory/config.yaml")
+		byPhase := strings.Replace(fastWorkflow, "gate: {type: command}", "gate: {type: command, suites: {phase: run}}", 1)
+		if res := validate(t, files, File{Path: ".factory/workflows/fast.yaml", Content: byPhase}); !res.OK {
+			t.Errorf("the implicit suites: %+v", res.Problems)
+		}
+	})
 	t.Run("a workflow named differently from its file", func(t *testing.T) {
 		res := validate(t, projectFiles(), File{Path: ".factory/workflows/other.yaml", Content: fastWorkflow})
 		if res.OK || !strings.Contains(problemAt(res, ".factory/workflows/other.yaml"), `is named "fast"`) {

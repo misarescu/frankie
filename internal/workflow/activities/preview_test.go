@@ -61,7 +61,7 @@ func (f *previewFixture) request(t *testing.T) PreviewRequest {
 	t.Helper()
 	id := startStep(t, f.a, StepStart{RunID: f.run.RunID, StepID: "preview", Kind: domain.StepGate, Attempt: 1})
 	return PreviewRequest{Issue: f.in, RunID: f.run.RunID, StepRunID: id, Branch: f.run.Branch, HeadSHA: previewHead, ChangeRequestURL: previewCR,
-		Stage: config.Stage{Name: "preview", Driver: "flux-preview", Config: json.RawMessage(`{}`), Verify: config.VerifyE2ESuite,
+		Stage: config.Stage{Name: "preview", Driver: "flux-preview", Config: json.RawMessage(`{}`), Verify: config.StageVerify{Suite: config.SuiteE2E},
 			URL: "http://goodreads-previews.stages.svc.cluster.local/pr-{changeRequest}"}}
 }
 
@@ -184,7 +184,7 @@ func TestPreviewEdges(t *testing.T) {
 		t.Errorf("AwaitPreview with readyTimeout = %+v, %v", st, err)
 	}
 	req.Stage.ReadyTimeout = ""
-	req.Stage.Verify = ""
+	req.Stage.Verify = config.StageVerify{}
 	if v, err := execute[Verification](t, f.a, f.a.VerifyPreview, req); err != nil || !v.Passed || len(f.verified) != 0 {
 		t.Errorf("unverified stage = %+v, %v", v, err)
 	}

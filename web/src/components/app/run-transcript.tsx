@@ -1,8 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  ActivityIcon, AlertTriangleIcon, BotIcon, ChevronRightIcon, CircleCheckIcon, CircleHelpIcon, CoinsIcon, FileDiffIcon, FilePlusIcon, HammerIcon, MessageSquareIcon,
-  ScrollTextIcon, SearchCheckIcon, ShieldCheckIcon, TerminalIcon, UserIcon, WrenchIcon,
-} from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { questionsQuery } from "@/api/queries";
 import { QuestionAnswer } from "@/components/app/decisions";
@@ -21,32 +18,30 @@ function when(e: RunEvent): { short: string; full: string } {
 }
 
 // Block is a monospace box that scrolls inside itself, for output, logs
-// and diffs: long lines scroll sideways, long output down.
+// and diffs: long lines scroll sideways, long output down (the mock's .diff and .out).
 function Block({ children, className, tall = false }: { children: ReactNode; className?: string; tall?: boolean }) {
   return (
-    <pre className={cn("mono mt-1.5 overflow-auto rounded-md bg-code p-3 text-xs leading-relaxed whitespace-pre scroll-thin", tall ? "max-h-96" : "max-h-72", className)}>
+    <pre className={cn("mono mt-1.5 overflow-auto bg-card px-2 py-1.5 text-[12.5px] leading-[1.55] font-medium whitespace-pre scroll-thin", tall ? "max-h-96" : "max-h-72", className)}>
       {children}
     </pre>
   );
 }
 
-// Head is an event's label line: icon, label, extra and its time.
-function Head({ icon, e, children, className }: { icon: ReactNode; e: RunEvent; children?: ReactNode; className?: string }) {
+// Ev is one event as the mock's boxed row (.ev): its time in mono, its role or
+// kind in mono capitals in the primary colour, then what it says.
+function Ev({ e, label: name, tone, children, className, role }: { e: RunEvent; label?: string; tone?: string; children?: ReactNode; className?: string; role?: string }) {
   const t = when(e);
   return (
-    <div className={cn("flex min-w-0 items-center gap-2 text-xs font-medium text-muted-fg", className)}>
-      <span className="shrink-0">{icon}</span>
-      <span className="shrink-0">{label(e)}</span>
-      <span className="min-w-0 flex-1">{children}</span>
-      <time dateTime={e.time} title={t.full} className="tnum shrink-0 text-xs2 font-normal">{t.short}</time>
+    <div role={role} className={cn("bg-bg px-2 py-1.5 outline-1 -outline-offset-1 outline-line [overflow-wrap:anywhere]", className)}>
+      <time dateTime={e.time} title={t.full} className="mono tnum mr-2 text-xs font-medium text-muted-fg">{t.short}</time>
+      <span className={cn("mono mr-2 text-xs font-semibold tracking-[0.04em] text-primary uppercase", tone)}>{name ?? label(e)}</span>
+      {children}
     </div>
   );
 }
 
-const ic = "size-3.5";
-
 function Diff({ text }: { text: string }) {
-  const tone = { add: "text-ok", del: "text-bad", hunk: "text-primary", context: "" };
+  const tone = { add: "text-ok", del: "text-bad", hunk: "text-muted-fg", context: "" };
   return (
     <Block tall>
       {text.split("\n").map((l, i) => <span key={i} className={cn("block", tone[diffLine(l)])}>{l || " "}</span>)}
@@ -64,19 +59,15 @@ function GateResult({ e }: { e: RunEvent }) {
   const [head, ...lines] = summary(e).split("\n");
   const v = str(e.payload.verdict);
   return (
-    <div className="px-4 py-3">
-      <Head e={e} icon={<ShieldCheckIcon className={ic} />}>
-        <span className="flex min-w-0 items-center justify-between gap-2">
-          <span className="mono truncate text-fg">{head}</span>
-          <StatusBadge status={verdictStatus[v] ?? v} label={verdictLabel[v] ?? v} />
-        </span>
-      </Head>
+    <Ev e={e}>
+      <span className="mono mr-2 text-[13px]">{head}</span>
+      <StatusBadge status={verdictStatus[v] ?? v} label={verdictLabel[v] ?? v} />
       {lines.length > 0 && (
         <Block className="whitespace-pre-wrap [overflow-wrap:anywhere]">
           {lines.map((l, i) => <span key={i} className={cn("block", lineTone(l))}>{l}</span>)}
         </Block>
       )}
-    </div>
+    </Ev>
   );
 }
 
@@ -92,15 +83,14 @@ function ToolRow({ row }: { row: Extract<Row, { kind: "tool" }> }) {
   const result = row.result ? (row.result.type === "command_output" ? str(row.result.payload.output) : str(row.result.payload.content)) : "";
   const t = when(row.call);
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="px-4 py-2">
-      <CollapsibleTrigger className="flex w-full min-w-0 cursor-pointer items-center gap-2 text-left text-[12.5px]">
+    <Collapsible open={open} onOpenChange={setOpen} className="bg-bg px-2 py-1.5 outline-1 -outline-offset-1 outline-line">
+      <CollapsibleTrigger className="flex w-full min-w-0 cursor-pointer items-center gap-2 text-left text-[13px]">
         <ChevronRightIcon aria-hidden="true" className={cn("size-3 shrink-0 text-muted-fg transition-transform", open && "rotate-90")} />
-        {shell ? <TerminalIcon aria-hidden="true" className={cn(ic, "shrink-0 text-muted-fg")} /> : <WrenchIcon aria-hidden="true" className={cn(ic, "shrink-0 text-muted-fg")} />}
-        <span className="shrink-0 rounded bg-muted px-1.5 font-medium">{str(row.call.payload.name) || "tool"}</span>
-        <span className="mono min-w-0 flex-1 truncate text-xs text-muted-fg">{first.split("\n")[0]}</span>
+        <time dateTime={row.call.time} title={t.full} className="mono tnum shrink-0 text-xs font-medium text-muted-fg">{t.short}</time>
+        <span className="mono shrink-0 text-xs font-semibold tracking-[0.04em] text-primary uppercase">{shell ? "command" : str(row.call.payload.name) || "tool"}</span>
+        <span className="mono min-w-0 flex-1 truncate text-xs font-medium text-muted-fg">{first.split("\n")[0]}</span>
         {!row.result && <span className="shrink-0 text-xs2 text-muted-fg">no result yet</span>}
         {failed && <span className="shrink-0 text-xs2 font-medium text-bad">error</span>}
-        <time dateTime={row.call.time} title={t.full} className="tnum shrink-0 text-xs2 text-muted-fg">{t.short}</time>
       </CollapsibleTrigger>
       <CollapsibleContent>
         {shell ? (first.includes("\n") || first.length > 100) && <Block className="whitespace-pre-wrap [overflow-wrap:anywhere]">{first}</Block>
@@ -127,117 +117,68 @@ function PendingAnswer({ e }: { e: RunEvent }) {
   );
 }
 
-function EventRow({ e }: { e: RunEvent }) {
-  const text = summary(e);
+const text = "text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]";
+
+function EventRow({ e, role }: { e: RunEvent; role?: string }) {
+  const body = summary(e);
   switch (e.type) {
     case "assistant_message":
-      return (
-        <div className="px-4 py-3">
-          <Head e={e} icon={<BotIcon className={ic} />} />
-          <p className="mt-1 max-w-[80ch] text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>
-        </div>
-      );
+      return <Ev e={e} label={role}><span className={text}>{body}</span></Ev>;
     case "command_output":
     case "tool_result":
-      return (
-        <div className="px-4 py-2">
-          <Head e={e} icon={<TerminalIcon className={ic} />} />
-          <Block tall className={cn(isError(e) && "text-bad")}>{text || "(empty)"}</Block>
-        </div>
-      );
+      return <Ev e={e}><Block tall className={cn(isError(e) && "text-bad")}>{body || "(empty)"}</Block></Ev>;
     case "file_diff":
       return (
-        <div className="px-4 py-2">
-          <Head e={e} icon={<FileDiffIcon className={ic} />}><span className="mono block truncate text-fg">{str(e.payload.path)}</span></Head>
+        <Ev e={e}>
+          <span className="mono text-xs font-medium text-muted-fg">{str(e.payload.path)}</span>
           <Diff text={str(e.payload.diff)} />
-        </div>
+        </Ev>
       );
     case "build_log":
-      return (
-        <div className="px-4 py-2">
-          <Head e={e} icon={<ScrollTextIcon className={ic} />} />
-          <Block tall>{text}</Block>
-        </div>
-      );
+      return <Ev e={e}><Block tall>{body}</Block></Ev>;
     case "gate_result":
       return <GateResult e={e} />;
     case "error":
-      return (
-        <div role="alert" className="bg-bad-soft px-4 py-3">
-          <Head e={e} icon={<AlertTriangleIcon className={ic} />} className="text-bad" />
-          <p className="mt-1 text-[13px] whitespace-pre-wrap text-bad [overflow-wrap:anywhere]">{text}</p>
-        </div>
-      );
+      return <Ev e={e} role="alert" tone="text-bad" className="bg-bad-soft"><span className={cn(text, "text-bad")}>{body}</span></Ev>;
     case "question":
       return (
-        <div className="bg-warn-soft px-4 py-3">
-          <Head e={e} icon={<CircleHelpIcon className={ic} />} className="text-warn" />
-          <p className="mt-1 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">{str(e.payload.question)}</p>
+        <Ev e={e} tone="text-warn" className="bg-warn-soft">
+          <span className={text}>{str(e.payload.question)}</span>
           <PendingAnswer e={e} />
-        </div>
+        </Ev>
       );
     case "intervention":
-      return (
-        <div className={cn("px-4 py-3", e.payload.action === "abort" ? "bg-bad-soft" : "bg-primary-soft")}>
-          <Head e={e} icon={<UserIcon className={ic} />} />
-          <p className="mt-1 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>
-        </div>
-      );
+      return <Ev e={e} className={e.payload.action === "abort" ? "bg-bad-soft" : "bg-primary-soft"}><span className={text}>{body}</span></Ev>;
     case "findings":
-      return (
-        <div className="px-4 py-3">
-          <Head e={e} icon={<SearchCheckIcon className={ic} />} />
-          <p className="mt-1 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>
-        </div>
-      );
-    case "open_issue":
-      return <Line e={e} icon={<FilePlusIcon className={ic} />} text={text} />;
-    case "factory_call":
-      return <Line e={e} icon={<BotIcon className={ic} />} text={text} />;
+      return <Ev e={e}><span className={text}>{body}</span></Ev>;
     case "issue_opened":
       return (
-        <div role={e.payload.error ? "alert" : undefined} className={cn("px-4 py-3", Boolean(e.payload.error) && "bg-bad-soft")}>
-          <Head e={e} icon={<FilePlusIcon className={ic} />} className={e.payload.error ? "text-bad" : undefined} />
-          <p className="mt-1 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <Ev e={e} role={e.payload.error ? "alert" : undefined} tone={e.payload.error ? "text-bad" : undefined} className={cn(Boolean(e.payload.error) && "bg-bad-soft")}>
+          <span className={text}>
             {e.payload.key
               ? <>Opened <IssueLink issueKey={str(e.payload.key)} title={str(e.payload.title)} />, a draft labelled agent-proposed</>
-              : text}
-          </p>
-        </div>
+              : body}
+          </span>
+        </Ev>
       );
     case "image_build":
-      return <Line e={e} icon={<HammerIcon className={ic} />} text={text} tone={e.payload.status === "failed" ? "text-bad" : undefined} />;
+      return <Ev e={e}><span className={cn(text, e.payload.status === "failed" && "text-bad")}>{body}</span></Ev>;
     case "token_usage":
-      return <Line e={e} icon={<CoinsIcon className={ic} />} text={text} />;
+      return <Ev e={e}><span className="text-[13px] text-muted-fg">{body}</span></Ev>;
     case "done":
-      return <Line e={e} icon={<CircleCheckIcon className={ic} />} text={text} tone={e.payload.status === "failed" ? "text-bad" : undefined} />;
+      return <Ev e={e}><span className={cn(text, e.payload.status === "failed" && "text-bad")}>{body}</span></Ev>;
     case "state_change":
-      return <Line e={e} icon={<ActivityIcon className={ic} />} text={text} />;
+    case "open_issue":
+    case "factory_call":
+      return <Ev e={e}><span className={text}>{body}</span></Ev>;
     default:
-      return (
-        <div className="px-4 py-2">
-          <Head e={e} icon={<MessageSquareIcon className={ic} />} />
-          <Block className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</Block>
-        </div>
-      );
+      return <Ev e={e}><Block className="whitespace-pre-wrap [overflow-wrap:anywhere]">{body}</Block></Ev>;
   }
-}
-
-// Line is a one-line event: a status, usage, an image build, the session's end.
-function Line({ e, icon, text, tone }: { e: RunEvent; icon: ReactNode; text: string; tone?: string }) {
-  const t = when(e);
-  return (
-    <div className="flex min-w-0 items-start gap-2 px-4 py-1.5 text-xs text-muted-fg">
-      <span className="mt-0.5 shrink-0">{icon}</span>
-      <span className={cn("min-w-0 flex-1 [overflow-wrap:anywhere]", tone)}><span className="font-medium">{label(e)}</span> · {text}</span>
-      <time dateTime={e.time} title={t.full} className="tnum shrink-0 text-xs2">{t.short}</time>
-    </div>
-  );
 }
 
 // Transcript is the selected step's events in plain words (D67), following
 // the end while it is live unless the person scrolled up.
-export function Transcript({ events, follow, empty }: { events: RunEvent[]; follow: boolean; empty: ReactNode }) {
+export function Transcript({ events, follow, empty, role }: { events: RunEvent[]; follow: boolean; empty: ReactNode; role?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const stick = useRef(follow);
   const list = useMemo(() => rows(events), [events]);
@@ -253,14 +194,14 @@ export function Transcript({ events, follow, empty }: { events: RunEvent[]; foll
     const el = box.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [list.length]);
-  if (events.length === 0) return <div className="px-4 py-10 text-center text-[13px] text-muted-fg">{empty}</div>;
+  if (events.length === 0) return <div className="mt-2.5 px-4 py-10 text-center text-[13px] text-muted-fg">{empty}</div>;
   return (
-    <div ref={box} role="log" aria-label="Transcript" className="max-h-[70vh] divide-y divide-line overflow-y-auto scroll-thin"
+    <div ref={box} role="log" aria-label="Transcript" className="mt-2.5 grid max-h-[70vh] gap-2 overflow-y-auto text-[13px] scroll-thin"
       onScroll={(ev) => {
         const el = ev.currentTarget;
         stick.current = atBottom(el.scrollTop, el.clientHeight, el.scrollHeight);
       }}>
-      {list.map((r) => (r.kind === "tool" ? <ToolRow key={r.call.seq} row={r} /> : <EventRow key={r.event.seq} e={r.event} />))}
+      {list.map((r) => (r.kind === "tool" ? <ToolRow key={r.call.seq} row={r} /> : <EventRow key={r.event.seq} e={r.event} role={role} />))}
     </div>
   );
 }

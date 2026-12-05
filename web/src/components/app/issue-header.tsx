@@ -1,17 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, ExternalLinkIcon, FlagIcon, FolderGitIcon, GitBranchPlusIcon, GitPullRequestIcon, ListTreeIcon, PlayIcon, PlusIcon, RotateCwIcon, SquareIcon, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import { useState } from "react";
 import { useCancelIssue, useCompleteIssue, useRetryIssue, useStartIssues, useStartPlan, useStartSplit, useStopIssues } from "@/api/mutations";
 import { meQuery, projectsQuery } from "@/api/queries";
 import { can, issueProject } from "@/auth";
 import { sourceLabel } from "@/activity";
+import { KickerLine } from "@/components/app/Breadcrumbs";
 import { IssueLink } from "@/components/app/IssueLink";
+import { useRunProgress } from "@/components/app/issue-live-run";
 import { NewIssueDialog } from "@/components/app/new-issue-dialog";
 import { useWindows } from "@/components/app/windows";
 import { StartReplyPanel } from "@/components/app/StartReplyPanel";
 import { WriteError } from "@/components/app/states";
 import { StatusBadge } from "@/components/app/StatusBadge";
-import { TypeIcon } from "@/components/app/TypeIcon";
 import { Alert } from "@/components/ui/alert";
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -23,7 +24,9 @@ import { formatWhen } from "@/format";
 import { toast } from "@/components/ui/toast";
 import { canWriteIssues, relationsSupported } from "@/issue-write";
 import { isFinished, issueActions, type CloseReply, type IssueDetail, type StartReply } from "@/issues";
+import { latestRun } from "@/live";
 import { planBlocker, splitBlocker } from "@/plan";
+import { statusLabel } from "@/status";
 
 // CancelDialog cancels the issue and everything unfinished under it, with a
 // reason that is also posted on the provider issues (D70, D71).
@@ -52,7 +55,7 @@ function CancelDialog({ issue, close, onClosed }: {
             onClick={() => m.mutate({ key: issue.key, reason }, {
               onSuccess: (r) => { onClosed(r); close(); toast(`Canceled ${issue.key}.`); },
             })}>
-            <XIcon className="size-3.5" />Cancel issue
+            Cancel issue
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -77,7 +80,7 @@ function CompleteDialog({ issue, close, onClosed }: {
           <AlertDialogCancel disabled={m.isPending}>Keep it open</AlertDialogCancel>
           <Button disabled={m.isPending}
             onClick={() => m.mutate(issue.key, { onSuccess: (r) => { onClosed(r); close(); toast(`Completed ${issue.key}.`); } })}>
-            <CheckIcon className="size-3.5" />Complete
+            Complete
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -105,7 +108,7 @@ function StopDialog({ issue, close }: { issue: IssueDetail; close: () => void })
             disabled={stop.isPending}
             onClick={() => stop.mutate([issue.key], { onSuccess: () => { close(); toast(`Stopped ${issue.key}.`); } })}
           >
-            <SquareIcon className="size-3.5" />Stop
+            Stop
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -152,85 +155,69 @@ export function IssueHeader({ issue }: { issue: IssueDetail }) {
   const canSplit = writable && issue.type !== "bug" && !isFinished(issue.status) && !!project && splitBlock === null;
   const splitAgain = issue.plan?.kind === "split" && issue.plan.state === "rejected";
   const busy = start.isPending || retry.isPending;
+  const run = latestRun(issue);
+  const { current } = useRunProgress(run && issue.status === "running" ? run : undefined);
+  const statusText = issue.status === "running" && current ? `${statusLabel(issue.status)} \u00b7 ${current.step_id}` : undefined;
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-fg">
-            <TypeIcon type={issue.type} />
-            <span className="mono">{issue.key}</span>
-            <span aria-hidden="true">·</span>
-            {issue.type !== "issue" && <span>{issue.type}</span>}
-            {issue.flag && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1" title="the feature flag this change ships behind">
-                  <FlagIcon className="size-3 shrink-0" aria-hidden="true" />flag <span className="mono">{issue.flag}</span>
-                </span>
-              </>
-            )}
-            {issue.repository && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1" title="the repository this change is made in: its own workflow runs">
-                  <FolderGitIcon className="size-3 shrink-0" aria-hidden="true" /><span className="mono">{issue.repository}</span>
-                </span>
-              </>
-            )}
-            {issue.source_ref && (
-              <>
-                <span aria-hidden="true">·</span>
-                <a href={issue.source_ref} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1 hover:text-fg [overflow-wrap:anywhere]">
-                  {sourceLabel(issue.source_ref)}<ExternalLinkIcon className="size-3 shrink-0" aria-hidden="true" />
-                </a>
-              </>
-            )}
-          </div>
-          <h1 className="display mt-1 text-[21px] leading-tight sm:text-2xl [overflow-wrap:anywhere]">
-            {issue.title} <StatusBadge status={issue.status} className="ml-1 align-middle" />
-          </h1>
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2.5">
+        <div className="min-w-0 flex-[1_1_280px]">
+          <KickerLine>
+            {issue.key}
+            {issue.type !== "issue" && <> · {issue.type}</>}
+            {issue.parent && <> · part of <IssueLink issueKey={issue.parent.key} className="!min-h-0 !py-0 text-xs" /></>}
+          </KickerLine>
+          <h1 className="display text-[21px] leading-tight sm:text-2xl [overflow-wrap:anywhere]">{issue.title}</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
           {runnable && actions.start && (
             <Button disabled={busy} onClick={() => start.mutate([issue.key], { onSuccess: (r) => { setReply(r); toast(`Start requested: ${issue.key}.`); } })}>
-              <PlayIcon className="size-3.5" />{actions.start}
+              {actions.start}
             </Button>
           )}
           {runnable && actions.retry && (
-            <Button disabled={busy} onClick={() => retry.mutate(issue.key, { onSuccess: () => toast(`Retrying ${issue.key}.`) })}>
-              <RotateCwIcon className="size-3.5" />Retry
+            <Button disabled={busy} onClick={() => retry.mutate(issue.key, { onSuccess: () => toast(`Retrying ${issue.key}.`) })}>Retry</Button>
+          )}
+          {runnable && actions.complete && <Button variant="outline" onClick={() => windows.open("complete", (close) => <CompleteDialog issue={issue} close={close} onClosed={setClosed} />)}>Complete</Button>}
+          {actions.changeRequest && (
+            <Button asChild variant="outline">
+              <a href={actions.changeRequest} target="_blank" rel="noreferrer">Review change request</a>
             </Button>
           )}
-          {runnable && actions.complete && <Button variant="outline" onClick={() => windows.open("complete", (close) => <CompleteDialog issue={issue} close={close} onClosed={setClosed} />)}><CheckIcon className="size-3.5" />Complete</Button>}
           {canAddChild && (
             <Button variant="outline" onClick={() => project && windows.open("new-issue", (close) => (
               <NewIssueDialog project={project} close={close} parentKey={issue.key} defaultType={issue.type === "epic" ? "story" : issue.type === "story" ? "task" : "issue"} />
-            ))}><PlusIcon className="size-3.5" />Add sub-issue</Button>
+            ))}>Add sub-issue</Button>
           )}
           {canPlan && (
             <Button variant="outline" disabled={plan.isPending}
               title="The planner proposes sub-issues with their blockers; you edit and approve them in Approvals"
               onClick={() => plan.mutate(issue.key, { onSuccess: () => toast(`The planner is breaking ${issue.key} down.`) })}>
-              <ListTreeIcon className="size-3.5" />{planned ? "Plan again" : "Plan"}
+              {planned ? "Plan again" : "Plan"}
             </Button>
           )}
           {canSplit && (
             <Button variant="outline" disabled={split.isPending}
               title="The planner proposes one sub-issue per repository, with the contract between them and how they depend on each other; you edit and approve it in Approvals"
               onClick={() => split.mutate(issue.key, { onSuccess: () => toast(`The planner is splitting ${issue.key} across repositories.`) })}>
-              <GitBranchPlusIcon className="size-3.5" />{splitAgain ? "Split again" : "Split across repositories"}
+              {splitAgain ? "Split again" : "Split across repositories"}
             </Button>
           )}
-          {actions.changeRequest && (
-            <Button asChild variant="outline">
-              <a href={actions.changeRequest} target="_blank" rel="noreferrer"><GitPullRequestIcon className="size-3.5" />Review change request</a>
-            </Button>
-          )}
-          {runnable && actions.stop && <Button variant="destructive" onClick={() => windows.open("stop", (close) => <StopDialog issue={issue} close={close} />)}><SquareIcon className="size-3.5" />Stop…</Button>}
-          {runnable && actions.cancel && <Button variant="destructive" onClick={() => windows.open("cancel", (close) => <CancelDialog issue={issue} close={close} onClosed={setClosed} />)}><XIcon className="size-3.5" />Cancel…</Button>}
+          {runnable && actions.stop && <Button variant="destructive" onClick={() => windows.open("stop", (close) => <StopDialog issue={issue} close={close} />)}>Stop…</Button>}
+          {runnable && actions.cancel && <Button variant="destructive" onClick={() => windows.open("cancel", (close) => <CancelDialog issue={issue} close={close} onClosed={setClosed} />)}>Cancel…</Button>}
         </div>
       </div>
-      {actions.note && <p className="text-[13px] text-muted-fg">{actions.note}.</p>}
+      <div className="-mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+        <StatusBadge status={issue.status} label={statusText} />
+        <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[12.5px] text-muted-fg [&_b]:font-semibold [&_b]:text-fg">
+          {issue.flag && <span title="the feature flag this change ships behind">flag <b className="mono">{issue.flag}</b></span>}
+          {issue.repository && <span title="the repository this change is made in: its own workflow runs">repo <b className="mono">{issue.repository}</b></span>}
+          {issue.source_ref && (
+            <a href={issue.source_ref} target="_blank" rel="noreferrer" className="link [overflow-wrap:anywhere]">{sourceLabel(issue.source_ref)}</a>
+          )}
+        </div>
+      </div>
+      {actions.note && issue.status !== "running" && <p className="text-[13px] text-muted-fg">{actions.note}.</p>}
       {planNote && <p className="text-[13px] text-muted-fg">{planNote}</p>}
       <WriteError error={start.error ?? retry.error ?? plan.error ?? split.error} />
       {issue.stopped_at && !isFinished(issue.status) && (

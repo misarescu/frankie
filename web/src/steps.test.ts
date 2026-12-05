@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { abort, runningAgentStep, shownStatus, steer, stepName, timeline, totals, usd, waitNote, who, type Step } from "./steps";
+import { abort, runProgress, runningAgentStep, shownStatus, steer, stepName, timeline, totals, usd, waitNote, who, type Step } from "./steps";
 
 const step = (step_id: string, kind: string, status: string, cost_usd = 0, input_tokens = 0, output_tokens = 0): Step =>
   ({ id: `id-${step_id}`, step_id, attempt: 1, kind, status, cost_usd, input_tokens, output_tokens });
@@ -126,4 +126,13 @@ test("M6: a step whose image is being built says so, with where its log is", () 
   const deps = { ...step("checks", "gate", "running"), waits_for: "dependency-image" as const };
   expect(waitNote(deps)?.text).toBe("building the dependency image; its log is below");
   expect(shownStatus({ ...building, status: "failed" })).toBe("failed");
+});
+
+test("counts a run's progress in steps of its plan", () => {
+  const plan = ["implement", "checks", "review", "merge"].map((step_id) => ({ step_id, kind: "agent" }));
+  const again = { ...step("implement", "agent", "succeeded"), id: "id-implement-2", attempt: 2 };
+  const ran = [step("implement", "agent", "succeeded"), step("checks", "gate", "failed"), again, step("checks", "gate", "succeeded"), step("review", "agent", "running")];
+  expect(runProgress(plan, ran, false)).toEqual({ done: 2, total: 4 });
+  expect(runProgress(plan, ran.slice(0, 1), true)).toEqual({ done: 1, total: 4 });
+  expect(runProgress([], [step("a", "agent", "succeeded")], true)).toEqual({ done: 1, total: 1 });
 });

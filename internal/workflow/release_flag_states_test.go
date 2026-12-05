@@ -303,3 +303,18 @@ func TestReleaseFlagStatesThenProgressiveRollout(t *testing.T) {
 		t.Errorf("finished %+v, reported %+v; want a succeeded release", g.finished, g.reported)
 	}
 }
+
+// M20, D244: a stage that verifies with a named suite verifies a release with
+// flags in both flag states, as the suite e2e does.
+func TestReleaseVerifiesBothFlagStatesWithANamedSuite(t *testing.T) {
+	old := stagingStage
+	stagingStage.Verify, stagingStage.VerifySuite = "suite", "api:e2e"
+	t.Cleanup(func() { stagingStage = old })
+	var states []string
+	g := newFlagStatesFixture(t, []string{"new-ui"}, nil)
+	g.verifyHook(&states)
+	g.run(t, shaA)
+	if !slices.Equal(states, []string{"off", "on", ""}) {
+		t.Errorf("verification flag states = %q, want off, on, then none for production", states)
+	}
+}

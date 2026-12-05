@@ -46,7 +46,11 @@ type ReleaseStage struct {
 	Repo   string `json:",omitempty"`
 	Config json.RawMessage
 	URL    string `json:",omitempty"`
-	Verify string `json:",omitempty"`
+	// Verify is how the stage is checked: config.VerifyE2ESuite for the suite
+	// e2e, as before suites (the form recorded histories hold), or
+	// config.VerifyNamedSuite for another, whose name is VerifySuite (D244).
+	Verify      string `json:",omitempty"`
+	VerifySuite string `json:",omitempty"`
 	// Rollback: roll a failed deployment back (the stage's rollback setting,
 	// or whether its driver can when the stage does not say).
 	Rollback bool `json:",omitempty"`
@@ -340,8 +344,9 @@ func (a *Activities) checkReleaseStages(reg *drivers.Registry, owned []config.Ow
 		if s.Rollback != nil {
 			rollback = *s.Rollback
 		}
-		rs := ReleaseStage{Name: s.Name, Driver: s.Driver, Repo: o.Repo, Config: s.Config, URL: s.URL, Verify: s.Verify.String(), Rollback: rollback,
+		rs := ReleaseStage{Name: s.Name, Driver: s.Driver, Repo: o.Repo, Config: s.Config, URL: s.URL, Rollback: rollback,
 			ReadyTimeout: s.ReadyWithin(), Gate: s.Gate, Progressive: d.Capabilities().Progressive, Steps: s.Steps, Versions: d.Capabilities().Versions}
+		rs.Verify, rs.VerifySuite = s.Verify.Kind()
 		if s.Flags != nil {
 			rs.Flags = &ReleaseStageFlags{Driver: s.Flags.Driver, Config: s.Flags.Config}
 		}

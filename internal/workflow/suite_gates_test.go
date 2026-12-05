@@ -202,3 +202,123 @@ func TestInterpretSuiteGateAcrossRepositories(t *testing.T) {
 		t.Errorf("a suite for a repository the run did not change = %+v, want it skipped", last)
 	}
 }
+
+// suiteMergeDefinition is suiteDefinition ending in the merge queue.
+const suiteMergeDefinition = suiteDefinition + `  - id: merge
+    action: merge-queue.enqueue
+`
+
+func queueSuiteSummary(gate activities.QueueGate) string {
+	var out []string
+	for _, s := range gate.Suites {
+		out = append(out, s.Name+"@"+s.Repo+"="+s.CheckedSHA)
+	}
+	return strings.Join(out, " ")
+}
+
+// suitesSnapshot2 is suitesSnapshot for a definition other than suiteDefinition.
+func suitesSnapshot2(t *testing.T, def string, suites ...config.Suite) snapshot.Snapshot {
+	t.Helper()
+	s := loopSnapshot(t, def)
+	s.Suites = suites
+	return s
+}
+
+// M20 (D244): the merge queue gets every queue-phase suite, each with the head
+// the run's gate passed it at; a suite the gate skipped for its paths, or that
+// only runs in the queue, has none.
+func TestInterpretEnqueueHandsTheQueueSuites(t *testing.T) {
+	f := newInterpretFixture(t, func(f *interpretFixture) {
+		f.filter = func(req activities.SuiteFilterRequest) []activities.SuiteRun {
+			var out []activities.SuiteRun
+			for _, s := range req.Repos[0].Suites {
+				run := activities.SuiteRun{Name: s.Name, Repo: req.Repos[0].Repo, Commands: s.Run, Timeout: time.Duration(s.Timeout)}
+				if s.Name == "web" {
+					run.Skip = activities.SkipNoMatchingPaths
+				}
+				out = append(out, run)
+			}
+			return out
+		}
+	})
+	if out := f.run(t, suitesSnapshot2(t, suiteMergeDefinition, projectSuites...)); !out.Succeeded || !out.Merged {
+		t.Fatalf("result = %+v", out)
+	}
+	if len(f.enqueued) != 1 || len(f.enqueued[0].Gates) != 1 {
+		t.Fatalf("enqueued = %+v", f.enqueued)
+	}
+	g := f.enqueued[0].Gates[0]
+	repo := testInput.Repo
+	want := "backend@" + repo + "=sha1 lint@" + repo + "=sha1 queue-only@" + repo + "= web@" + repo + "="
+	if got := queueSuiteSummary(g); got != want || len(g.Commands) != 0 {
+		t.Errorf("queue gate suites = %s\nwant %s (commands %v)", got, want, g.Commands)
+	}
+	if g.Suites[0].Timeout != 10*time.Minute || !slices.Equal(g.Suites[0].Commands, []string{"go test ./..."}) {
+		t.Errorf("queue suite = %+v", g.Suites[0])
+	}
+}
+
+// The head a suite is recorded at is the one of the gate that passed it: a
+// gate that failed and looped back records nothing, the next pass its head.
+func TestInterpretQueueSuitesAreCheckedAtTheLastPassingHead(t *testing.T) {
+	f := newInterpretFixture(t, func(f *interpretFixture) {
+		f.gate = func(req activities.GateRequest) activities.GateOutcome {
+			return activities.GateOutcome{StepRunID: req.StepRunID, Passed: req.CommitSHA != "sha1", Summary: "x"}
+		}
+	})
+	if out := f.run(t, suitesSnapshot2(t, suiteMergeDefinition, projectSuites[1])); !out.Succeeded {
+		t.Fatalf("result = %+v", out)
+	}
+	if got := queueSuiteSummary(f.enqueued[0].Gates[0]); got != "lint@"+testInput.Repo+"=sha2" {
+		t.Errorf("queue suites = %s, want lint checked at the second head", got)
+	}
+}
+
+// A gate that selects by tag hands the queue those of its suites that are in the
+// queue phase, and a gate none of whose suites is has no queue gate.
+func TestInterpretQueueSuitesOfATagGate(t *testing.T) {
+	def := strings.Replace(suiteMergeDefinition, "{phase: run}", "{tags: [test]}", 1)
+	suites := []config.Suite{
+		{Name: "unit", Run: []string{"go test"}, Tags: []string{"test"}},
+		{Name: "slow", Run: []string{"go test -tags slow"}, Tags: []string{"test"}, Phases: []string{config.PhaseRun}},
+		{Name: "lint", Run: []string{"mise run lint"}, Tags: []string{"lint"}},
+	}
+	f := newInterpretFixture(t)
+	if out := f.run(t, suitesSnapshot2(t, def, suites...)); !out.Succeeded {
+		t.Fatalf("result = %+v", out)
+	}
+	if got := queueSuiteSummary(f.enqueued[0].Gates[0]); got != "unit@"+testInput.Repo+"=sha1" {
+		t.Errorf("queue suites = %s", got)
+	}
+
+	f = newInterpretFixture(t)
+	if out := f.run(t, suitesSnapshot2(t, def, suites[1])); !out.Succeeded {
+		t.Fatalf("result = %+v", out)
+	}
+	if len(f.enqueued[0].Gates) != 0 {
+		t.Errorf("queue gates = %+v, want none: the gate's suite does not run in the queue", f.enqueued[0].Gates)
+	}
+}
+
+// Across several repositories the queue of each gets the suites of its own,
+// checked at the head its repository's gate passed them at.
+func TestInterpretQueueSuitesAcrossRepositories(t *testing.T) {
+	f := newMultiFixture(t)
+	snap := multiSnapshot(t)
+	snap.Suites = []config.Suite{
+		{Name: "api", Run: []string{"go test ./..."}},
+		{Name: "mobile", Run: []string{"yarn test"}, Repos: []string{mobileRepoName}},
+	}
+	if out := f.run(t, snap); !out.Succeeded {
+		t.Fatalf("result = %+v", out)
+	}
+	if len(f.enqueued) != 2 {
+		t.Fatalf("enqueued = %+v", f.enqueued)
+	}
+	want := "api@" + primaryRepoName + "=r0-sha1 mobile@" + mobileRepoName + "=r1-sha1"
+	for _, e := range f.enqueued {
+		if got := queueSuiteSummary(e.Gates[0]); got != want {
+			t.Errorf("queue suites = %s\nwant %s", got, want)
+		}
+	}
+}

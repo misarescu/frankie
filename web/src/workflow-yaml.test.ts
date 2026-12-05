@@ -186,6 +186,6 @@ test("M20 D243: a gate that selects suites says which, and has no commands to ed
   expect(suitesOf({ tags: ["test", "backend"] })).toBe("tagged test, backend");
   expect(suitesOf({ names: ["a:unit"] })).toBe("named a:unit");
   expect(suitesOf(undefined)).toBeUndefined();
-  // The bug-fix workflow still lists its commands.
-  expect(outline(bugFix).steps.find((s) => s.gate?.type === "command")!.gate!.suites).toBeUndefined();
+  // M20 D244: the bug-fix workflow's gate that must fail selects the suites tagged test.
+  expect(outline(bugFix).steps.find((s) => s.gate?.type === "command")!.gate!.suites).toBe("tagged test");
 });

@@ -800,3 +800,22 @@ func TestMergeQueueBatchInconclusiveSyncCIGoesAgain(t *testing.T) {
 		t.Errorf("merged %v, inconclusive wait still pending %v", mergedKeys(f), inconclusive)
 	}
 }
+
+// M20 (D244): a batch's candidate is new code, so every queue suite runs on it,
+// whichever the entry's run checked.
+func TestMergeQueueBatchRunsEverySuiteOnEachCandidate(t *testing.T) {
+	f := newBatchFixture(t, &fakeGit{})
+	entries := batchEntries(2, domain.MergeSquash, "gc-1", "gc-2")
+	for i := range entries {
+		entries[i].Gates = suitesEntry(entries[i].Issue.IssueKey, 1).Gates
+	}
+	f.run(t, MergeQueueInput{Repo: "r", Pending: entries})
+	if len(f.gates) != 2 || len(mergedKeys(f)) != 2 {
+		t.Fatalf("gates %+v, merged %v", f.gates, mergedKeys(f))
+	}
+	for _, g := range f.gates {
+		if gateSuiteNames(g) != "lint,queue-only,web" {
+			t.Errorf("gate on %s ran %s", g.CommitSHA, gateSuiteNames(g))
+		}
+	}
+}

@@ -413,7 +413,7 @@ func TestMergeQueueContinuesAsNew(t *testing.T) {
 func TestMergeQueueReplaysRecordedHistories(t *testing.T) {
 	r := worker.NewWorkflowReplayer()
 	r.RegisterWorkflow(MergeQueue)
-	for _, f := range []string{"merge_queue_base_moved_then_merged.json", "merge_queue_conflict.json", "merge_queue_ci_failed.json", "merge_queue_set_member_merged.json", "merge_queue_set_member_released.json", "merge_queue_batch_merged.json", "merge_queue_batch_middle_red.json"} {
+	for _, f := range []string{"merge_queue_base_moved_then_merged.json", "merge_queue_conflict.json", "merge_queue_ci_failed.json", "merge_queue_set_member_merged.json", "merge_queue_set_member_released.json", "merge_queue_batch_merged.json", "merge_queue_batch_middle_red.json", "merge_queue_suites_updated.json", "merge_queue_suites_unchanged.json"} {
 		if err := r.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/"+f); err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}
@@ -655,5 +655,100 @@ func TestMergeQueueReleaseWhileReportingGreenKeepsTheReleaseReason(t *testing.T)
 	f.run(t, MergeQueueInput{Repo: "r", Pending: []QueueEntry{setEntry("gc-1", 1)}})
 	if len(f.sent) != 1 || f.sent[0].out.Kind != QueueOutcomeReleased || f.sent[0].out.Reason != "web went red" {
 		t.Fatalf("outcomes = %+v", f.sent)
+	}
+}
+
+// suitesEntry is queueEntry whose gate hands the queue suites (M20, D244): lint
+// passed in the run at the entry's head, web was skipped for its paths there,
+// and queue-only never runs before the queue.
+func suitesEntry(key string, attempt int) QueueEntry {
+	e := queueEntry(key, attempt)
+	repo := e.Issue.Repo
+	suite := func(name, checked string) activities.QueueSuite {
+		return activities.QueueSuite{SuiteRun: activities.SuiteRun{Name: name, Repo: repo, Commands: []string{"run " + name}}, CheckedSHA: checked}
+	}
+	e.Gates = []QueueGate{{StepID: "checks", Suites: []activities.QueueSuite{
+		suite("lint", shaA), suite("queue-only", ""), suite("web", ""),
+		{SuiteRun: activities.SuiteRun{Name: "elsewhere", Repo: "misarescu/Other", Commands: []string{"x"}}},
+	}}}
+	return e
+}
+
+func gateSuiteNames(g activities.GateRequest) string {
+	var names []string
+	for _, s := range g.Suites {
+		names = append(names, s.Name)
+	}
+	return strings.Join(names, ",")
+}
+
+// M20 (D244): a change request the queue did not change runs the suites its run
+// did not pass at its head, those the run skipped for their paths, and the queue
+// ignores paths: nothing it has not checked merges.
+func TestMergeQueueRunsTheSuitesTheRunDidNotCheck(t *testing.T) {
+	f := newQueueFixture(t)
+	f.run(t, MergeQueueInput{Repo: "misarescu/Goodreads-Clone", Pending: []QueueEntry{suitesEntry("gc-1", 1)}})
+
+	if f.outcomes["issue-gc-1"].Kind != QueueOutcomeMerged {
+		t.Fatalf("outcome = %+v", f.outcomes["issue-gc-1"])
+	}
+	if len(f.gates) != 1 || gateSuiteNames(f.gates[0]) != "queue-only,web" || len(f.gates[0].Commands) != 0 || f.gates[0].CommitSHA != shaA {
+		t.Fatalf("gates = %+v, want queue-only and web, unfiltered, on the entry's head", f.gates)
+	}
+	for _, s := range f.gates[0].Suites {
+		if s.Skip != "" {
+			t.Errorf("suite %s sent skipped: the queue ignores paths", s.Name)
+		}
+	}
+}
+
+// A suite the run passed at the head the queue checks does not run again: no
+// gate at all.
+func TestMergeQueueRunsNothingWhenEverySuiteWasChecked(t *testing.T) {
+	f := newQueueFixture(t)
+	e := suitesEntry("gc-1", 1)
+	e.Gates[0].Suites = e.Gates[0].Suites[:1]
+	f.run(t, MergeQueueInput{Repo: "misarescu/Goodreads-Clone", Pending: []QueueEntry{e}})
+	if f.outcomes["issue-gc-1"].Kind != QueueOutcomeMerged || len(f.gates) != 0 {
+		t.Errorf("outcome %+v, gates %+v: want a merge without a gate", f.outcomes["issue-gc-1"], f.gates)
+	}
+}
+
+// When the queue's update changed the branch every suite runs again on the new
+// commit, those the run passed too, in the entry's repository only.
+func TestMergeQueueRunsEverySuiteOnAnUpdatedBranch(t *testing.T) {
+	f := newQueueFixture(t, func(f *queueFixture) {
+		f.update = func(int, activities.BranchUpdateRequest) activities.BranchUpdateResult {
+			return activities.BranchUpdateResult{Outcome: activities.BranchUpdated, HeadSHA: shaB, BaseSHA: shaM}
+		}
+	})
+	f.run(t, MergeQueueInput{Repo: "misarescu/Goodreads-Clone", Pending: []QueueEntry{suitesEntry("gc-1", 1)}})
+	if len(f.gates) != 1 || gateSuiteNames(f.gates[0]) != "lint,queue-only,web" || f.gates[0].CommitSHA != shaB {
+		t.Fatalf("gates = %+v", f.gates)
+	}
+}
+
+// A suite that fails in the queue sends the change request back red, naming it.
+func TestMergeQueueSuiteFailure(t *testing.T) {
+	f := newQueueFixture(t, func(f *queueFixture) {
+		f.gate = func(req activities.GateRequest) activities.GateOutcome {
+			return activities.GateOutcome{StepRunID: req.StepRunID, Summary: "web: bun test exited 1", Feedback: "web failed"}
+		}
+	})
+	f.run(t, MergeQueueInput{Repo: "misarescu/Goodreads-Clone", Pending: []QueueEntry{suitesEntry("gc-1", 1)}})
+	out := f.outcomes["issue-gc-1"]
+	if out.Kind != QueueOutcomeRed || !strings.Contains(out.Reason, "web: bun test exited 1") || out.Feedback != "web failed" || len(f.merges) != 0 {
+		t.Errorf("outcome = %+v, merges %d", out, len(f.merges))
+	}
+}
+
+// A revert is checked by nobody before the queue: every suite runs.
+func TestMergeQueueRunsEverySuiteOnARevert(t *testing.T) {
+	f := newQueueFixture(t)
+	e := suitesEntry("gc-1", 1)
+	e.Revert = true
+	f.run(t, MergeQueueInput{Repo: "misarescu/Goodreads-Clone", Pending: []QueueEntry{e}})
+	if len(f.gates) != 1 || gateSuiteNames(f.gates[0]) != "lint,queue-only,web" {
+		t.Errorf("gates = %+v", f.gates)
 	}
 }

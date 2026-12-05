@@ -126,6 +126,16 @@ func (a *Activities) StartRevert(ctx context.Context, in RevertIssueInput) (Reve
 	if base == "" {
 		return RevertStarted{RunID: run.ID.String(), Refused: fmt.Sprintf("%s is no longer a repository of the project", cr.Repo)}, nil
 	}
+	var suites *SuiteSelection
+	if snap.Suites != nil {
+		// Nothing of Frankie's has checked the revert: the queue runs every
+		// queue-phase suite on it (M20, D244).
+		primary, err := a.primaryRepoName(ctx, is.ProjectID)
+		if err != nil {
+			return RevertStarted{}, err
+		}
+		suites = &SuiteSelection{Suites: snap.Suites, Repo: cmp.Or(primary, cr.Repo)}
+	}
 	step, err := a.stepRun(ctx, store.NewStepRun{RunID: run.ID, StepID: RevertStepID, Attempt: 1, Kind: domain.StepAction})
 	if err != nil {
 		return RevertStarted{}, err
@@ -137,9 +147,24 @@ func (a *Activities) StartRevert(ctx context.Context, in RevertIssueInput) (Reve
 		StepRunID: step.ID.String(), StepID: RevertStepID, Attempt: 1,
 		Member: MemberResult{Repo: cr.Repo, BaseBranch: base, ChangeRequestID: cr.ID.String(), Merged: true, MergeSHA: cr.MergeSHA},
 		Branch: cr.Branch, Number: cr.Number,
-		Gates: QueueGatesOf(snap.Workflow, ""), Method: cmp.Or(snap.MergeMethod, domain.MergeSquash), CILogs: snap.CILogs,
+		Gates: QueueGatesOf(snap.Workflow, "", suites), Method: cmp.Or(snap.MergeMethod, domain.MergeSquash), CILogs: snap.CILogs,
 		Why: fmt.Sprintf("Reverted from Frankie by %s: %s", cmp.Or(in.By, "someone"), strings.TrimSpace(in.Reason)),
 	}}, nil
+}
+
+// primaryRepoName is the full name of the project's primary repository, or ""
+// when it has none.
+func (a *Activities) primaryRepoName(ctx context.Context, projectID uuid.UUID) (string, error) {
+	repos, err := a.Store.ListProjectRepos(ctx, projectID)
+	if err != nil {
+		return "", err
+	}
+	for _, r := range repos {
+		if r.Primary {
+			return r.FullName, nil
+		}
+	}
+	return "", nil
 }
 
 // repoBaseBranch is the base branch of a repository of the project, or ""

@@ -231,6 +231,13 @@ func (d CommandGateDetails) Passed() bool {
 	return true
 }
 
+// NoSuiteRan reports whether the gate selected suites and the change's paths
+// skipped every one: nothing ran. For a gate that expects failure that shows
+// nothing (M20, D244).
+func (d CommandGateDetails) NoSuiteRan() bool {
+	return d.Error == "" && len(d.Commands) == 0 && d.allSuitesSkipped()
+}
+
 // allSuitesSkipped reports whether the gate selected suites and ran none.
 func (d CommandGateDetails) allSuitesSkipped() bool {
 	for _, s := range d.Suites {

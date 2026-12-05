@@ -684,6 +684,7 @@ var interpretHistories = []struct{ file, what string }{
 	{"testdata/interpret_joint_change_set.json", "M15.1: a member of a change set across issues is released once for another member failing, takes its place again, and merges with the set"},
 	{"testdata/interpret_open_issue.json", "M15: open-issue version, a coder whose role opens follow-up issues runs with the tool"},
 	{"testdata/interpret_suite_gates.json", "M20: suite-gates version, a command gate selects the project's suites by phase, one skipped for its paths, the first run fails and the loop back fixes it"},
+	{"testdata/interpret_queue_suites.json", "M20: queue-suites version, the gate's suites recorded with where they passed (web skipped for its paths) and handed to the merge queue, which merges"},
 }
 
 func TestInterpretReplaysRecordedHistories(t *testing.T) {
@@ -1154,7 +1155,7 @@ func TestInterpretBugGates(t *testing.T) {
 // The merge queue re-checks the fixed change, never a gate that must fail.
 func TestQueueGatesSkipGatesExpectingFailure(t *testing.T) {
 	it := &interpreter{in: InterpretInput{Snapshot: bugSnapshot(t)}}
-	gates := it.queueGates()
+	gates := it.queueGates(nil) // no suites in the snapshot: no version to ask for
 	if len(gates) != 1 || gates[0].StepID != "checks" {
 		t.Errorf("queue gates = %+v", gates)
 	}
@@ -1323,4 +1324,49 @@ func TestInterpretConfigChange(t *testing.T) {
 			t.Fatalf("result = %+v, steps %s", out, f.stepIDs())
 		}
 	})
+}
+
+// M20 (D244): the built-in bug-fix selects suites: the test-tagged ones must
+// fail before the fix, those of the run phase must pass after it, and the queue
+// re-checks the second only.
+func TestInterpretBuiltInBugFixSelectsSuites(t *testing.T) {
+	w, err := workflows.Get("bug-fix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs, err := config.ResolveRoles(w, roles.Get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newInterpretFixture(t, func(f *interpretFixture) { f.findings = fmt.Sprintf(testFindings, true) })
+	suites := []config.Suite{
+		{Name: "e2e:api", Run: []string{"bru run"}, Phases: []string{config.PhaseQueue}, Tags: []string{"test"}},
+		{Name: "lint", Run: []string{"mise run lint"}, Tags: []string{"lint"}},
+		{Name: "test", Run: []string{"mise run test"}, Tags: []string{"test"}},
+	}
+	out := f.run(t, snapshot.Snapshot{Workflow: w, Roles: rs, Source: "built-in", BaseSHA: "base", Suites: suites})
+	if !out.Succeeded || !out.Merged {
+		t.Fatalf("result = %+v", out)
+	}
+	var shows, checks activities.GateRequest
+	for _, g := range f.gates {
+		switch g.StepID {
+		case "shows-bug":
+			shows = g
+		case "checks":
+			checks = g
+		}
+	}
+	if !shows.ExpectFail || suiteNames(shows.Suites) != "e2e:api test" {
+		t.Errorf("shows-bug = %+v, want the test-tagged suites to fail", shows)
+	}
+	if checks.ExpectFail || suiteNames(checks.Suites) != "lint test" {
+		t.Errorf("checks = %+v, want the suites of the run phase", checks)
+	}
+	if len(f.enqueued) != 1 || len(f.enqueued[0].Gates) != 1 || f.enqueued[0].Gates[0].StepID != "checks" {
+		t.Fatalf("enqueued = %+v, want the checks gate alone", f.enqueued)
+	}
+	if got := queueSuiteSummary(f.enqueued[0].Gates[0]); got != "e2e:api@"+testInput.Repo+"= lint@"+testInput.Repo+"=sha3 test@"+testInput.Repo+"=sha3" {
+		t.Errorf("queue suites = %s", got)
+	}
 }

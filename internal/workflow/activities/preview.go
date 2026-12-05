@@ -157,8 +157,9 @@ func (a *Activities) VerifyPreview(ctx context.Context, req PreviewRequest) (Ver
 	if a.Verifier == nil {
 		return Verification{}, temporal.NewNonRetryableApplicationError("no verifier for "+req.Stage.Verify.String(), "config", nil)
 	}
+	kind, suite := req.Stage.Verify.Kind()
 	v, err := a.Verifier.Verify(ctx, VerifyRequest{DeploymentID: req.StepRunID, Repo: req.Issue.Repo, BaseBranch: req.Issue.BaseBranch,
-		SHA: req.HeadSHA, Stage: req.Stage.Name, Kind: req.Stage.Verify.String(), URL: req.URL(),
+		SHA: req.HeadSHA, Stage: req.Stage.Name, Kind: kind, Suite: suite, URL: req.URL(),
 		Branch: req.Branch, RunID: req.RunID, IssueKey: req.Issue.IssueKey})
 	if err != nil {
 		return Verification{}, fmt.Errorf("verify the preview on %s: %w", req.Stage.Name, err)

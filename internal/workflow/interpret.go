@@ -129,6 +129,8 @@ type interpreter struct {
 	// lastPush is the agent step whose session pushed last, in a multi-repository
 	// run: the step a must-fail gate judges (D95, D175).
 	lastPush string
+	// checked is where the run's command gates passed each suite (M20, D244).
+	checked activities.CheckedSuites
 }
 
 // execute runs the steps and returns why the run failed, or "" on success.
@@ -532,6 +534,9 @@ func (it *interpreter) gate(ctx workflow.Context, pc int, s config.Step) (int, s
 		it.finishStep(ctx, stepRunID, false)
 		return 0, "gate could not run: " + err.Error()
 	}
+	if outcome.Passed {
+		it.recordChecked(s.ID, suites, repos)
+	}
 	return it.judge(ctx, pc, s, outcome)
 }
 
@@ -684,7 +689,7 @@ func (it *interpreter) enqueue(ctx workflow.Context, pc int, s config.Step) (int
 	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), it.a.EnqueueChangeRequest, activities.EnqueueRequest{
 		Issue: it.in.Issue, RunID: it.run.RunID, StepRunID: stepRunID, WorkflowID: workflow.GetInfo(ctx).WorkflowExecution.ID,
 		StepID: s.ID, Attempt: attempt, Branch: it.session.Branch, HeadSHA: it.session.CommitSHA,
-		Gates: it.queueGates(), Method: cmp.Or(it.in.Snapshot.MergeMethod, domain.MergeSquash),
+		Gates: it.queueGates(ctx), Method: cmp.Or(it.in.Snapshot.MergeMethod, domain.MergeSquash),
 		CILogs: it.in.Snapshot.CILogs, BatchSize: it.in.Snapshot.MergeBatchSize, BatchWait: it.in.Snapshot.MergeBatchWait,
 	}).Get(ctx, nil)
 	if err != nil {
@@ -791,11 +796,46 @@ func (it *interpreter) awaitQueue(ctx workflow.Context, stepID string, attempt i
 }
 
 // queueGates are the definition's blocking command gates, which the queue
-// re-runs on a commit its update changed (FR-MQ-2).
-func (it *interpreter) queueGates() []QueueGate {
+// re-runs on a commit its update changed (FR-MQ-2). A gate that selects suites
+// hands it the queue-phase suites, with where this run's gates passed them
+// (M20, D244).
+func (it *interpreter) queueGates(ctx workflow.Context) []QueueGate {
 	var primary string
 	if it.multi() {
 		primary = it.in.Issue.Repo
 	}
-	return activities.QueueGatesOf(it.in.Snapshot.Workflow, primary)
+	var sel *activities.SuiteSelection
+	if it.in.Snapshot.Suites != nil && workflow.GetVersion(ctx, "queue-suites", workflow.DefaultVersion, 1) >= 1 {
+		sel = &activities.SuiteSelection{Suites: it.in.Snapshot.Suites, Repo: it.in.Issue.Repo, Checked: it.checked}
+	}
+	return activities.QueueGatesOf(it.in.Snapshot.Workflow, primary, sel)
+}
+
+// recordChecked remembers the commit each suite of a passed gate passed at, in
+// each repository (repos nil: the run's one), for the merge queue to skip
+// what it already ran on the head it checks (M20, D244). A suite the gate
+// skipped is forgotten: the queue runs it unfiltered.
+func (it *interpreter) recordChecked(step string, suites []activities.SuiteRun, repos []activities.GateRepo) {
+	if len(suites) == 0 {
+		return
+	}
+	if it.checked == nil {
+		it.checked = activities.CheckedSuites{}
+	}
+	for _, s := range suites {
+		key := it.checked.Key(step, s.Name, s.Repo)
+		delete(it.checked, key)
+		if s.Skip != "" {
+			continue
+		}
+		if repos == nil {
+			it.checked[key] = it.session.CommitSHA
+			continue
+		}
+		for _, r := range repos {
+			if r.Repo == s.Repo {
+				it.checked[key] = r.CommitSHA
+			}
+		}
+	}
 }

@@ -504,6 +504,9 @@ func TestRecordInterpretHistories(t *testing.T) {
 		// by phase, `web` is skipped for its paths, the first run fails and the loop
 		// back to implement fixes it.
 		{"interpret_suite_gates.json", suitesSnapshot(t, projectSuites...), failFirst("checks"), nil, false, false, false, false, false, false, false},
+		// queue-suites version (M20, D244): the run's gates record where each suite
+		// passed, `web` skipped for its paths, and the queue gets them all.
+		{"interpret_queue_suites.json", suitesSnapshot2(t, suiteMergeDefinition, projectSuites...), failFirst("checks"), nil, false, false, false, false, true, false, false},
 	}
 	// setup adjusts the stub Activities of the scenarios that need more.
 	setup := map[string]func(*stubActivities){

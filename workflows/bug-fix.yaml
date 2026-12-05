@@ -2,7 +2,7 @@
 # unless their project names another: understand the bug, show it with a
 # test, then fix it without touching that test.
 name: bug-fix
-version: 1
+version: 2
 steps:
   # Reads the code and returns the root cause, evidence, how to reproduce it,
   # and whether a test can show it (bug-findings).
@@ -18,11 +18,13 @@ steps:
   - id: reproduce
     agent: { role: bug-reproducer }
     when: { step: investigate, field: testable, equals: true }
-  # The new test must fail before the fix, in a fresh pod.
+  # The new test must fail before the fix, in a fresh pod: the project's suites
+  # tagged test run, those whose paths the change touches (M20, D244). A change
+  # that touches none of them shows nothing, and goes back to the reproducer.
   - id: shows-bug
     gate:
       type: command
-      run: ["mise run test"]
+      suites: { tags: [test] }
       expect: fail
       onFail: { goto: reproduce, maxLoops: 2 }
     when: { step: investigate, field: testable, equals: true }
@@ -38,7 +40,7 @@ steps:
   - id: checks
     gate:
       type: command
-      run: ["mise run lint", "mise run test"]
+      suites: { phase: run }
       onFail: { goto: fix, maxLoops: 3 }
   - id: review
     parallel:

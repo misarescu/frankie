@@ -290,8 +290,8 @@ func (p *batchPass) test(built []*batchCand) []testResult {
 // (FR-MQ-2), then waits for the repo's own CI on it (D90).
 func (p *batchPass) testCandidate(ctx workflow.Context, c *batchCand) testResult {
 	e := c.e
-	if c.updated {
-		if o, failed := runQueueGates(ctx, e, c.head, c.attempt); failed {
+	if c.updated || e.HasQueueSuites() {
+		if o, failed := runQueueGates(ctx, e, c.head, c.attempt, c.updated); failed {
 			return testResult{out: o}
 		}
 	}

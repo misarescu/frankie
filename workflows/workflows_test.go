@@ -110,6 +110,14 @@ func TestBugFixIsTheDefaultForBugs(t *testing.T) {
 	if g := byID["shows-bug"].Gate; g.Expect != config.ExpectFail || g.OnFail.Goto != "reproduce" {
 		t.Errorf("shows-bug = %+v", g)
 	}
+	// M20 (D244): the test that shows the bug runs the suites tagged test, and
+	// the checks after the fix those of the run phase.
+	if g := byID["shows-bug"].Gate; g.Suites == nil || !slices.Equal(g.Suites.Tags, []string{"test"}) || len(g.Run) != 0 || w.Version != 2 {
+		t.Errorf("shows-bug selects %+v (workflow version %d), want suites tagged test in version 2", g.Suites, w.Version)
+	}
+	if g := byID["checks"].Gate; g.Suites == nil || g.Suites.Phase != config.PhaseRun || len(g.Run) != 0 {
+		t.Errorf("checks = %+v, want the suites of the run phase", g)
+	}
 	if g := byID["keeps-test"].Gate; g.Step != "reproduce" || g.OnFail.Goto != "fix" {
 		t.Errorf("keeps-test = %+v", g)
 	}
@@ -184,10 +192,10 @@ func TestConfigChange(t *testing.T) {
 }
 
 // M20 (D243): the built-in workflows that check a change with the project's
-// checks select its suites of the run phase instead of listing lint and test;
-// bug-fix keeps its commands until its gates move to suites too.
+// checks select its suites of the run phase instead of listing lint and test
+// (bug-fix too, D244, see TestBugFixIsTheDefaultForBugs).
 func TestBuiltInChecksSelectSuites(t *testing.T) {
-	for _, name := range []string{"default-build", "build-e2e", "config-change", "flag-cleanup"} {
+	for _, name := range []string{"default-build", "build-e2e", "config-change", "flag-cleanup", "bug-fix"} {
 		t.Run(name, func(t *testing.T) {
 			w, err := Get(name)
 			if err != nil {

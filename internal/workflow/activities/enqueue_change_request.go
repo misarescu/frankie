@@ -85,6 +85,17 @@ type QueueEntry struct {
 	Passes int `json:",omitempty"`
 }
 
+// HasQueueSuites reports whether a gate of the entry hands the queue suites
+// (M20, D244).
+func (e QueueEntry) HasQueueSuites() bool {
+	for _, g := range e.Gates {
+		if len(g.Suites) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // OutcomeTarget is the workflow the queue signals when the entry leaves.
 func (e QueueEntry) OutcomeTarget() string {
 	if e.ReportTo != "" {
@@ -98,9 +109,24 @@ type QueueGate struct {
 	StepID   string
 	Commands []string
 	Timeout  time.Duration
+	// Suites are the queue-phase suites the gate checks (M20, D244), each with
+	// the commit the run's gate passed it at; a gate with some runs them, not
+	// Commands. Empty: a gate that lists its commands, as before M20.
+	Suites []QueueSuite `json:",omitempty"`
 	// Repo, when set, is the only repository whose queue runs the gate: the
 	// primary's, for a gate that belongs to the project (D184).
 	Repo string `json:",omitempty"`
+}
+
+// QueueSuite is a suite the merge queue runs for one repository's change
+// request (M20, D244): the SuiteRun the gate sends, and the commit it passed at.
+type QueueSuite struct {
+	SuiteRun
+	// CheckedSHA is the head the suite passed at in the issue's run. Empty
+	// when the run skipped it (its paths were not touched): a path filter does
+	// not apply to the queue (D215). The queue runs a suite whose CheckedSHA is
+	// not the head it checks, and every suite on a commit its update changed.
+	CheckedSHA string `json:",omitempty"`
 }
 
 // How a change request left the queue.

@@ -507,3 +507,104 @@ func TestReleaseAgentAdviceContract(t *testing.T) {
 		}
 	}
 }
+
+// M20, D246: the verifier drives a deployed stage and reports findings; it
+// changes nothing in the repository, is offered the verify server, and no
+// other built-in role is.
+func TestVerifierRole(t *testing.T) {
+	r, err := Get("verifier")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.OutputContract != config.ContractVerifyReport || !r.Verify || r.DefaultHarness != "claude-code" || r.DefaultBudgetUSD != config.DefaultVerifyBudgetUSD {
+		t.Errorf("verifier = %+v", r)
+	}
+	if r.DefaultModel != "" {
+		t.Errorf("a built-in role names no model, the deployment's default applies: %q", r.DefaultModel)
+	}
+	if slices.ContainsFunc(r.AllowedTools, func(t string) bool { return t == "edit" || t == "write" }) || !slices.Contains(r.AllowedTools, "bash") {
+		t.Errorf("tools = %v: the verifier needs a shell for curl and the browser, and never edits files", r.AllowedTools)
+	}
+	for _, want := range []string{".factory/verify/README.md", "features/*.md", "record_evidence", "open_findings", "environment variables", "uncovered", "fingerprint"} {
+		if !strings.Contains(r.SystemPrompt, want) {
+			t.Errorf("the verifier's prompt lacks %q", want)
+		}
+	}
+	schema, _ := ContractSchema(config.ContractVerifyReport)
+	if !strings.HasSuffix(r.SystemPrompt, string(schema)) || !strings.Contains(r.SystemPrompt, "final message must be only") {
+		t.Error("the verify-report schema is not appended to the verifier's prompt")
+	}
+	for _, name := range Names() {
+		if other, err := Get(name); err == nil && name != "verifier" && other.Verify {
+			t.Errorf("role %s is offered the verify server", name)
+		}
+	}
+}
+
+// The verify-report schema shown to the verifier and the parser must agree.
+func TestVerifyReportSchemaMatchesParser(t *testing.T) { // M20, D246
+	raw, err := ContractSchema(config.ContractVerifyReport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Required   []string `json:"required"`
+		Properties struct {
+			Journeys struct {
+				MaxItems int `json:"maxItems"`
+				Items    struct {
+					Properties struct {
+						Status struct{ Enum []string } `json:"status"`
+					} `json:"properties"`
+				} `json:"items"`
+			} `json:"journeys"`
+			Findings struct {
+				Items struct {
+					Required   []string `json:"required"`
+					Properties struct {
+						Fingerprint struct{ Pattern string } `json:"fingerprint"`
+						Severity    struct{ Enum []string }  `json:"severity"`
+					} `json:"properties"`
+				} `json:"items"`
+			} `json:"findings"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(s.Required, []string{"journeys", "findings", "uncovered", "summary"}) {
+		t.Errorf("required = %v", s.Required)
+	}
+	if want := []string{"passed", "failed", "inconclusive"}; !slices.Equal(s.Properties.Journeys.Items.Properties.Status.Enum, want) {
+		t.Errorf("journey status enum = %v", s.Properties.Journeys.Items.Properties.Status.Enum)
+	}
+	if want := []string{"low", "medium", "high"}; !slices.Equal(s.Properties.Findings.Items.Properties.Severity.Enum, want) {
+		t.Errorf("severity enum = %v", s.Properties.Findings.Items.Properties.Severity.Enum)
+	}
+	if want := []string{"fingerprint", "title", "feature", "journey", "steps", "expected", "actual", "severity"}; !slices.Equal(s.Properties.Findings.Items.Required, want) {
+		t.Errorf("finding required = %v", s.Properties.Findings.Items.Required)
+	}
+	if re, err := regexp.Compile(s.Properties.Findings.Items.Properties.Fingerprint.Pattern); err != nil || !re.MatchString("book-page-cover-overlaps-title") || re.MatchString("Bad Fingerprint") {
+		t.Errorf("fingerprint pattern %q: %v", s.Properties.Findings.Items.Properties.Fingerprint.Pattern, err)
+	}
+	valid := `{"journeys":[{"feature":"search","journey":"find a book","status":"passed"}],"findings":[{"fingerprint":"cover-overlaps-title","title":"t","feature":"f","journey":"j","steps":["a"],"expected":"e","actual":"a","severity":"low"}],"uncovered":[],"summary":"s"}`
+	if _, err := domain.ParseVerifyReport([]byte(valid)); err != nil {
+		t.Errorf("parser rejects the example: %v", err)
+	}
+	many := strings.Repeat(`{"feature":"f","journey":"j","status":"passed"},`, s.Properties.Journeys.MaxItems) + `{"feature":"f","journey":"j","status":"passed"}`
+	if _, err := domain.ParseVerifyReport([]byte(`{"journeys":[` + many + `],"findings":[],"uncovered":[],"summary":"s"}`)); err == nil {
+		t.Errorf("the parser accepts more journeys than the schema's maxItems (%d)", s.Properties.Journeys.MaxItems)
+	}
+}
+
+// The verifier belongs to Verify runs: a workflow step cannot use it.
+func TestVerifierCannotBeAWorkflowRole(t *testing.T) { // M20, D246
+	w, err := config.ParseWorkflow([]byte("name: w\nversion: 1\nsteps:\n  - id: v\n    agent: {role: verifier}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = config.ResolveRoles(w, Get)
+	if err == nil || !strings.Contains(err.Error(), "only a Verify run") {
+		t.Errorf("ResolveRoles = %v, want an error saying only a Verify run runs the verifier", err)
+	}
+}

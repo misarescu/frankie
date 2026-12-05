@@ -20,7 +20,9 @@ SELECT
     WHERE r.status IN ('pending', 'running')
       AND (r.issue_id IN (SELECT pi.id FROM issues pi WHERE pi.project_id = @id)
         OR r.release_id IN (SELECT pr.id FROM releases pr WHERE pr.project_id = @id)
-        OR r.flag_id IN (SELECT pf.id FROM flags pf WHERE pf.project_id = @id)))::bigint AS active_runs,
+        OR r.flag_id IN (SELECT pf.id FROM flags pf WHERE pf.project_id = @id)
+        OR r.verify_run_id IN (SELECT pv.id FROM verify_runs pv WHERE pv.project_id = @id)))::bigint
+    + (SELECT count(*) FROM verify_runs av WHERE av.project_id = @id AND av.status IN ('queued', 'running'))::bigint AS active_runs,
   (SELECT count(*) FROM change_requests cr JOIN issues i ON i.id = cr.issue_id
     WHERE i.project_id = @id AND cr.status = 'open')::bigint AS open_change_requests,
   (SELECT count(*) FROM change_sets cs
@@ -36,6 +38,7 @@ WITH r AS (
   WHERE issue_id IN (SELECT pi.id FROM issues pi WHERE pi.project_id = @id)
      OR release_id IN (SELECT pr.id FROM releases pr WHERE pr.project_id = @id)
      OR flag_id IN (SELECT pf.id FROM flags pf WHERE pf.project_id = @id)
+     OR verify_run_id IN (SELECT pv.id FROM verify_runs pv WHERE pv.project_id = @id)
 ), sr AS (SELECT id FROM step_runs WHERE run_id IN (SELECT id FROM r)),
 e AS (DELETE FROM events WHERE run_id IN (SELECT id FROM r) OR step_run_id IN (SELECT id FROM sr)),
 g AS (DELETE FROM gate_results WHERE step_run_id IN (SELECT id FROM sr)),
@@ -52,14 +55,26 @@ DELETE FROM change_sets WHERE project_id = @id;
 
 -- name: PurgeProjectStepRuns :exec
 DELETE FROM step_runs WHERE run_id IN (SELECT id FROM runs WHERE issue_id IN (SELECT pi.id FROM issues pi WHERE pi.project_id = @id)
-    OR release_id IN (SELECT pr.id FROM releases pr WHERE pr.project_id = @id) OR flag_id IN (SELECT pf.id FROM flags pf WHERE pf.project_id = @id));
+    OR release_id IN (SELECT pr.id FROM releases pr WHERE pr.project_id = @id) OR flag_id IN (SELECT pf.id FROM flags pf WHERE pf.project_id = @id)
+    OR verify_run_id IN (SELECT pv.id FROM verify_runs pv WHERE pv.project_id = @id));
 
 -- name: PurgeProjectRuns :exec
 DELETE FROM runs WHERE issue_id IN (SELECT pi.id FROM issues pi WHERE pi.project_id = @id)
-    OR release_id IN (SELECT pr.id FROM releases pr WHERE pr.project_id = @id) OR flag_id IN (SELECT pf.id FROM flags pf WHERE pf.project_id = @id);
+    OR release_id IN (SELECT pr.id FROM releases pr WHERE pr.project_id = @id) OR flag_id IN (SELECT pf.id FROM flags pf WHERE pf.project_id = @id)
+    OR verify_run_id IN (SELECT pv.id FROM verify_runs pv WHERE pv.project_id = @id);
 
 -- name: PurgeProjectFlags :exec
 DELETE FROM flags WHERE project_id = @id;
+
+-- A project's Verify runs go after their agent runs, with what hangs off them
+-- (D247); its credentials and schedule marks go with it.
+-- name: PurgeProjectVerify :exec
+WITH vr AS (SELECT pv.id FROM verify_runs pv WHERE pv.project_id = @id),
+ve AS (DELETE FROM verify_evidence WHERE verify_run_id IN (SELECT id FROM vr)),
+vf AS (DELETE FROM verify_findings WHERE verify_run_id IN (SELECT id FROM vr)),
+vc AS (DELETE FROM verify_credentials WHERE project_id = @id),
+vs AS (DELETE FROM verify_schedules WHERE project_id = @id)
+DELETE FROM verify_runs WHERE id IN (SELECT id FROM vr);
 
 -- name: PurgeProjectReleaseChildren :exec
 WITH rl AS (SELECT pr.id FROM releases pr WHERE pr.project_id = @id),

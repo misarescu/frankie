@@ -82,7 +82,9 @@ SELECT
     WHERE r.status IN ('pending', 'running')
       AND (r.issue_id IN (SELECT pi.id FROM issues pi WHERE pi.project_id = $1)
         OR r.release_id IN (SELECT pr.id FROM releases pr WHERE pr.project_id = $1)
-        OR r.flag_id IN (SELECT pf.id FROM flags pf WHERE pf.project_id = $1)))::bigint AS active_runs,
+        OR r.flag_id IN (SELECT pf.id FROM flags pf WHERE pf.project_id = $1)
+        OR r.verify_run_id IN (SELECT pv.id FROM verify_runs pv WHERE pv.project_id = $1)))::bigint
+    + (SELECT count(*) FROM verify_runs av WHERE av.project_id = $1 AND av.status IN ('queued', 'running'))::bigint AS active_runs,
   (SELECT count(*) FROM change_requests cr JOIN issues i ON i.id = cr.issue_id
     WHERE i.project_id = $1 AND cr.status = 'open')::bigint AS open_change_requests,
   (SELECT count(*) FROM change_sets cs
@@ -93,7 +95,7 @@ SELECT
 
 type ProjectDeleteBlockersRow struct {
 	OpenIssues         int64
-	ActiveRuns         int64
+	ActiveRuns         int32
 	OpenChangeRequests int64
 	ActiveChangeSets   int64
 	ActiveReleases     int64
@@ -199,6 +201,7 @@ WITH r AS (
   WHERE issue_id IN (SELECT pi.id FROM issues pi WHERE pi.project_id = $1)
      OR release_id IN (SELECT pr.id FROM releases pr WHERE pr.project_id = $1)
      OR flag_id IN (SELECT pf.id FROM flags pf WHERE pf.project_id = $1)
+     OR verify_run_id IN (SELECT pv.id FROM verify_runs pv WHERE pv.project_id = $1)
 ), sr AS (SELECT id FROM step_runs WHERE run_id IN (SELECT id FROM r)),
 e AS (DELETE FROM events WHERE run_id IN (SELECT id FROM r) OR step_run_id IN (SELECT id FROM sr)),
 g AS (DELETE FROM gate_results WHERE step_run_id IN (SELECT id FROM sr)),
@@ -218,6 +221,7 @@ func (q *Queries) PurgeProjectRunChildren(ctx context.Context, id uuid.UUID) err
 const purgeProjectRuns = `-- name: PurgeProjectRuns :exec
 DELETE FROM runs WHERE issue_id IN (SELECT pi.id FROM issues pi WHERE pi.project_id = $1)
     OR release_id IN (SELECT pr.id FROM releases pr WHERE pr.project_id = $1) OR flag_id IN (SELECT pf.id FROM flags pf WHERE pf.project_id = $1)
+    OR verify_run_id IN (SELECT pv.id FROM verify_runs pv WHERE pv.project_id = $1)
 `
 
 func (q *Queries) PurgeProjectRuns(ctx context.Context, id uuid.UUID) error {
@@ -236,11 +240,28 @@ func (q *Queries) PurgeProjectSettingChanges(ctx context.Context, id uuid.UUID) 
 
 const purgeProjectStepRuns = `-- name: PurgeProjectStepRuns :exec
 DELETE FROM step_runs WHERE run_id IN (SELECT id FROM runs WHERE issue_id IN (SELECT pi.id FROM issues pi WHERE pi.project_id = $1)
-    OR release_id IN (SELECT pr.id FROM releases pr WHERE pr.project_id = $1) OR flag_id IN (SELECT pf.id FROM flags pf WHERE pf.project_id = $1))
+    OR release_id IN (SELECT pr.id FROM releases pr WHERE pr.project_id = $1) OR flag_id IN (SELECT pf.id FROM flags pf WHERE pf.project_id = $1)
+    OR verify_run_id IN (SELECT pv.id FROM verify_runs pv WHERE pv.project_id = $1))
 `
 
 func (q *Queries) PurgeProjectStepRuns(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, purgeProjectStepRuns, id)
+	return err
+}
+
+const purgeProjectVerify = `-- name: PurgeProjectVerify :exec
+WITH vr AS (SELECT pv.id FROM verify_runs pv WHERE pv.project_id = $1),
+ve AS (DELETE FROM verify_evidence WHERE verify_run_id IN (SELECT id FROM vr)),
+vf AS (DELETE FROM verify_findings WHERE verify_run_id IN (SELECT id FROM vr)),
+vc AS (DELETE FROM verify_credentials WHERE project_id = $1),
+vs AS (DELETE FROM verify_schedules WHERE project_id = $1)
+DELETE FROM verify_runs WHERE id IN (SELECT id FROM vr)
+`
+
+// A project's Verify runs go after their agent runs, with what hangs off them
+// (D247); its credentials and schedule marks go with it.
+func (q *Queries) PurgeProjectVerify(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, purgeProjectVerify, id)
 	return err
 }
 

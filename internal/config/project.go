@@ -83,6 +83,8 @@ type Project struct {
 	// Tracker configures what Frankie writes to the project's issue tracker
 	// (D233).
 	Tracker TrackerSettings `json:"tracker,omitempty"`
+	// Verify configures Verify runs against deployed stages (M20, D217, D246).
+	Verify Verify `json:"verify,omitzero"`
 }
 
 // validateStageSuites checks that the suite each stage verifies with exists.
@@ -498,6 +500,7 @@ func ParseProject(raw []byte, maxServices int) (Project, error) {
 		errs = append(errs, err)
 	}
 	errs = append(errs, validateStages(p.Stages)...)
+	errs = append(errs, p.Verify.validate(p.Stages)...)
 	if p.E2E != nil {
 		errs = append(errs, p.E2E.validate()...)
 	}

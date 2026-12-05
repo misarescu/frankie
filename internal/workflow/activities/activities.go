@@ -229,6 +229,10 @@ type AgentStep struct {
 	// the release agent's sessions set it from their role, and the control plane
 	// answers the agent's calls, scoped to the session's project and release.
 	FactoryDriver bool `json:",omitempty"`
+	// Verify offers the agent the verify MCP server (M20, D246): record_evidence
+	// and open_findings. A Verify run's session sets it from the verifier role;
+	// the runner side and the control plane's answers are D249.
+	Verify bool `json:",omitempty"`
 	// Heads are, for an issue across several repositories (M15, D175), the
 	// commit this run has pushed to each repository's agent branch so far, in
 	// the order of IssueRunInput.Repos; "" is a repository this run has not

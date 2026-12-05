@@ -31,6 +31,8 @@ WHERE r.id IN (
     UNION
     SELECT r2.id, f2.project_id FROM runs r2 JOIN flags f2 ON f2.id = r2.flag_id
     UNION
+    SELECT r2.id, v2.project_id FROM runs r2 JOIN verify_runs v2 ON v2.id = r2.verify_run_id
+    UNION
     SELECT r2.id, pr2.project_id
     FROM runs r2
     JOIN preview_checks pc2 ON pc2.id = r2.preview_check_id
@@ -114,6 +116,8 @@ SELECT t.run_id, t.project_id FROM (
   UNION
   SELECT r.id, f.project_id FROM runs r JOIN flags f ON f.id = r.flag_id
   UNION
+  SELECT r.id, v.project_id FROM runs r JOIN verify_runs v ON v.id = r.verify_run_id
+  UNION
   SELECT r.id, pr.project_id
   FROM runs r
   JOIN preview_checks pc ON pc.id = r.preview_check_id
@@ -129,7 +133,7 @@ type RunProjectsRow struct {
 }
 
 // The projects runs belong to (D187), whichever their subject: an issue's,
-// a release's or a flag's project; a preview check's are the projects that
+// a release's, a flag's or a Verify run's project; a preview check's are the projects that
 // link its repository.
 func (q *Queries) RunProjects(ctx context.Context, runIds []uuid.UUID) ([]RunProjectsRow, error) {
 	rows, err := q.db.Query(ctx, runProjects, runIds)

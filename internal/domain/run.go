@@ -61,7 +61,10 @@ type Run struct {
 	PreviewCheckID uuid.UUID
 	// FlagID is the flag whose rollout the run is (D161); uuid.Nil for any
 	// other run.
-	FlagID             uuid.UUID
+	FlagID uuid.UUID
+	// VerifyRunID is the Verify run whose agent session the run is (D247);
+	// uuid.Nil for any other run.
+	VerifyRunID        uuid.UUID
 	WorkflowSnapshot   json.RawMessage // definition snapshotted at start (invariant 4)
 	WorkflowVersion    string
 	TemporalWorkflowID string // stable per issue, reused by reruns

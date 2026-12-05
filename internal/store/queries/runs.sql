@@ -1,6 +1,6 @@
 -- name: CreateRun :one
-INSERT INTO runs (id, issue_id, release_id, preview_check_id, flag_id, workflow_snapshot, workflow_version, temporal_workflow_id, temporal_run_id)
-VALUES (@id, sqlc.narg('issue_id'), sqlc.narg('release_id'), sqlc.narg('preview_check_id'), sqlc.narg('flag_id'), @workflow_snapshot, @workflow_version, @temporal_workflow_id, sqlc.narg('temporal_run_id'))
+INSERT INTO runs (id, issue_id, release_id, preview_check_id, flag_id, verify_run_id, workflow_snapshot, workflow_version, temporal_workflow_id, temporal_run_id)
+VALUES (@id, sqlc.narg('issue_id'), sqlc.narg('release_id'), sqlc.narg('preview_check_id'), sqlc.narg('flag_id'), sqlc.narg('verify_run_id'), @workflow_snapshot, @workflow_version, @temporal_workflow_id, sqlc.narg('temporal_run_id'))
 RETURNING *;
 
 -- A release's agent runs (D129), newest first.

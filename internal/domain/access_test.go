@@ -56,6 +56,18 @@ func TestPresetRoles_M15_2(t *testing.T) {
 	}
 }
 
+// M20, D247: verify.run is in the catalogue and in the admin and member presets.
+func TestPermRunVerifyInPresets_M20(t *testing.T) {
+	if !ValidPermission(PermRunVerify) || PermRunVerify != "verify.run" {
+		t.Fatalf("verify.run is not in the catalogue")
+	}
+	for _, r := range PresetRoles {
+		if want := r.Name != PresetViewer; r.Permissions.Has(PermRunVerify) != want {
+			t.Errorf("preset %s: verify.run = %v, want %v", r.Name, !want, want)
+		}
+	}
+}
+
 func TestValidateRoleName_M15_2(t *testing.T) {
 	for name, ok := range map[string]bool{"releaser-less": true, "a": true, "Admin": false, "1a": false, "": false, "a_b": false, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": false} {
 		if (ValidateRoleName(name) == nil) != ok {

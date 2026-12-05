@@ -21,6 +21,7 @@ type NewRun struct {
 	ReleaseID          uuid.UUID
 	PreviewCheckID     uuid.UUID
 	FlagID             uuid.UUID
+	VerifyRunID        uuid.UUID
 	WorkflowSnapshot   json.RawMessage
 	WorkflowVersion    string
 	TemporalWorkflowID string
@@ -36,7 +37,7 @@ func (s *Store) CreateRun(ctx context.Context, in NewRun) (domain.Run, error) {
 // subjects counts what in says the run belongs to.
 func subjects(in NewRun) int {
 	n := 0
-	for _, id := range []uuid.UUID{in.IssueID, in.ReleaseID, in.PreviewCheckID, in.FlagID} {
+	for _, id := range []uuid.UUID{in.IssueID, in.ReleaseID, in.PreviewCheckID, in.FlagID, in.VerifyRunID} {
 		if id != uuid.Nil {
 			n++
 		}
@@ -47,7 +48,7 @@ func subjects(in NewRun) int {
 func createRun(ctx context.Context, q *db.Queries, in NewRun) (domain.Run, error) {
 	switch {
 	case subjects(in) != 1:
-		return domain.Run{}, errors.New("store: create run: a run belongs to exactly one issue, release, preview check or flag")
+		return domain.Run{}, errors.New("store: create run: a run belongs to exactly one issue, release, preview check, flag or Verify run")
 	case !json.Valid(in.WorkflowSnapshot):
 		return domain.Run{}, errors.New("store: create run: workflow snapshot is not valid JSON")
 	case in.WorkflowVersion == "":
@@ -61,6 +62,7 @@ func createRun(ctx context.Context, q *db.Queries, in NewRun) (domain.Run, error
 		ReleaseID:          optionalID(in.ReleaseID),
 		PreviewCheckID:     optionalID(in.PreviewCheckID),
 		FlagID:             optionalID(in.FlagID),
+		VerifyRunID:        optionalID(in.VerifyRunID),
 		WorkflowSnapshot:   in.WorkflowSnapshot,
 		WorkflowVersion:    in.WorkflowVersion,
 		TemporalWorkflowID: in.TemporalWorkflowID,
@@ -356,6 +358,7 @@ func runFromRow(r db.Run) (domain.Run, error) {
 		ReleaseID:          derefID(r.ReleaseID),
 		PreviewCheckID:     derefID(r.PreviewCheckID),
 		FlagID:             derefID(r.FlagID),
+		VerifyRunID:        derefID(r.VerifyRunID),
 		WorkflowSnapshot:   r.WorkflowSnapshot,
 		WorkflowVersion:    r.WorkflowVersion,
 		TemporalWorkflowID: r.TemporalWorkflowID,

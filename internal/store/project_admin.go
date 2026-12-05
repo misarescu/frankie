@@ -210,6 +210,7 @@ func (s *Store) DeleteProject(ctx context.Context, id uuid.UUID) error {
 			{"step runs", q.PurgeProjectStepRuns},
 			{"runs", q.PurgeProjectRuns},
 			{"flags", q.PurgeProjectFlags},
+			{"verify runs", q.PurgeProjectVerify},
 			{"release children", q.PurgeProjectReleaseChildren},
 			{"releases", q.PurgeProjectReleases},
 			{"issue links", q.PurgeProjectIssueLinks},

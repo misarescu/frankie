@@ -77,6 +77,29 @@ func TestParseRoleFactoryDriver(t *testing.T) {
 	}
 }
 
+// M20, D246: a role offers the verify server only when its file says so, and a
+// role returning a verify report belongs to Verify runs, not to a workflow.
+func TestParseRoleVerify(t *testing.T) {
+	files := promptFiles(map[string]string{"p.md": "Do the work."})
+	for yaml, want := range map[string]bool{
+		"name: r\nversion: 1\nsystem_prompt_file: p.md\n":                false,
+		"name: r\nversion: 1\nsystem_prompt_file: p.md\nverify: false\n": false,
+		"name: r\nversion: 1\nsystem_prompt_file: p.md\nverify: true\n":  true,
+	} {
+		r, err := ParseRole([]byte(yaml), files)
+		if err != nil || r.Verify != want {
+			t.Errorf("%q: Verify = %v, %v; want %v", yaml, r.Verify, err, want)
+		}
+	}
+	if _, err := ParseRole([]byte("name: r\nversion: 1\nsystem_prompt_file: p.md\nverify: sometimes\n"), files); err == nil {
+		t.Error("verify: sometimes was accepted")
+	}
+	r, err := ParseRole([]byte("name: r\nversion: 1\nsystem_prompt_file: p.md\noutput_contract: {schema: verify-report}\n"), files)
+	if err != nil || r.OutputContract != ContractVerifyReport {
+		t.Errorf("verify-report contract: %+v, %v", r, err)
+	}
+}
+
 func TestParseRoleRejects(t *testing.T) {
 	files := promptFiles(map[string]string{"p.md": "Do the work.", "empty.md": " \n", "big.md": strings.Repeat("x", maxSystemPrompt+1)})
 	const head = "name: r\nversion: 1\n"

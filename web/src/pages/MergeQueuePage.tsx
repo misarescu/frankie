@@ -166,7 +166,7 @@ function Doing({ e, base }: { e: QueueEntry; base?: string }) {
             {checks.map((c) => (
               <li key={c.name}>
                 <Badge tone={checkTone(c.state)} title={`${c.name}: ${c.state}`}>
-                  {c.url ? <a href={c.url} target="_blank" rel="noreferrer" className="hover:underline">{c.name}</a> : c.name}
+                  {c.url ? <a href={c.url} target="_blank" rel="noreferrer" className="link">{c.name}</a> : c.name}
                   <span className="sr-only"> {c.state}</span>
                 </Badge>
               </li>

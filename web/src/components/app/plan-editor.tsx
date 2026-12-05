@@ -83,7 +83,7 @@ function Item({ node, ctx, depth }: { node: PlanNode; ctx: Ctx; depth: number })
                   </div>
                 )}
                 <fieldset className="space-y-1">
-                  <legend className="mb-1 text-xs font-medium">Waits for{blockers.length > 0 && <span className="font-normal text-muted-fg"> · {blockers.length} chosen</span>}</legend>
+                  <legend className="field-label mb-1.5">Waits for{blockers.length > 0 && <span className="font-normal"> · {blockers.length} chosen</span>}</legend>
                   {options.length === 0 ? (
                     <p className="text-xs text-muted-fg">No other issue of the plan can block it.</p>
                   ) : (

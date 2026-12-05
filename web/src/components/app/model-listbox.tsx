@@ -23,7 +23,7 @@ export function ModelListbox({ models, harness, value, onChange, defaultLabel, d
   if (!models) {
     return (
       <div className="space-y-1">
-        <span id={id} className="text-xs font-medium">{label}</span>
+        <span id={id} className="field-label">{label}</span>
         <Input aria-labelledby={id} value={value} disabled={disabled} placeholder="provider/model, or empty for the default" className="mono"
           onChange={(e) => onChange(e.target.value)} />
         <p className="text-xs2 text-muted-fg">The platform's model list could not be loaded, so type the model.</p>
@@ -42,7 +42,7 @@ export function ModelListbox({ models, harness, value, onChange, defaultLabel, d
   );
   return (
     <div className="space-y-1">
-      <span id={id} className="text-xs font-medium">{label}</span>
+      <span id={id} className="field-label">{label}</span>
       <div role="listbox" aria-labelledby={id} className="max-h-64 space-y-0.5 overflow-auto rounded-lg border border-line p-1">
         {row(value === "", `Default${defaultLabel ? ` (${defaultLabel})` : ""}`, "", "")}
         {value !== "" && !listed && row(true, value, "", value, "(not offered to this harness)")}

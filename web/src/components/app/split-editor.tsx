@@ -120,7 +120,7 @@ function Order({ ctx }: { ctx: Ctx }) {
   const modeHint = EDGE_MODES.find((m) => m.value === mode)?.hint;
   return (
     <section aria-label="Order of the sub-issues" className="mt-4 space-y-2">
-      <h4 className="text-xs font-medium">Order <span className="font-normal text-muted-fg">· how the sub-issues depend on each other</span></h4>
+      <h4 className="field-label">Order <span className="font-normal">· how the sub-issues depend on each other</span></h4>
       {ctx.edges.length === 0 ? (
         <p className="text-xs text-muted-fg">No dependencies: the sub-issues are independent and merge on their own.</p>
       ) : (

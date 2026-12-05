@@ -17,7 +17,7 @@ export function AccessFields({ value, onChange, disabled }: { value: Access; onC
   const note = accessNote(value);
   return (
     <fieldset className="grid gap-2 text-[13px]">
-      <legend className="mb-1 font-medium">Access</legend>
+      <legend className="field-label mb-1.5">Access</legend>
       <label className="flex items-center gap-2">
         <input type="checkbox" className="accent-[var(--primary)]" checked={value.admin} disabled={disabled}
           onChange={(e) => onChange({ ...value, admin: e.target.checked })} />

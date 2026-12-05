@@ -200,7 +200,7 @@ function Backlog({ project }: { project: Project }) {
                         />
                       </td>
                       <td className="mono px-2 py-2 text-xs whitespace-nowrap text-muted-fg">{i.key}</td>
-                      <td className="px-2 py-2"><AppLink href={paths.issue(i.key)} className="[overflow-wrap:anywhere] hover:underline">{i.title}</AppLink></td>
+                      <td className="px-2 py-2"><AppLink href={paths.issue(i.key)} className="link [overflow-wrap:anywhere]">{i.title}</AppLink></td>
                       <td className="mono px-2 py-2 text-xs text-muted-fg">{i.labels.join(", ") || "-"}</td>
                       <td className="px-2 py-2">{i.has_spec ? <Badge tone="ok">spec written</Badge> : <Badge tone="neutral">no spec</Badge>}</td>
                       <td className="tnum px-2 py-2 pr-3 text-right whitespace-nowrap">{age}d</td>

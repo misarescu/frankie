@@ -115,7 +115,7 @@ export function NewIssueDialog({ project, close, parentKey, defaultType }: {
                 </Select>
               </div>
               <fieldset className="space-y-1.5">
-                <legend className="mb-1.5 text-[12.5px] font-medium">
+                <legend className="field-label mb-1.5">
                   Blocked by{blockers.size > 0 && <span className="font-normal text-muted-fg"> · {blockers.size} chosen</span>}
                 </legend>
                 <Input aria-label="Filter the issues that can block it" placeholder="Filter by key or title" value={filter} disabled={create.isPending}

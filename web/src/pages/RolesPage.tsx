@@ -165,7 +165,7 @@ function RoleForm({ editing, roles, catalogue, onClose }: {
         <Input value={form.description} disabled={pending} maxLength={200} onChange={(e) => setForm({ ...form, description: e.target.value })} />
       </label>
       <fieldset className="grid gap-1.5">
-        <legend className="mb-1 text-[13px] font-medium">Permissions</legend>
+        <legend className="field-label mb-1.5">Permissions</legend>
         {catalogue.map((p) => {
           const locked = p.key === VIEW_PERMISSION;
           return (

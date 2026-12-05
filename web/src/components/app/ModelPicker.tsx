@@ -77,7 +77,7 @@ export function ModelPicker({ kind, form, setForm, discovered, loading, loadErro
   return (
     <fieldset className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <legend className="text-xs font-medium">Models</legend>
+        <legend className="field-label mb-1.5">Models</legend>
         <Button type="button" variant="outline" size="sm" disabled={!canLoad || loading} onClick={onLoad}>
           {loading ? "Loading…" : discovered ? "Reload models" : "Load models"}
         </Button>
@@ -128,7 +128,7 @@ export function ModelPicker({ kind, form, setForm, discovered, loading, loadErro
       </div>
 
       <div className="space-y-2">
-        <p className="text-xs font-medium">Picked ({form.variants.length})</p>
+        <p className="field-label">Picked ({form.variants.length})</p>
         {form.variants.length === 0 && <p className="text-xs text-muted-fg">Nothing picked yet.</p>}
         {form.variants.map((v) => (
           <VariantEditor key={v.key} v={v} info={byId.get(v.upstream)} stored={stored.get(v.upstream)} listLoaded={discovered !== null}

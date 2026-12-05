@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -157,9 +158,47 @@ func TestStoreAccess_M20_1(t *testing.T) {
 	}
 }
 
-func TestPreviewLookupKnowsNoHostYet_M20_1(t *testing.T) {
-	// Until the store has previews (P1) every host is unknown, never admitted.
-	if _, err := (previewLookup{}).PreviewByHost(t.Context(), "gc-1.example.org"); !errors.Is(err, previewproxy.ErrNotFound) {
-		t.Errorf("err = %v", err)
+func TestPreviewLookup_M20_1(t *testing.T) {
+	// A host is unknown until a preview names it, shows its status until a
+	// deployment is up, and serves its entry's upstream from then on.
+	st, err := store.Open(t.Context(), storetest.DatabaseURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(st.Close)
+	if err := store.Migrate(t.Context(), st.Pool()); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	proj, err := st.CreateProject(ctx, "o/gc", "gc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := previewLookup{st: st}
+	if _, err := l.PreviewByHost(ctx, "gc-7.example.org"); !errors.Is(err, previewproxy.ErrNotFound) {
+		t.Fatalf("unknown host: %v", err)
+	}
+	head := []domain.PreviewHead{{Repo: "o/gc", Number: 7, SHA: "abc", Role: domain.PreviewRoleEntry}}
+	p, err := st.UpsertPreviewDesired(ctx, store.PreviewDesired{
+		ProjectID: proj.ID, Key: "gc-7", AnchorRepo: "o/gc", AnchorNumber: 7, Desired: head,
+		Entries: []domain.PreviewEntry{{Name: "app", Repo: "o/gc", Host: "gc-7.example.org", Upstream: "http://web.svc/pr-7"}},
+		TTL:     time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := l.PreviewByHost(ctx, "gc-7.example.org")
+	if err != nil || got.Ready || got.Status != "queued" || got.ProjectPrefix != "gc" || got.Upstream != "http://web.svc/pr-7" {
+		t.Fatalf("queued = %+v, %v", got, err)
+	}
+	if _, err := st.TransitionPreview(ctx, p.ID, domain.PreviewQueued, domain.PreviewDeploying, store.PreviewUpdate{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.TransitionPreview(ctx, p.ID, domain.PreviewDeploying, domain.PreviewReady, store.PreviewUpdate{Deployed: head}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = l.PreviewByHost(ctx, "gc-7.example.org")
+	if err != nil || !got.Ready || got.Key != "gc-7" || got.ProjectID != proj.ID {
+		t.Fatalf("ready = %+v, %v", got, err)
 	}
 }

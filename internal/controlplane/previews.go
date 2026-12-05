@@ -145,16 +145,26 @@ func (a storeAccess) CanView(ctx context.Context, person, project uuid.UUID) (bo
 	return acc.Permissions.Has(domain.PermViewProject), nil
 }
 
-// previewLookup finds the preview a host names.
-//
-// TODO(M20.1, D260): the store has no previews until P1 (feat/m20.1-preview-state)
-// merges. Then this becomes Store.GetPreviewByHost(ctx, host), mapping its
-// (Preview, PreviewEntry) to a Target: Host, Key, ProjectID, the project's key
-// prefix, the status, the entry's upstream, and Ready when the preview is
-// ready. Until then every host is unknown, so a deployment that sets
-// previews.domain refuses every preview with a 404 page and admits nothing.
+// previewLookup finds the preview a host names (D260): a preview serves once a
+// deployment of it is up, also while a newer head deploys or after a newer one
+// failed; until then the proxy shows its status.
 type previewLookup struct{ st *store.Store }
 
-func (previewLookup) PreviewByHost(context.Context, string) (previewproxy.Target, error) {
-	return previewproxy.Target{}, previewproxy.ErrNotFound
+func (l previewLookup) PreviewByHost(ctx context.Context, host string) (previewproxy.Target, error) {
+	p, e, err := l.st.GetPreviewByHost(ctx, host)
+	if errors.Is(err, store.ErrNotFound) {
+		return previewproxy.Target{}, previewproxy.ErrNotFound
+	}
+	if err != nil {
+		return previewproxy.Target{}, fmt.Errorf("controlplane: preview %s: %w", host, err)
+	}
+	proj, err := l.st.GetProject(ctx, p.ProjectID)
+	if err != nil {
+		return previewproxy.Target{}, fmt.Errorf("controlplane: preview %s: project: %w", host, err)
+	}
+	serving := len(p.Deployed) > 0 && (p.Status == domain.PreviewReady || p.Status == domain.PreviewDeploying || p.Status == domain.PreviewFailed)
+	return previewproxy.Target{
+		Host: e.Host, Key: p.Key, ProjectID: p.ProjectID, ProjectPrefix: proj.KeyPrefix,
+		Status: string(p.Status), Upstream: e.Upstream, Ready: serving,
+	}, nil
 }

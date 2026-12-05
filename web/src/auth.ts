@@ -47,6 +47,14 @@ export type User = {
 // may do in each (GET /api/auth/me).
 export type Me = User & { projects: Record<string, ProjectAccess> };
 
+// meFrom is the signed-in Me after a write that answers with the user alone
+// (sign-in, an accepted invite, a profile edit): the projects and the access
+// already known stay, since only /api/auth/me reports them. Writing the bare
+// user would leave Me without projects, and every page reading them would fail.
+export function meFrom(user: User, known?: Me | null): Me {
+  return { ...user, admin: user.admin ?? known?.admin ?? false, projects: known?.projects ?? {} };
+}
+
 // An InviteProject names a project and the role an invited person gets there.
 // The API words the project key as `project` when writing and may use `prefix`
 // when it reads an invite back.

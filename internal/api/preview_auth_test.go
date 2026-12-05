@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -44,6 +45,11 @@ func (a pvAccess) PersonByID(ctx context.Context, id uuid.UUID) (previewproxy.Pe
 		return previewproxy.Person{}, previewproxy.ErrNoPerson
 	}
 	return previewproxy.Person{ID: u.ID, Username: u.Username, Email: u.Email}, nil
+}
+
+func (a pvAccess) SessionActive(ctx context.Context, hash []byte) (bool, error) {
+	_, _, err := a.st.GetSessionByHash(ctx, hash)
+	return err == nil, nil
 }
 
 func (a pvAccess) PersonByAPIToken(ctx context.Context, hash []byte) (previewproxy.Person, error) {
@@ -143,7 +149,9 @@ func (e *pvEnv) get(t *testing.T, path string, header http.Header, cookies ...*h
 	return &reply{StatusCode: resp.StatusCode, Header: resp.Header, cookies: resp.Cookies()}
 }
 
-func sess(v string) *http.Cookie { return &http.Cookie{Name: SessionCookieName, Value: v} }
+// sess is a session cookie as a browser sends it to Frankie over HTTPS (the
+// preview tests' PublicURL is https).
+func sess(v string) *http.Cookie { return &http.Cookie{Name: SecureSessionCookieName, Value: v} }
 
 func authorizePath(host, rd, state string) string {
 	return "/api/previews/authorize?" + url.Values{"host": {host}, "rd": {rd}, "state": {state}}.Encode()
@@ -184,8 +192,16 @@ func TestPreviewAuthorizeMintsATicketForAMember_M20_1(t *testing.T) {
 			t.Errorf("%s: rd = %q", name, q.Get("rd"))
 		}
 		c, err := e.gate.Signer.VerifyTicket(q.Get("ticket"), pvHost)
-		if err != nil || c.State != pvState {
+		if err != nil || c.State != previewproxy.StateHash(pvState) {
 			t.Errorf("%s: ticket = %+v, %v", name, c, err)
+		}
+		// M20.1: the ticket carries the hash of the state, never the state, and
+		// the hash of the session that asked.
+		if strings.Contains(q.Get("ticket"), pvState) || c.State == pvState {
+			t.Errorf("%s: the ticket carries the state itself", name)
+		}
+		if sh, _ := c.SessionHash(); !bytes.Equal(sh, auth.HashToken(session)) {
+			t.Errorf("%s: ticket session = %x", name, sh)
 		}
 		if _, err := e.gate.Signer.VerifyTicket(q.Get("ticket"), "gc-2."+pvDomain); err == nil {
 			t.Errorf("%s: a ticket for one host verified on another", name)
@@ -300,9 +316,11 @@ func forwarded(host, uri string) http.Header {
 	return http.Header{"X-Forwarded-Host": {host}, "X-Forwarded-Uri": {uri}, "Accept": {"text/html"}}
 }
 
-func previewCookie(t *testing.T, e *pvEnv, host string, id uuid.UUID) *http.Cookie {
+// previewCookie is a preview cookie for id on host, bound to the Frankie
+// session whose cookie value is session.
+func previewCookie(t *testing.T, e *pvEnv, host string, id uuid.UUID, session string) *http.Cookie {
 	t.Helper()
-	v, err := e.gate.Signer.IssueCookie(host, id.String())
+	v, err := e.gate.Signer.IssueCookie(host, id.String(), auth.HashToken(session))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +341,7 @@ func TestPreviewForwardAuth_M20_1(t *testing.T) {
 	member, outsider := userID(t, e, "pv-member"), userID(t, e, "pv-outsider")
 
 	// A member's cookie: 200 with who and which project.
-	resp := e.get(t, "/api/previews/auth", forwarded(pvHost, "/x"), previewCookie(t, e, pvHost, member))
+	resp := e.get(t, "/api/previews/auth", forwarded(pvHost, "/x"), previewCookie(t, e, pvHost, member, e.member))
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("X-Frankie-User") != "pv-member@example.com" || resp.Header.Get("X-Frankie-Project") != "gc" {
 		t.Fatalf("member: %d %v", resp.StatusCode, resp.Header)
 	}
@@ -359,10 +377,10 @@ func TestPreviewForwardAuth_M20_1(t *testing.T) {
 		cookie *http.Cookie
 		want   int
 	}{
-		{"outsider", forwarded(pvHost, "/"), previewCookie(t, e, pvHost, outsider), http.StatusForbidden},
-		{"unknown preview", forwarded("gc-9."+pvDomain, "/"), previewCookie(t, e, "gc-9."+pvDomain, member), http.StatusNotFound},
-		{"cookie of another host", forwarded(pvHost, "/"), previewCookie(t, e, "gc-2."+pvDomain, member), http.StatusFound},
-		{"host outside the domain", forwarded("gc-1.evil.org", "/"), previewCookie(t, e, pvHost, member), http.StatusBadRequest},
+		{"outsider", forwarded(pvHost, "/"), previewCookie(t, e, pvHost, outsider, e.outsider), http.StatusForbidden},
+		{"unknown preview", forwarded("gc-9."+pvDomain, "/"), previewCookie(t, e, "gc-9."+pvDomain, member, e.member), http.StatusNotFound},
+		{"cookie of another host", forwarded(pvHost, "/"), previewCookie(t, e, "gc-2."+pvDomain, member, e.member), http.StatusFound},
+		{"host outside the domain", forwarded("gc-1.evil.org", "/"), previewCookie(t, e, pvHost, member, e.member), http.StatusBadRequest},
 		{"no forwarded host", http.Header{}, nil, http.StatusBadRequest},
 		{"Frankie's own session is no credential here", forwarded(pvHost, "/"), sess(e.member), http.StatusFound},
 	}
@@ -379,36 +397,116 @@ func TestPreviewForwardAuth_M20_1(t *testing.T) {
 	}
 }
 
-func TestPreviewForwardAuthRedeemsATicket_M20_1(t *testing.T) {
+// M20.1 (D263): only the proxy's own callback redeems a ticket. A gateway's
+// forward-auth call for the callback path is judged like any other request: with
+// no preview cookie it is sent to sign in, and the ticket stays unused.
+func TestPreviewForwardAuthDoesNotRedeemATicket_M20_1(t *testing.T) {
 	e := newPVEnv(t, true)
 	member := userID(t, e, "pv-member")
-	ticket, err := e.gate.Signer.IssueTicket(pvHost, member.String(), pvState)
+	ticket, err := e.gate.Signer.IssueTicket(pvHost, member.String(), pvState, auth.HashToken(e.member))
 	if err != nil {
 		t.Fatal(err)
 	}
 	uri := previewproxy.CallbackPath + "?" + url.Values{"ticket": {ticket}, "rd": {"/back"}}.Encode()
 	resp := e.get(t, "/api/previews/auth", forwarded(pvHost, uri), &http.Cookie{Name: previewproxy.StateCookieName, Value: pvState})
-	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/back" {
-		t.Fatalf("callback: %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusFound || !strings.Contains(resp.Header.Get("Location"), previewproxy.AuthorizePath) {
+		t.Fatalf("forward-auth on the callback path: %d %q, want the handshake", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	for _, c := range resp.Cookies() {
+		if c.Name == previewproxy.CookieName {
+			t.Fatalf("forward-auth set a preview cookie: %+v", c)
+		}
+	}
+	// The ticket was not spent: the proxy's own callback still takes it, once.
+	cb := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+pvHost+previewproxy.CallbackPath, nil)
+	cb.AddCookie(&http.Cookie{Name: previewproxy.StateCookieName, Value: pvState})
+	d := e.gate.Callback(t.Context(), cb, pvHost, ticket, "/back")
+	if d.Kind != previewproxy.Redirect || d.Location != "/back" {
+		t.Fatalf("callback: %+v", d)
 	}
 	var got *http.Cookie
-	for _, c := range resp.Cookies() {
+	for _, c := range d.Cookies {
 		if c.Name == previewproxy.CookieName {
 			got = c
 		}
 	}
-	if got == nil || got.Domain != "" || !got.HttpOnly || !got.Secure {
+	if got == nil || got.Domain != "" || !got.HttpOnly || !got.Secure || !strings.HasPrefix(got.Name, "__Host-") {
 		t.Fatalf("preview cookie = %+v", got)
 	}
-	// Redeemed once.
-	resp = e.get(t, "/api/previews/auth", forwarded(pvHost, uri), &http.Cookie{Name: previewproxy.StateCookieName, Value: pvState})
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("replay: %d", resp.StatusCode)
+	if d := e.gate.Callback(t.Context(), cb, pvHost, ticket, "/back"); d.Kind != previewproxy.Unauthorized {
+		t.Errorf("replay: %v", d.Kind)
 	}
-	// Without the browser's state cookie a ticket does nothing.
-	ticket2, _ := e.gate.Signer.IssueTicket(pvHost, member.String(), pvState)
-	uri2 := previewproxy.CallbackPath + "?" + url.Values{"ticket": {ticket2}}.Encode()
-	if resp := e.get(t, "/api/previews/auth", forwarded(pvHost, uri2)); resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("no state cookie: %d", resp.StatusCode)
+}
+
+// M20.1 (D263): signing out ends access to every preview the session opened.
+func TestPreviewCookieEndsWithTheSession_M20_1(t *testing.T) {
+	e := newPVEnv(t, true)
+	e.gate.AccessTTL = time.Nanosecond
+	member := userID(t, e, "pv-member")
+	cookie := previewCookie(t, e, pvHost, member, e.member)
+	if resp := e.get(t, "/api/previews/auth", forwarded(pvHost, "/x"), cookie); resp.StatusCode != http.StatusOK {
+		t.Fatalf("before sign-out: %d", resp.StatusCode)
+	}
+	if err := e.st.DeleteSessionByHash(t.Context(), auth.HashToken(e.member)); err != nil {
+		t.Fatal(err)
+	}
+	if resp := e.get(t, "/api/previews/auth", forwarded(pvHost, "/x"), cookie); resp.StatusCode != http.StatusFound {
+		t.Errorf("after sign-out: %d, want a sign-in redirect", resp.StatusCode)
+	}
+	// A cookie bound to no live session is no credential either.
+	other := previewCookie(t, e, pvHost, member, "a session that never existed")
+	if resp := e.get(t, "/api/previews/auth", forwarded(pvHost, "/x"), other); resp.StatusCode != http.StatusFound {
+		t.Errorf("unknown session: %d", resp.StatusCode)
+	}
+}
+
+// M20.1 (D263): over HTTPS the session cookie is __Host-prefixed and only that
+// name is read; the plain name, which a sibling host could plant, is not a
+// session. Over plain HTTP (development) the plain name stays.
+func TestSessionCookieNameIsHostPrefixedWhenSecure_M20_1(t *testing.T) {
+	e := newPVEnv(t, true)
+	if resp := e.get(t, authorizePath(pvHost, "/", pvState), nil, &http.Cookie{Name: SessionCookieName, Value: e.member}); resp.StatusCode != http.StatusFound || !strings.HasPrefix(resp.Header.Get("Location"), "/login") {
+		t.Errorf("a plain-named session cookie was accepted in secure mode: %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if resp := e.get(t, authorizePath(pvHost, "/", pvState), nil, sess(e.member)); !strings.HasPrefix(resp.Header.Get("Location"), "https://"+pvHost) {
+		t.Errorf("the __Host- session cookie was refused: %q", resp.Header.Get("Location"))
+	}
+
+	login := func(srvURL, forwardedProto string) *http.Cookie {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srvURL+"/api/auth/login",
+			strings.NewReader(`{"username":"test-admin","password":"correct horse battery staple"}`))
+		req.Header.Set("Content-Type", "application/json")
+		if forwardedProto != "" {
+			req.Header.Set("X-Forwarded-Proto", forwardedProto)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		for _, c := range resp.Cookies() {
+			if strings.HasSuffix(c.Name, "frankie_session") {
+				return c
+			}
+		}
+		return nil
+	}
+	_, srv, _, _ := testServer(t)
+	if c := login(srv.URL, ""); c == nil || c.Name != SessionCookieName || c.Secure {
+		t.Errorf("plain HTTP cookie = %+v", c)
+	}
+	c := login(srv.URL, "https")
+	if c == nil || c.Name != SecureSessionCookieName || !c.Secure || c.Path != "/" || c.Domain != "" || !c.HttpOnly {
+		t.Errorf("secure cookie = %+v, want a __Host- cookie (Secure, Path=/, no Domain)", c)
+	}
+}
+
+// M20.1 (D263): Frankie is never framed, whatever route answers.
+func TestNoFramingHeaders_M20_1(t *testing.T) {
+	h := NoFraming(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/anything", nil))
+	if rec.Code != http.StatusTeapot || rec.Header().Get("Content-Security-Policy") != "frame-ancestors 'none'" || rec.Header().Get("X-Frame-Options") != "DENY" {
+		t.Errorf("status %d, headers %v", rec.Code, rec.Header())
 	}
 }

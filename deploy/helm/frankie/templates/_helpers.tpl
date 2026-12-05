@@ -102,7 +102,7 @@ sha-{{ trunc 7 $commit }}
 {{- $cfg := dict
   "objectStore" (include "frankie.objectStoreConfig" . | fromJson)
   "webhooks" (dict "publicURL" (toString (.Values.webhooks.publicURL | default "")))
-  "previews" (dict "domain" (toString (.Values.previews.domain | default "")) "listen" (printf ":%v" .Values.previews.proxy.port))
+  "previews" (dict "domain" (toString (.Values.previews.domain | default "")) "listen" (printf ":%v" .Values.previews.proxy.port) "upstreams" (.Values.previews.upstreams | default list))
   "repos" $repos
   "intakeLabel" .Values.controlPlane.intake.label
   "pollInterval" .Values.controlPlane.intake.pollInterval

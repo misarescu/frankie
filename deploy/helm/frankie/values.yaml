@@ -20,6 +20,15 @@ previews:
   domain: ""
   proxy:
     port: 8083
+  # The hosts a preview's upstream may be: patterns where `*` stands for any run
+  # of characters, such as goodreads-previews.stages.svc.cluster.local,
+  # "*.frankie-pr-*.svc.cluster.local" or "*.svc.cluster.local". A preview's
+  # address comes from a preview stage's config, which a change request can
+  # reach, and the proxy runs in the control plane's pod, so it connects only
+  # to these (and never to a loopback, link-local, unspecified or multicast
+  # address, whatever the name). Empty allows none: every preview then answers
+  # an error page naming this setting.
+  upstreams: []
   # An Ingress for the wildcard host, for a cluster with an ingress controller.
   # A deployment behind a tunnel (Cloudflare) routes *.<domain> to the Service
   # instead and leaves this off. The control plane's pod has no NetworkPolicy,

@@ -589,3 +589,31 @@ func TestLoadConfigFilePreviews_M20_1(t *testing.T) {
 		}
 	}
 }
+
+// M20.1 (D263): previews.upstreams is validated at load; an empty list is valid
+// and allows no upstream.
+func TestLoadConfigFilePreviewUpstreams_M20_1(t *testing.T) {
+	load := func(body string) (Config, error) {
+		path := filepath.Join(t.TempDir(), "c.json")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var cfg Config
+		return cfg, LoadConfigFile(path, &cfg)
+	}
+	if cfg, err := load(`{"previews":{"domain":"x.org"}}`); err != nil || len(cfg.PreviewsUpstreams) != 0 {
+		t.Errorf("default: %+v, %v", cfg.PreviewsUpstreams, err)
+	}
+	cfg, err := load(`{"previews":{"upstreams":["Goodreads-Previews.stages.svc.cluster.local","*.frankie-pr-*.svc.cluster.local"]}}`)
+	if err != nil || len(cfg.PreviewsUpstreams) != 2 || cfg.PreviewsUpstreams[0] != "goodreads-previews.stages.svc.cluster.local" {
+		t.Errorf("configured: %v, %v", cfg.PreviewsUpstreams, err)
+	}
+	for _, body := range []string{
+		`{"previews":{"upstreams":["http://x.svc"]}}`, `{"previews":{"upstreams":[""]}}`,
+		`{"previews":{"upstreams":["x.svc:80"]}}`, `{"previews":{"upstreams":["x/y"]}}`,
+	} {
+		if _, err := load(body); err == nil {
+			t.Errorf("%s accepted", body)
+		}
+	}
+}

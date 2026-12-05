@@ -33,7 +33,7 @@ func newProxyEnv(t *testing.T, upstream http.HandlerFunc) *proxyEnv {
 	t.Cleanup(pe.upstream.Close)
 	pe.target.Upstream = pe.upstream.URL + "/base"
 	pe.gate.Lookup = fakeLookup{targets: map[string]Target{testHost: pe.target}}
-	pe.front = httptest.NewServer(&Proxy{Gate: pe.gate, AllowLocal: true})
+	pe.front = httptest.NewServer(&Proxy{Gate: pe.gate, AllowLocal: true, Upstreams: []string{"127.0.0.1"}})
 	t.Cleanup(pe.front.Close)
 	return pe
 }
@@ -386,7 +386,7 @@ func TestStripCookiesKeepsTheRest_M20_1(t *testing.T) {
 
 func TestProxyRefusesUpstreamsOnItsOwnMachine_M20_1(t *testing.T) {
 	e := newEnv(t)
-	front := httptest.NewServer(&Proxy{Gate: e.gate})
+	front := httptest.NewServer(&Proxy{Gate: e.gate, Upstreams: []string{"*"}})
 	t.Cleanup(front.Close)
 	for _, up := range []string{
 		"http://127.0.0.1:8080", "http://localhost:8080", "http://app.localhost", "http://[::1]:80", "http://[::ffff:127.0.0.1]:80",
@@ -412,5 +412,241 @@ func TestProxyRefusesUpstreamsOnItsOwnMachine_M20_1(t *testing.T) {
 		if !usableUpstream(u, false) {
 			t.Errorf("upstream %q refused", ok)
 		}
+	}
+}
+
+func TestProxyDropsReservedHeadersUnderAnySpelling_M20_1(t *testing.T) {
+	pe := newProxyEnv(t, nil)
+	member := pe.cookieFor(t, testHost, personMember)
+	resp := pe.do(t, "GET", testHost, "/", http.Header{
+		"X_Frankie_User":    {"admin@evil"},
+		"X-Frankie_Project": {"zz"},
+		"x_frankie-user":    {"admin@evil"},
+		"X-FRANKIE-USER":    {"admin@evil"},
+		"X-Frankie-Users":   {"kept: not a reserved name"},
+	}, member)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	up := <-pe.got
+	for k, v := range up.Header {
+		switch strings.ToLower(strings.ReplaceAll(k, "_", "-")) {
+		case "x-frankie-user":
+			if len(v) != 1 || v[0] != "member@example.com" || k != HeaderUser {
+				t.Errorf("header %q = %q, want only ours", k, v)
+			}
+		case "x-frankie-project":
+			if len(v) != 1 || v[0] != "gc" || k != HeaderProject {
+				t.Errorf("header %q = %q, want only ours", k, v)
+			}
+		}
+	}
+	if up.Header.Get("X-Frankie-Users") == "" {
+		t.Error("a header that only looks like ours was dropped")
+	}
+}
+
+func TestProxyFramesOnlyBySelf_M20_1(t *testing.T) {
+	cases := []struct {
+		name    string
+		headers http.Header
+		want    []string // Content-Security-Policy values
+		xfo     string
+	}{
+		{"silent preview", http.Header{}, []string{"frame-ancestors 'self'"}, ""},
+		{"csp without frame-ancestors", http.Header{"Content-Security-Policy": {"default-src 'self'"}}, []string{"default-src 'self'", "frame-ancestors 'self'"}, ""},
+		{"csp with frame-ancestors", http.Header{"Content-Security-Policy": {"default-src 'self'; Frame-Ancestors https://x.example"}}, []string{"default-src 'self'; Frame-Ancestors https://x.example"}, ""},
+		{"x-frame-options", http.Header{"X-Frame-Options": {"SAMEORIGIN"}}, nil, "SAMEORIGIN"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pe := newProxyEnv(t, func(w http.ResponseWriter, _ *http.Request) {
+				for k, v := range tc.headers {
+					w.Header()[k] = v
+				}
+			})
+			resp := pe.do(t, "GET", testHost, "/", nil, pe.cookieFor(t, testHost, personMember))
+			if got := resp.Header.Values("Content-Security-Policy"); strings.Join(got, "|") != strings.Join(tc.want, "|") {
+				t.Errorf("Content-Security-Policy = %q, want %q", got, tc.want)
+			}
+			if resp.Header.Get("X-Frame-Options") != tc.xfo {
+				t.Errorf("X-Frame-Options = %q, want %q", resp.Header.Get("X-Frame-Options"), tc.xfo)
+			}
+		})
+	}
+}
+
+// M20.1 (D263): another preview is the same site, so a request with this
+// preview's cookie that a page of another origin made is refused.
+func TestProxyRefusesCrossPreviewRequests_M20_1(t *testing.T) {
+	pe := newProxyEnv(t, nil)
+	member := pe.cookieFor(t, testHost, personMember)
+	cases := []struct {
+		name   string
+		method string
+		header http.Header
+		status int
+	}{
+		{"same-origin fetch", "GET", http.Header{"Sec-Fetch-Site": {"same-origin"}, "Sec-Fetch-Mode": {"cors"}}, 200},
+		{"typed address", "GET", http.Header{"Sec-Fetch-Site": {"none"}, "Sec-Fetch-Mode": {"navigate"}}, 200},
+		{"cross-site fetch from another preview", "GET", http.Header{"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"cors"}, "Origin": {"https://gc-2.example.org"}}, 403},
+		{"cross-site no-cors subresource", "GET", http.Header{"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"no-cors"}, "Sec-Fetch-Dest": {"script"}}, 403},
+		{"link from another preview", "GET", http.Header{"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"document"}}, 200},
+		{"link from another site", "GET", http.Header{"Sec-Fetch-Site": {"cross-site"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"document"}}, 200},
+		{"iframe in another preview", "GET", http.Header{"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"iframe"}}, 403},
+		{"form post from another preview", "POST", http.Header{"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"document"}}, 403},
+		{"websocket from another preview", "GET", http.Header{"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"websocket"}}, 403},
+		{"old browser: write from another preview", "POST", http.Header{"Origin": {"https://gc-2.example.org"}}, 403},
+		{"old browser: write with a null origin", "POST", http.Header{"Origin": {"null"}}, 403},
+		{"old browser: write from itself", "POST", http.Header{"Origin": {"https://gc-1.example.org"}}, 200},
+		{"old browser: write with no origin", "PUT", http.Header{}, 200},
+		{"old browser: read", "GET", http.Header{}, 200},
+		{"old browser: read with a foreign origin header", "GET", http.Header{"Origin": {"https://gc-2.example.org"}}, 200},
+		{"old browser: websocket from another preview", "GET", http.Header{"Origin": {"https://gc-2.example.org"}, "Upgrade": {"websocket"}, "Connection": {"Upgrade"}}, 403},
+		{"old browser: websocket from itself", "GET", http.Header{"Origin": {"https://gc-1.example.org"}}, 200},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := pe.do(t, tc.method, testHost, "/x", tc.header, member)
+			if resp.StatusCode != tc.status {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.status)
+			}
+			select {
+			case <-pe.got:
+				if tc.status != 200 {
+					t.Error("a refused request reached the upstream")
+				}
+			default:
+				if tc.status == 200 {
+					t.Error("an admitted request did not reach the upstream")
+				}
+			}
+			if tc.status == 403 && !strings.Contains(body(t, resp), "another page") {
+				t.Errorf("body = %s", body(t, resp))
+			}
+		})
+	}
+	// A personal token is not sent by a browser on its own: no check.
+	resp := pe.do(t, "POST", testHost, "/x", http.Header{"Authorization": {"Bearer frk_member"}, "Sec-Fetch-Site": {"cross-site"}, "Sec-Fetch-Mode": {"cors"}})
+	if resp.StatusCode != 200 {
+		t.Errorf("token request: status %d", resp.StatusCode)
+	}
+	<-pe.got
+}
+
+func TestProxyUpstreamAllowlist_M20_1(t *testing.T) {
+	pe := newProxyEnv(t, nil)
+	member := pe.cookieFor(t, testHost, personMember)
+	front := func(upstreams ...string) *httptest.Server {
+		srv := httptest.NewServer(&Proxy{Gate: pe.gate, AllowLocal: true, Upstreams: upstreams})
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	get := func(srv *httptest.Server) *http.Response {
+		req, _ := http.NewRequestWithContext(t.Context(), "GET", srv.URL+"/", nil)
+		req.Host = testHost
+		req.AddCookie(member)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	for name, tc := range map[string]struct {
+		upstreams []string
+		status    int
+		text      string
+	}{
+		"no list allows none":           {nil, 502, "previews.upstreams is empty"},
+		"a list that does not match":    {[]string{"*.svc.cluster.local"}, 502, "not one the administrator allowed"},
+		"an exact host":                 {[]string{"127.0.0.1"}, 200, ""},
+		"a pattern":                     {[]string{"*.svc.cluster.local", "127.*"}, 200, ""},
+		"a pattern is a whole host":     {[]string{"127.0.0"}, 502, "not one the administrator allowed"},
+		"a host suffix is not a prefix": {[]string{"*.0.0.1x"}, 502, "not one the administrator allowed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp := get(front(tc.upstreams...))
+			b, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != tc.status || !strings.Contains(string(b), tc.text) {
+				t.Errorf("status %d, body %s", resp.StatusCode, b)
+			}
+			if tc.status == 200 {
+				<-pe.got
+			}
+		})
+	}
+}
+
+// M20.1 (D263): the address a name resolves to is checked when the connection
+// is made, so a name that resolves to this machine is refused whatever it is called.
+func TestUpstreamDialRefusesBlockedAddresses_M20_1(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") }))
+	t.Cleanup(up.Close)
+	do := func(rt http.RoundTripper) error {
+		req, _ := http.NewRequestWithContext(t.Context(), "GET", up.URL, nil)
+		resp, err := rt.RoundTrip(req)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		return err
+	}
+	if err := do(newTransport(false)); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Errorf("guarded transport reached a loopback server: %v", err)
+	}
+	if err := do(newTransport(true)); err != nil {
+		t.Errorf("the test transport cannot reach it: %v", err)
+	}
+	for _, addr := range []string{"127.0.0.1:80", "[::1]:80", "169.254.169.254:80", "[fe80::1]:80", "0.0.0.0:80", "[::]:80", "224.0.0.1:80", "[::ffff:127.0.0.1]:80", "[::ffff:169.254.169.254]:80"} {
+		if err := refuseBlockedAddr("tcp", addr, nil); err == nil {
+			t.Errorf("%s was allowed", addr)
+		}
+	}
+	for _, addr := range []string{"10.1.2.3:80", "[2001:db8::1]:80", "172.16.0.9:443", "100.64.0.1:80"} {
+		if err := refuseBlockedAddr("tcp", addr, nil); err != nil {
+			t.Errorf("%s was refused: %v", addr, err)
+		}
+	}
+	if err := refuseBlockedAddr("tcp", "not an address", nil); err == nil {
+		t.Error("a malformed address was allowed")
+	}
+}
+
+func TestPreviewCookieIsHostPrefixed_M20_1(t *testing.T) {
+	for _, n := range []string{CookieName, StateCookieName} {
+		if !strings.HasPrefix(n, "__Host-") {
+			t.Errorf("cookie %q is not __Host- prefixed", n)
+		}
+	}
+	// Whatever a client still holds under a name of ours is never passed on.
+	h := http.Header{"Cookie": {"frankie_preview=x; __Host-frankie_session=y; __Host-frankie_preview=z; a=1"}}
+	stripCookies(h, ours...)
+	if got := h.Get("Cookie"); got != "a=1" {
+		t.Errorf("Cookie = %q", got)
+	}
+}
+
+// M20.1 (D263): the forged-session and signed-out cases at the proxy.
+func TestProxyEndsWithTheFrankieSession_M20_1(t *testing.T) {
+	pe := newProxyEnv(t, nil)
+	member := pe.cookieFor(t, testHost, personMember)
+	if resp := pe.do(t, "GET", testHost, "/", pageHeaders(), member); resp.StatusCode != 200 {
+		t.Fatalf("before sign-out: %d", resp.StatusCode)
+	}
+	<-pe.got
+	pe.access.endSession(testSession)
+	// The answer is reused for the access window, which is the only delay.
+	if resp := pe.do(t, "GET", testHost, "/", pageHeaders(), member); resp.StatusCode != 200 {
+		t.Errorf("inside the cache window: %d", resp.StatusCode)
+	}
+	<-pe.got
+	*pe.now = pe.now.Add(DefaultAccessTTL)
+	if resp := pe.do(t, "GET", testHost, "/", pageHeaders(), member); resp.StatusCode != 302 {
+		t.Errorf("after sign-out: %d, want a sign-in redirect", resp.StatusCode)
+	}
+	select {
+	case <-pe.got:
+		t.Error("a signed-out person's cookie reached the upstream")
+	default:
 	}
 }

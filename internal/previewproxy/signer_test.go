@@ -20,12 +20,12 @@ func testSigner(t *testing.T, now *time.Time) *Signer {
 func TestSignerTicket_M20_1(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	s := testSigner(t, &now)
-	tk, err := s.IssueTicket("gc-1.example.org", "user-1", "state-state-state-1")
+	tk, err := s.IssueTicket("gc-1.example.org", "user-1", "state-state-state-1", testSession)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c, err := s.VerifyTicket(tk, "gc-1.example.org")
-	if err != nil || c.User != "user-1" || c.State != "state-state-state-1" || c.Nonce == "" {
+	if err != nil || c.User != "user-1" || c.State != StateHash("state-state-state-1") || c.Nonce == "" {
 		t.Fatalf("verify = %+v, %v", c, err)
 	}
 	if got := time.Unix(c.Exp, 0).Sub(now); got != TicketTTL {
@@ -65,7 +65,7 @@ func TestSignerTicket_M20_1(t *testing.T) {
 
 func mustCookie(t *testing.T, s *Signer, host string) string {
 	t.Helper()
-	c, err := s.IssueCookie(host, "user-1")
+	c, err := s.IssueCookie(host, "user-1", testSession)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestSignerCookie_M20_1(t *testing.T) {
 	if _, err := s.VerifyCookie(ck, "gc-2.example.org"); !errors.Is(err, ErrInvalidToken) {
 		t.Errorf("cookie accepted on another host: %v", err)
 	}
-	tk, _ := s.IssueTicket("gc-1.example.org", "user-1", "state-state-state-1")
+	tk, _ := s.IssueTicket("gc-1.example.org", "user-1", "state-state-state-1", testSession)
 	if _, err := s.VerifyCookie(tk, "gc-1.example.org"); !errors.Is(err, ErrInvalidToken) {
 		t.Errorf("ticket accepted as a cookie: %v", err)
 	}
@@ -102,13 +102,13 @@ func TestSignerRefusesEmptyAndShortKeys_M20_1(t *testing.T) {
 	}
 	now := time.Now()
 	s := testSigner(t, &now)
-	if _, err := s.IssueTicket("", "u", "state-state-state-1"); err == nil {
+	if _, err := s.IssueTicket("", "u", "state-state-state-1", testSession); err == nil {
 		t.Error("ticket without a host")
 	}
-	if _, err := s.IssueTicket("h", "u", ""); err == nil {
+	if _, err := s.IssueTicket("h", "u", "", testSession); err == nil {
 		t.Error("ticket without a state")
 	}
-	if _, err := s.IssueCookie("h", ""); err == nil {
+	if _, err := s.IssueCookie("h", "", testSession); err == nil {
 		t.Error("cookie without a user")
 	}
 }
@@ -120,5 +120,37 @@ func TestDeriveKey_M20_1(t *testing.T) {
 	}
 	if strings.Contains(string(a), "k1-k1") {
 		t.Error("the derived key shows its input")
+	}
+}
+
+// M20.1 (D263): a ticket or a cookie without a session is no token.
+func TestSignerBindsTheSession_M20_1(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	s := testSigner(t, &now)
+	if _, err := s.IssueTicket("h", "u", "state-state-state-1", nil); err == nil {
+		t.Error("ticket without a session")
+	}
+	if _, err := s.IssueCookie("h", "u", nil); err == nil {
+		t.Error("cookie without a session")
+	}
+	ck := mustCookie(t, s, "gc-1.example.org")
+	c, err := s.VerifyCookie(ck, "gc-1.example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.SessionHash(); err != nil || string(got) != string(testSession) {
+		t.Errorf("session = %q, %v", got, err)
+	}
+	// A cookie signed with no session claim does not verify.
+	bare, err := s.issue(cookiePrefix, Claims{Host: "gc-1.example.org", User: "user-1"}, CookieTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.VerifyCookie(bare, "gc-1.example.org"); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("cookie with no session: %v", err)
+	}
+	bareTicket, _ := s.issue(ticketPrefix, Claims{Host: "gc-1.example.org", User: "u", State: "x", Nonce: "n"}, TicketTTL)
+	if _, err := s.VerifyTicket(bareTicket, "gc-1.example.org"); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("ticket with no session: %v", err)
 	}
 }

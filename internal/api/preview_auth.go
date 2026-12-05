@@ -65,7 +65,7 @@ func (s *Server) previewAuthorize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "you have no access to this preview's project", http.StatusForbidden)
 		return
 	}
-	ticket, err := g.Signer.IssueTicket(host, actor.User.ID.String(), state)
+	ticket, err := g.Signer.IssueTicket(host, actor.User.ID.String(), state, actor.SessionHash)
 	if err != nil {
 		http.Error(w, "could not sign you in to the preview", http.StatusInternalServerError)
 		return
@@ -84,7 +84,9 @@ func (s *Server) previewAuthorize(w http.ResponseWriter, r *http.Request) {
 // with X-Frankie-User and X-Frankie-Project to let the request through, else a
 // redirect, 401, 403, 404 or 503 for the gateway to hand to the browser. Its
 // answer says only whether the credential the caller presents is good for the
-// host the caller names, so it needs no trust in the gateway.
+// host the caller names, so it needs no trust in the gateway. It never redeems
+// a handshake ticket: only the preview proxy's own callback does (M20.1, D263),
+// so the gateway routes the callback path to the proxy.
 func (s *Server) previewForwardAuth(w http.ResponseWriter, r *http.Request) {
 	g := s.Previews
 	if g == nil {
@@ -106,13 +108,7 @@ func (s *Server) previewForwardAuth(w http.ResponseWriter, r *http.Request) {
 	if m := r.Header.Get("X-Forwarded-Method"); m != "" {
 		fr.Method = strings.ToUpper(m)
 	}
-	var d previewproxy.Decision
-	if pu, err := url.Parse(uri); err == nil && pu.Path == previewproxy.CallbackPath {
-		q := pu.Query()
-		d = g.Callback(r.Context(), fr, host, q.Get("ticket"), q.Get("rd"))
-	} else {
-		d = g.Decide(r.Context(), fr, host, uri)
-	}
+	d := g.Decide(r.Context(), fr, host, uri)
 	if !previewproxy.Respond(w, r, d, s.Log) {
 		return
 	}

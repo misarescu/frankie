@@ -82,10 +82,10 @@ func newPreviewGate(cfg Config, st *store.Store) (*previewproxy.Gate, error) {
 }
 
 // newPreviewProxy serves the preview hosts.
-func newPreviewProxy(g *previewproxy.Gate, log *slog.Logger) *http.Server {
+func newPreviewProxy(g *previewproxy.Gate, upstreams []string, log *slog.Logger) *http.Server {
 	// No write timeout: a preview may hold a websocket or a stream open.
 	return &http.Server{
-		Handler:           &previewproxy.Proxy{Gate: g, Log: log.With("component", "previewproxy")},
+		Handler:           &previewproxy.Proxy{Gate: g, Upstreams: upstreams, Log: log.With("component", "previewproxy")},
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 }
@@ -104,6 +104,17 @@ func (a storeAccess) PersonByID(ctx context.Context, id uuid.UUID) (previewproxy
 		return previewproxy.Person{}, err
 	}
 	return personOf(u)
+}
+
+func (a storeAccess) SessionActive(ctx context.Context, tokenHash []byte) (bool, error) {
+	_, u, err := a.st.GetSessionByHash(ctx, tokenHash)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return u.Active(), nil
 }
 
 func (a storeAccess) PersonByAPIToken(ctx context.Context, tokenHash []byte) (previewproxy.Person, error) {

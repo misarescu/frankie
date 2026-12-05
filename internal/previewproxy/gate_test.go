@@ -2,6 +2,7 @@ package previewproxy
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -27,6 +28,9 @@ var (
 	personMember = Person{ID: uuid.MustParse("00000000-0000-7000-8000-0000000000a1"), Username: "member", Email: "member@example.com"}
 	personOut    = Person{ID: uuid.MustParse("00000000-0000-7000-8000-0000000000a2"), Username: "outsider", Email: "outsider@example.com"}
 	personGone   = uuid.MustParse("00000000-0000-7000-8000-0000000000a3") // disabled or deleted
+
+	// testSession is the hash of the Frankie session every test person signed in with.
+	testSession = []byte("session-hash-0123456789abcdef-01")
 )
 
 type fakeLookup struct{ targets map[string]Target }
@@ -41,10 +45,31 @@ func (f fakeLookup) PreviewByHost(_ context.Context, host string) (Target, error
 
 // fakeAccess knows two people, a token for the member, and who may see what.
 type fakeAccess struct {
-	mu       sync.Mutex
-	view     map[[2]uuid.UUID]bool
-	canCalls int
-	err      error
+	mu        sync.Mutex
+	view      map[[2]uuid.UUID]bool
+	canCalls  int
+	err       error
+	ended     map[string]bool // sessions signed out
+	sessCalls int
+}
+
+func (f *fakeAccess) SessionActive(_ context.Context, hash []byte) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sessCalls++
+	if f.err != nil {
+		return false, f.err
+	}
+	return !f.ended[string(hash)], nil
+}
+
+func (f *fakeAccess) endSession(hash []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ended == nil {
+		f.ended = map[string]bool{}
+	}
+	f.ended[string(hash)] = true
 }
 
 func (f *fakeAccess) PersonByID(_ context.Context, id uuid.UUID) (Person, error) {
@@ -104,7 +129,7 @@ func newEnv(t *testing.T) *env {
 
 func (e *env) cookieFor(t *testing.T, host string, p Person) *http.Cookie {
 	t.Helper()
-	v, err := e.gate.Signer.IssueCookie(host, p.ID.String())
+	v, err := e.gate.Signer.IssueCookie(host, p.ID.String(), testSession)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,9 +203,9 @@ func TestDecideAdmitsAMember_M20_1(t *testing.T) {
 
 func TestDecideRefusals_M20_1(t *testing.T) {
 	e := newEnv(t)
-	gone, _ := e.gate.Signer.IssueCookie(testHost, personGone.String())
-	other, _ := e.gate.Signer.IssueCookie("gc-2.example.org", personMember.ID.String())
-	notUUID, _ := e.gate.Signer.IssueCookie(testHost, "not-a-uuid")
+	gone, _ := e.gate.Signer.IssueCookie(testHost, personGone.String(), testSession)
+	other, _ := e.gate.Signer.IssueCookie("gc-2.example.org", personMember.ID.String(), testSession)
+	notUUID, _ := e.gate.Signer.IssueCookie(testHost, "not-a-uuid", testSession)
 
 	cases := []struct {
 		name string
@@ -213,8 +238,11 @@ func TestDecideRefusals_M20_1(t *testing.T) {
 		}, Redirect},
 		{"cookie of a person who is gone", func() *http.Request { return page_("GET", "/", &http.Cookie{Name: CookieName, Value: gone}) }, Redirect},
 		{"cookie with no user id", func() *http.Request { return page_("GET", "/", &http.Cookie{Name: CookieName, Value: notUUID}) }, Redirect},
+		{"cookie under the old plain name (cookie tossing)", func() *http.Request {
+			return page_("GET", "/", &http.Cookie{Name: "frankie_preview", Value: e.cookieFor(t, testHost, personMember).Value})
+		}, Redirect},
 		{"a ticket as a cookie", func() *http.Request {
-			tk, _ := e.gate.Signer.IssueTicket(testHost, personMember.ID.String(), testState)
+			tk, _ := e.gate.Signer.IssueTicket(testHost, personMember.ID.String(), testState, testSession)
 			return page_("GET", "/", &http.Cookie{Name: CookieName, Value: tk})
 		}, Redirect},
 		{"outsider", func() *http.Request { return page_("GET", "/", e.cookieFor(t, testHost, personOut)) }, Forbidden},
@@ -367,7 +395,7 @@ func TestCanViewIsCachedBriefly_M20_1(t *testing.T) {
 
 func (e *env) ticket(t *testing.T, host string, p Person, state string) string {
 	t.Helper()
-	tk, err := e.gate.Signer.IssueTicket(host, p.ID.String(), state)
+	tk, err := e.gate.Signer.IssueTicket(host, p.ID.String(), state, testSession)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +461,7 @@ func TestCallbackRefusals_M20_1(t *testing.T) {
 			return e.gate.Callback(t.Context(), page_("GET", CallbackPath, stateCookie("other-state-other-1")), testHost, e.ticket(t, testHost, personMember, testState), "/")
 		}, Unauthorized},
 		{"person disabled since", func(e *env) Decision {
-			tk, _ := e.gate.Signer.IssueTicket(testHost, personGone.String(), testState)
+			tk, _ := e.gate.Signer.IssueTicket(testHost, personGone.String(), testState, testSession)
 			return e.gate.Callback(t.Context(), page_("GET", CallbackPath, stateCookie(testState)), testHost, tk, "/")
 		}, Unauthorized},
 		{"outsider", func(e *env) Decision {
@@ -495,5 +523,129 @@ func TestAuthorizeURLEscapes_M20_1(t *testing.T) {
 	pu, _ := url.Parse(u)
 	if pu.Query().Get("rd") != "/a?b=c&d=e#f" {
 		t.Errorf("rd = %q", pu.Query().Get("rd"))
+	}
+}
+
+func TestDecideRefusesCrossPreviewCookieRequests_M20_1(t *testing.T) {
+	e := newEnv(t)
+	member := e.cookieFor(t, testHost, personMember)
+	req := func(method string, h map[string]string) *http.Request {
+		r := page_(method, "/", member)
+		for k, v := range h {
+			r.Header.Set(k, v)
+		}
+		return r
+	}
+	cases := []struct {
+		name string
+		r    *http.Request
+		want Kind
+	}{
+		{"same-origin", req("POST", map[string]string{"Sec-Fetch-Site": "same-origin"}), Allow},
+		{"none", req("GET", map[string]string{"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate"}), Allow},
+		{"same-site fetch", req("GET", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "cors"}), CrossSite},
+		{"cross-site fetch", req("GET", map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors"}), CrossSite},
+		{"same-site navigation", req("GET", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}), Allow},
+		{"same-site navigation by HEAD", req("HEAD", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "navigate"}), Allow},
+		{"same-site navigation by POST", req("POST", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "navigate"}), CrossSite},
+		{"same-site frame", req("GET", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"}), CrossSite},
+		{"same-site websocket", req("GET", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "websocket"}), CrossSite},
+		{"no metadata, write, other origin", req("DELETE", map[string]string{"Origin": "https://gc-2.example.org"}), CrossSite},
+		{"no metadata, write, own origin", req("DELETE", map[string]string{"Origin": "https://GC-1.example.org"}), Allow},
+		{"no metadata, write, no origin", req("POST", nil), Allow},
+		{"no metadata, websocket, other origin", req("GET", map[string]string{"Origin": "https://gc-2.example.org", "Upgrade": "websocket", "Connection": "Upgrade"}), CrossSite},
+		{"no metadata, websocket, own origin", req("GET", map[string]string{"Origin": "https://gc-1.example.org", "Upgrade": "websocket", "Connection": "Upgrade"}), Allow},
+		{"no metadata, read", req("GET", map[string]string{"Origin": "https://gc-2.example.org"}), Allow},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if d := e.gate.Decide(t.Context(), tc.r, testHost, "/"); d.Kind != tc.want {
+				t.Errorf("kind = %v, want %v", d.Kind, tc.want)
+			}
+		})
+	}
+	// Only a cookie is checked: a token is not sent by the browser by itself.
+	r := page_("POST", "/")
+	r.Header.Set("Authorization", "Bearer frk_member")
+	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	if d := e.gate.Decide(t.Context(), r, testHost, "/"); d.Kind != Allow {
+		t.Errorf("token: kind = %v", d.Kind)
+	}
+}
+
+func TestPreviewCookiesAreHostPrefixed_M20_1(t *testing.T) {
+	e := newEnv(t)
+	d := e.gate.Callback(t.Context(), page_("GET", CallbackPath, stateCookie(testState)), testHost, e.ticket(t, testHost, personMember, testState), "/")
+	if d.Kind != Redirect || len(d.Cookies) != 2 {
+		t.Fatalf("decision = %+v", d)
+	}
+	for _, c := range d.Cookies {
+		// A browser accepts a __Host- cookie only when it is Secure, has Path=/
+		// and no Domain.
+		if !strings.HasPrefix(c.Name, "__Host-") || !c.Secure || c.Path != "/" || c.Domain != "" {
+			t.Errorf("cookie %+v is not a valid __Host- cookie", c)
+		}
+	}
+	login := e.gate.Decide(t.Context(), page_("GET", "/"), testHost, "/")
+	if len(login.Cookies) != 1 || !strings.HasPrefix(login.Cookies[0].Name, "__Host-") {
+		t.Errorf("state cookie = %+v", login.Cookies)
+	}
+}
+
+// M20.1 (D263): a ticket carries the hash of the state, so a leaked ticket does
+// not carry the secret that redeems it, and a hash is no state cookie.
+func TestTicketCarriesTheStateHashNotTheState_M20_1(t *testing.T) {
+	e := newEnv(t)
+	tk := e.ticket(t, testHost, personMember, testState)
+	payload, err := base64.RawURLEncoding.DecodeString(strings.Split(tk, ".")[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(payload), testState) || !strings.Contains(string(payload), StateHash(testState)) {
+		t.Errorf("claims = %s", payload)
+	}
+	// The cookie must hold the state itself; its hash does not redeem the ticket.
+	d := e.gate.Callback(t.Context(), page_("GET", CallbackPath, stateCookie(StateHash(testState))), testHost, tk, "/")
+	if d.Kind != Unauthorized {
+		t.Errorf("the hash as the state cookie: kind = %v", d.Kind)
+	}
+	if d := e.gate.Callback(t.Context(), page_("GET", CallbackPath, stateCookie(testState)), testHost, e.ticket(t, testHost, personMember, testState), "/"); d.Kind != Redirect {
+		t.Errorf("the state cookie: kind = %v", d.Kind)
+	}
+}
+
+// M20.1 (D263): the preview cookie and the ticket are bound to the Frankie
+// session; signing out ends them once the access window passes.
+func TestPreviewAccessEndsWithTheSession_M20_1(t *testing.T) {
+	e := newEnv(t)
+	c := e.cookieFor(t, testHost, personMember)
+	ctx := t.Context()
+	if d := e.gate.Decide(ctx, page_("GET", "/", c), testHost, "/"); d.Kind != Allow {
+		t.Fatalf("before: %v", d.Kind)
+	}
+	e.access.endSession(testSession)
+	if d := e.gate.Decide(ctx, page_("GET", "/", c), testHost, "/"); d.Kind != Allow {
+		t.Errorf("inside the window: %v", d.Kind)
+	}
+	*e.now = e.now.Add(DefaultAccessTTL)
+	if d := e.gate.Decide(ctx, page_("GET", "/", c), testHost, "/"); d.Kind != Redirect {
+		t.Errorf("after the window: kind = %v, want a sign-in redirect", d.Kind)
+	}
+	// A ticket whose session ended before the callback buys no cookie.
+	d := e.gate.Callback(ctx, page_("GET", CallbackPath, stateCookie(testState)), testHost, e.ticket(t, testHost, personMember, testState), "/")
+	if d.Kind != Unauthorized {
+		t.Errorf("callback with an ended session: %v", d.Kind)
+	}
+	for _, ck := range d.Cookies {
+		if ck.Name == CookieName {
+			t.Error("a preview cookie was set")
+		}
+	}
+	// An error while checking closes.
+	e2 := newEnv(t)
+	c2 := e2.cookieFor(t, testHost, personMember)
+	e2.access.err = errors.New("down")
+	if d := e2.gate.Decide(ctx, page_("GET", "/", c2), testHost, "/"); d.Kind != Failed {
+		t.Errorf("session check failing: kind = %v", d.Kind)
 	}
 }

@@ -102,3 +102,26 @@ describe("web image", () => {
     }
   });
 });
+
+// M20.1 (D263): a preview shares Frankie's site, so Frankie is never framed.
+describe("web frame headers (M20.1)", () => {
+  test("the app, the proxied /api and the error answer all refuse framing", async () => {
+    const upstream = Bun.serve({ port: 0, fetch: () => new Response("ok", { headers: { "Content-Security-Policy": "default-src 'self'" } }) });
+    const web = createServer(upstream.url.origin, 0);
+    const down = createServer("http://127.0.0.1:1", 0);
+    try {
+      for (const [origin, path] of [[web.url.origin, "/"], [web.url.origin, "/projects/x/board"], [web.url.origin, "/api/me"], [web.url.origin, "/healthz"], [down.url.origin, "/api/me"]] as const) {
+        const resp = await fetch(origin + path);
+        expect(resp.headers.get("x-frame-options")).toBe("DENY");
+        expect(resp.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+      }
+      const app = await fetch(`${web.url.origin}/`);
+      expect(app.status).toBe(200);
+      expect(await app.text()).toContain("<script");
+    } finally {
+      web.stop(true);
+      down.stop(true);
+      upstream.stop(true);
+    }
+  });
+});

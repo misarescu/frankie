@@ -81,6 +81,9 @@ type Config struct {
 	// PreviewsListen is where the preview proxy listens when main opens its
 	// listener (previews.listen); DefaultPreviewsListen when empty.
 	PreviewsListen string
+	// PreviewsUpstreams are the host patterns a preview's upstream must match
+	// (previews.upstreams); empty allows none.
+	PreviewsUpstreams []string
 	// ObjectStore is where Verify evidence is kept (M20, D216): kind s3 or fs,
 	// or none, which runs without evidence.
 	ObjectStore objectstore.Config
@@ -315,14 +318,17 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	mux.HandleFunc("GET /version", apiSrv.GetVersion)
 
 	servers := []*http.Server{
-		{Handler: mux, ReadHeaderTimeout: 10 * time.Second},
+		{Handler: api.NoFraming(mux), ReadHeaderTimeout: 10 * time.Second},
 		{Handler: gitproxy.New(signer, resolver, log.With("component", "gitproxy")), ReadHeaderTimeout: 10 * time.Second},
 	}
 	listeners := []net.Listener{lis.API, lis.GitProxy}
 	if previewGate != nil {
-		servers = append(servers, newPreviewProxy(previewGate, log))
+		servers = append(servers, newPreviewProxy(previewGate, cfg.PreviewsUpstreams, log))
 		listeners = append(listeners, lis.Previews)
-		log.Info("previews", "domain", cfg.PreviewsDomain, "listen", lis.Previews.Addr().String())
+		log.Info("previews", "domain", cfg.PreviewsDomain, "listen", lis.Previews.Addr().String(), "upstreams", cfg.PreviewsUpstreams)
+		if len(cfg.PreviewsUpstreams) == 0 {
+			log.Warn("previews.upstreams is empty: the preview proxy reaches no preview until the administrator lists the hosts it may connect to")
+		}
 	}
 	errs := make(chan error, len(servers))
 	for i, srv := range servers {

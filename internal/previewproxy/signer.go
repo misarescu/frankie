@@ -41,10 +41,17 @@ var (
 type Claims struct {
 	Host string `json:"h"`
 	User string `json:"u"`
-	// State binds a ticket to the browser that asked for it (the value of its
-	// state cookie), so a ticket minted for someone else cannot sign this
-	// browser in. Empty on cookies.
+	// State binds a ticket to the browser that asked for it: the SHA-256 of
+	// the value of its state cookie (StateHash), so a ticket minted for someone
+	// else cannot sign this browser in and a leaked ticket does not carry the
+	// secret that redeems it. Empty on cookies.
 	State string `json:"s,omitempty"`
+	// Session is the hash of the Frankie session the person signed in with
+	// (base64url), carried from the ticket to the cookie: the cookie admits
+	// only while that session exists, so signing out or revoking it ends
+	// access to every preview (M20.1, D263). The hash is a lookup key, not a
+	// credential: the session cookie is its preimage.
+	Session string `json:"x,omitempty"`
 	// Nonce makes a ticket single-use.
 	Nonce string `json:"n,omitempty"`
 	Exp   int64  `json:"e"` // Unix seconds
@@ -76,26 +83,43 @@ func NewSigner(key []byte) (*Signer, error) {
 	return &Signer{key: key, now: time.Now}, nil
 }
 
-// IssueTicket signs a ticket for user to open host, valid for TicketTTL and
-// bound to state, the value of the browser's state cookie.
-func (s *Signer) IssueTicket(host, user, state string) (string, error) {
-	if host == "" || user == "" || state == "" {
-		return "", errors.New("previewproxy: ticket needs a host, a user and a state")
+// StateHash is what a ticket carries of a handshake's state: the SHA-256 of the
+// state cookie's value, base64url.
+func StateHash(state string) string {
+	sum := sha256.Sum256([]byte(state))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// IssueTicket signs a ticket for user to open host, valid for TicketTTL, bound
+// to state (the value of the browser's state cookie, kept as its hash) and to
+// session, the hash of the Frankie session that asked.
+func (s *Signer) IssueTicket(host, user, state string, session []byte) (string, error) {
+	if host == "" || user == "" || state == "" || len(session) == 0 {
+		return "", errors.New("previewproxy: ticket needs a host, a user, a state and a session")
 	}
 	nonce := make([]byte, 12)
 	if _, err := rand.Read(nonce); err != nil {
 		return "", fmt.Errorf("previewproxy: nonce: %w", err)
 	}
-	return s.issue(ticketPrefix, Claims{Host: host, User: user, State: state, Nonce: base64.RawURLEncoding.EncodeToString(nonce)}, TicketTTL)
+	return s.issue(ticketPrefix, Claims{Host: host, User: user, State: StateHash(state), Session: base64.RawURLEncoding.EncodeToString(session), Nonce: base64.RawURLEncoding.EncodeToString(nonce)}, TicketTTL)
 }
 
 // IssueCookie signs the value of a preview cookie for user on host, valid for
-// CookieTTL.
-func (s *Signer) IssueCookie(host, user string) (string, error) {
-	if host == "" || user == "" {
-		return "", errors.New("previewproxy: cookie needs a host and a user")
+// CookieTTL and only while the Frankie session with the hash session lasts.
+func (s *Signer) IssueCookie(host, user string, session []byte) (string, error) {
+	if host == "" || user == "" || len(session) == 0 {
+		return "", errors.New("previewproxy: cookie needs a host, a user and a session")
 	}
-	return s.issue(cookiePrefix, Claims{Host: host, User: user}, CookieTTL)
+	return s.issue(cookiePrefix, Claims{Host: host, User: user, Session: base64.RawURLEncoding.EncodeToString(session)}, CookieTTL)
+}
+
+// SessionHash returns the hash of the Frankie session the claims are bound to.
+func (c Claims) SessionHash() ([]byte, error) {
+	b, err := base64.RawURLEncoding.DecodeString(c.Session)
+	if err != nil || len(b) == 0 {
+		return nil, ErrInvalidToken
+	}
+	return b, nil
 }
 
 // VerifyTicket checks a ticket's signature, expiry and host.
@@ -107,12 +131,22 @@ func (s *Signer) VerifyTicket(token, host string) (Claims, error) {
 	if c.State == "" || c.Nonce == "" {
 		return Claims{}, ErrInvalidToken
 	}
+	if _, err := c.SessionHash(); err != nil {
+		return Claims{}, err
+	}
 	return c, nil
 }
 
 // VerifyCookie checks a preview cookie's signature, expiry and host.
 func (s *Signer) VerifyCookie(token, host string) (Claims, error) {
-	return s.verify(cookiePrefix, token, host)
+	c, err := s.verify(cookiePrefix, token, host)
+	if err != nil {
+		return Claims{}, err
+	}
+	if _, err := c.SessionHash(); err != nil {
+		return Claims{}, err
+	}
+	return c, nil
 }
 
 func (s *Signer) issue(prefix string, c Claims, ttl time.Duration) (string, error) {

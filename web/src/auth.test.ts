@@ -40,6 +40,9 @@ describe("auth helpers (M10)", () => {
     expect(safeNextPath("/projects/frk/board?view=graph")).toBe("/projects/frk/board?view=graph");
     expect(safeNextPath("https://evil.example")).toBe("/");
     expect(safeNextPath("//evil.example")).toBe("/");
+    expect(safeNextPath("/\t/evil.example")).toBe("/");
+    expect(safeNextPath("/\n/evil.example")).toBe("/");
+    expect(safeNextPath("/a\\b")).toBe("/");
     expect(safeNextPath("/login")).toBe("/");
     expect(safeNextPath("/login?next=/")).toBe("/");
     expect(safeNextPath("/invite/abc")).toBe("/");

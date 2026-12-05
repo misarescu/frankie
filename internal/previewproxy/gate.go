@@ -26,10 +26,13 @@ import (
 
 const (
 	// CookieName is the preview cookie: host-only, so a browser sends it to
-	// one preview host and never to another, nor to Frankie.
-	CookieName = "frankie_preview"
+	// one preview host and never to another, nor to Frankie. The __Host- prefix
+	// makes a browser refuse one set with a Domain attribute, over plain HTTP or
+	// by a sibling host, so another preview cannot plant its own value here
+	// (cookie tossing, M20.1, D263).
+	CookieName = "__Host-frankie_preview"
 	// StateCookieName holds the state of a handshake in progress.
-	StateCookieName = "frankie_preview_state"
+	StateCookieName = "__Host-frankie_preview_state"
 	// CallbackPath is where the handshake returns to a preview host.
 	CallbackPath = "/_frankie/callback"
 	// AuthorizePath is Frankie's handshake route.
@@ -93,6 +96,9 @@ type Access interface {
 	// CanView reports whether the person holds project.view in the project
 	// (an administrator does in every one).
 	CanView(ctx context.Context, person, project uuid.UUID) (bool, error)
+	// SessionActive reports whether the Frankie browser session with this hash
+	// still exists and has not expired.
+	SessionActive(ctx context.Context, tokenHash []byte) (bool, error)
 }
 
 // Kind is what a Decision tells the caller to do.
@@ -116,6 +122,10 @@ const (
 	NotReady
 	// Failed answers 502: access could not be checked; the answer is closed.
 	Failed
+	// CrossSite answers 403: the cookie was sent by a page of another origin
+	// (another preview, the same site), not by this preview's own pages or by
+	// the person navigating to it.
+	CrossSite
 )
 
 // Decision is the Gate's verdict on one request.
@@ -141,9 +151,10 @@ type Gate struct {
 	AccessTTL time.Duration
 	Now       func() time.Time
 
-	mu     sync.Mutex
-	access map[accessKey]accessAnswer
-	used   map[string]time.Time // ticket nonces seen, until their expiry
+	mu       sync.Mutex
+	access   map[accessKey]accessAnswer
+	sessions map[string]accessAnswer
+	used     map[string]time.Time // ticket nonces seen, until their expiry
 }
 
 type accessKey struct{ person, project uuid.UUID }
@@ -234,12 +245,40 @@ func (g *Gate) CanView(ctx context.Context, person, project uuid.UUID) (bool, er
 	return ok, nil
 }
 
+// SessionActive reports whether a Frankie session is still in force, answered
+// from Postgres and reused for AccessTTL like CanView.
+func (g *Gate) SessionActive(ctx context.Context, hash []byte) (bool, error) {
+	k := string(hash)
+	now := g.now()
+	g.mu.Lock()
+	if a, ok := g.sessions[k]; ok && now.Before(a.exp) {
+		g.mu.Unlock()
+		return a.ok, nil
+	}
+	g.mu.Unlock()
+	ok, err := g.Access.SessionActive(ctx, hash)
+	if err != nil {
+		return false, err
+	}
+	ttl := g.AccessTTL
+	if ttl <= 0 {
+		ttl = DefaultAccessTTL
+	}
+	g.mu.Lock()
+	if g.sessions == nil || len(g.sessions) >= maxAccessCache {
+		g.sessions = make(map[string]accessAnswer)
+	}
+	g.sessions[k] = accessAnswer{ok: ok, exp: now.Add(ttl)}
+	g.mu.Unlock()
+	return ok, nil
+}
+
 // Decide judges a request to a preview host. host is NormalizeHost's result and
 // uri the request's path and query (what a person returns to after signing in).
 // Credentials are read from the request: a personal API token in
 // Authorization, else the preview cookie.
 func (g *Gate) Decide(ctx context.Context, r *http.Request, host, uri string) Decision {
-	person, status := g.identify(ctx, r, host)
+	person, status, byCookie := g.identify(ctx, r, host)
 	switch status {
 	case identFailed:
 		return Decision{Kind: Failed}
@@ -247,6 +286,12 @@ func (g *Gate) Decide(ctx context.Context, r *http.Request, host, uri string) De
 		return Decision{Kind: Unauthorized}
 	case identNone:
 		return g.login(r, host, uri)
+	}
+	// A cookie goes along with whatever page asks the browser; a token does
+	// not. A preview is the same site as every other preview, so a page there
+	// (unreviewed code) could drive this one with the person's cookie.
+	if byCookie && !sameOriginRequest(r, host) {
+		return Decision{Kind: CrossSite, Person: person}
 	}
 	t, err := g.Lookup.PreviewByHost(ctx, host)
 	switch {
@@ -277,41 +322,81 @@ const (
 	identFailed
 )
 
-func (g *Gate) identify(ctx context.Context, r *http.Request, host string) (Person, identity) {
+func (g *Gate) identify(ctx context.Context, r *http.Request, host string) (p Person, status identity, byCookie bool) {
 	if raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		tok := strings.TrimSpace(raw)
 		if !strings.HasPrefix(tok, auth.APITokenPrefix) {
-			return Person{}, identRefused
+			return Person{}, identRefused, false
 		}
 		p, err := g.Access.PersonByAPIToken(ctx, auth.HashToken(tok))
 		switch {
 		case errors.Is(err, ErrNoPerson):
-			return Person{}, identRefused
+			return Person{}, identRefused, false
 		case err != nil:
-			return Person{}, identFailed
+			return Person{}, identFailed, false
 		}
-		return p, identOK
+		return p, identOK, false
 	}
 	c, err := r.Cookie(CookieName)
 	if err != nil || c.Value == "" {
-		return Person{}, identNone
+		return Person{}, identNone, false
 	}
 	claims, err := g.Signer.VerifyCookie(c.Value, host)
 	if err != nil {
-		return Person{}, identNone
+		return Person{}, identNone, false
 	}
 	id, err := uuid.Parse(claims.User)
 	if err != nil {
-		return Person{}, identNone
+		return Person{}, identNone, false
 	}
-	p, err := g.Access.PersonByID(ctx, id)
+	sess, err := claims.SessionHash()
+	if err != nil {
+		return Person{}, identNone, false
+	}
+	active, err := g.SessionActive(ctx, sess)
+	switch {
+	case err != nil:
+		return Person{}, identFailed, false
+	case !active:
+		return Person{}, identNone, false
+	}
+	p, err = g.Access.PersonByID(ctx, id)
 	switch {
 	case errors.Is(err, ErrNoPerson):
-		return Person{}, identNone
+		return Person{}, identNone, false
 	case err != nil:
-		return Person{}, identFailed
+		return Person{}, identFailed, false
 	}
-	return p, identOK
+	return p, identOK, true
+}
+
+// sameOriginRequest reports whether a request that carries the preview cookie
+// came from this preview's own pages or from the person navigating to it. A
+// browser's fetch metadata says so (Sec-Fetch-Site: same-origin or none); a
+// same-site or cross-site request passes only as a top-level navigation by GET
+// or HEAD, which a page cannot read. A browser without fetch metadata gets the
+// Origin check: for a write or a websocket upgrade, Origin is absent or this
+// host.
+func sameOriginRequest(r *http.Request, host string) bool {
+	read := r.Method == http.MethodGet || r.Method == http.MethodHead
+	if site := strings.ToLower(r.Header.Get("Sec-Fetch-Site")); site != "" {
+		switch site {
+		case "same-origin", "none":
+			return true
+		}
+		dest := strings.ToLower(r.Header.Get("Sec-Fetch-Dest"))
+		return read && strings.EqualFold(r.Header.Get("Sec-Fetch-Mode"), "navigate") && (dest == "" || dest == "document")
+	}
+	if read && !isUpgrade(r) {
+		return true
+	}
+	origin := strings.ToLower(strings.TrimSpace(r.Header.Get("Origin")))
+	return origin == "" || origin == "https://"+host
+}
+
+func isUpgrade(r *http.Request) bool {
+	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket") ||
+		(r.Header.Get("Upgrade") != "" && strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade"))
 }
 
 // login answers a request with no usable credential: a page load goes to the
@@ -359,7 +444,11 @@ func (g *Gate) Callback(ctx context.Context, r *http.Request, host, ticket, rd s
 		return Decision{Kind: Unauthorized}
 	}
 	sc, err := r.Cookie(StateCookieName)
-	if err != nil || sc.Value == "" || !tokenEqual(sc.Value, claims.State) {
+	if err != nil || sc.Value == "" || !tokenEqual(StateHash(sc.Value), claims.State) {
+		return Decision{Kind: Unauthorized}
+	}
+	sess, err := claims.SessionHash()
+	if err != nil {
 		return Decision{Kind: Unauthorized}
 	}
 	if !g.redeem(claims) {
@@ -390,7 +479,16 @@ func (g *Gate) Callback(ctx context.Context, r *http.Request, host, ticket, rd s
 	if !ok {
 		return Decision{Kind: Forbidden, Target: t, Person: person}
 	}
-	value, err := g.Signer.IssueCookie(host, claims.User)
+	// The session that asked for the ticket must still exist: signing out
+	// between the redirect and the callback leaves no preview access behind.
+	active, err := g.SessionActive(ctx, sess)
+	switch {
+	case err != nil:
+		return Decision{Kind: Failed}
+	case !active:
+		return Decision{Kind: Unauthorized}
+	}
+	value, err := g.Signer.IssueCookie(host, claims.User, sess)
 	if err != nil {
 		return Decision{Kind: Failed}
 	}

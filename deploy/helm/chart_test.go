@@ -801,6 +801,13 @@ func TestPreviewsChart_M20_1(t *testing.T) {
 	if !strings.Contains(cfg, `"domain":"xmischu.org"`) && !strings.Contains(cfg, `"domain": "xmischu.org"`) || !strings.Contains(cfg, ":8083") {
 		t.Errorf("the control plane's config lacks previews.domain and listen:\n%s", cfg)
 	}
+	if !strings.Contains(cfg, "upstreams") || strings.Contains(cfg, "svc.cluster.local") {
+		t.Errorf("an unset previews.upstreams must reach the control plane as an empty list:\n%s", cfg)
+	}
+	withUp := render(t, "frankie", "frankie", append(args, "--set", "previews.upstreams[0]=goodreads-previews.stages.svc.cluster.local", "--set", "previews.upstreams[1]=*.frankie-pr-*.svc.cluster.local")...)
+	if cm := find(withUp, "ConfigMap", "frankie-controlplane-config"); cm == nil || !strings.Contains(fmt.Sprint(cm.Doc["data"]), "goodreads-previews.stages.svc.cluster.local") || !strings.Contains(fmt.Sprint(cm.Doc["data"]), "*.frankie-pr-*.svc.cluster.local") {
+		t.Errorf("previews.upstreams did not reach the control plane's config")
+	}
 	if find(on, "Ingress", "frankie-previews") != nil {
 		t.Error("the wildcard Ingress rendered without previews.ingress.enabled")
 	}

@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/app/PageHeader";
 import { EmptyState, ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { useWindows } from "@/components/app/windows";
 import { Alert } from "@/components/ui/alert";
+import { Select } from "@/components/ui/select";
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
@@ -23,8 +24,6 @@ import {
   type DiscoveredModel, type ModelProvider, type ProviderForm, type ProviderKind, type ProviderWrite,
 } from "@/providers";
 
-const selectClass =
-  "flex h-9 w-full border border-edge bg-bg px-3 py-1 text-sm text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 // The gateway's state after the last save or delete, kept until the next one.
 type SyncNote = { what: string; synced: boolean; error?: string };
@@ -209,25 +208,25 @@ function ProviderDialog({ editing, close, onNote }: { editing: ModelProvider | n
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-kind`}>Kind</label>
-              <select id={`${id}-kind`} className={selectClass} value={kind} disabled={!!editing}
+              <label className="field-label" htmlFor={`${id}-kind`}>Kind</label>
+              <Select id={`${id}-kind`} value={kind} disabled={!!editing}
                 onChange={(e) => setKind(e.target.value as ProviderKind)}>
                 {providerKinds.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}
-              </select>
+              </Select>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-name`}>Name</label>
+              <label className="field-label" htmlFor={`${id}-name`}>Name</label>
               <Input id={`${id}-name`} required value={form.name} onChange={(e) => patch({ name: e.target.value })} placeholder="e.g. Anthropic" />
             </div>
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-base`}>API base (optional)</label>
+            <label className="field-label" htmlFor={`${id}-base`}>API base (optional)</label>
             <Input id={`${id}-base`} value={form.apiBase} onChange={(e) => patch({ apiBase: e.target.value })} placeholder="The provider's default" />
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-key`}>API key</label>
+            <label className="field-label" htmlFor={`${id}-key`}>API key</label>
             <Input id={`${id}-key`} type="password" autoComplete="new-password" value={form.apiKey}
               onChange={(e) => patch({ apiKey: e.target.value })}
               placeholder={editing ? (editing.has_key ? "Key set, leave empty to keep" : "No key set") : "Paste the API key"} />

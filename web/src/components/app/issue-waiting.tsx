@@ -60,9 +60,9 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
           <p className="text-[13px] text-muted-fg [overflow-wrap:anywhere]">{a.reason}</p>
           <p className="flex flex-wrap gap-x-3 text-xs text-muted-fg">
             {a.commit_sha && <span>at <span className="mono">{shortSHA(a.commit_sha)}</span></span>}
-            <AppLink href={paths.run(a.run_id, a.step_run_id)} className="text-primary underline underline-offset-2">its run</AppLink>
+            <AppLink href={paths.run(a.run_id, a.step_run_id)} className="link">its run</AppLink>
             {a.change_request_url && (
-              <a href={a.change_request_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+              <a href={a.change_request_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 link">
                 change request<ExternalLinkIcon className="size-3" aria-hidden="true" />
               </a>
             )}
@@ -74,7 +74,7 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
         <Banner key={q.id} icon={<MessageCircleQuestionIcon className="size-4" />} title={`The agent of ${q.step} asks`}>
           <p className="text-[13.5px] whitespace-pre-wrap [overflow-wrap:anywhere]">{q.question}</p>
           <p className="text-xs text-muted-fg">
-            asked {formatWhen(q.created_at)} · <AppLink href={paths.run(q.run_id, q.step_run_id)} className="text-primary underline underline-offset-2">its run</AppLink>
+            asked {formatWhen(q.created_at)} · <AppLink href={paths.run(q.run_id, q.step_run_id)} className="link">its run</AppLink>
           </p>
           <div className="pt-1"><QuestionAnswer question={q}>{openInbox("question")}</QuestionAnswer></div>
         </Banner>
@@ -83,7 +83,7 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
         <Banner icon={<ListTreeIcon className="size-4" />} title={!plan ? "The planner is working on this issue" : split ? "The planner is splitting this issue across repositories" : "The planner is breaking this issue down"}>
           <p className="text-[13px] text-muted-fg">
             Its proposal waits in Approvals for you to edit and approve. Nothing is written until you do.
-            {planRun && <> <AppLink href={paths.run(planRun.id)} className="text-primary underline underline-offset-2">Watch the run</AppLink>.</>}
+            {planRun && <> <AppLink href={paths.run(planRun.id)} className="link">Watch the run</AppLink>.</>}
           </p>
         </Banner>
       )}

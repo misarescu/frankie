@@ -139,7 +139,7 @@ function ChangeRequest({ e }: { e: QueueEntry }) {
   const label = <><GitPullRequestIcon className="size-3.5" aria-hidden="true" />#{e.change_request_number}</>;
   if (!e.change_request_url) return <span className="inline-flex items-center gap-1 text-muted-fg">{label}</span>;
   return (
-    <a href={e.change_request_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+    <a href={e.change_request_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 link">
       {label}<ExternalLinkIcon className="size-3" aria-hidden="true" /><span className="sr-only">(opens the change request)</span>
     </a>
   );
@@ -197,7 +197,7 @@ function QueueTable({ entries, base }: { entries: QueueEntry[]; base?: string })
   return (
     <Card className="hidden overflow-hidden md:block">
       <Table>
-        <TableHeader className="text-xs2 uppercase tracking-wider">
+        <TableHeader className="field-label">
           <TableRow className="hover:bg-transparent">
             <TableHead className="w-12">#</TableHead>
             <TableHead>Issue</TableHead>

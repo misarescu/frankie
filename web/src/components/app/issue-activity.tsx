@@ -21,7 +21,7 @@ export function IssueActivity({ issue }: { issue: IssueDetail }) {
             <time dateTime={a.at} title={formatWhen(a.at)} className="tnum w-28 shrink-0 text-xs text-muted-fg">{shortWhen(a.at)}</time>
             <span className="min-w-0 text-[13px] [overflow-wrap:anywhere]">
               {a.who && (a.run
-                ? <AppLink href={paths.run(a.run)} className="font-medium text-primary hover:underline">{a.who}</AppLink>
+                ? <AppLink href={paths.run(a.run)} className="font-medium link">{a.who}</AppLink>
                 : <span className="font-medium">{a.who}</span>)}
               {a.who ? " " : ""}{a.what}
             </span>

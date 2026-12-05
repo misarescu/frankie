@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { CheckCircle2Icon, CodeIcon, GitBranchIcon, GitPullRequestIcon, Loader2Icon, LockIcon, PlusIcon, WorkflowIcon, WorkflowIcon as FlowIcon } from "lucide-react";
+import { CheckCircle2Icon, CodeIcon, GitBranchIcon, GitPullRequestIcon, Loader2Icon, LockIcon, PlusIcon, WorkflowIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSaveWorkflows } from "@/api/mutations";
 import { meQuery, modelsQuery, workflowCheckQuery, workflowsQuery } from "@/api/queries";
@@ -233,7 +233,7 @@ function Editor({ view, project, repo, header, bar, stale }: {
       {saved && <SavedAlert saved={saved} />}
       <div className="flex flex-wrap items-center gap-2">
         <Segmented label="View" value={mode} onValueChange={switchTo}
-          options={[{ value: "visual", label: "Visual", icon: <FlowIcon className="size-3.5" aria-hidden /> }, { value: "code", label: "Code", icon: <CodeIcon className="size-3.5" aria-hidden /> }]} />
+          options={[{ value: "visual", label: "Visual" }, { value: "code", label: "Code" }]} />
         <div className="flex-1" />
         {writable && (
           <>
@@ -398,7 +398,7 @@ function WorkflowEditor({ ed, entry, step: selectedId }: { ed: Ed; entry: FileEn
         <SourceLine e={entry} />
         <p className="text-xs text-muted-fg">
           {used.length > 0 ? `Run by ${used.join(", ")}.` : "Not run by any issue of this project unless .factory/config.yaml names it."}
-          {outline && rolesOf(outline).length > 0 && <> Roles: {rolesOf(outline).map((r, i) => <span key={r}>{i > 0 && ", "}<AppLink href={ed.href({ role: r })} className="mono text-primary hover:underline">{r}</AppLink></span>)}.</>}
+          {outline && rolesOf(outline).length > 0 && <> Roles: {rolesOf(outline).map((r, i) => <span key={r}>{i > 0 && ", "}<AppLink href={ed.href({ role: r })} className="mono link">{r}</AppLink></span>)}.</>}
         </p>
         {info?.error && !entry.mark && <Alert tone="bad">This definition cannot run: {info.error}</Alert>}
         {ed.writable && (
@@ -412,7 +412,7 @@ function WorkflowEditor({ ed, entry, step: selectedId }: { ed: Ed; entry: FileEn
       {!entry.removed && !outline && (
         <Alert tone="bad" className="flex-col">
           <p>The definition does not parse as YAML, so there is no flow to draw: {parsed.error}</p>
-          <AppLink href={ed.href({ workflow: entry.name, view: "code", file: entry.path })} className="text-primary hover:underline">Fix it in the code view</AppLink>
+          <AppLink href={ed.href({ workflow: entry.name, view: "code", file: entry.path })} className="link">Fix it in the code view</AppLink>
         </Alert>
       )}
       {!entry.removed && outline && (
@@ -459,7 +459,7 @@ function WorkflowEditor({ ed, entry, step: selectedId }: { ed: Ed; entry: FileEn
             <span className="mono text-muted-fg">{entry.path}</span>
             {selected && <span className="text-muted-fg">lines {selected.line} to {selected.endLine} match the selected step</span>}
             <div className="flex-1" />
-            <AppLink href={ed.href({ workflow: entry.name, view: "code", file: entry.path })} className="font-medium text-primary hover:underline">Open in the code view</AppLink>
+            <AppLink href={ed.href({ workflow: entry.name, view: "code", file: entry.path })} className="font-medium link">Open in the code view</AppLink>
           </div>
         </>
       )}
@@ -503,7 +503,7 @@ function RoleEditor({ ed, role }: { ed: Ed; role: FileEntry }) {
         <SourceLine e={role} />
         <p className="text-xs text-muted-fg">
           {users.length > 0
-            ? <>Used by {users.map((w, i) => <span key={w}>{i > 0 && ", "}<AppLink href={ed.href({ workflow: w })} className="mono text-primary hover:underline">{w}</AppLink></span>)}.</>
+            ? <>Used by {users.map((w, i) => <span key={w}>{i > 0 && ", "}<AppLink href={ed.href({ workflow: w })} className="mono link">{w}</AppLink></span>)}.</>
             : "No workflow of this project uses it."}
           {" "}{mayChange(tools) ? "It may change code." : "It only reads."}{tools.length > 0 && <> Tools: <span className="mono">{tools.join(", ")}</span>.</>}
         </p>
@@ -530,7 +530,7 @@ function RoleEditor({ ed, role }: { ed: Ed; role: FileEntry }) {
                 {(role.mark || prompt?.mark) && ed.writable && (
                   <Button variant="outline" size="sm" onClick={() => ed.edit(without(without(ed.drafts, role.path), promptPath ?? ""))}>Revert this role</Button>
                 )}
-                <AppLink href={ed.href({ role: role.name, view: "code", file: role.path })} className="font-medium text-primary hover:underline">Edit the role file in the code view</AppLink>
+                <AppLink href={ed.href({ role: role.name, view: "code", file: role.path })} className="font-medium link">Edit the role file in the code view</AppLink>
               </div>
             </CardContent>
           </Card>
@@ -615,7 +615,7 @@ function SavedAlert({ saved }: { saved: Saved }) {
       <p className="text-xs text-muted-fg">
         <a href={saved.change_request_url} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline [overflow-wrap:anywhere]">{saved.change_request_url}</a>
         {" "}on branch <span className="mono">{saved.branch}</span>. Issue <IssueLink issueKey={saved.issue_key} /> runs the checks on it, then waits for a person in the{" "}
-        <AppLink href={paths.approvals("gate")} className="text-primary underline underline-offset-2">approvals inbox</AppLink>; the merge queue of <span className="mono">{saved.repository}</span> merges it after.
+        <AppLink href={paths.approvals("gate")} className="link">approvals inbox</AppLink>; the merge queue of <span className="mono">{saved.repository}</span> merges it after.
       </p>
     </Alert>
   );

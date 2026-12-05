@@ -94,7 +94,7 @@ function Release({ rel, project, stale }: { rel: ReleaseDetail; project: Project
             {rel.bug_issue_ref && (
               <p className="flex flex-wrap items-baseline gap-x-1.5">
                 Bug issue{bugIssue ? <IssueLink issueKey={bugIssue.key} title={bugIssue.title} /> : null}
-                <a href={rel.bug_issue_ref} target="_blank" rel="noreferrer" className="inline-flex min-h-6 items-center gap-1 text-primary hover:underline">
+                <a href={rel.bug_issue_ref} target="_blank" rel="noreferrer" className="inline-flex min-h-6 items-center gap-1 link">
                   {bugIssue ? "on the provider" : rel.bug_issue_ref}<ExternalLinkIcon className="size-3" />
                 </a>
               </p>
@@ -160,7 +160,7 @@ function Release({ rel, project, stale }: { rel: ReleaseDetail; project: Project
                   </Row>
                 ))
                 : <Row label="Commit"><span className="mono text-xs [overflow-wrap:anywhere]">{rel.sha}</span></Row>}
-              <Row label="Project">{project ? <AppLink href={paths.board(project.key_prefix)} className="text-primary hover:underline">{rel.project}</AppLink> : rel.project}</Row>
+              <Row label="Project">{project ? <AppLink href={paths.board(project.key_prefix)} className="link">{rel.project}</AppLink> : rel.project}</Row>
               <Row label="Created"><span className="tnum">{formatWhen(rel.created_at)}</span></Row>
               <Row label="Finished"><span className="tnum">{rel.finished_at ? formatWhen(rel.finished_at) : "-"}</span></Row>
             </dl>
@@ -187,7 +187,7 @@ function Release({ rel, project, stale }: { rel: ReleaseDetail; project: Project
                 {rel.runs.map((r) => (
                   <li key={r.id} className="space-y-1 px-4 py-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <AppLink href={paths.run(r.id)} className="tnum text-primary hover:underline">Run of {formatWhen(r.created_at)}</AppLink>
+                      <AppLink href={paths.run(r.id)} className="tnum link">Run of {formatWhen(r.created_at)}</AppLink>
                       <StatusBadge status={r.status} />
                     </div>
                     <div className="flex items-baseline justify-between gap-2 text-xs text-muted-fg">
@@ -207,7 +207,7 @@ function Release({ rel, project, stale }: { rel: ReleaseDetail; project: Project
 
 function ProviderLink({ url }: { url: string }) {
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="ml-1.5 inline-flex min-h-6 items-center gap-1 text-primary hover:underline">
+    <a href={url} target="_blank" rel="noreferrer" className="ml-1.5 inline-flex min-h-6 items-center gap-1 link">
       provider release<ExternalLinkIcon className="size-3" />
     </a>
   );

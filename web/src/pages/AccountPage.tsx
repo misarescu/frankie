@@ -144,15 +144,15 @@ export function AccountPage() {
           </CardHeader>
           <CardContent>
             <form onSubmit={saveProfile} className="grid gap-3">
-              <label className="grid gap-1 text-[13px] font-medium">
+              <label className="grid gap-1 field-label">
                 Username
                 <Input value={user.username} disabled className="mono" />
               </label>
-              <label className="grid gap-1 text-[13px] font-medium">
+              <label className="grid gap-1 field-label">
                 Display name
                 <Input value={displayName} disabled={updateProfile.isPending} onChange={(e) => setDisplayName(e.target.value)} />
               </label>
-              <label className="grid gap-1 text-[13px] font-medium">
+              <label className="grid gap-1 field-label">
                 Email
                 <Input type="email" value={email} disabled={updateProfile.isPending} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
               </label>
@@ -180,7 +180,7 @@ export function AccountPage() {
           <CardContent>
             <form onSubmit={savePassword} className="grid gap-3">
               {user.has_password && (
-                <label className="grid gap-1 text-[13px] font-medium">
+                <label className="grid gap-1 field-label">
                   Current password
                   <Input
                     type="password"
@@ -191,7 +191,7 @@ export function AccountPage() {
                   />
                 </label>
               )}
-              <label className="grid gap-1 text-[13px] font-medium">
+              <label className="grid gap-1 field-label">
                 New password (at least 12 characters)
                 <Input
                   type="password"
@@ -362,11 +362,11 @@ function TokenDialog({ close }: { close: () => void }) {
               <DialogTitle>Create personal API token</DialogTitle>
               <DialogDescription>Give the token a descriptive name so you know where it is used.</DialogDescription>
             </DialogHeader>
-            <label className="grid gap-1.5 text-[13px] font-medium">
+            <label className="grid gap-1.5 field-label">
               Token name
               <Input autoFocus value={tokenName} disabled={createToken.isPending} onChange={(e) => setTokenName(e.target.value)} placeholder="e.g. laptop CLI" />
             </label>
-            <label className="grid gap-1.5 text-[13px] font-medium">
+            <label className="grid gap-1.5 field-label">
               Expires in days (optional, 1–365; blank for no expiry)
               <Input type="number" min={1} max={365} value={tokenDays} disabled={createToken.isPending} onChange={(e) => setTokenDays(e.target.value)} />
             </label>

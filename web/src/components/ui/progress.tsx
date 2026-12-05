@@ -17,7 +17,7 @@ export function Rail({ value, state, label, className, ...props }: Omit<Componen
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={pct}
-      className={cn("rail w-16 shrink-0", className)}
+      className={cn("rail w-full min-w-0", className)}
       style={{ "--d": `${pct}%` } as CSSProperties}
       {...props}
     >

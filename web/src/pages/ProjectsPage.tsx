@@ -148,7 +148,7 @@ function RenameProjectDialog({ project: renaming, close }: { project: Project; c
           <DialogDescription>The key prefix <span className="mono">{renaming.key_prefix}</span> stays: issue keys and branches use it.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submitRename} className="space-y-3">
-          <label className="grid gap-1 text-[13px] font-medium">
+          <label className="grid gap-1 field-label">
             Name
             <Input value={name} maxLength={MAX_PROJECT_NAME * 4} autoFocus onChange={(e) => setName(e.target.value)} aria-invalid={problem !== ""} />
           </label>

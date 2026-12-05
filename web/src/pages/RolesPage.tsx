@@ -143,14 +143,14 @@ function RoleForm({ editing, roles, catalogue, onClose }: {
           {role ? `A change applies at once to the ${membersText(role.members)} holding it.` : "Choose what a person with this role may do in a project."}
         </DialogDescription>
       </DialogHeader>
-      <label className="grid gap-1 text-[13px] font-medium">
+      <label className="grid gap-1 field-label">
         Name
         <Input autoFocus={!role} value={form.name} disabled={pending || role?.preset} maxLength={32} placeholder="e.g. releaser-less"
           onChange={(e) => setForm({ ...form, name: e.target.value })} aria-invalid={form.name !== "" && problem !== ""} />
-        {role?.preset ? <span className="text-xs font-normal text-muted-fg">A preset role keeps its name.</span>
-          : form.name !== "" && problem !== "" && <span className="text-xs font-normal text-bad">{problem}</span>}
+        {role?.preset ? <span className="font-sans text-xs font-normal tracking-normal text-muted-fg normal-case">A preset role keeps its name.</span>
+          : form.name !== "" && problem !== "" && <span className="font-sans text-xs font-normal tracking-normal text-bad normal-case">{problem}</span>}
       </label>
-      <label className="grid gap-1 text-[13px] font-medium">
+      <label className="grid gap-1 field-label">
         Description
         <Input value={form.description} disabled={pending} maxLength={200} onChange={(e) => setForm({ ...form, description: e.target.value })} />
       </label>

@@ -87,7 +87,7 @@ export function InvitePage() {
                 </div>
 
                 <form onSubmit={submit} className="grid gap-3">
-                  <label className="grid gap-1.5 text-[13px] font-medium">
+                  <label className="grid gap-1.5 field-label">
                     Username
                     <Input
                       autoFocus
@@ -98,7 +98,7 @@ export function InvitePage() {
                       placeholder="e.g. ana"
                     />
                   </label>
-                  <label className="grid gap-1.5 text-[13px] font-medium">
+                  <label className="grid gap-1.5 field-label">
                     Display name
                     <Input
                       autoComplete="name"
@@ -108,7 +108,7 @@ export function InvitePage() {
                       placeholder="e.g. Ana"
                     />
                   </label>
-                  <label className="grid gap-1.5 text-[13px] font-medium">
+                  <label className="grid gap-1.5 field-label">
                     Email
                     <Input
                       type="email"
@@ -119,7 +119,7 @@ export function InvitePage() {
                       placeholder="ana@example.com"
                     />
                   </label>
-                  <label className="grid gap-1.5 text-[13px] font-medium">
+                  <label className="grid gap-1.5 field-label">
                     Password (at least 12 characters)
                     <Input
                       type="password"

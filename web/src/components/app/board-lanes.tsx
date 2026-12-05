@@ -71,7 +71,7 @@ export function BoardLanes({ project, issues, runnable, pending, onRun, onStop }
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-2">
         <label className="block max-w-[360px] min-w-0 flex-[1_1_240px] space-y-1">
-          <span className="mono block text-[11px] font-semibold tracking-[0.06em] text-muted-fg uppercase">Search issues</span>
+          <span className="block field-label">Search issues</span>
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Key, title or label" />
         </label>
         <DropdownMenu>
@@ -158,7 +158,7 @@ export function BoardLanes({ project, issues, runnable, pending, onRun, onStop }
                 ))}
                 {lane.issues.length === 0 && <p className="px-1 text-xs text-muted-fg">{query || types.size ? "Nothing here matches." : "Nothing here."}</p>}
                 {lane.more > 0 && (
-                  <AppLink href={paths.board(project, { view: "list", finished: 1 })} className="block px-1 text-xs text-primary hover:underline">
+                  <AppLink href={paths.board(project, { view: "list", finished: 1 })} className="block px-1 text-xs link">
                     {lane.more} more in the list
                   </AppLink>
                 )}

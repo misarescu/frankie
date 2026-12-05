@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/app/PageHeader";
 import { useProject } from "@/components/app/project";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -104,9 +105,9 @@ function Backlog({ project }: { project: Project }) {
         blocked: false, typeToConfirm: null, confirmLabel: "Merge",
       };
   const th = (key: BacklogSortKey, text: string, right = false) => (
-    <th scope="col" aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"} className={cn("px-2 py-2 font-medium whitespace-nowrap", right && "text-right")}>
-      <button type="button" onClick={() => setSort((s) => nextSort(s, key))} className="inline-flex cursor-pointer items-center gap-1.5 tracking-wider uppercase hover:text-fg">
-        {text}<span aria-hidden="true" className="text-[10px]">{sort.key === key ? (sort.dir === 1 ? "▲" : "▼") : "◇"}</span>
+    <th scope="col" aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none"} className={cn("px-2 py-[7px] font-semibold whitespace-nowrap", right && "text-right")}>
+      <button type="button" onClick={() => setSort((s) => nextSort(s, key))} className="inline-flex cursor-pointer items-center gap-1.5 uppercase hover:text-fg">
+        {text}<span aria-hidden="true" className="text-[10px] text-primary">{sort.key === key ? (sort.dir === 1 ? "▲" : "▼") : "◇"}</span>
       </button>
     </th>
   );
@@ -129,7 +130,7 @@ function Backlog({ project }: { project: Project }) {
       )}
       {total === 0 ? (
         <EmptyState icon={<InboxIcon className="size-6" />} title="No drafts">
-          Every issue of {project.name} is ready, running or finished. New issues from the git host arrive here as drafts; <AppLink href={paths.board(project.key_prefix)} className="text-primary underline underline-offset-2">the board</AppLink> shows the rest.
+          Every issue of {project.name} is ready, running or finished. New issues from the git host arrive here as drafts; <AppLink href={paths.board(project.key_prefix)} className="link">the board</AppLink> shows the rest.
         </EmptyState>
       ) : (
         <>
@@ -140,7 +141,7 @@ function Backlog({ project }: { project: Project }) {
             </label>
             <label className="block flex-[0_1_170px] space-y-1">
               <span className={label}>Spec</span>
-              <select
+              <Select
                 value={spec}
                 onChange={(e) => setSpec(e.target.value as SpecFilter)}
                 className="flex h-8 w-full cursor-pointer border border-edge bg-bg px-2 text-[13px] text-fg pointer-coarse:min-h-11"
@@ -148,7 +149,7 @@ function Backlog({ project }: { project: Project }) {
                 <option value="any">Any spec</option>
                 <option value="none">No spec</option>
                 <option value="written">Spec written</option>
-              </select>
+              </Select>
             </label>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -173,7 +174,7 @@ function Backlog({ project }: { project: Project }) {
           <Card className="overflow-hidden">
             <div tabIndex={0} role="region" aria-label="Drafts table" className="scroll-thin overflow-x-auto">
               <table className="w-full min-w-[560px] text-[13px]">
-                <thead className="border-b border-line text-left text-xs2 tracking-wider text-muted-fg uppercase">
+                <thead className="border-b border-edge text-left field-label">
                   <tr>
                     <th scope="col" className="w-10 px-3 py-2">
                       <Checkbox
@@ -184,7 +185,7 @@ function Backlog({ project }: { project: Project }) {
                     </th>
                     {th("key", "Key")}
                     {th("title", "Title")}
-                    <th scope="col" className="px-2 py-2 font-medium">Labels</th>
+                    <th scope="col" className="px-2 py-[7px] font-semibold">Labels</th>
                     {th("spec", "Spec")}
                     {th("age", "Age", true)}
                   </tr>

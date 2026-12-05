@@ -9,6 +9,7 @@ import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,8 +18,6 @@ import { toast } from "@/components/ui/toast";
 import { ago } from "@/format";
 import { blankForm, byTarget, requestOf, type VerifyCredential, type VerifyCredentialForm } from "@/verify-credentials";
 
-const selectClass =
-  "flex h-9 w-full border border-edge bg-bg px-3 py-1 text-sm text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 // VerifyCredentialsCard is where a project's people keep the secrets a Verify
 // run's session logs in with (M20, D247, D252): per target, named by the
@@ -118,23 +117,23 @@ function AddDialog({ project, targets, close }: { project: string; targets: stri
           {formError && <p role="alert" className="text-xs text-bad">{formError}</p>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-target`}>Target</label>
+              <label className="field-label" htmlFor={`${id}-target`}>Target</label>
               {targets.length > 0 ? (
-                <select id={`${id}-target`} className={selectClass} value={form.target} onChange={(e) => patch({ target: e.target.value })}>
+                <Select id={`${id}-target`} value={form.target} onChange={(e) => patch({ target: e.target.value })}>
                   <option value="">Choose a target</option>
                   {targets.map((t) => <option key={t} value={t}>{t}</option>)}
-                </select>
+                </Select>
               ) : (
                 <Input id={`${id}-target`} value={form.target} onChange={(e) => patch({ target: e.target.value })} placeholder="staging" />
               )}
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-name`}>Variable name</label>
+              <label className="field-label" htmlFor={`${id}-name`}>Variable name</label>
               <Input id={`${id}-name`} className="mono" autoComplete="off" value={form.name} onChange={(e) => patch({ name: e.target.value })} placeholder="ADMIN_PASSWORD" />
             </div>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-secret`}>Secret</label>
+            <label className="field-label" htmlFor={`${id}-secret`}>Secret</label>
             <Input id={`${id}-secret`} type="password" autoComplete="new-password" value={form.secret} onChange={(e) => patch({ secret: e.target.value })} placeholder="Paste the secret" />
             <p className="text-xs text-muted-fg">Stored encrypted. It cannot be read back.</p>
           </div>
@@ -174,7 +173,7 @@ function RotateDialog({ project, credential: c, close }: { project: string; cred
           <WriteError error={rotate.error} />
           {formError && <p role="alert" className="text-xs text-bad">{formError}</p>}
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-secret`}>New secret</label>
+            <label className="field-label" htmlFor={`${id}-secret`}>New secret</label>
             <Input id={`${id}-secret`} type="password" autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Paste the new secret" />
           </div>
           <DialogFooter>

@@ -107,7 +107,7 @@ function ToolRow({ row }: { row: Extract<Row, { kind: "tool" }> }) {
           : whole !== "" && <Block>{whole}</Block>}
         {row.result && (
           <>
-            <div className="mt-2 text-xs2 font-medium tracking-wider text-muted-fg uppercase">{row.result.type === "command_output" ? "Output" : "Result"}</div>
+            <div className="mt-2 field-label">{row.result.type === "command_output" ? "Output" : "Result"}</div>
             <Block tall className={cn(failed && "text-bad")}>{result || "(empty)"}</Block>
           </>
         )}

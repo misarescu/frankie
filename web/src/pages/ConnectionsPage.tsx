@@ -15,6 +15,7 @@ import { PageHeader } from "@/components/app/PageHeader";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { useWindows } from "@/components/app/windows";
 import { Alert } from "@/components/ui/alert";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -31,8 +32,6 @@ import {
 
 const PROVIDERS: GitProviderKind[] = ["github", "gitlab", "bitbucket"];
 
-const selectClass =
-  "flex h-9 w-full border border-edge bg-bg px-3 py-1 text-sm text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 export function ConnectionsPage() {
   useCrumbs([{ label: "Settings" }, { label: "Git connections" }]);
@@ -510,41 +509,40 @@ function ConnectionDialog({ editing, close }: { editing: GitConnection | null; c
         <form onSubmit={submitConn} className="space-y-3">
           <WriteError error={createConn.error || updateConn.error} />
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-name`}>Name</label>
+            <label className="field-label" htmlFor={`${id}-name`}>Name</label>
             <Input id={`${id}-name`} required value={connName} onChange={(e) => setConnName(e.target.value)} placeholder="e.g. GitHub Cloud" />
           </div>
 
           {!editingConn && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor={`${id}-provider`}>Provider</label>
-                <select id={`${id}-provider`} className={selectClass} value={connProvider} onChange={(e) => onProviderChange(e.target.value as GitProviderKind)}>
+                <label className="field-label" htmlFor={`${id}-provider`}>Provider</label>
+                <Select id={`${id}-provider`} value={connProvider} onChange={(e) => onProviderChange(e.target.value as GitProviderKind)}>
                   {PROVIDERS.map((p) => <option key={p} value={p}>{providerLabel(p)}</option>)}
-                </select>
+                </Select>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor={`${id}-auth-type`}>Authentication</label>
-                <select
+                <label className="field-label" htmlFor={`${id}-auth-type`}>Authentication</label>
+                <Select
                   id={`${id}-auth-type`}
-                  className={selectClass}
                   value={connAuthType}
                   disabled={connProvider !== "github"}
                   onChange={(e) => setConnAuthType(e.target.value as ConnectionAuthType)}
                 >
                   <option value="token">Access token / PAT</option>
                   {connProvider === "github" && <option value="github_app">GitHub App</option>}
-                </select>
+                </Select>
               </div>
             </div>
           )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-base-url`}>Host URL</label>
+              <label className="field-label" htmlFor={`${id}-base-url`}>Host URL</label>
               <Input id={`${id}-base-url`} required value={connBaseURL} onChange={(e) => setConnBaseURL(e.target.value)} placeholder={defaultBaseURL(connProvider)} />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-api-url`}>API URL (optional)</label>
+              <label className="field-label" htmlFor={`${id}-api-url`}>API URL (optional)</label>
               <Input id={`${id}-api-url`} value={connAPIURL} onChange={(e) => setConnAPIURL(e.target.value)} placeholder="Auto-derived from Host URL" />
             </div>
           </div>
@@ -552,11 +550,11 @@ function ConnectionDialog({ editing, close }: { editing: GitConnection | null; c
           {connAuthType === "github_app" && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor={`${id}-app-id`}>GitHub App ID</label>
+                <label className="field-label" htmlFor={`${id}-app-id`}>GitHub App ID</label>
                 <Input id={`${id}-app-id`} type="number" min={1} required value={connAppID} onChange={(e) => setConnAppID(e.target.value)} placeholder="123456" />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor={`${id}-inst-id`}>Installation ID</label>
+                <label className="field-label" htmlFor={`${id}-inst-id`}>Installation ID</label>
                 <Input id={`${id}-inst-id`} type="number" min={1} required value={connInstallationID} onChange={(e) => setConnInstallationID(e.target.value)} placeholder="98765432" />
               </div>
             </div>
@@ -564,13 +562,13 @@ function ConnectionDialog({ editing, close }: { editing: GitConnection | null; c
 
           {connProvider === "bitbucket" && (
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-username`}>Username or email (optional)</label>
+              <label className="field-label" htmlFor={`${id}-username`}>Username or email (optional)</label>
               <Input id={`${id}-username`} value={connUsername} onChange={(e) => setConnUsername(e.target.value)} placeholder="Your Atlassian email for an API token, your username for an app password; blank for an access token" />
             </div>
           )}
 
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-cred`}>
+            <label className="field-label" htmlFor={`${id}-cred`}>
               {connAuthType === "github_app" ? "Private key (PEM)" : "Access token"}
               {editingConn ? " (leave blank to keep current)" : ""}
             </label>
@@ -718,17 +716,16 @@ function RepositoryDialog({ editing, close, onWarnings }: { editing: Repository 
           <WriteError error={createRepo.error || updateRepo.error || linkRepo.error} />
 
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-conn`}>Connection</label>
-            <select
+            <label className="field-label" htmlFor={`${id}-conn`}>Connection</label>
+            <Select
               id={`${id}-conn`}
-              className={selectClass}
               value={repoConnID}
               onChange={(e) => { setRepoConnID(e.target.value); setBrowseEnabled(false); }}
             >
               {connList.map((c) => (
                 <option key={c.id} value={c.id}>{c.name} ({providerLabel(c.provider)})</option>
               ))}
-            </select>
+            </Select>
           </div>
 
           {!editingRepo && (
@@ -750,10 +747,9 @@ function RepositoryDialog({ editing, close, onWarnings }: { editing: Repository 
               {browseEnabled && remoteRepos.isError && <WriteError error={remoteRepos.error} />}
               {browseEnabled && remoteRepos.data && (
                 <div className="space-y-1">
-                  <label className="text-xs font-medium" htmlFor={`${id}-picker`}>Available repositories</label>
-                  <select
+                  <label className="field-label" htmlFor={`${id}-picker`}>Available repositories</label>
+                  <Select
                     id={`${id}-picker`}
-                    className={selectClass}
                     value=""
                     onChange={(e) => {
                       const chosen = selectableRemoteRepos.find((x) => x.full_name === e.target.value);
@@ -772,13 +768,13 @@ function RepositoryDialog({ editing, close, onWarnings }: { editing: Repository 
                         {r.full_name} ({r.default_branch}){findRegistered(repoList, r.full_name) ? " - registered" : ""}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               )}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1 sm:col-span-2">
-                  <label className="text-xs font-medium" htmlFor={`${id}-full-name`}>Repository path</label>
+                  <label className="field-label" htmlFor={`${id}-full-name`}>Repository path</label>
                   <Input
                     id={`${id}-full-name`}
                     required
@@ -793,7 +789,7 @@ function RepositoryDialog({ editing, close, onWarnings }: { editing: Repository 
                 </div>
                 {!repoProject && !registered && (
                   <div className="space-y-1">
-                    <label className="text-xs font-medium" htmlFor={`${id}-prefix`}>Key prefix</label>
+                    <label className="field-label" htmlFor={`${id}-prefix`}>Key prefix</label>
                     <Input
                       id={`${id}-prefix`}
                       required
@@ -805,13 +801,13 @@ function RepositoryDialog({ editing, close, onWarnings }: { editing: Repository 
                 )}
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-medium" htmlFor={`${id}-project`}>Project</label>
-                <select id={`${id}-project`} className={selectClass} value={repoProject} onChange={(e) => setRepoProject(e.target.value)}>
+                <label className="field-label" htmlFor={`${id}-project`}>Project</label>
+                <Select id={`${id}-project`} value={repoProject} onChange={(e) => setRepoProject(e.target.value)}>
                   <option value="">{registered ? "Choose a project…" : "A new project, with this repository as its primary"}</option>
                   {linkable.map((p) => (
                     <option key={p.id} value={p.name}>Add to {p.name} ({p.key_prefix})</option>
                   ))}
-                </select>
+                </Select>
                 {registered && (
                   <p className="text-xs text-muted-fg" data-testid={`${id}-registered-note`}>
                     {registered.full_name} is registered already: it is linked to the project you choose as a member, and keeps its connection and base branch.
@@ -823,11 +819,11 @@ function RepositoryDialog({ editing, close, onWarnings }: { editing: Repository 
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-branch`}>Base branch</label>
+              <label className="field-label" htmlFor={`${id}-branch`}>Base branch</label>
               <Input id={`${id}-branch`} required value={repoBaseBranch} onChange={(e) => setRepoBaseBranch(e.target.value)} placeholder="main" />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-clone`}>Clone URL (optional)</label>
+              <label className="field-label" htmlFor={`${id}-clone`}>Clone URL (optional)</label>
               <Input id={`${id}-clone`} value={repoCloneURL} onChange={(e) => setRepoCloneURL(e.target.value)} placeholder="Auto-derived from connection" />
             </div>
           </div>

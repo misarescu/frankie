@@ -29,7 +29,7 @@ export function IssueRuns({ issue }: { issue: IssueDetail }) {
         {runs.map((r) => (
           <li key={r.id} className="flex items-start justify-between gap-3 px-4 py-2.5 text-[13px]">
             <div className="min-w-0 space-y-1">
-              <AppLink href={paths.run(r.id)} className="mono text-primary hover:underline" title={r.id}>{shortID(r.id)}</AppLink>
+              <AppLink href={paths.run(r.id)} className="mono link" title={r.id}>{shortID(r.id)}</AppLink>
               <span className="mono ml-2 text-xs text-muted-fg [overflow-wrap:anywhere]">{r.workflow}</span>
               <p className="text-xs text-muted-fg">{formatWhen(r.started_at ?? r.created_at)}</p>
             </div>
@@ -55,7 +55,7 @@ export function IssueRuns({ issue }: { issue: IssueDetail }) {
           <TableBody>
             {runs.map((r) => (
               <TableRow key={r.id}>
-                <TableCell><AppLink href={paths.run(r.id)} className="mono text-primary hover:underline" title={r.id}>{shortID(r.id)}</AppLink></TableCell>
+                <TableCell><AppLink href={paths.run(r.id)} className="mono link" title={r.id}>{shortID(r.id)}</AppLink></TableCell>
                 <TableCell className="mono text-xs">{r.workflow}</TableCell>
                 <TableCell><StatusBadge status={r.status} /></TableCell>
                 <TableCell className="text-xs whitespace-nowrap text-muted-fg">{formatWhen(r.started_at ?? r.created_at)}</TableCell>

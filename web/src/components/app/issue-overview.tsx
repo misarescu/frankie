@@ -134,7 +134,7 @@ export function IssueOverview({ issue }: { issue: IssueDetail }) {
             <ul className="space-y-1.5 px-4 py-3 text-[13px]">
               {[...issue.change_requests].reverse().map((c) => (
                 <li key={c.url} className="flex flex-wrap items-center gap-2">
-                  <a href={c.url} target="_blank" rel="noreferrer" className="inline-flex min-h-6 items-center gap-1 text-primary hover:underline [overflow-wrap:anywhere]">
+                  <a href={c.url} target="_blank" rel="noreferrer" className="inline-flex min-h-6 items-center gap-1 link [overflow-wrap:anywhere]">
                     {c.repo}#{c.number}<ExternalLinkIcon className="size-3 shrink-0" aria-hidden="true" />
                   </a>
                   <StatusBadge status={c.status} />
@@ -164,7 +164,7 @@ export function IssueOverview({ issue }: { issue: IssueDetail }) {
               <>
                 <dt className="text-muted-fg">Proposed by</dt>
                 <dd>
-                  an agent, in <AppLink href={paths.run(issue.proposed_by.run_id, issue.proposed_by.step_run_id)} className="text-primary underline underline-offset-2">the {issue.proposed_by.step_id} step</AppLink> of
+                  an agent, in <AppLink href={paths.run(issue.proposed_by.run_id, issue.proposed_by.step_run_id)} className="link">the {issue.proposed_by.step_id} step</AppLink> of
                   its run{issue.proposed_by.issue_key && <> on <IssueLink issueKey={issue.proposed_by.issue_key} /></>}
                   <span className="text-muted-fg">; it waits for a person to start it</span>
                 </dd>

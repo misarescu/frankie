@@ -25,7 +25,7 @@ export function Intervene({ step, issueKey }: { step: Step; issueKey?: string })
   if (!can(me.data, issueProject(issueKey), "agents.interact")) return null;
   return (
     <div className="border-t border-line bg-muted px-4 py-3">
-      <label htmlFor="steer" className="text-xs font-medium text-muted-fg">
+      <label htmlFor="steer" className="field-label">
         Steer {step.role ? `the ${step.role}` : name}: the message reaches the session at its next model call, without stopping it
       </label>
       <Textarea id="steer" rows={2} maxLength={8000} className="mt-1.5" placeholder="Check the error text against the failing test before you push"
@@ -68,7 +68,7 @@ function AbortDialog({ step, close }: { step: Step; close: () => void }) {
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="grid gap-1.5">
-          <label htmlFor={`${id}-reason`} className="text-xs font-medium text-muted-fg">Reason (required; it goes in the run's failure)</label>
+          <label htmlFor={`${id}-reason`} className="field-label">Reason (required; it goes in the run's failure)</label>
           <Textarea id={`${id}-reason`} rows={3} maxLength={4000} placeholder="Wrong approach: register the PNG decoder instead"
             value={reason} disabled={m.isPending} onChange={(e) => { setReason(e.target.value); m.reset(); }} />
           <WriteError error={m.error} what="abort" />

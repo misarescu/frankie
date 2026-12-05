@@ -32,7 +32,7 @@ export function CommandPalette({ open, onOpenChange, anchor }: { open: boolean; 
   return (
     <CommandPopover label="Search" open={open} onOpenChange={onOpenChange} anchor={anchor}>
       <Command loop label="Jump to an issue key, a run or a page">
-        <label htmlFor="search-input" className="mono px-3 pt-2.5 text-[11px] font-semibold tracking-[0.06em] text-muted-fg uppercase">Jump to an issue key, a run or a page</label>
+        <label htmlFor="search-input" className="field-label px-3 pt-2.5">Jump to an issue key, a run or a page</label>
         <CommandInput id="search-input" placeholder={`${project?.key_prefix ?? "abc"}-12, a run id, or a page`} />
         <CommandList>
           <CommandEmpty>No issue, run or page matches.</CommandEmpty>

@@ -4,6 +4,7 @@ import { useSetProjectTracker } from "@/api/mutations";
 import { projectTrackerQuery, trackerScopesQuery, trackersQuery } from "@/api/queries";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,8 +16,6 @@ import {
   type ProjectTracker, type TrackerConnection,
 } from "@/trackers";
 
-const selectClass =
-  "flex h-9 w-full border border-edge bg-bg px-3 py-1 text-sm text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 // ProjectTrackerCard is where a project's issues come from (M19, D213): its
 // primary repository's git host, or a Jira or Linear connection with a scope
@@ -91,37 +90,37 @@ function TrackerForm({ project, saved, connections, loading }: { project: string
       <CardContent>
         <form onSubmit={submit} className="grid max-w-xl gap-3">
           <div className="grid gap-1">
-            <label htmlFor={`${id}-tracker`} className="text-[13px] font-medium">Tracker</label>
-            <select id={`${id}-tracker`} className={selectClass} value={form.connection} disabled={save.isPending || loading}
+            <label htmlFor={`${id}-tracker`} className="field-label">Tracker</label>
+            <Select id={`${id}-tracker`} value={form.connection} disabled={save.isPending || loading}
               onChange={(e) => setForm({ connection: e.target.value, scope: "", filter: "" })}>
               <option value={HOST_CHOICE}>{hostText(saved)}</option>
               {connections.map((c) => <option key={c.id} value={c.id}>{c.name} ({kindLabel(c.kind)})</option>)}
               {saved.connection_id && !chosen && !loading && !connections.some((c) => c.id === saved.connection_id) && (
                 <option value={saved.connection_id}>{saved.connection_name}</option>
               )}
-            </select>
+            </Select>
           </div>
 
           {form.connection !== HOST_CHOICE && (
             <>
               <div className="grid gap-1">
-                <label htmlFor={`${id}-scope`} className="text-[13px] font-medium">{scopeLabel(chosen?.kind ?? saved.kind)}</label>
+                <label htmlFor={`${id}-scope`} className="field-label">{scopeLabel(chosen?.kind ?? saved.kind)}</label>
                 {scopes.isError || !listable ? (
                   <Input id={`${id}-scope`} value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })} disabled={save.isPending} placeholder="Key, such as FL" />
                 ) : (
-                  <select id={`${id}-scope`} className={selectClass} value={form.scope} disabled={save.isPending || scopes.isPending}
+                  <Select id={`${id}-scope`} value={form.scope} disabled={save.isPending || scopes.isPending}
                     onChange={(e) => setForm({ ...form, scope: e.target.value })}>
                     <option value="">{scopes.isPending ? "Loading…" : "Choose…"}</option>
                     {!known && form.scope && <option value={form.scope}>{form.scope}</option>}
                     {scopes.data?.map((s) => <option key={s.key} value={s.key}>{s.key}, {s.name}</option>)}
-                  </select>
+                  </Select>
                 )}
               </div>
               {chosen && !chosen.connector && <p className="text-xs text-muted-fg">This control plane has no {kindLabel(chosen.kind)} connector yet, so the key is not checked against the tracker.</p>}
               {scopes.isError && <Alert tone="warn"><p className="text-xs">Could not list the scopes: {scopes.error.message}. Type the key; it is checked when saved.</p></Alert>}
 
               <div className="grid gap-1">
-                <label htmlFor={`${id}-filter`} className="text-[13px] font-medium">{filterLabel(chosen?.kind ?? saved.kind)}</label>
+                <label htmlFor={`${id}-filter`} className="field-label">{filterLabel(chosen?.kind ?? saved.kind)}</label>
                 <Input id={`${id}-filter`} className="mono" value={form.filter} onChange={(e) => setForm({ ...form, filter: e.target.value })} disabled={save.isPending}
                   aria-describedby="tracker-filter-hint" placeholder="Optional" />
                 <span id="tracker-filter-hint" className="text-xs text-muted-fg">{filterHint(chosen?.kind ?? saved.kind)}</span>

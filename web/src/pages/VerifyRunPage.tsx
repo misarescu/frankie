@@ -68,7 +68,7 @@ function VerifyRun({ run, stale }: { run: VerifyRunDetail; stale?: string }) {
         sub={
           <span className="[overflow-wrap:anywhere]">
             {triggerWords(run)}
-            {run.release && <> · <AppLink href={paths.release(run.release.id)} className="text-primary hover:underline">release {run.release.version || run.release.sha.slice(0, 7)}</AppLink></>}
+            {run.release && <> · <AppLink href={paths.release(run.release.id)} className="link">release {run.release.version || run.release.sha.slice(0, 7)}</AppLink></>}
             {" · "}{active ? "started" : "ran"} {formatWhen(started)}{" · "}{duration(started, run.finished_at, new Date())}
           </span>
         }
@@ -76,7 +76,7 @@ function VerifyRun({ run, stale }: { run: VerifyRunDetail; stale?: string }) {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
             {active && <span role="status" className="flex items-center gap-1.5 text-xs font-medium text-primary"><RunningMark />Live</span>}
             <span className="tnum"><span className="text-muted-fg">Cost </span><span className="font-medium">{usd(run.cost_usd)}</span><span className="text-muted-fg"> of {usd(run.budget_usd)}</span></span>
-            {run.run_id && <AppLink href={paths.run(run.run_id)} className="text-primary hover:underline">Agent run transcript</AppLink>}
+            {run.run_id && <AppLink href={paths.run(run.run_id)} className="link">Agent run transcript</AppLink>}
           </div>
         }
       />

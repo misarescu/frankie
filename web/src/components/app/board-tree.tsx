@@ -12,7 +12,7 @@ import { isAgentProposed, isFinished, leafStatuses, type IssueSummary } from "@/
 import { cn } from "@/lib/utils";
 import { paths } from "@/paths";
 
-const th = "px-2 py-2 font-medium whitespace-nowrap";
+const th = "px-2 py-[7px] font-semibold whitespace-nowrap";
 // At phone width a row is a card: the issue on its first line, the rest
 // wrapping beneath it.
 const cell = "px-2 py-2 align-middle max-md:p-0";
@@ -33,7 +33,7 @@ export function BoardTree({ rows, issues, inbox, selected, onSelect, collapsed, 
   const parents = new Set(issues.flatMap((i) => (i.parent ? [i.parent] : [])));
   return (
     <table className="w-full text-[13px] [--indent:20px] max-md:block max-md:[--indent:12px]">
-      <thead className="border-b border-line text-left text-xs2 tracking-wider text-muted-fg uppercase max-md:hidden">
+      <thead className="border-b border-edge text-left field-label max-md:hidden">
         <tr>
           <th className="w-8 px-3 py-2"><span className="sr-only">Select</span></th>
           <th className={th}>Issue</th>

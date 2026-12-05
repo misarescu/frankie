@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/app/PageHeader";
 import { EmptyState, ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { useWindows } from "@/components/app/windows";
 import { Alert } from "@/components/ui/alert";
+import { Select } from "@/components/ui/select";
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
@@ -23,8 +24,6 @@ import {
 } from "@/driver-credentials";
 import { ago } from "@/format";
 
-const selectClass =
-  "flex h-9 w-full border border-edge bg-bg px-3 py-1 text-sm text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 export function DriverCredentialsPage() {
   useCrumbs([{ label: "Settings" }, { label: "Driver credentials" }]);
@@ -149,14 +148,14 @@ function CredentialDialog({ editing, close }: { editing: DriverCredential | null
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-kind`}>Kind</label>
-              <select id={`${id}-kind`} className={selectClass} value={kind} disabled={!!editing}
+              <label className="field-label" htmlFor={`${id}-kind`}>Kind</label>
+              <Select id={`${id}-kind`} value={kind} disabled={!!editing}
                 onChange={(e) => setKind(e.target.value as DriverCredentialKind)}>
                 {driverCredentialKinds.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}
-              </select>
+              </Select>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-name`}>Name</label>
+              <label className="field-label" htmlFor={`${id}-name`}>Name</label>
               <Input id={`${id}-name`} required value={form.name} disabled={!!editing} onChange={(e) => patch({ name: e.target.value })}
                 placeholder={kind === "argocd" ? "stage-argocd" : "ghcr"} />
               <p className="text-xs text-muted-fg">Stages name the credential by this.</p>
@@ -164,20 +163,20 @@ function CredentialDialog({ editing, close }: { editing: DriverCredential | null
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-endpoint`}>{kind === "argocd" ? "Server URL" : "Registry host"}</label>
+            <label className="field-label" htmlFor={`${id}-endpoint`}>{kind === "argocd" ? "Server URL" : "Registry host"}</label>
             <Input id={`${id}-endpoint`} required value={form.endpoint} onChange={(e) => patch({ endpoint: e.target.value })}
               placeholder={endpointPlaceholder(kind)} />
           </div>
 
           {kind === "oci-registry" && (
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-user`}>Username</label>
+              <label className="field-label" htmlFor={`${id}-user`}>Username</label>
               <Input id={`${id}-user`} required autoComplete="off" value={form.username} onChange={(e) => patch({ username: e.target.value })} />
             </div>
           )}
 
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-secret`}>{kind === "argocd" ? "API token" : "Token or password"}</label>
+            <label className="field-label" htmlFor={`${id}-secret`}>{kind === "argocd" ? "API token" : "Token or password"}</label>
             <Input id={`${id}-secret`} type="password" autoComplete="new-password" value={form.secret}
               onChange={(e) => patch({ secret: e.target.value })}
               placeholder={editing ? `Secret ${editing.secret_hint} set, leave empty to keep` : "Paste the secret"} />

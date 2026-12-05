@@ -73,12 +73,12 @@ function Item({ node, ctx, depth }: { node: PlanNode; ctx: Ctx; depth: number })
             ) : (
               <>
                 <div className="space-y-1">
-                  <label htmlFor={`${id}-body`} className="text-xs font-medium">Description <span className="font-normal text-muted-fg">(markdown)</span></label>
+                  <label htmlFor={`${id}-body`} className="field-label">Description <span className="font-normal text-muted-fg">(markdown)</span></label>
                   <Textarea id={`${id}-body`} rows={5} value={item.body} onChange={(e) => patch({ body: e.target.value })} />
                 </div>
                 {ctx.flags && item.type !== "bug" && (
                   <div className="space-y-1">
-                    <label htmlFor={`${id}-flag`} className="text-xs font-medium">Feature flag <span className="font-normal text-muted-fg">(the change ships behind it)</span></label>
+                    <label htmlFor={`${id}-flag`} className="field-label">Feature flag <span className="font-normal text-muted-fg">(the change ships behind it)</span></label>
                     <Input id={`${id}-flag`} className="mono" value={item.flag ?? ""} autoComplete="off" placeholder="new-ui"
                       onChange={(e) => patch({ flag: e.target.value.trim() || undefined })} />
                   </div>

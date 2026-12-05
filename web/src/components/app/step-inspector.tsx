@@ -2,6 +2,7 @@ import { Trash2Icon } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ModelListbox } from "@/components/app/model-listbox";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Stepper } from "@/components/ui/stepper";
@@ -9,8 +10,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { setStepIn, type StepOutline } from "@/workflow-yaml";
 import type { Harness, ModelCatalog } from "@/workflows";
 
-const selectClass =
-  "h-9 w-full min-w-0 border border-edge bg-card px-2.5 text-[13px] disabled:cursor-not-allowed disabled:opacity-50";
 
 // The inputs an agent step may be given (internal/config's stepInputs); a step
 // that names none gets them all.
@@ -25,7 +24,7 @@ const INPUTS: { value: string; label: string }[] = [
 function Field({ label, hint, children, htmlFor, labelId }: { label: string; hint?: ReactNode; children: ReactNode; htmlFor?: string; labelId?: string }) {
   return (
     <div className="space-y-1.5">
-      <label htmlFor={htmlFor} id={labelId} className="block text-[12.5px] font-medium">{label}</label>
+      <label htmlFor={htmlFor} id={labelId} className="block field-label">{label}</label>
       {children}
       {hint && <p className="text-xs text-muted-fg">{hint}</p>}
     </div>
@@ -107,16 +106,16 @@ export function StepInspector({ step, parent, text, onText, roles, roleDefault, 
       {step.kind === "agent" && (
         <>
           <Field label="Role" htmlFor={`${id}-role`}>
-            <select id={`${id}-role`} className={selectClass} value={step.role ?? ""} disabled={dis} onChange={(e) => set(["agent", "role"], e.target.value)}>
+            <Select id={`${id}-role`} value={step.role ?? ""} disabled={dis} onChange={(e) => set(["agent", "role"], e.target.value)}>
               {!roles.includes((step.role ?? "").split("@")[0]!) && <option value={step.role}>{step.role} (no such role)</option>}
               {roles.map((r) => <option key={r} value={r}>{r}</option>)}
-            </select>
+            </Select>
           </Field>
           <Field label="Harness" htmlFor={`${id}-harness`} hint={`The role's default is ${fallback.harness || defaultHarness}.`}>
-            <select id={`${id}-harness`} className={selectClass} value={step.harness ?? ""} disabled={dis} onChange={(e) => set(["agent", "harness"], e.target.value)}>
+            <Select id={`${id}-harness`} value={step.harness ?? ""} disabled={dis} onChange={(e) => set(["agent", "harness"], e.target.value)}>
               <option value="">Role default ({fallback.harness || defaultHarness})</option>
               {harnesses.filter((h) => h.available || h.name === step.harness).map((h) => <option key={h.name} value={h.name}>{h.name}</option>)}
-            </select>
+            </Select>
           </Field>
           <ModelListbox models={models} harness={harness} value={step.model ?? ""} disabled={dis} label="Model"
             defaultLabel={fallback.model ? `the role's: ${fallback.model}` : "the platform's"} onChange={(ref) => set(["agent", "model"], ref)} />
@@ -172,11 +171,11 @@ export function StepInspector({ step, parent, text, onText, roles, roleDefault, 
           </div>
           {g && (
             <Field label="Verdicts count when" htmlFor={`${id}-require`}>
-              <select id={`${id}-require`} className={selectClass} value={g.require ?? "all"} disabled={dis} onChange={(e) => set(["gate", "require"], e.target.value)}>
+              <Select id={`${id}-require`} value={g.require ?? "all"} disabled={dis} onChange={(e) => set(["gate", "require"], e.target.value)}>
                 <option value="all">all reviewers approve</option>
                 <option value="any">any one reviewer approves</option>
                 <option value="majority">a majority approves</option>
-              </select>
+              </Select>
             </Field>
           )}
         </>
@@ -184,9 +183,9 @@ export function StepInspector({ step, parent, text, onText, roles, roleDefault, 
 
       {hasLoop && (
         <div className="space-y-1.5">
-          <label htmlFor={`${id}-goto`} className="block text-[12.5px] font-medium">When it fails</label>
+          <label htmlFor={`${id}-goto`} className="block field-label">When it fails</label>
           <div className="flex gap-2">
-            <select id={`${id}-goto`} className={selectClass} value={loop.goto ?? ""} disabled={dis}
+            <Select id={`${id}-goto`} value={loop.goto ?? ""} disabled={dis}
               onChange={(e) => {
                 const to = e.target.value;
                 let next = setStepIn(text, step.at, [...loopPath, "goto"], to);
@@ -198,7 +197,7 @@ export function StepInspector({ step, parent, text, onText, roles, roleDefault, 
               <option value="">{step.kind === "action" ? "Fail the run" : "Ask a person"}</option>
               {earlier.map((e) => <option key={e} value={e}>Go back to {e}</option>)}
               {loop.goto && !earlier.includes(loop.goto) && <option value={loop.goto}>Go back to {loop.goto}</option>}
-            </select>
+            </Select>
             {loop.goto && (
               <Stepper aria-label="Loops at most" className="w-36 shrink-0" min={1} max={10} value={String(loop.maxLoops ?? "")} disabled={dis} less="Fewer loops" more="More loops"
                 onChange={(v) => set([...loopPath, "maxLoops"], v === "" ? undefined : Number(v))} />

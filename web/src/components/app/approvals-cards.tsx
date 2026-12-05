@@ -18,7 +18,7 @@ import { editedNote } from "@/spec-edit";
 import { statusTone } from "@/status";
 import { gateVerifyText, verifyWords } from "@/verify";
 
-const link = "inline-flex items-center gap-1 text-xs text-primary hover:underline";
+const link = "inline-flex items-center gap-1 text-xs link";
 
 // InboxCard is one item of the approvals inbox (the mockup's card): what kind
 // it is and how long it waited, what it asks, where it comes from, why, and
@@ -36,7 +36,7 @@ export function InboxCard({ label, icon, tone = "warn", kind, meta, title, links
           {/* Each part has its dot before it; the one starting a line sits outside the box, so a wrapped line starts with words. */}
           <div className="overflow-hidden text-xs text-muted-fg">
             <div className="-ml-4 flex flex-wrap items-center gap-y-1 [&>*]:relative [&>*]:pl-4 [&>*]:before:absolute [&>*]:before:left-1.5 [&>*]:before:content-['·']">
-              <span className="font-medium uppercase tracking-wider">{kind}</span>
+              <span className="field-label">{kind}</span>
               {meta.map((m, n) => <span key={n}>{m}</span>)}
             </div>
           </div>
@@ -81,7 +81,7 @@ export function GateCard({ approval: a, release, findingRelease = false }: {
         <>
           {sha
             ? release?.id
-              ? <AppLink href={paths.release(release.id)} className="text-primary hover:underline">{a.issue_title}</AppLink>
+              ? <AppLink href={paths.release(release.id)} className="link">{a.issue_title}</AppLink>
               : findingRelease
                 ? <span className="text-muted-fg">{a.issue_title} <span role="status" className="text-xs">finding the release</span></span>
                 : <span>{a.issue_title}</span>
@@ -89,7 +89,7 @@ export function GateCard({ approval: a, release, findingRelease = false }: {
               ? <span className="[overflow-wrap:anywhere]">{a.issue_title}</span>
               : flag
                 ? (a.flag_project
-                  ? <AppLink href={paths.flags(a.flag_project)} className="text-primary hover:underline">{a.issue_title}</AppLink>
+                  ? <AppLink href={paths.flags(a.flag_project)} className="link">{a.issue_title}</AppLink>
                   : <span className="[overflow-wrap:anywhere]">{a.issue_title}</span>)
                 : <IssueLink issueKey={a.issue_key} title={a.issue_title} />}
           <AppLink href={paths.run(a.run_id, a.step_run_id)} className={link}>Run · {a.step}</AppLink>
@@ -121,7 +121,7 @@ function VerifyNote({ approval: a }: { approval: Approval }) {
       {a.verify ? (
         <>
           <Badge tone={statusTone(a.verify.status)}>{verifyWords(a.verify.status)}</Badge>
-          <AppLink href={paths.verifyRun(a.verify.id)} className="text-primary hover:underline">{text}</AppLink>
+          <AppLink href={paths.verifyRun(a.verify.id)} className="link">{text}</AppLink>
         </>
       ) : <span className="text-muted-fg">{text}</span>}
     </p>
@@ -178,14 +178,14 @@ export function SpecCard({ spec: s }: { spec: Spec }) {
       {s.edited_by && <p className="mt-2 text-xs text-muted-fg">The refined spec was {editedNote(s.edited_by)}; the note above is the refiner's.</p>}
       <div className="mt-3 space-y-3 text-[13px]">
         <div>
-          <h4 className="text-xs2 font-medium uppercase tracking-wider text-muted-fg">Refined spec</h4>
+          <h4 className="field-label">Refined spec</h4>
           <div className="scroll-thin mt-1 max-h-72 overflow-y-auto rounded-md bg-code px-3 py-2 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
             {s.spec || <span className="text-muted-fg">(no description)</span>}
           </div>
         </div>
         {s.acceptance_criteria.length > 0 && (
           <div>
-            <h4 className="text-xs2 font-medium uppercase tracking-wider text-muted-fg">Acceptance criteria</h4>
+            <h4 className="field-label">Acceptance criteria</h4>
             <ul className="mt-1 list-disc space-y-0.5 pl-5 [overflow-wrap:anywhere]">{s.acceptance_criteria.map((c, i) => <li key={i}>{c}</li>)}</ul>
           </div>
         )}

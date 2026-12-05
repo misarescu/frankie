@@ -56,7 +56,7 @@ export function QueueMerged({ merged, base, canRevert }: { merged: MergedChange[
                 <TableRow key={`${m.repo}#${m.number}`}>
                   <TableCell><IssueLink issueKey={m.issue_key} title={m.issue_title} className="[overflow-wrap:anywhere]" /></TableCell>
                   <TableCell>
-                    <a href={m.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">#{m.number}<ExternalLinkIcon className="size-3" /><span className="sr-only">(opens in a new tab)</span></a>
+                    <a href={m.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 link">#{m.number}<ExternalLinkIcon className="size-3" /><span className="sr-only">(opens in a new tab)</span></a>
                     {m.merge_sha && <div className="mono text-xs text-muted-fg" title={m.merge_sha}>{shortSHA(m.merge_sha)}</div>}
                   </TableCell>
                   <TableCell className="text-xs whitespace-nowrap text-muted-fg">{m.merged_at ? <time dateTime={m.merged_at}>{formatWhen(m.merged_at)}</time> : "-"}</TableCell>
@@ -76,7 +76,7 @@ export function QueueMerged({ merged, base, canRevert }: { merged: MergedChange[
               <Card className="space-y-1.5 px-3 py-2.5">
                 <IssueLink issueKey={m.issue_key} title={m.issue_title} className="[overflow-wrap:anywhere]" />
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-fg">
-                  <a href={m.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">#{m.number}</a>
+                  <a href={m.url} target="_blank" rel="noreferrer" className="link">#{m.number}</a>
                   {m.merged_at && <time dateTime={m.merged_at}>{formatWhen(m.merged_at)}</time>}
                   <Badge tone={st.tone}>{st.label}</Badge>
                 </div>
@@ -112,7 +112,7 @@ function RevertDialog({ change: m, base, onClose, onDone }: { change: MergedChan
             <DialogDescription>{revertNote(m, base)}</DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5 px-0.5">
-            <label htmlFor={`${id}-reason`} className="text-[12.5px] font-medium">Why revert it? <span className="font-normal text-muted-fg">(posted on the change request)</span></label>
+            <label htmlFor={`${id}-reason`} className="field-label">Why revert it? <span className="font-normal text-muted-fg">(posted on the change request)</span></label>
             <Textarea id={`${id}-reason`} rows={3} value={reason} disabled={revert.isPending} aria-invalid={tooLong ? true : undefined}
               onChange={(e) => setReason(e.target.value)} />
             {tooLong && <p role="alert" className="text-xs text-bad">The reason is longer than {MAX_REVERT_REASON} characters.</p>}

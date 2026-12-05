@@ -1,9 +1,8 @@
 import { useId } from "react";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { modelsFor, roleSetting, setRoleSetting, type Harness, type ModelCatalog, type RoleSetting } from "@/workflows";
 
-const selectClass =
-  "h-8 w-full min-w-0 border border-edge bg-card px-2 text-[13px] disabled:cursor-not-allowed disabled:opacity-50";
 
 // RoleFields are a role's harness, model and budget as form fields (D169). The
 // role's YAML is the one source: each field shows what the YAML says and a
@@ -29,19 +28,19 @@ export function RoleFields({ yaml, harnesses, defaultHarness, models, disabled, 
   return (
     <div className="grid gap-3 sm:grid-cols-3">
       <div className="space-y-1">
-        <label htmlFor={`${id}-harness`} className="text-xs font-medium">Harness</label>
-        <select id={`${id}-harness`} className={selectClass} value={harness} disabled={disabled} onChange={(e) => set("default_harness")(e.target.value)}>
+        <label htmlFor={`${id}-harness`} className="field-label">Harness</label>
+        <Select id={`${id}-harness`} value={harness} disabled={disabled} onChange={(e) => set("default_harness")(e.target.value)}>
           <option value="">Platform default ({defaultHarness})</option>
           {harnesses.filter((h) => h.available && h.name !== defaultHarness || h.name === harness).map((h) => (
             <option key={h.name} value={h.name}>{h.name}</option>
           ))}
-        </select>
+        </Select>
         <p className="text-xs2 text-muted-fg">Runs a step of this role that names none.</p>
       </div>
       <div className="space-y-1">
-        <label htmlFor={`${id}-model`} className="text-xs font-medium">Model</label>
+        <label htmlFor={`${id}-model`} className="field-label">Model</label>
         {models ? (
-          <select id={`${id}-model`} className={selectClass} value={model} disabled={disabled} onChange={(e) => set("default_model")(e.target.value)}>
+          <Select id={`${id}-model`} value={model} disabled={disabled} onChange={(e) => set("default_model")(e.target.value)}>
             <option value="">Platform default{models.default ? ` (${models.default})` : ""}</option>
             {model !== "" && !listed && <option value={model}>{model} (not offered to this harness)</option>}
             {groups.map((g) => (
@@ -49,7 +48,7 @@ export function RoleFields({ yaml, harnesses, defaultHarness, models, disabled, 
                 {g.models.map((m) => <option key={m.ref} value={m.ref}>{m.label || m.model}</option>)}
               </optgroup>
             ))}
-          </select>
+          </Select>
         ) : (
           <Input id={`${id}-model`} value={model} disabled={disabled} placeholder="provider/model, or empty for the platform default" className="mono"
             onChange={(e) => set("default_model")(e.target.value)} />
@@ -59,7 +58,7 @@ export function RoleFields({ yaml, harnesses, defaultHarness, models, disabled, 
         </p>
       </div>
       <div className="space-y-1">
-        <label htmlFor={`${id}-budget`} className="text-xs font-medium">Budget (USD)</label>
+        <label htmlFor={`${id}-budget`} className="field-label">Budget (USD)</label>
         <Input id={`${id}-budget`} type="number" min={0} max={1000} step="0.5" inputMode="decimal" value={budget} disabled={disabled}
           placeholder="Platform default" onChange={(e) => set("default_budget_usd")(e.target.value)} />
         <p className="text-xs2 text-muted-fg">Caps a step of this role that sets no budget of its own.</p>

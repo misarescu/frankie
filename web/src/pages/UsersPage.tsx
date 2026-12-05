@@ -247,20 +247,20 @@ function AddUserDialog({ close }: { close: () => void }) {
             <DialogTitle>Add user</DialogTitle>
             <DialogDescription>Create an account with a local password.</DialogDescription>
           </DialogHeader>
-          <label className="grid gap-1 text-[13px] font-medium">
+          <label className="grid gap-1 field-label">
             Username
             <Input autoFocus value={username} disabled={createUser.isPending} onChange={(e) => setUsername(e.target.value)} placeholder="e.g. ana" />
           </label>
-          <label className="grid gap-1 text-[13px] font-medium">
+          <label className="grid gap-1 field-label">
             Display name
             <Input value={displayName} disabled={createUser.isPending} onChange={(e) => setDisplayName(e.target.value)} placeholder="e.g. Ana" />
           </label>
-          <label className="grid gap-1 text-[13px] font-medium">
+          <label className="grid gap-1 field-label">
             Email (optional)
             <Input type="email" value={email} disabled={createUser.isPending} onChange={(e) => setEmail(e.target.value)} placeholder="ana@example.com" />
           </label>
           <AccessFields value={access} onChange={setAccess} disabled={createUser.isPending} />
-          <label className="grid gap-1 text-[13px] font-medium">
+          <label className="grid gap-1 field-label">
             Initial password (at least 12 characters)
             <Input type="password" autoComplete="new-password" value={password} disabled={createUser.isPending} onChange={(e) => setPassword(e.target.value)} />
           </label>
@@ -339,12 +339,12 @@ function InviteDialog({ close }: { close: () => void }) {
               <DialogTitle>Create invite link</DialogTitle>
               <DialogDescription>Optionally restrict the invite to a specific email address.</DialogDescription>
             </DialogHeader>
-            <label className="grid gap-1 text-[13px] font-medium">
+            <label className="grid gap-1 field-label">
               Email (optional)
               <Input autoFocus type="email" value={inviteEmail} disabled={createInvite.isPending} onChange={(e) => setInviteEmail(e.target.value)} placeholder="ana@example.com" />
             </label>
             <AccessFields value={inviteAccess} onChange={setInviteAccess} disabled={createInvite.isPending} />
-            <label className="grid gap-1 text-[13px] font-medium">
+            <label className="grid gap-1 field-label">
               Expires in hours (1–720)
               <Input type="number" min={1} max={720} value={inviteHours} disabled={createInvite.isPending} onChange={(e) => setInviteHours(e.target.value)} />
             </label>

@@ -12,6 +12,7 @@ import { VerifyCredentialsCard } from "@/components/app/verify-credentials";
 import { useProject } from "@/components/app/project";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,8 +24,6 @@ import { changeText, cleanupSentence, MAX_CLEANUP_DAYS, parseCleanupDays } from 
 import { providerLabel } from "@/connections";
 import { alsoIn, linkable, moved, type ProjectRepo } from "@/project-repos";
 
-const selectClass =
-  "flex h-9 w-full border border-edge bg-bg px-3 py-1 text-sm text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 // ProjectSettingsPage is what a project's people change about it in the UI: its
 // repositories and their order, which an admin sets (M15, D172), and how many
@@ -83,7 +82,7 @@ export function ProjectSettingsPage() {
         <CardContent>
           <form onSubmit={submit} className="grid max-w-md gap-3">
             <div className="grid gap-1">
-              <label htmlFor="cleanup-days" className="text-[13px] font-medium">Days a flag stays at everyone before its cleanup issue opens</label>
+              <label htmlFor="cleanup-days" className="field-label">Days a flag stays at everyone before its cleanup issue opens</label>
               <Stepper id="cleanup-days" min={0} max={MAX_CLEANUP_DAYS} value={days} disabled={!writable || save.isPending} less="Fewer days" more="More days"
                 aria-invalid={!("days" in parsed) || undefined} aria-describedby="cleanup-help" onChange={setDays} />
             </div>
@@ -195,16 +194,16 @@ function RepositoriesCard({ project, repositories, admin, canOrder }: { project:
         <WriteError error={failure} what="change the repositories" />
         {admin ? (
           <form onSubmit={submit} className="flex max-w-xl flex-wrap items-end gap-2">
-            <label className="grid min-w-0 flex-1 basis-60 gap-1 text-[13px] font-medium">
+            <label className="grid min-w-0 flex-1 basis-60 gap-1 field-label">
               Link a registered repository
-              <select className={selectClass} value={choice} disabled={busy || free.length === 0} onChange={(e) => setChoice(e.target.value)}>
+              <Select value={choice} disabled={busy || free.length === 0} onChange={(e) => setChoice(e.target.value)}>
                 <option value="">{free.length === 0 ? "None left: add one under Git connections" : "Choose a repository…"}</option>
                 {free.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.full_name} ({r.base_branch}){r.projects.length > 0 ? `, also in ${r.projects.map((p) => p.key_prefix.toUpperCase()).join(", ")}` : ""}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <Button type="submit" disabled={busy || !choice}><LinkIcon className="size-3.5" />Link</Button>
           </form>

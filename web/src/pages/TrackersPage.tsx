@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/app/PageHeader";
 import { EmptyState, ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { useWindows } from "@/components/app/windows";
 import { Alert } from "@/components/ui/alert";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,8 +28,6 @@ import {
 
 const route = getRouteApi("/settings/trackers");
 
-const selectClass =
-  "flex h-9 w-full border border-edge bg-bg px-3 py-1 text-sm text-fg shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 // TrackersPage is Settings > Issue trackers (M19, D213): the Jira and Linear
 // connections a project can take its issues from, and the OAuth app of each kind
@@ -353,11 +352,11 @@ function OAuthAppDialog({ app, close }: { app: TrackerOAuthApp; close: () => voi
           {formError && <p role="alert" className="text-xs text-bad">{formError}</p>}
           <CallbackURL url={app.callback_url} />
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-client`}>Client ID</label>
+            <label className="field-label" htmlFor={`${id}-client`}>Client ID</label>
             <Input id={`${id}-client`} required autoComplete="off" value={clientID} onChange={(e) => setClientID(e.target.value)} />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-secret`}>Client secret</label>
+            <label className="field-label" htmlFor={`${id}-secret`}>Client secret</label>
             <Input id={`${id}-secret`} type="password" autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)}
               placeholder={app.registered ? "Leave empty to keep the stored secret" : "Paste the client secret"} />
             <p className="text-xs text-muted-fg">Stored encrypted. It cannot be read back.</p>
@@ -425,29 +424,29 @@ function TrackerDialog({ editing, close }: { editing: TrackerConnection | null; 
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-kind`}>Tracker</label>
-              <select id={`${id}-kind`} className={selectClass} value={form.kind} disabled={!!editing} onChange={(e) => patch({ kind: e.target.value as TrackerKind })}>
+              <label className="field-label" htmlFor={`${id}-kind`}>Tracker</label>
+              <Select id={`${id}-kind`} value={form.kind} disabled={!!editing} onChange={(e) => patch({ kind: e.target.value as TrackerKind })}>
                 {trackerKinds.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}
-              </select>
+              </Select>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-auth`}>Authentication</label>
-              <select id={`${id}-auth`} className={selectClass} value={form.auth} disabled={!!editing} onChange={(e) => patch({ auth: e.target.value as TrackerAuth })}>
+              <label className="field-label" htmlFor={`${id}-auth`}>Authentication</label>
+              <Select id={`${id}-auth`} value={form.auth} disabled={!!editing} onChange={(e) => patch({ auth: e.target.value as TrackerAuth })}>
                 <option value="token">{form.kind === "jira" ? "API token" : "API key"}</option>
                 <option value="oauth">OAuth</option>
-              </select>
+              </Select>
             </div>
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-medium" htmlFor={`${id}-name`}>Name</label>
+            <label className="field-label" htmlFor={`${id}-name`}>Name</label>
             <Input id={`${id}-name`} required value={form.name} onChange={(e) => patch({ name: e.target.value })}
               placeholder={form.kind === "jira" ? "Jira, Acme" : "Linear, Acme"} />
           </div>
 
           {jiraSite && (
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-site`}>Jira site</label>
+              <label className="field-label" htmlFor={`${id}-site`}>Jira site</label>
               <Input id={`${id}-site`} required={form.auth === "token"} value={form.baseURL} disabled={!!editing && editing.auth === "oauth"}
                 onChange={(e) => patch({ baseURL: e.target.value })} placeholder="https://acme.atlassian.net" />
               {form.auth === "oauth" && <p className="text-xs text-muted-fg">Optional: the site is read from the authorization.</p>}
@@ -456,7 +455,7 @@ function TrackerDialog({ editing, close }: { editing: TrackerConnection | null; 
 
           {form.kind === "jira" && form.auth === "token" && (
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-user`}>Account email</label>
+              <label className="field-label" htmlFor={`${id}-user`}>Account email</label>
               <Input id={`${id}-user`} type="email" required autoComplete="off" value={form.username} onChange={(e) => patch({ username: e.target.value })}
                 placeholder="bot@acme.com" />
             </div>
@@ -464,7 +463,7 @@ function TrackerDialog({ editing, close }: { editing: TrackerConnection | null; 
 
           {form.auth === "token" ? (
             <div className="space-y-1">
-              <label className="text-xs font-medium" htmlFor={`${id}-cred`}>{credentialLabel(form.kind)}</label>
+              <label className="field-label" htmlFor={`${id}-cred`}>{credentialLabel(form.kind)}</label>
               <Input id={`${id}-cred`} type="password" autoComplete="new-password" value={form.credential}
                 onChange={(e) => patch({ credential: e.target.value })}
                 placeholder={editing ? `Credential ${editing.credential_hint} set, leave empty to keep` : `Paste the ${credentialLabel(form.kind)}`} />

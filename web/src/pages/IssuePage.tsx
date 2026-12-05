@@ -9,10 +9,9 @@ import { IssueHeader } from "@/components/app/issue-header";
 import { IssueOverview } from "@/components/app/issue-overview";
 import { IssueRuns } from "@/components/app/issue-runs";
 import { IssueWaiting } from "@/components/app/issue-waiting";
-import { Stat } from "@/components/app/Stat";
+import { Stat, Stats } from "@/components/app/Stat";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
-import { Card } from "@/components/ui/card";
 import { TabCount, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { isFinished, leafStatuses, progress, subtree, type IssueDetail } from "@/issues";
 import type { IssueTab } from "@/paths";
@@ -34,7 +33,7 @@ function Summary({ issue }: { issue: IssueDetail }) {
   const waits = issue.depends_on.filter((d) => !isFinished(d.status));
   const own = issue.usage.cost_usd;
   return (
-    <Card className="grid grid-cols-2 divide-line max-sm:[&>*:nth-child(-n+2)]:border-b max-sm:[&>*:nth-child(odd)]:border-r sm:grid-cols-4 sm:divide-x [&>*]:border-line">
+    <Stats>
       {parent
         ? <Stat label="Total cost" value={usd(issue.total_cost_usd)} sub={`own ${usd(own)}`} />
         : <Stat label="Cost" value={own > 0 ? usd(own) : "-"} sub={`${(issue.usage.input_tokens + issue.usage.output_tokens).toLocaleString("en-US")} tokens`} />}
@@ -43,12 +42,12 @@ function Summary({ issue }: { issue: IssueDetail }) {
         : crs.length > 1 && new Set(crs.map((c) => c.repo)).size > 1
           // One in each repository of an issue across several (M15, D175); the overview lists them.
           ? <Stat label="Change requests" value={crs.length} sub={`${crs.filter((c) => c.status === "merged").length} merged, ${crs.filter((c) => c.status === "open").length} open`} />
-          : <Stat label="Change request" value={cr ? <a href={cr.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">#{cr.number}</a> : "-"}
+          : <Stat label="Change request" value={cr ? <a href={cr.url} target="_blank" rel="noreferrer" className="link">#{cr.number}</a> : "-"}
               sub={cr ? statusLabel(cr.status) : "none yet"} />}
       <Stat label="Runs" value={issue.runs.length} sub={issue.runs[0] ? `latest: ${statusLabel(issue.runs[0].status)}` : "not started"} />
       <Stat label="Waits for" value={waits.length || "nothing"} tone={waits.length ? "warn" : undefined}
         sub={waits.length ? waits.map((d) => d.key).join(", ") : isFinished(issue.status) ? "finished" : issue.status === "draft" || issue.status === "ready" ? "can start now" : "its dependencies are done"} />
-    </Card>
+    </Stats>
   );
 }
 

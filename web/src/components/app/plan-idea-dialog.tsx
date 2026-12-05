@@ -43,7 +43,7 @@ export function PlanIdeaDialog({ project, close }: { project: Project; close: ()
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
-            <label htmlFor={`${id}-idea`} className="text-[12.5px] font-medium">The idea <span className="font-normal text-muted-fg">(the first line becomes the epic's title)</span></label>
+            <label htmlFor={`${id}-idea`} className="field-label">The idea <span className="font-normal text-muted-fg">(the first line becomes the epic's title)</span></label>
             <Textarea id={`${id}-idea`} rows={8} value={idea} disabled={plan.isPending} aria-invalid={tooLong ? true : undefined}
               placeholder={"Readers can search their shelves\n\nA search box on the shelf page, by title and author, with filters."}
               onChange={(e) => setIdea(e.target.value)} />

@@ -94,7 +94,7 @@ function ReleasesTable({ releases }: { releases: ReleaseSummary[] }) {
   return (
     <Card className="hidden overflow-hidden md:block">
       <Table>
-        <TableHeader className="text-xs2 uppercase tracking-wider">
+        <TableHeader className="field-label">
           <TableRow className="hover:bg-transparent">
             <TableHead>Release</TableHead>
             <TableHead>Status</TableHead>

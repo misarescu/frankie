@@ -30,7 +30,7 @@ const filters: { value: RunsFilter | "all"; label: string }[] = [
   { value: "failed", label: "Failed" },
 ];
 
-const th = "px-2 py-2 font-medium whitespace-nowrap";
+const th = "px-2 py-[7px] font-semibold whitespace-nowrap";
 const cell = "px-2 py-2 align-middle max-md:p-0";
 
 // RunsPage is a project's runs (M9): its issues' runs and the release
@@ -51,7 +51,7 @@ export function RunsPage() {
       sub="every workflow run of the project, newest first"
       actions={
         <Segmented
-          label="Show runs"
+          label="Show"
           value={status ?? "all"}
           onValueChange={(v) => void navigate({ search: { status: v === "all" ? undefined : v } })}
           options={filters}
@@ -107,7 +107,7 @@ function RunsTable({ runs }: { runs: RunSummary[] }) {
   return (
     <Card className="overflow-hidden">
       <table className="w-full text-[13px] max-md:block">
-        <thead className="border-b border-line text-left text-xs2 tracking-wider text-muted-fg uppercase max-md:hidden">
+        <thead className="border-b border-edge text-left field-label max-md:hidden">
           <tr>
             <th className={cn(th, "pl-4")}>Run</th>
             <th className={th}>For</th>
@@ -120,7 +120,7 @@ function RunsTable({ runs }: { runs: RunSummary[] }) {
           {runs.map((r) => (
             <tr key={r.ID} className="border-b border-line last:border-0 hover:bg-hover max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-1.5 max-md:px-3 max-md:py-2.5">
               <td className={cn(cell, "pl-4 max-md:order-1")}>
-                <AppLink href={paths.run(r.ID)} className="mono text-xs font-medium text-primary hover:underline" title={`run ${r.ID}`} aria-label={`run ${shortID(r.ID)}`}>
+                <AppLink href={paths.run(r.ID)} className="mono text-xs font-medium link" title={`run ${r.ID}`} aria-label={`run ${shortID(r.ID)}`}>
                   {shortID(r.ID)}
                 </AppLink>
               </td>
@@ -129,7 +129,7 @@ function RunsTable({ runs }: { runs: RunSummary[] }) {
                   <span className="flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]">
                     <PackageIcon className="mt-0.5 size-3.5 shrink-0 text-muted-fg" />
                     <span className="min-w-0">
-                      <AppLink href={paths.release(r.ReleaseID)} className="text-primary hover:underline">
+                      <AppLink href={paths.release(r.ReleaseID)} className="link">
                         release <span className="mono text-[12.5px]">{releaseName({ sha: r.ReleaseSHA ?? "", version: r.ReleaseVersion })}</span>
                       </AppLink>
                       <span className="whitespace-nowrap text-muted-fg"> · the release agent</span>
@@ -139,7 +139,7 @@ function RunsTable({ runs }: { runs: RunSummary[] }) {
                   <span className="flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]">
                     <ClipboardCheckIcon className="mt-0.5 size-3.5 shrink-0 text-muted-fg" />
                     <span className="min-w-0">
-                      <AppLink href={paths.verifyRun(r.VerifyRunID)} className="text-primary hover:underline">Verify run on {r.VerifyTarget}</AppLink>
+                      <AppLink href={paths.verifyRun(r.VerifyRunID)} className="link">Verify run on {r.VerifyTarget}</AppLink>
                       <span className="whitespace-nowrap text-muted-fg"> · the verifier</span>
                     </span>
                   </span>
@@ -148,7 +148,7 @@ function RunsTable({ runs }: { runs: RunSummary[] }) {
                     <GitPullRequestIcon className="mt-0.5 size-3.5 shrink-0 text-muted-fg" />
                     <span className="min-w-0">
                       {r.PreviewCheckURL
-                        ? <a href={r.PreviewCheckURL} target="_blank" rel="noreferrer" className="text-primary hover:underline">{previewCheckName(r)}</a>
+                        ? <a href={r.PreviewCheckURL} target="_blank" rel="noreferrer" className="link">{previewCheckName(r)}</a>
                         : <span className="mono text-[12.5px]">{previewCheckName(r)}</span>}
                       {r.PreviewCheckTitle && <span> {r.PreviewCheckTitle}</span>}
                       <span className="whitespace-nowrap text-muted-fg"> · preview check</span>

@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { ModelListbox } from "@/components/app/model-listbox";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -23,7 +24,6 @@ function Choice({ name, value, checked, onChange, title, what }: { name: string;
   );
 }
 
-const selectClass = "h-9 w-full min-w-0 border border-edge bg-card px-2.5 text-[13px]";
 
 // NewWorkflowDialog names a workflow and picks what it starts from. Nothing
 // reaches the repository until the change request merges.
@@ -47,7 +47,7 @@ export function NewWorkflowDialog({ close, entries, onCreate }: {
             <DialogDescription>Added to your change. Nothing reaches the repository until the change request merges.</DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
-            <label htmlFor={`${id}-name`} className="text-[12.5px] font-medium">Name</label>
+            <label htmlFor={`${id}-name`} className="field-label">Name</label>
             <Input id={`${id}-name`} value={name} className="mono" placeholder="release-check" autoComplete="off" spellCheck={false} aria-invalid={error ? true : undefined}
               onChange={(e) => setName(e.target.value.trim())} />
             {error ? <p role="alert" className="text-xs text-bad">{error}</p> : (
@@ -100,7 +100,7 @@ export function NewRoleDialog({ close, entries, harnesses, defaultHarness, model
             <DialogDescription>A role is who does a step: its prompt, what it may touch, and its default harness and model.</DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
-            <label htmlFor={`${id}-name`} className="text-[12.5px] font-medium">Name</label>
+            <label htmlFor={`${id}-name`} className="field-label">Name</label>
             <Input id={`${id}-name`} value={name} className="mono" placeholder="release-checker" autoComplete="off" spellCheck={false} aria-invalid={error ? true : undefined}
               onChange={(e) => setName(e.target.value.trim())} />
             {error ? <p role="alert" className="text-xs text-bad">{error}</p> : (
@@ -113,19 +113,19 @@ export function NewRoleDialog({ close, entries, harnesses, defaultHarness, model
             <Choice name={`${id}-may`} value="read" checked={may === "read"} onChange={() => setMay("read")} title="Only read" what="reviews and reports a verdict" />
           </fieldset>
           <div className="space-y-1.5">
-            <label htmlFor={`${id}-harness`} className="text-[12.5px] font-medium">Harness</label>
-            <select id={`${id}-harness`} className={selectClass} value={harness} onChange={(e) => { setHarness(e.target.value); setModel(""); }}>
+            <label htmlFor={`${id}-harness`} className="field-label">Harness</label>
+            <Select id={`${id}-harness`} value={harness} onChange={(e) => { setHarness(e.target.value); setModel(""); }}>
               <option value="">Platform default ({defaultHarness})</option>
               {harnesses.filter((h) => h.available && h.name !== defaultHarness).map((h) => <option key={h.name} value={h.name}>{h.name}</option>)}
-            </select>
+            </Select>
           </div>
           <ModelListbox models={models} harness={picked} value={model} disabled={false} label="Model" defaultLabel="the platform's" onChange={setModel} />
           <div className="space-y-1.5">
-            <label htmlFor={`${id}-prompt`} className="text-[12.5px] font-medium">Prompt starts from</label>
-            <select id={`${id}-prompt`} className={selectClass} value={promptFrom} onChange={(e) => setPromptFrom(e.target.value)}>
+            <label htmlFor={`${id}-prompt`} className="field-label">Prompt starts from</label>
+            <Select id={`${id}-prompt`} value={promptFrom} onChange={(e) => setPromptFrom(e.target.value)}>
               <option value="">A short starter</option>
               {copies.map((r) => <option key={r} value={r}>A copy of {r}</option>)}
-            </select>
+            </Select>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={close}>Cancel</Button>

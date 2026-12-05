@@ -9,6 +9,7 @@ import { useId, useState } from "react";
 import { IssueLink } from "@/components/app/IssueLink";
 import { TypeIcon } from "@/components/app/TypeIcon";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -17,7 +18,6 @@ import {
   type EdgeMode, type PlanEdge, type PlanItem,
 } from "@/plan";
 
-const selectClass = "h-9 w-full min-w-0 border border-edge bg-card px-2.5 text-[13px] disabled:opacity-60";
 
 type Ctx = {
   items: PlanItem[];
@@ -54,14 +54,14 @@ function SubIssue({ item, ctx }: { item: PlanItem; ctx: Ctx }) {
         )}
       </div>
       <div className="mt-1.5 space-y-1">
-        <label htmlFor={`${id}-repo`} className="text-xs font-medium">Repository</label>
+        <label htmlFor={`${id}-repo`} className="field-label">Repository</label>
         {locked ? (
           <p id={`${id}-repo`} className="mono text-[13px]">{item.repository}</p>
         ) : (
-          <select id={`${id}-repo`} className={selectClass} value={item.repository ?? ""} onChange={(e) => patch({ repository: e.target.value })}>
+          <Select id={`${id}-repo`} value={item.repository ?? ""} onChange={(e) => patch({ repository: e.target.value })}>
             {!item.repository && <option value="">Choose a repository</option>}
             {choices.map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
+          </Select>
         )}
       </div>
       {locked ? (
@@ -84,16 +84,16 @@ function SubIssue({ item, ctx }: { item: PlanItem; ctx: Ctx }) {
           ) : (
             <>
               <div className="space-y-1">
-                <label htmlFor={`${id}-body`} className="text-xs font-medium">Text <span className="font-normal text-muted-fg">(markdown; what to change in this repository)</span></label>
+                <label htmlFor={`${id}-body`} className="field-label">Text <span className="font-normal text-muted-fg">(markdown; what to change in this repository)</span></label>
                 <Textarea id={`${id}-body`} rows={5} value={item.body} onChange={(e) => patch({ body: e.target.value })} />
               </div>
               <div className="space-y-1">
-                <label htmlFor={`${id}-contract`} className="text-xs font-medium">Contract <span className="font-normal text-muted-fg">(what this part gives to or expects from the others)</span></label>
+                <label htmlFor={`${id}-contract`} className="field-label">Contract <span className="font-normal text-muted-fg">(what this part gives to or expects from the others)</span></label>
                 <Textarea id={`${id}-contract`} rows={3} value={item.contract ?? ""} onChange={(e) => patch({ contract: e.target.value })} />
               </div>
               {ctx.flags && (
                 <div className="space-y-1">
-                  <label htmlFor={`${id}-flag`} className="text-xs font-medium">Feature flag <span className="font-normal text-muted-fg">(the story's, when left empty)</span></label>
+                  <label htmlFor={`${id}-flag`} className="field-label">Feature flag <span className="font-normal text-muted-fg">(the story's, when left empty)</span></label>
                   <Input id={`${id}-flag`} className="mono" value={item.flag ?? ""} autoComplete="off" placeholder="new-ui"
                     onChange={(e) => patch({ flag: e.target.value.trim() || undefined })} />
                 </div>
@@ -136,10 +136,10 @@ function Order({ ctx }: { ctx: Ctx }) {
                 {fixed ? (
                   <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{EDGE_MODES.find((m) => m.value === e.mode)?.label}</span>
                 ) : (
-                  <select aria-label={`How ${name}`} className={`${selectClass} ml-auto !w-auto`} value={e.mode}
+                  <Select aria-label={`How ${name}`} className="ml-auto !w-auto" value={e.mode}
                     onChange={(ev) => ctx.onChange(ctx.items, setEdge(ctx.edges, e.from, e.to, ev.target.value as EdgeMode))}>
                     {EDGE_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-                  </select>
+                  </Select>
                 )}
                 {!fixed && (
                   <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove: ${name}`} onClick={() => ctx.onChange(ctx.items, dropEdge(ctx.edges, e.from, e.to))}>
@@ -154,24 +154,24 @@ function Order({ ctx }: { ctx: Ctx }) {
       {!ctx.readOnly && ctx.items.length > 1 && (
         <div className="grid gap-2 rounded-md border border-dashed border-line p-2.5 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
           <div className="space-y-1">
-            <label htmlFor={`${id}-to`} className="text-xs font-medium">This one</label>
-            <select id={`${id}-to`} className={selectClass} value={to} onChange={(e) => { setTo(e.target.value); setFrom(""); }}>
+            <label htmlFor={`${id}-to`} className="field-label">This one</label>
+            <Select id={`${id}-to`} value={to} onChange={(e) => { setTo(e.target.value); setFrom(""); }}>
               <option value="">Choose a sub-issue</option>
               {ctx.items.filter((i) => !ctx.written.has(i.id)).map((i) => <option key={i.id} value={i.id}>{label(i)}</option>)}
-            </select>
+            </Select>
           </div>
           <div className="space-y-1">
-            <label htmlFor={`${id}-from`} className="text-xs font-medium">waits for</label>
-            <select id={`${id}-from`} className={selectClass} value={from} disabled={to === ""} onChange={(e) => setFrom(e.target.value)}>
+            <label htmlFor={`${id}-from`} className="field-label">waits for</label>
+            <Select id={`${id}-from`} value={from} disabled={to === ""} onChange={(e) => setFrom(e.target.value)}>
               <option value="">{to === "" ? "Choose the first one" : fromOptions.length === 0 ? "Nothing it can wait for" : "Choose a sub-issue"}</option>
               {fromOptions.map((i) => <option key={i.id} value={i.id}>{label(i)}</option>)}
-            </select>
+            </Select>
           </div>
           <div className="space-y-1">
-            <label htmlFor={`${id}-mode`} className="text-xs font-medium">How</label>
-            <select id={`${id}-mode`} className={selectClass} value={mode} onChange={(e) => setMode(e.target.value as EdgeMode)}>
+            <label htmlFor={`${id}-mode`} className="field-label">How</label>
+            <Select id={`${id}-mode`} value={mode} onChange={(e) => setMode(e.target.value as EdgeMode)}>
               {EDGE_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-            </select>
+            </Select>
           </div>
           <Button type="button" variant="outline" disabled={to === "" || from === "" || !!splitEdge(ctx.edges, from, to)} onClick={add}><PlusIcon className="size-3.5" />Add</Button>
           {to !== "" && fromOptions.length === 0 && (

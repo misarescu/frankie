@@ -7,11 +7,11 @@ import { defaultRole, holdsAll } from "@/access";
 import { can, displayUserName } from "@/auth";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { addable, type ProjectMember } from "@/members";
 
-const selectClass = "h-8 border border-edge bg-bg px-2 text-xs font-medium disabled:opacity-50";
 
 // ProjectMembers lists who belongs to this project with the role each holds
 // there (D187, D188). A person with members.manage changes a role, adds
@@ -70,12 +70,12 @@ export function ProjectMembers({ project }: { project: string }) {
                     <div className="flex flex-wrap items-center gap-2">
                       {manage ? (
                         <>
-                          <select aria-label={`Role of ${m.username} in this project`} value={m.role} disabled={set.isPending || !within(m.role)}
+                          <Select aria-label={`Role of ${m.username} in this project`} value={m.role} disabled={set.isPending || !within(m.role)}
                             title={within(m.role) ? undefined : "This person holds more than you do here."}
-                            onChange={(e) => change(m, e.target.value)} className={selectClass}>
+                            onChange={(e) => change(m, e.target.value)}>
                             {!givable.includes(m.role) && <option value={m.role}>{m.role}</option>}
                             {givable.map((r) => <option key={r} value={r}>{r}</option>)}
-                          </select>
+                          </Select>
                           <Button size="sm" variant="ghost" aria-label={`Remove ${m.username} from this project`} disabled={set.isPending || !within(m.role)} onClick={() => remove(m)}>
                             <Trash2Icon className="size-3.5" />Remove
                           </Button>
@@ -90,20 +90,20 @@ export function ProjectMembers({ project }: { project: string }) {
               </ul>
               {manage ? (
                 <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); add(); }}>
-                  <label className="grid min-w-0 flex-1 basis-48 gap-1 text-[13px] font-medium">
+                  <label className="grid min-w-0 flex-1 basis-48 gap-1 field-label">
                     Add a person
-                    <select className="h-9 border border-edge bg-card px-2.5 text-[13px]" value={person} disabled={set.isPending || people.length === 0}
+                    <Select value={person} disabled={set.isPending || people.length === 0}
                       onChange={(e) => setPerson(e.target.value)}>
                       <option value="">{people.length === 0 ? "Everyone with an account is a member" : "Choose a person…"}</option>
                       {people.map((p) => <option key={p.user_id} value={p.user_id}>{displayUserName(p)} ({p.username})</option>)}
-                    </select>
+                    </Select>
                   </label>
-                  <label className="grid gap-1 text-[13px] font-medium">
+                  <label className="grid gap-1 field-label">
                     Role
-                    <select aria-label="Role of the person to add" className="h-9 border border-edge bg-card px-2.5 text-[13px]" value={chosenRole}
+                    <Select aria-label="Role of the person to add" value={chosenRole}
                       disabled={set.isPending} onChange={(e) => setRole(e.target.value)}>
                       {givable.map((r) => <option key={r} value={r}>{r}</option>)}
-                    </select>
+                    </Select>
                   </label>
                   <Button type="submit" disabled={set.isPending || person === ""}><UserPlusIcon className="size-3.5" />Add</Button>
                 </form>

@@ -1,9 +1,9 @@
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { NewStep } from "@/workflow-yaml";
 
-const selectClass = "h-9 w-full min-w-0 border border-edge bg-card px-2.5 text-[13px]";
 
 type Kind = "agent" | "command-gate" | "human-gate";
 
@@ -35,15 +35,15 @@ export function AddStepPanel({ roles, defaultRole, loopTo, onAdd, onCancel }: {
       </fieldset>
       {kind === "agent" && (
         <div className="space-y-1.5">
-          <label htmlFor={`${id}-role`} className="block text-[12.5px] font-medium">Role</label>
-          <select id={`${id}-role`} className={selectClass} value={role} onChange={(e) => setRole(e.target.value)}>
+          <label htmlFor={`${id}-role`} className="block field-label">Role</label>
+          <Select id={`${id}-role`} value={role} onChange={(e) => setRole(e.target.value)}>
             {roles.map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
+          </Select>
         </div>
       )}
       {kind === "command-gate" && (
         <div className="space-y-1.5">
-          <label htmlFor={`${id}-run`} className="block text-[12.5px] font-medium">Commands</label>
+          <label htmlFor={`${id}-run`} className="block field-label">Commands</label>
           <Textarea id={`${id}-run`} rows={3} value={run} spellCheck={false} className="mono text-xs leading-5" onChange={(e) => setRun(e.target.value)} />
           {loopTo && <p className="text-xs text-muted-fg">A failure goes back to <span className="mono">{loopTo}</span>, up to 3 times.</p>}
         </div>
@@ -66,10 +66,10 @@ export function AddBranchPanel({ group, roles, defaultRole, onAdd, onCancel }: {
     <section aria-label="Add a reviewer" className="min-w-0 space-y-4">
       <div><p className="text-xs text-muted-fg">Parallel group <span className="mono">{group}</span></p><h2 className="display text-[17px]">Add a reviewer</h2></div>
       <div className="space-y-1.5">
-        <label htmlFor={`${id}-role`} className="block text-[12.5px] font-medium">Role</label>
-        <select id={`${id}-role`} className={selectClass} value={role} onChange={(e) => setRole(e.target.value)}>
+        <label htmlFor={`${id}-role`} className="block field-label">Role</label>
+        <Select id={`${id}-role`} value={role} onChange={(e) => setRole(e.target.value)}>
           {roles.map((r) => <option key={r} value={r}>{r}</option>)}
-        </select>
+        </Select>
         <p className="text-xs text-muted-fg">It runs beside the others at the same time. Give it its own harness and model once it is in the flow.</p>
       </div>
       <div className="flex gap-2">

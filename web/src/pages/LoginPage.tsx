@@ -59,7 +59,7 @@ export function LoginPage() {
             {ssoError && <Alert tone="bad"><p>{ssoError}</p></Alert>}
 
             <form onSubmit={submit} className="grid gap-3">
-              <label className="grid gap-1.5 text-[13px] font-medium">
+              <label className="grid gap-1.5 field-label">
                 Username or email
                 <Input
                   autoFocus
@@ -70,7 +70,7 @@ export function LoginPage() {
                   placeholder="admin"
                 />
               </label>
-              <label className="grid gap-1.5 text-[13px] font-medium">
+              <label className="grid gap-1.5 field-label">
                 Password
                 <Input
                   type="password"

@@ -45,7 +45,7 @@ export function RunPage() {
       <Crumbs tail={runCrumbs(id, undefined)}>
         {missing ? (
           <EmptyState level={1} icon={<SearchXIcon className="size-6" />} title="No such run"
-            action={<AppLink href="/" className="text-[13px] text-primary hover:underline">Go to the board</AppLink>}>
+            action={<AppLink href="/" className="text-[13px] link">Go to the board</AppLink>}>
             <span className="[overflow-wrap:anywhere]">Frankie has no run <span className="mono">{id}</span>. The link may be mistyped, or from another Frankie.</span>
           </EmptyState>
         ) : (
@@ -136,12 +136,12 @@ function RunView({ id, run }: { id: string; run: RunSummary | undefined }) {
   const status = run?.Status ?? stream.end ?? undefined;
   const started = run?.StartedAt ?? run?.CreatedAt;
   const what = run?.VerifyRunID
-    ? <>the verifier for <AppLink href={paths.verifyRun(run.VerifyRunID)} className="text-primary hover:underline">its Verify run</AppLink></>
+    ? <>the verifier for <AppLink href={paths.verifyRun(run.VerifyRunID)} className="link">its Verify run</AppLink></>
     : run?.ReleaseID
-    ? <>the release agent for <AppLink href={paths.release(run.ReleaseID)} className="text-primary hover:underline">release {releaseName({ version: run.ReleaseVersion, sha: run.ReleaseSHA ?? "" })}</AppLink></>
+    ? <>the release agent for <AppLink href={paths.release(run.ReleaseID)} className="link">release {releaseName({ version: run.ReleaseVersion, sha: run.ReleaseSHA ?? "" })}</AppLink></>
     : run?.PreviewCheckID
       ? <>the preview check of {run.PreviewCheckURL
-        ? <a href={run.PreviewCheckURL} target="_blank" rel="noreferrer" className="text-primary hover:underline">{previewCheckName(run)}</a>
+        ? <a href={run.PreviewCheckURL} target="_blank" rel="noreferrer" className="link">{previewCheckName(run)}</a>
         : <span className="mono">{previewCheckName(run)}</span>}{run.PreviewCheckTitle && <> {run.PreviewCheckTitle}</>}</>
       : run?.IssueKey ? <>{workflow ?? "run"} for <IssueLink issueKey={run.IssueKey} title={run.IssueTitle} /></> : null;
 
@@ -189,7 +189,7 @@ function RunView({ id, run }: { id: string; run: RunSummary | undefined }) {
               {running && sel?.id !== running.id && (
                 <p className="border-t border-line bg-muted px-4 py-2.5 text-xs text-muted-fg">
                   <span className="mono">{stepName(running)}</span> is running.{" "}
-                  <AppLink href={paths.run(id, running.id)} className="text-primary hover:underline">Open it to steer or abort it</AppLink>
+                  <AppLink href={paths.run(id, running.id)} className="link">Open it to steer or abort it</AppLink>
                 </p>
               )}
             </Card>

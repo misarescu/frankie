@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { AlertTriangleIcon, ArrowRightIcon, CheckCheckIcon, CheckIcon, Columns3Icon, GitForkIcon, InboxIcon, ListTreeIcon, PlayIcon, PlusIcon, SquareIcon, WandSparklesIcon } from "lucide-react";
+import { AlertTriangleIcon, ArrowRightIcon, CheckCheckIcon, CheckIcon, InboxIcon, PlayIcon, PlusIcon, SquareIcon, WandSparklesIcon } from "lucide-react";
 import { useState } from "react";
 import { approvalsQuery, issuesQuery, meQuery, plansQuery, questionsQuery, releasesQuery, runsQuery, specsQuery } from "@/api/queries";
 import { useStartIssues, useStopIssues } from "@/api/mutations";
@@ -17,7 +17,7 @@ import { AppLink } from "@/components/app/AppLink";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { useProject } from "@/components/app/project";
-import { Stat } from "@/components/app/Stat";
+import { Stat, Stats } from "@/components/app/Stat";
 import { EmptyState, ErrorState, InboxAlert, LoadingState } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -103,7 +103,7 @@ function Board({ project }: { project: Project }) {
       actions={
         <>
           {backlog > 0 && (
-            <AppLink href={paths.backlog(project.key_prefix)} className="inline-flex items-center gap-1 px-1 text-[13px] text-primary hover:underline">
+            <AppLink href={paths.backlog(project.key_prefix)} className="inline-flex items-center gap-1 px-1 text-[13px] link">
               {backlog} {backlog === 1 ? "draft" : "drafts"} in backlog<ArrowRightIcon className="size-3.5" />
             </AppLink>
           )}
@@ -167,22 +167,22 @@ function Board({ project }: { project: Project }) {
         </Alert>
       )}
       <InboxAlert reads={[approvals, questions, specs, plans]} />
-      <Card className="grid grid-cols-2 sm:grid-cols-4 sm:divide-x sm:divide-line">
+      <Stats>
         <Stat label="Running" value={summary.running} sub="issues with a run going" tone={summary.running ? "primary" : undefined} />
-        <AppLink href={paths.approvals()} className="rounded-lg hover:bg-hover">
+        <AppLink href={paths.approvals()} className="hover:bg-primary-soft">
           <Stat label="Waiting for you" value={summary.waiting ?? (counting ? <Skeleton className="mt-1 h-5 w-6" /> : "-")} sub="gates, questions, specs, plans" tone={summary.waiting ? "warn" : undefined} />
         </AppLink>
         <Stat label="Merged" value={summary.merged} sub="merged or released" />
         <Stat label="Spent" value={usd(summary.spent)} sub="all issues, rolled up" />
-      </Card>
+      </Stats>
       <Segmented
         label="View"
         value={view}
         onValueChange={(v) => void navigate({ search: (s) => ({ ...s, view: v === "lanes" ? undefined : v }) })}
         options={[
-          { value: "lanes", label: "Lanes", icon: <Columns3Icon className="size-3.5" /> },
-          { value: "list", label: "List", icon: <ListTreeIcon className="size-3.5" /> },
-          { value: "graph", label: "Dependencies", icon: <GitForkIcon className="size-3.5" /> },
+          { value: "lanes", label: "Lanes" },
+          { value: "list", label: "List" },
+          { value: "graph", label: "Dependencies" },
         ]}
       />
       {all.length === 0 ? (

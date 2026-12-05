@@ -23,7 +23,7 @@ import { checkPlan, checkSplit, planCounts, samePlan, type PlanEdge, type PlanIn
 import { paths } from "@/paths";
 import { editedNote } from "@/spec-edit";
 
-const link = "inline-flex items-center gap-1 text-xs text-primary hover:underline";
+const link = "inline-flex items-center gap-1 text-xs link";
 
 // PlanCard is one plan waiting in the inbox: the epic it breaks down, or the
 // story it splits across repositories (D198), the planner's note, the

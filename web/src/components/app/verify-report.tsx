@@ -15,7 +15,7 @@ export function Journeys({ journeys }: { journeys: Journey[] }) {
     <Card>
       <CardHeader><CardTitle>Journeys</CardTitle><span className="tnum text-xs text-muted-fg">{journeys.length}</span></CardHeader>
       <Table className="max-md:block">
-        <TableHeader className="text-xs2 uppercase tracking-wider max-md:hidden">
+        <TableHeader className="field-label max-md:hidden">
           <TableRow className="hover:bg-transparent">
             <TableHead>Feature</TableHead><TableHead>Journey</TableHead><TableHead>Result</TableHead><TableHead>Notes</TableHead>
           </TableRow>
@@ -68,8 +68,8 @@ function FindingCard({ shown: s, evidence }: { shown: ShownFinding; evidence: Ev
             <ol className="list-decimal space-y-0.5 pl-5 [overflow-wrap:anywhere]">{f.steps.map((st, i) => <li key={i}>{st}</li>)}</ol>
           )}
           <dl className="grid gap-2 sm:grid-cols-2">
-            <div className="min-w-0"><dt className="text-xs2 tracking-wider text-muted-fg uppercase">Expected</dt><dd className="[overflow-wrap:anywhere]">{f.expected}</dd></div>
-            <div className="min-w-0"><dt className="text-xs2 tracking-wider text-muted-fg uppercase">Actual</dt><dd className="[overflow-wrap:anywhere]">{f.actual}</dd></div>
+            <div className="min-w-0"><dt className="field-label">Expected</dt><dd className="[overflow-wrap:anywhere]">{f.expected}</dd></div>
+            <div className="min-w-0"><dt className="field-label">Actual</dt><dd className="[overflow-wrap:anywhere]">{f.actual}</dd></div>
           </dl>
         </>
       )}
@@ -91,7 +91,7 @@ function FindingIssue({ row }: { row: FindingRow | undefined }) {
       <span className="text-muted-fg">{row.action === "opened" ? "opened" : "commented on"}</span>
       {link?.kind === "issue" && <IssueLink issueKey={link.key} />}
       {link?.kind === "external" && (
-        <a href={link.href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline [overflow-wrap:anywhere]">{link.label}<ExternalLinkIcon className="size-3" /></a>
+        <a href={link.href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 link [overflow-wrap:anywhere]">{link.label}<ExternalLinkIcon className="size-3" /></a>
       )}
       {!link && row.issue_ref && <span className="mono">{row.issue_ref}</span>}
       {!link && !row.issue_ref && <span className="text-muted-fg">an issue, syncing</span>}

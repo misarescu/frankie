@@ -111,7 +111,7 @@ export function LiveRunCard({ run, showIssue }: { run: LiveRunRef; showIssue: bo
           {wait && (
             <span>
               {" · "}
-              {wait.href ? <AppLink href={wait.href} className="text-primary underline underline-offset-2">{wait.text}</AppLink> : wait.text}
+              {wait.href ? <AppLink href={wait.href} className="link">{wait.text}</AppLink> : wait.text}
             </span>
           )}
         </div>

@@ -6,6 +6,7 @@ import { useCreateIssue } from "@/api/mutations";
 import { issuesQuery } from "@/api/queries";
 import { WriteError } from "@/components/app/states";
 import { Alert } from "@/components/ui/alert";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -18,7 +19,6 @@ import {
 import type { IssueSummary, Project } from "@/issues";
 import { paths } from "@/paths";
 
-const selectClass = "h-9 w-full min-w-0 border border-edge bg-card px-2.5 text-[13px]";
 
 // NewIssueDialog writes an issue (task, story, epic or bug) with its parent and
 // blockers to the project's git host (D174) and opens it. It is a draft: nothing
@@ -86,21 +86,21 @@ export function NewIssueDialog({ project, close, parentKey, defaultType }: {
           </DialogHeader>
           <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
             <div className="space-y-1.5">
-              <label htmlFor={`${id}-type`} className="text-[12.5px] font-medium">Type</label>
-              <select id={`${id}-type`} className={selectClass} value={type} disabled={create.isPending}
+              <label htmlFor={`${id}-type`} className="field-label">Type</label>
+              <Select id={`${id}-type`} value={type} disabled={create.isPending}
                 onChange={(e) => setType(e.target.value as NewIssueType)}>
                 {newIssueTypes(project).map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
+              </Select>
             </div>
             <div className="space-y-1.5">
-              <label htmlFor={`${id}-title`} className="text-[12.5px] font-medium">Title</label>
+              <label htmlFor={`${id}-title`} className="field-label">Title</label>
               <Input id={`${id}-title`} value={title} maxLength={MAX_TITLE} autoComplete="off" disabled={create.isPending}
                 aria-invalid={touched && problem ? true : undefined} placeholder="What should be done?" onChange={(e) => setTitle(e.target.value)} />
             </div>
           </div>
           <p className="-mt-2 text-xs text-muted-fg">{TYPE_HELP[type]}.</p>
           <div className="space-y-1.5">
-            <label htmlFor={`${id}-body`} className="text-[12.5px] font-medium">Description <span className="font-normal text-muted-fg">(markdown)</span></label>
+            <label htmlFor={`${id}-body`} className="field-label">Description <span className="font-normal text-muted-fg">(markdown)</span></label>
             <Textarea id={`${id}-body`} rows={7} value={body} disabled={create.isPending} aria-invalid={tooLong ? true : undefined}
               placeholder={"What and why, and how to tell it is done.\nName the files it touches in backticks, e.g. `internal/api/issues.go`."}
               onChange={(e) => setBody(e.target.value)} />
@@ -109,11 +109,11 @@ export function NewIssueDialog({ project, close, parentKey, defaultType }: {
           {relations ? (
             <>
               <div className="space-y-1.5">
-                <label htmlFor={`${id}-parent`} className="text-[12.5px] font-medium">Parent</label>
-                <select id={`${id}-parent`} className={selectClass} value={effectiveParent} disabled={create.isPending} onChange={(e) => setParent(e.target.value)}>
+                <label htmlFor={`${id}-parent`} className="field-label">Parent</label>
+                <Select id={`${id}-parent`} value={effectiveParent} disabled={create.isPending} onChange={(e) => setParent(e.target.value)}>
                   <option value="">No parent</option>
                   {parents.map((p) => <option key={p.key} value={p.key}>{p.key} · {p.type === "issue" ? "" : `${p.type} · `}{p.title}</option>)}
-                </select>
+                </Select>
               </div>
               <fieldset className="space-y-1.5">
                 <legend className="mb-1.5 text-[12.5px] font-medium">
@@ -141,16 +141,16 @@ export function NewIssueDialog({ project, close, parentKey, defaultType }: {
           )}
           {project.repositories.length > 1 && (
             <div className="space-y-1.5">
-              <label htmlFor={`${id}-repository`} className="text-[12.5px] font-medium">Repository</label>
-              <select id={`${id}-repository`} className={selectClass} value={repository} disabled={create.isPending} onChange={(e) => setRepository(e.target.value)}>
+              <label htmlFor={`${id}-repository`} className="field-label">Repository</label>
+              <Select id={`${id}-repository`} value={repository} disabled={create.isPending} onChange={(e) => setRepository(e.target.value)}>
                 <option value="">The project's (all its repositories)</option>
                 {project.repositories.map((r) => <option key={r.id} value={r.full_name}>{r.full_name}{r.primary ? " (primary)" : ""}</option>)}
-              </select>
+              </Select>
               <p className="text-xs text-muted-fg">The change runs in this repository alone, on its own workflow. The issue is still written to {project.repository ?? project.name}.</p>
             </div>
           )}
           <div className="space-y-1.5">
-            <label htmlFor={`${id}-labels`} className="text-[12.5px] font-medium">Labels <span className="font-normal text-muted-fg">(comma separated, optional)</span></label>
+            <label htmlFor={`${id}-labels`} className="field-label">Labels <span className="font-normal text-muted-fg">(comma separated, optional)</span></label>
             <Input id={`${id}-labels`} value={labels} autoComplete="off" disabled={create.isPending} placeholder="frontend, search" onChange={(e) => setLabels(e.target.value)} />
           </div>
           {touched && problem && <Alert tone="warn"><p>{problem}</p></Alert>}

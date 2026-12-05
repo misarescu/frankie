@@ -223,6 +223,13 @@ const noChanges = "agent session made no changes"
 // a failed gate sent back may instead change nothing, disputing the failure
 // (D128): it then succeeds, and the caller escalates.
 func (it *interpreter) agent(ctx workflow.Context, s config.Step) string {
+	return it.agentMayBeEmpty(ctx, s, false)
+}
+
+// agentMayBeEmpty is agent for a step that may also push nothing and succeed,
+// a side writer with nothing to add on a pass that is not a loop back (M20,
+// D255): it records nothing, as there is nothing to hand on.
+func (it *interpreter) agentMayBeEmpty(ctx workflow.Context, s config.Step, mayBeEmpty bool) string {
 	session, stepRunID, reason := it.agentSession(ctx, s)
 	if stepRunID == "" {
 		return reason
@@ -232,13 +239,17 @@ func (it *interpreter) agent(ctx workflow.Context, s config.Step) string {
 	if it.multi() {
 		pushed = pushedAny(session)
 	}
+	empty := false
 	if reason == "" && !pushed {
-		if disputes = it.canDispute(ctx); !disputes {
+		if mayBeEmpty {
+			empty = true
+		} else if disputes = it.canDispute(ctx); !disputes {
 			reason = noChanges
 		}
 	}
 	it.finishStep(ctx, stepRunID, reason == "")
 	switch {
+	case empty:
 	case disputes:
 		it.dispute = &dispute{reports: []agentReport{{step: s.ID, role: s.Agent.RoleName(), text: session.Result}}}
 	case reason == "" && it.multi():
@@ -441,6 +452,8 @@ func (it *interpreter) parallel(ctx workflow.Context, pc int, s config.Step, onl
 		return it.writers(ctx, pc, s, only)
 	}
 	var reviews []activities.Review
+	writers := it.writerCount(s)
+	seenWriter := false
 	for _, b := range s.Parallel {
 		if only != "" && b.ID != only {
 			continue
@@ -453,7 +466,12 @@ func (it *interpreter) parallel(ctx workflow.Context, pc int, s config.Step, onl
 			reviews = append(reviews, r)
 			continue
 		}
-		if reason := it.agent(ctx, b); reason != "" {
+		// A writer after the first with nothing to add succeeds, as in a group
+		// run at the same time (M20, D255).
+		side := seenWriter && only == "" && it.back == nil && writers > 1 &&
+			workflow.GetVersion(ctx, "side-writer-no-changes-seq", workflow.DefaultVersion, 1) >= 1
+		seenWriter = true
+		if reason := it.agentMayBeEmpty(ctx, b, side); reason != "" {
 			return 0, fmt.Sprintf("branch %s: %s", b.ID, reason)
 		}
 		if it.dispute != nil {

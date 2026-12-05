@@ -74,6 +74,9 @@ type Server struct {
 	BrowserBin string
 	// browser starts the session's browser; tests replace it.
 	browser func(BrowserSpec) (MCPServer, func(), error)
+	// evidenceDir is where ReadFile takes a relative path from, EvidenceDir in a
+	// pod; tests use a directory of their own.
+	evidenceDir string
 
 	mu        sync.Mutex
 	starting  bool
@@ -91,7 +94,7 @@ type Server struct {
 // of its subdirectories.
 func NewServer(workdir string, harnesses map[runnerv1.Harness]Harness) *Server {
 	return &Server{harnesses: harnesses, workdir: workdir, root: filepath.Dir(workdir), now: time.Now, tick: time.Second,
-		prepare: prepareWorkspace, prepareAll: prepareWorkspaces, publishTimeout: 10 * time.Minute, browser: StartBrowser}
+		prepare: prepareWorkspace, prepareAll: prepareWorkspaces, publishTimeout: 10 * time.Minute, browser: StartBrowser, evidenceDir: EvidenceDir}
 }
 
 // Start launches the harness session.
@@ -197,13 +200,27 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 		}
 		cfg.MCPServers, stops = append(cfg.MCPServers, server), append(stops, stop)
 	}
+	if req.GetFactoryDriver() || verify != nil {
+		// The relay that serves the factory-driver server (M17, D211) and the
+		// verify server (M20, D249): one mechanism, which a tool needs nothing of.
+		fc = newFactoryCalls(log, ended)
+	}
 	if req.GetFactoryDriver() {
 		// A second server, named for what it reaches: the factory (M17, D211).
-		fc = newFactoryCalls(log, ended)
 		server, stop, err := serveTools(askhuman.FactoryDriverHandler(fc.call), askhuman.FactoryDriverToolNames)
 		if err != nil {
 			stopAll()
 			return nil, status.Errorf(codes.Internal, "factory-driver server: %v", err)
+		}
+		cfg.MCPServers, stops = append(cfg.MCPServers, server), append(stops, stop)
+	}
+	if verify != nil {
+		// A Verify session saves evidence and reads the known findings through
+		// the control plane (M20, D249).
+		server, stop, err := serveTools(askhuman.VerifyHandler(fc.call), askhuman.VerifyToolNames)
+		if err != nil {
+			stopAll()
+			return nil, status.Errorf(codes.Internal, "verify server: %v", err)
 		}
 		cfg.MCPServers, stops = append(cfg.MCPServers, server), append(stops, stop)
 	}
@@ -392,7 +409,8 @@ func (s *Server) IssueOpened(_ context.Context, req *runnerv1.IssueOpenedRequest
 	return &runnerv1.IssueOpenedResponse{}, nil
 }
 
-// ToolResult delivers the control plane's result to a call of a factory-driver tool.
+// ToolResult delivers the control plane's result to a call of a factory-driver
+// or verify tool.
 func (s *Server) ToolResult(_ context.Context, req *runnerv1.ToolResultRequest) (*runnerv1.ToolResultResponse, error) {
 	if req.GetRequestId() == "" || (req.GetResult() == "") == (req.GetError() == "") {
 		return nil, status.Error(codes.InvalidArgument, "request_id and exactly one of result and error are required")
@@ -401,7 +419,7 @@ func (s *Server) ToolResult(_ context.Context, req *runnerv1.ToolResultRequest) 
 	fc := s.factory
 	s.mu.Unlock()
 	if fc == nil {
-		return nil, status.Error(codes.FailedPrecondition, "the session does not offer the factory-driver server")
+		return nil, status.Error(codes.FailedPrecondition, "the session does not offer the factory-driver or verify server")
 	}
 	if err := fc.resolve(req.GetRequestId(), req.GetResult(), req.GetError()); err != nil {
 		return nil, status.Error(codes.NotFound, err.Error())

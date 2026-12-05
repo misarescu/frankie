@@ -488,6 +488,42 @@ func TestLoadConfigFileReviewerMemory(t *testing.T) {
 	}
 }
 
+// M20, D249: a Verify session's pod has its own memory limit and CPU request;
+// unset, it takes the coder's.
+func TestLoadConfigFileVerifierSizing(t *testing.T) {
+	load := func(t *testing.T, body string) (Config, error) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "c.json")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var cfg Config
+		return cfg, LoadConfigFile(path, &cfg)
+	}
+	cfg, err := load(t, `{"agent": {"cpu": "2", "memory": "3Gi", "cpuRequest": "500m", "verifierMemory": "4Gi", "verifierCPURequest": "750m"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Agent.VerifierMemory.String(); got != "4Gi" {
+		t.Errorf("verifier memory = %s, want 4Gi", got)
+	}
+	if got := cfg.Agent.VerifierCPURequest.String(); got != "750m" {
+		t.Errorf("verifier cpu request = %s, want 750m", got)
+	}
+	cfg, err = load(t, `{"agent": {"cpu": "2", "memory": "3Gi", "cpuRequest": "500m"}}`)
+	if err != nil || !cfg.Agent.VerifierMemory.IsZero() || cfg.Agent.VerifierCPURequest.String() != "500m" {
+		t.Errorf("unset verifier sizing = %s, %s, %v; want no memory and the coder's request", cfg.Agent.VerifierMemory.String(), cfg.Agent.VerifierCPURequest.String(), err)
+	}
+	for _, bad := range []string{"lots", "0", "-1Gi"} {
+		if _, err := load(t, `{"agent": {"cpu": "2", "memory": "3Gi", "verifierMemory": "`+bad+`"}}`); err == nil {
+			t.Errorf("verifier memory %q was accepted", bad)
+		}
+	}
+	if _, err := load(t, `{"agent": {"cpu": "2", "memory": "3Gi", "verifierCPURequest": "2500m"}}`); err == nil {
+		t.Error("a verifier cpu request above the limit was accepted")
+	}
+}
+
 // M20, D216, D245: objectStore is validated when the file loads and keeps the
 // keys the environment already put on the config.
 func TestLoadConfigFileObjectStore(t *testing.T) {

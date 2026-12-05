@@ -906,6 +906,72 @@ func TestFactoryDriverToolFailure(t *testing.T) {
 	}
 }
 
+// M20, D249: a Verify session is offered the verify server, whose calls are
+// relayed to the control plane like the factory-driver server's.
+func TestVerifyTools(t *testing.T) {
+	c, h := newTestRunner(t)
+	if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, Verify: &runnerv1.VerifySession{}}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	servers := h.cfg.MCPServers
+	h.mu.Unlock()
+	if len(servers) != 1 || servers[0].Name != "verify" || !slices.Equal(servers[0].Tools, []string{"record_evidence", "open_findings"}) {
+		t.Fatalf("MCP servers = %+v", servers)
+	}
+	result := make(chan string, 1)
+	go func() {
+		result <- callMCP(t, servers[0].URL, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"record_evidence","arguments":{"path":"cover.png","kind":"screenshot","caption":"the cover overlaps the title"}}}`)
+	}()
+	p := factoryCallRequest(t, c)
+	if p.Tool != "record_evidence" || !strings.Contains(string(p.Arguments), `"path":"cover.png"`) || p.RequestID == "" {
+		t.Errorf("payload = %+v", p)
+	}
+	if _, err := c.ToolResult(t.Context(), &runnerv1.ToolResultRequest{RequestId: p.RequestID, Result: `{"evidence_id":"e1"}`}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-result; !strings.Contains(got, "e1") || !strings.Contains(got, `"isError":false`) {
+		t.Errorf("tool result = %s", got)
+	}
+}
+
+// A session offered both servers relays both through one mechanism, and a
+// session that is not a Verify session has no verify server.
+func TestVerifyAndFactoryDriverShareTheRelay_M20(t *testing.T) {
+	c, h := newTestRunner(t)
+	if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, FactoryDriver: true, Verify: &runnerv1.VerifySession{}}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	servers := h.cfg.MCPServers
+	h.mu.Unlock()
+	if len(servers) != 2 || servers[0].Name != "factory-driver" || servers[1].Name != "verify" {
+		t.Fatalf("MCP servers = %+v", servers)
+	}
+	result := make(chan string, 1)
+	go func() {
+		result <- callMCP(t, servers[1].URL, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"open_findings"}}`)
+	}()
+	p := factoryCallRequest(t, c)
+	if p.Tool != "open_findings" {
+		t.Errorf("payload = %+v", p)
+	}
+	if _, err := c.ToolResult(t.Context(), &runnerv1.ToolResultRequest{RequestId: p.RequestID, Result: `[]`}); err != nil {
+		t.Fatal(err)
+	}
+	<-result
+
+	plain, ph := newTestRunner(t)
+	if _, err := plain.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, FactoryDriver: true}); err != nil {
+		t.Fatal(err)
+	}
+	ph.mu.Lock()
+	defer ph.mu.Unlock()
+	if len(ph.cfg.MCPServers) != 1 || ph.cfg.MCPServers[0].Name != "factory-driver" {
+		t.Errorf("a session that is not a Verify session has %+v", ph.cfg.MCPServers)
+	}
+}
+
 func TestToolResultWithoutFactoryDriver(t *testing.T) {
 	c, _ := newTestRunner(t)
 	if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, AskHuman: true}); err != nil {
@@ -977,7 +1043,7 @@ func TestVerifySessionOffersTheBrowser(t *testing.T) {
 	v.h.mu.Lock()
 	servers := v.h.cfg.MCPServers
 	v.h.mu.Unlock()
-	if len(servers) != 2 || servers[0].Name != "frankie" || servers[1].Name != "playwright" || !slices.Contains(servers[1].Tools, "browser_snapshot") {
+	if len(servers) != 3 || servers[0].Name != "frankie" || servers[1].Name != "verify" || servers[2].Name != "playwright" || !slices.Contains(servers[2].Tools, "browser_snapshot") {
 		t.Fatalf("MCP servers = %+v", servers)
 	}
 	v.mu.Lock()

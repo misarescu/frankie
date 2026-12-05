@@ -125,6 +125,7 @@ func TestPermissionsGateWrites_M15_2(t *testing.T) {
 			{"decide a change gate", domain.PermDecideChanges, "POST", api + "/gates/" + gate.ID.String() + "/decision", `{"decision":"approve"}`},
 			{"decide a release gate", domain.PermDecideReleases, "POST", api + "/gates/" + relGate.ID.String() + "/decision", `{"decision":"approve"}`},
 			{"resume a rollout", domain.PermDecideReleases, "POST", api + "/projects/" + project + "/flags/new-ui/rollout", `{}`},
+			{"start a verify run", domain.PermRunVerify, "POST", api + "/projects/" + project + "/verify/runs", `{"target":"staging"}`},
 			{"steer", domain.PermInteractAgents, "POST", api + "/steps/" + step.ID.String() + "/steer", `{"text":"go"}`},
 			{"abort", domain.PermInteractAgents, "POST", api + "/steps/" + step.ID.String() + "/abort", `{"reason":"x"}`},
 			{"validate workflows", domain.PermEditWorkflows, "POST", api + "/projects/" + project + "/workflows/validate", `{}`},

@@ -117,6 +117,9 @@ type Server struct {
 	// Reverter starts a person's revert of a merged issue (D228); nil
 	// without Temporal.
 	Reverter RevertStarter
+	// Verifier creates a Verify run and starts its workflow (M20, D249); nil
+	// without Temporal.
+	Verifier activities.VerifyStarter
 	// Providers registers saved model providers' models with the gateway
 	// (D166); nil leaves a save unregistered, which it reports.
 	Providers ProviderSync
@@ -284,6 +287,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/projects/{project}/workflows/validate", s.requireProject(domain.PermEditWorkflows, locateByPrefix, s.validateWorkflows))
 	mux.HandleFunc("POST /api/projects/{project}/workflows/save", s.requireProject(domain.PermEditWorkflows, locateByPrefix, s.saveWorkflows))
 	mux.HandleFunc("POST /api/projects/{project}/flags/{key}/rollout", s.requireProject(domain.PermDecideReleases, locateByPrefix, s.resumeFlagRollout))
+	mux.HandleFunc("POST /api/projects/{project}/verify/runs", s.requireProject(domain.PermRunVerify, locateByPrefix, s.startVerifyRun))
+	mux.HandleFunc("GET /api/verify/evidence/{id}", s.requireRead(false, locateVerifyEvidence, s.getVerifyEvidence))
 	mux.HandleFunc("GET /api/projects/{project}/verify", s.requireProject(domain.PermViewProject, locateByPrefix, s.getVerify))
 	mux.HandleFunc("GET /api/projects/{project}/verify/runs", s.requireProject(domain.PermViewProject, locateByPrefix, s.listVerifyRuns))
 	mux.HandleFunc("GET /api/verify-runs/{id}", s.requireProject(domain.PermViewProject, locateByVerifyRun, s.getVerifyRun))

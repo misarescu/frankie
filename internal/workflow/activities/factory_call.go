@@ -54,7 +54,7 @@ func (a *Activities) factoryCall(ctx context.Context, in IssueRunInput, run Star
 		return
 	}
 	cctx, cancel := context.WithTimeout(ctx, factoryCallTimeout)
-	result, err := a.runFactoryTool(cctx, in, run, ev)
+	result, err := a.runFactoryTool(cctx, in, run, runner, ev)
 	cancel()
 	req := &runnerv1.ToolResultRequest{RequestId: ev.RequestID, Result: result}
 	if err != nil {
@@ -66,8 +66,13 @@ func (a *Activities) factoryCall(ctx context.Context, in IssueRunInput, run Star
 	}
 }
 
-// runFactoryTool resolves the session's scope and runs the tool.
-func (a *Activities) runFactoryTool(ctx context.Context, in IssueRunInput, run StartRunResult, ev factoryCallEvent) (string, error) {
+// runFactoryTool resolves the session's scope and runs the tool. The verify
+// server's tools (M20, D249) come through the same relay and are answered from
+// the session's Verify run instead.
+func (a *Activities) runFactoryTool(ctx context.Context, in IssueRunInput, run StartRunResult, rc runnerv1.RunnerServiceClient, ev factoryCallEvent) (string, error) {
+	if isVerifyTool(ev.Tool) {
+		return a.runVerifyTool(ctx, run, rc, ev)
+	}
 	if a.FactoryDriver == nil {
 		return "", errors.New("this factory does not serve the factory-driver tools")
 	}
@@ -80,10 +85,19 @@ func (a *Activities) runFactoryTool(ctx context.Context, in IssueRunInput, run S
 }
 
 // factoryScope is the project and release of the session: a release agent's
-// session belongs to its release, whose project it is; any other to its
-// issue's project.
+// session belongs to its release, whose project it is; a Verify session to its
+// Verify run's project, and to no release, even one that triggered the run;
+// any other to its issue's project.
 func (a *Activities) factoryScope(ctx context.Context, in IssueRunInput, run StartRunResult) (FactoryScope, error) {
 	scope := FactoryScope{By: agentName(run)}
+	if run.VerifyRunID != "" {
+		vr, err := a.verifyRun(ctx, run)
+		if err != nil {
+			return FactoryScope{}, err
+		}
+		scope.ProjectID = vr.ProjectID
+		return scope, nil
+	}
 	if run.ReleaseID != "" {
 		id, err := uuid.Parse(run.ReleaseID)
 		if err != nil {

@@ -129,6 +129,12 @@ spec:
               frankie.dev/role: verify
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.agents.namespace }}
+          podSelector:
+            matchLabels:
+              frankie.dev/role: verify-agent
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: {{ .Values.toolchains.build.namespace }}
           podSelector:
             matchLabels:

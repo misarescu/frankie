@@ -79,8 +79,8 @@ SELECT coalesce(sum(s.cost_usd), 0)::float8 AS spent
 FROM step_runs s JOIN runs r ON r.id = s.run_id
 WHERE r.issue_id = @issue_id::uuid;
 
--- Issue runs, release runs (D129) and preview check runs (D158); only an
--- issue run has an issue.
+-- Issue runs, release runs (D129), preview check runs (D158) and Verify runs'
+-- agent runs (D249); only an issue run has an issue.
 -- name: ListRecentRuns :many
 SELECT r.id, r.status, r.created_at, r.started_at, r.finished_at,
        coalesce(i.key, '')::text AS issue_key, coalesce(i.title, '')::text AS issue_title,

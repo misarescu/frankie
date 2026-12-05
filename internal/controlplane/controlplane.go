@@ -231,12 +231,13 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	var rollouts activities.RolloutStarter // nil without Temporal: a rollout cannot be resumed
 	var planner api.PlanStarter            // nil without Temporal: an epic cannot be planned
 	var reverter api.RevertStarter         // nil without Temporal: a merged issue cannot be reverted
+	var verifier activities.VerifyStarter  // nil without Temporal: a Verify run cannot be started
 	if cfg.TemporalAddress != "" {
 		var creds drivers.Credentials // nil without the credentials key (D207)
 		if credBox != nil {
 			creds = driverCredentials{store: st, box: credBox}
 		}
-		c, stop, err := startWorkflows(ctx, cfg, st, signer, connRouter, hintBus, creds, trackers, log)
+		c, stop, err := startWorkflows(ctx, cfg, st, signer, connRouter, hintBus, creds, trackers, objects, credBox, log)
 		if err != nil {
 			return err
 		}
@@ -244,6 +245,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		signaler, canceler, queries, rollouts = c, c, c, flagRolloutStarter{c: c}
 		planner = planStarter{c: c, files: connRouter, egressAllowed: cfg.EgressProjectAllow}
 		reverter = revertStarter{c: c}
+		verifier = &VerifyStarter{Store: st, Files: connRouter, Client: c}
 	}
 
 	hub := api.NewHub(cfg.DatabaseURL, log.With("component", "events"))
@@ -252,7 +254,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	apiSrv := &api.Server{
 		Store: st, Objects: objects, Hub: hub, Log: log, Signaler: signaler, Canceler: canceler, Auth: authCfg,
 		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
-		Router: connRouter, Trackers: trackers, IntakeLabel: cfg.IntakeLabel, Secrets: credBox, TrackerConns: trackerConns, Webhooks: registrar, TrackerWebhooks: trackerHooks, Queries: queries, Checks: connRouter, Rollouts: rollouts, Planner: planner, Reverter: reverter,
+		Router: connRouter, Trackers: trackers, IntakeLabel: cfg.IntakeLabel, Secrets: credBox, TrackerConns: trackerConns, Webhooks: registrar, TrackerWebhooks: trackerHooks, Queries: queries, Checks: connRouter, Rollouts: rollouts, Planner: planner, Reverter: reverter, Verifier: verifier,
 		Providers: provSvc, Catalog: catalog, DefaultModel: cfg.Models.Default,
 		// The workflow and role editor (D169) reads and writes through the
 		// project's connection, and checks models against the providers in

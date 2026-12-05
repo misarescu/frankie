@@ -512,8 +512,8 @@ type ListRecentRunsRow struct {
 	CostUsd            float64
 }
 
-// Issue runs, release runs (D129) and preview check runs (D158); only an
-// issue run has an issue.
+// Issue runs, release runs (D129), preview check runs (D158) and Verify runs'
+// agent runs (D249); only an issue run has an issue.
 func (q *Queries) ListRecentRuns(ctx context.Context, maxRuns int32) ([]ListRecentRunsRow, error) {
 	rows, err := q.db.Query(ctx, listRecentRuns, maxRuns)
 	if err != nil {

@@ -263,12 +263,13 @@ func TestGatewayExtraPeers(t *testing.T) {
 			t.Errorf("gateway NetworkPolicy lacks %q:\n%s", want, spec)
 		}
 	}
-	// Without extra peers the policy is as before: its agents and control plane only.
+	// Without extra peers the policy admits its agents, a Verify run's agents
+	// (M20, D249) and the control plane only.
 	objs = production(t)
 	i = slices.IndexFunc(objs, func(o object) bool { return o.Kind == "NetworkPolicy" && o.Name == "frankie-llm-gateway" })
 	ingress := objs[i].Doc["spec"].(map[string]any)["ingress"].([]any)
-	if from := ingress[0].(map[string]any)["from"].([]any); len(from) != 2 {
-		t.Errorf("production gateway admits %d peers, want 2 (agents, control plane)", len(from))
+	if from := ingress[0].(map[string]any)["from"].([]any); len(from) != 3 {
+		t.Errorf("production gateway admits %d peers, want 3 (agents, verify agents, control plane)", len(from))
 	}
 }
 
@@ -677,5 +678,81 @@ func TestVerifierImageChart(t *testing.T) {
 		"--set", "images.overrides.verifier=docker.io/library/frankie-verifier:dev"))
 	if a["verifierImage"] != "docker.io/library/frankie-verifier:dev" || a["runnerImage"] != "ghcr.io/misarescu/frankie-runner:sha-test" {
 		t.Errorf("with an override: %v, %v", a["runnerImage"], a["verifierImage"])
+	}
+}
+
+// netpolSpec is the rendered spec of the named NetworkPolicy, as YAML text.
+func netpolSpec(t *testing.T, objs []object, name string) string {
+	t.Helper()
+	i := slices.IndexFunc(objs, func(o object) bool { return o.Kind == "NetworkPolicy" && o.Name == name })
+	if i < 0 {
+		t.Fatalf("no NetworkPolicy %s", name)
+	}
+	b, err := yaml.Marshal(objs[i].Doc["spec"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// M20, D249: a Verify session's pod has a policy of its own: an agent's reach
+// (DNS, the egress proxy, the git proxy, the LLM gateway) and the stages the
+// chart lists, but no Go module proxy; only the control plane reaches it. The
+// proxy and the gateway admit it, and an agent's pod does not reach the stages.
+func TestVerifyAgentNetworkPolicy_M20(t *testing.T) {
+	objs := render(t, "frankie", "frankie", "-f", "frankie/values-concrete.yaml",
+		"--set-json", `agents.verify.stageEgress=[{"namespace":"tailscale","ports":[80]},{"namespaceLabels":{"frankie.dev/preview":"true"},"ports":[8080]}]`)
+	spec := netpolSpec(t, objs, "verify-agent")
+	for _, want := range []string{
+		"frankie.dev/role: verify-agent", "k8s-app: kube-dns", "app.kubernetes.io/component: egress-proxy", "app.kubernetes.io/component: llm-gateway",
+		"app.kubernetes.io/component: controlplane", "port: 7070",
+		"kubernetes.io/metadata.name: tailscale", "port: 80\n", "frankie.dev/preview: \"true\"", "port: 8080",
+	} {
+		if !strings.Contains(spec, want) {
+			t.Errorf("verify-agent NetworkPolicy lacks %q:\n%s", want, spec)
+		}
+	}
+	if strings.Contains(spec, "athens") || strings.Contains(spec, "go-module") {
+		t.Errorf("verify-agent NetworkPolicy reaches the Go module proxy:\n%s", spec)
+	}
+	if agent := netpolSpec(t, objs, "agent"); strings.Contains(agent, "tailscale") || strings.Contains(agent, "frankie.dev/preview") {
+		t.Errorf("the agent NetworkPolicy reaches the stages:\n%s", agent)
+	}
+	for _, name := range []string{"frankie-egress-proxy", "frankie-llm-gateway"} {
+		if got := netpolSpec(t, objs, name); !strings.Contains(got, "frankie.dev/role: verify-agent") {
+			t.Errorf("%s does not admit verify-agent pods:\n%s", name, got)
+		}
+	}
+	// With no stage listed, the policy still renders, reaching none.
+	if got := netpolSpec(t, render(t, "frankie", "frankie", "-f", "frankie/values-concrete.yaml"), "verify-agent"); strings.Contains(got, "tailscale") {
+		t.Errorf("verify-agent NetworkPolicy without stages:\n%s", got)
+	}
+}
+
+// M20, D249: the sizing of a Verify session's pod reaches the control plane's
+// config, empty unless set.
+func TestVerifierPodResourcesChart_M20(t *testing.T) {
+	agent := func(objs []object) map[string]any {
+		for _, o := range objs {
+			if o.Kind == "ConfigMap" && strings.HasSuffix(o.Name, "-controlplane-config") {
+				var config map[string]any
+				raw, _ := o.Doc["data"].(map[string]any)["config.json"].(string)
+				if err := json.Unmarshal([]byte(raw), &config); err != nil {
+					t.Fatal(err)
+				}
+				a, _ := config["agent"].(map[string]any)
+				return a
+			}
+		}
+		t.Fatal("no control plane config")
+		return nil
+	}
+	a := agent(render(t, "frankie", "frankie", "-f", "frankie/values-concrete.yaml"))
+	if a["verifierCPURequest"] != "500m" || a["verifierMemory"] != "" {
+		t.Errorf("defaults: cpu %q, memory %q", a["verifierCPURequest"], a["verifierMemory"])
+	}
+	a = agent(render(t, "frankie", "frankie", "-f", "frankie/values-concrete.yaml", "--set", "podResources.verifier.limits.memory=4Gi"))
+	if a["verifierMemory"] != "4Gi" {
+		t.Errorf("verifierMemory = %q, want 4Gi", a["verifierMemory"])
 	}
 }

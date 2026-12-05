@@ -206,6 +206,80 @@ func TestVerifyRunAgentRun(t *testing.T) {
 	}
 }
 
+// M20, D249: a Verify run has one agent run however often the workflow asks
+// for it, so a retried or restarted session activity keeps one run, and the
+// runs list shows the run with its Verify run and target.
+func TestVerifyRunRun(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	p := mustProject(t, s)
+	v := mustVerifyRun(t, s, p.ID, "staging", domain.VerifyTriggerOnDemand)
+	in := NewRun{VerifyRunID: v.ID, WorkflowSnapshot: json.RawMessage(`{}`), WorkflowVersion: "verify", TemporalWorkflowID: "verify/" + v.ID.String()}
+
+	first, err := s.VerifyRunRun(ctx, in)
+	if err != nil || first.VerifyRunID != v.ID {
+		t.Fatalf("VerifyRunRun = %+v, %v", first, err)
+	}
+	for range 3 {
+		again, err := s.VerifyRunRun(ctx, in)
+		if err != nil || again.ID != first.ID {
+			t.Fatalf("VerifyRunRun again = %+v, %v; want run %s", again, err, first.ID)
+		}
+	}
+	if runs, err := s.ListVerifyRunRuns(ctx, v.ID); err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %d, %v; want one", len(runs), err)
+	}
+	if _, err := s.VerifyRunRun(ctx, NewRun{WorkflowSnapshot: in.WorkflowSnapshot, WorkflowVersion: "verify", TemporalWorkflowID: "x"}); err == nil {
+		t.Error("a run without a Verify run was created")
+	}
+	if _, err := s.VerifyRunRun(ctx, NewRun{VerifyRunID: uuid.New(), WorkflowSnapshot: in.WorkflowSnapshot, WorkflowVersion: "verify", TemporalWorkflowID: "x"}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown Verify run = %v, want ErrNotFound", err)
+	}
+
+	listed, err := s.ListRecentRuns(ctx, 10)
+	if err != nil || len(listed) != 1 || listed[0].VerifyRunID == nil || *listed[0].VerifyRunID != v.ID || listed[0].VerifyTarget != "staging" {
+		t.Fatalf("ListRecentRuns = %+v, %v; want the run with its Verify run and target", listed, err)
+	}
+	got, err := s.GetRunSummary(ctx, first.ID)
+	if err != nil || got.VerifyRunID == nil || got.VerifyTarget != "staging" {
+		t.Fatalf("GetRunSummary = %+v, %v", got, err)
+	}
+	in2, err := s.ListRecentRunsIn(ctx, []uuid.UUID{p.ID}, 10)
+	if err != nil || len(in2) != 1 || in2[0].VerifyTarget != "staging" {
+		t.Fatalf("ListRecentRunsIn = %+v, %v", in2, err)
+	}
+}
+
+// M20, D249: a run's id may be chosen by the caller, so its workflow ID can name it.
+func TestCreateVerifyRunWithID(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s)
+	id := uuid.New()
+	r, err := s.CreateVerifyRun(t.Context(), NewVerifyRun{ID: id, ProjectID: p.ID, Target: "staging", Trigger: domain.VerifyTriggerOnDemand,
+		BudgetUSD: 3, TemporalWorkflowID: "verify/" + id.String()})
+	if err != nil || r.ID != id {
+		t.Fatalf("CreateVerifyRun = %+v, %v; want id %s", r, err, id)
+	}
+}
+
+// The budget a run resolved is recorded while the run is not over, and only then.
+func TestSetVerifyRunBudget_M20(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	p := mustProject(t, s)
+	v := mustVerifyRun(t, s, p.ID, "staging", domain.VerifyTriggerOnDemand)
+	got, err := s.SetVerifyRunBudget(ctx, v.ID, 7.5)
+	if err != nil || got.BudgetUSD != 7.5 {
+		t.Fatalf("SetVerifyRunBudget = %+v, %v", got, err)
+	}
+	if _, err := s.FinishVerifyRun(ctx, FinishVerifyRun{ID: v.ID, Status: domain.VerifyError, Summary: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetVerifyRunBudget(ctx, v.ID, 9); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a run that is over took a budget: %v", err)
+	}
+}
+
 func uuidSlice(ids ...uuid.UUID) []uuid.UUID { return ids }
 
 // sameJSON reports whether two JSON documents are equal whatever the key order

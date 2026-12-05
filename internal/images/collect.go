@@ -65,7 +65,7 @@ type Collector struct {
 }
 
 // managedPrefixes are the registry repositories Frankie builds and mirrors into.
-var managedPrefixes = []string{"toolchains/", "dependencies/", "combined/", "base/"}
+var managedPrefixes = []string{"toolchains/", "dependencies/", "combined/", "verifiers/", "base/"}
 
 // CollectReport says what a collection did.
 type CollectReport struct {

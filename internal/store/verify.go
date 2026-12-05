@@ -43,6 +43,9 @@ type VerifyRun struct {
 
 // NewVerifyRun is the input to CreateVerifyRun.
 type NewVerifyRun struct {
+	// ID may be set when the run's workflow ID is built from it (verify/<id>);
+	// a nil ID is generated.
+	ID        uuid.UUID
 	ProjectID uuid.UUID
 	Target    string
 	Trigger   domain.VerifyTrigger
@@ -86,7 +89,11 @@ func (s *Store) CreateVerifyRun(ctx context.Context, in NewVerifyRun) (VerifyRun
 	case !validVerifyTrigger(in.Trigger):
 		return VerifyRun{}, fmt.Errorf("store: create verify run: unknown trigger %q", in.Trigger)
 	}
-	row, err := s.q.CreateVerifyRun(ctx, db.CreateVerifyRunParams{ID: domain.NewID(), ProjectID: in.ProjectID, Target: in.Target,
+	id := in.ID
+	if id == uuid.Nil {
+		id = domain.NewID()
+	}
+	row, err := s.q.CreateVerifyRun(ctx, db.CreateVerifyRunParams{ID: id, ProjectID: in.ProjectID, Target: in.Target,
 		Trigger: string(in.Trigger), ReleaseID: optionalID(in.ReleaseID), MapSha: in.MapSHA, BudgetUsd: in.BudgetUSD,
 		TemporalWorkflowID: in.TemporalWorkflowID, RequestedBy: in.RequestedBy})
 	if err != nil {
@@ -132,6 +139,15 @@ func (s *Store) SetVerifyRunMapSHA(ctx context.Context, id uuid.UUID, sha string
 	row, err := s.q.SetVerifyRunMapSHA(ctx, db.SetVerifyRunMapSHAParams{ID: id, MapSha: sha})
 	if err != nil {
 		return VerifyRun{}, mapErr("set verify run map sha", err)
+	}
+	return verifyRunFromDB(row), nil
+}
+
+// SetVerifyRunBudget records the budget a run that is not over resolved.
+func (s *Store) SetVerifyRunBudget(ctx context.Context, id uuid.UUID, budgetUSD float64) (VerifyRun, error) {
+	row, err := s.q.SetVerifyRunBudget(ctx, db.SetVerifyRunBudgetParams{ID: id, BudgetUsd: budgetUSD})
+	if err != nil {
+		return VerifyRun{}, mapErr("set verify run budget", err)
 	}
 	return verifyRunFromDB(row), nil
 }
@@ -211,6 +227,32 @@ func (s *Store) ListVerifyRunRuns(ctx context.Context, verifyRunID uuid.UUID) ([
 		runs = append(runs, r)
 	}
 	return runs, nil
+}
+
+// VerifyRunRun returns the newest agent run of in.VerifyRunID, creating it
+// from in when the Verify run has none. Concurrent calls for one Verify run get
+// the same run.
+func (s *Store) VerifyRunRun(ctx context.Context, in NewRun) (domain.Run, error) {
+	if in.VerifyRunID == uuid.Nil || subjects(in) != 1 {
+		return domain.Run{}, errors.New("store: verify run run: needs a Verify run and nothing else")
+	}
+	var run domain.Run
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		if _, err := q.LockVerifyRun(ctx, in.VerifyRunID); err != nil {
+			return mapErr("lock verify run", err)
+		}
+		rows, err := q.ListVerifyRunRuns(ctx, &in.VerifyRunID)
+		if err != nil {
+			return mapErr("list verify run runs", err)
+		}
+		if len(rows) > 0 {
+			run, err = runFromRow(rows[0])
+			return err
+		}
+		run, err = createRun(ctx, q, in)
+		return err
+	})
+	return run, err
 }
 
 // VerifyRunSpend is what a Verify run's agent steps spent on models.

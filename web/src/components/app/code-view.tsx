@@ -26,7 +26,7 @@ function Tree({ entries, selected, onSelect }: { entries: FileEntry[]; selected:
                     className={cn("flex min-h-[30px] w-full cursor-pointer items-center gap-2 px-2 py-1 text-left hover:bg-hover pointer-coarse:min-h-11",
                       e.path === selected ? "bg-primary-soft text-primary shadow-[inset_3px_0_0_var(--primary)]" : e.greyed ? "text-muted-fg" : "text-fg", e.removed && "line-through")}
                     title={e.greyed ? `${e.path} (built in)` : e.path}>
-                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{e.path.split("/").pop()}{e.greyed && " \u00b7 built in"}</span>
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{e.path.split("/").pop()}{e.greyed && <span className="sr-only"> · built in</span>}</span>
                     {e.mark && <span className={cn("w-3 shrink-0 text-center text-xs font-semibold", markTone[e.mark])} title={{ M: "modified", A: "added", D: "deleted" }[e.mark]} aria-label={{ M: "modified", A: "added", D: "deleted" }[e.mark]}>{e.mark}</span>}
                   </button>
                 </li>

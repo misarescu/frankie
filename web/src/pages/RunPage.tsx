@@ -5,7 +5,7 @@ import { useMemo, type ReactNode } from "react";
 import { approvalsQuery, ApiError, issueQuery, projectsQuery, releaseQuery, runPlanQuery, runStepsQuery, verifyRunQuery } from "@/api/queries";
 import { useRunEvents } from "@/api/stream";
 import { AppLink } from "@/components/app/AppLink";
-import { KickerLine, useCrumbs, useIssueCrumbs } from "@/components/app/Breadcrumbs";
+import { Kicker, KickerLine, useCrumbs, useIssueCrumbs } from "@/components/app/Breadcrumbs";
 import { GateDecision } from "@/components/app/decisions";
 import { IssueLink } from "@/components/app/IssueLink";
 import { useRunSummary } from "@/components/app/project";
@@ -160,11 +160,17 @@ function RunView({ id, run }: { id: string; run: RunSummary | undefined }) {
         : run?.IssueKey ? <IssueRunCrumbs issueKey={run.IssueKey} title={run.IssueTitle} tail={tail} /> : <PlainCrumbs tail={tail} />}
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2.5">
         <div className="min-w-0 flex-[1_1_280px]">
-          <KickerLine>
-            run {shortID(id)}
-            {run?.IssueKey && <> · <IssueLink issueKey={run.IssueKey} className="!min-h-0 !py-0 text-xs" /></>}
-            {workflow && <> · {workflow}</>}
-          </KickerLine>
+          {run && (run.VerifyRunID || run.ReleaseID || run.PreviewCheckID || !run.IssueKey) ? (
+            // A run that is not an issue's (a Verify run, a release, a preview
+            // check) keeps the crumbs as its kicker: they lead back to its page.
+            <Kicker />
+          ) : (
+            <KickerLine>
+              run {shortID(id)}
+              {run?.IssueKey && <> · <IssueLink issueKey={run.IssueKey} className="!min-h-0 !py-0 text-xs" /></>}
+              {workflow && <> · {workflow}</>}
+            </KickerLine>
+          )}
           <h1 className="display text-[21px] leading-tight sm:text-2xl [overflow-wrap:anywhere]">
             {run?.VerifyRunID ? <>Verify run on {run.VerifyTarget}</> : <>Run{current && <> · {current.step_id}</>}</>}
           </h1>

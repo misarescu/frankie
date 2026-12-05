@@ -167,18 +167,15 @@ func TestFlagCleanupWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// M20.1 (D265): default-build no longer has the preview gate that
-	// flag-cleanup still carries.
-	var fcSteps []config.Step
-	for _, s := range fc.Steps {
-		if s.Gate == nil || s.Gate.Type != domain.GatePreview {
-			fcSteps = append(fcSteps, s)
-		}
+	// M20.1 (D265): flag-cleanup mirrors default-build, preview gate dropped in
+	// version 3 as default-build dropped it in version 4.
+	if fc.Version != 3 {
+		t.Errorf("flag-cleanup version = %d, want 3", fc.Version)
 	}
-	if len(fcSteps) != len(def.Steps) {
-		t.Fatalf("flag-cleanup has %d steps besides the preview gate, default-build %d", len(fcSteps), len(def.Steps))
+	if len(fc.Steps) != len(def.Steps) {
+		t.Fatalf("flag-cleanup has %d steps, default-build %d", len(fc.Steps), len(def.Steps))
 	}
-	for i, s := range fcSteps {
+	for i, s := range fc.Steps {
 		if d := def.Steps[i]; s.ID != d.ID || s.Kind() != d.Kind() {
 			t.Errorf("step %d is %s (%v), default-build has %s (%v)", i, s.ID, s.Kind(), d.ID, d.Kind())
 		}

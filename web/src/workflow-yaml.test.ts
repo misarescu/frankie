@@ -32,7 +32,7 @@ test("M14 D171: an edit that changes nothing leaves every built-in definition by
 test("M14 D171: the outline reads steps, parallel branches, gates and loops from the text", () => {
   const o = outline(defaultBuild);
   expect(o.name).toBe("default-build");
-  expect(stepIds(o)).toEqual(["implement", "checks", "review", "code-reviewer", "open-change-request", "preview", "merge"]);
+  expect(stepIds(o)).toEqual(["implement", "checks", "review", "code-reviewer", "open-change-request", "merge"]);
   const checks = findStep(o, "checks")!;
   expect(checks.kind).toBe("gate");
   expect(checks.gate).toMatchObject({ type: "command", suites: "the run phase", run: [], goto: "implement", maxLoops: 3 });
@@ -80,7 +80,7 @@ test("M14 D171: a harness, a budget and a loop count are written where they belo
   expect(findStep(outline(t), "checks")?.gate).toMatchObject({ maxLoops: 5, run: ["mise run lint", "go vet ./..."] });
   expect(t).toContain('run: ["mise run lint", "go vet ./..."]');
   // The comments around the steps survived all of it.
-  expect(t).toContain("# The head's CI, then the head deployed");
+  expect(t).toContain("# A conflict or a failed check after updating");
 });
 
 test("M14 D171: a step written on one line keeps its flow style when one of its values changes", () => {
@@ -114,7 +114,7 @@ test("M14 D171: adding a step goes before the actions that end a run, with an id
   expect(findStep(outline(gate.text), gate.id)?.gate).toMatchObject({ type: "command", run: ["make"], goto: "implement", maxLoops: 3 });
   expect(findStep(outline(addStep(defaultBuild, { kind: "human-gate" }, 1).text), "approval")?.gate?.type).toBe("human");
   // Comments of the steps around it are kept.
-  expect(added.text).toContain("# The head's CI");
+  expect(added.text).toContain("# A conflict or a failed check");
 });
 
 test("M14 D171: a branch is added to a group and removed from it", () => {
@@ -134,12 +134,12 @@ test("M14 D171: a branch is added to a group and removed from it", () => {
 
 test("M14 D171: removing a step keeps the comments of the others; what points at it is listed", () => {
   const o = outline(defaultBuild);
-  expect(referencesTo(o, "implement")).toEqual(["checks", "review", "preview", "merge"]);
+  expect(referencesTo(o, "implement")).toEqual(["checks", "review", "merge"]);
   expect(referencesTo(o, "open-change-request")).toEqual([]);
   // A `when` and a send-back both name the investigation.
   expect(referencesTo(outline(bugFix), "investigate")).toEqual(["decide", "reproduce", "shows-bug", "keeps-test"]);
-  const without = removeStep(defaultBuild, findStep(o, "preview")!.at);
-  expect(without).not.toContain("type: preview");
+  const without = removeStep(defaultBuild, findStep(o, "review")!.at);
+  expect(without).not.toContain("type: agent-verdict");
   expect(without).toContain("# A conflict or a failed check after updating");
 });
 

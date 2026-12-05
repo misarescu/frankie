@@ -7,7 +7,7 @@
 # Once the change request is open, a project with a preview stage checks it in
 # a preview of its head, the image its CI built (D126).
 name: build-e2e
-version: 3
+version: 4
 steps:
   - id: build
     parallel:
@@ -26,7 +26,7 @@ steps:
   - id: checks
     gate:
       type: command
-      run: ["mise run lint", "mise run test"]
+      suites: { phase: run }
       onFail: { goto: implement, maxLoops: 3 }
   # The project's task starts the application from the commit inside the gate
   # pod and runs the end-to-end suite against it. The suite is the project's,

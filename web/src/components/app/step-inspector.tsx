@@ -144,7 +144,13 @@ export function StepInspector({ step, parent, text, onText, roles, roleDefault, 
       {step.kind === "gate" && g && (
         <>
           <p className="text-[13px]"><span className="text-muted-fg">Type </span><span className="mono">{g.type}</span>{g.policy && g.policy !== "blocking" ? <span className="text-muted-fg">, {g.policy}</span> : null}</p>
-          {g.type === "command" && (
+          {g.type === "command" && g.suites && (
+            <p className="text-[13px]">
+              <span className="text-muted-fg">Suites </span><span className="mono">{g.suites}</span>
+              <span className="mt-0.5 block text-xs text-muted-fg">The project's checks from <span className="mono">.factory/config.yaml</span>. Each suite has its own result here and as a <span className="mono">frankie/&lt;suite&gt;</span> status on the commit; one whose paths the change did not touch is skipped.</span>
+            </p>
+          )}
+          {g.type === "command" && !g.suites && (
             <Field label="Commands" htmlFor={`${id}-run`} hint="One per line. Each runs in a fresh pod from the pushed commit.">
               <CommandsField id={`${id}-run`} run={g.run} disabled={dis} onCommit={(run) => set(["gate", "run"], run.length > 0 ? run : undefined)} />
             </Field>

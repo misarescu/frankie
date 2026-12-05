@@ -49,8 +49,8 @@ func TestDefaultBuildShape(t *testing.T) {
 	}
 	// M7.1 (D131, D132): in between, a project with a preview stage checks the
 	// change request in a preview; Frankie's issues run default-build.
-	if w.Steps[4].ID != "preview" || w.Steps[4].Gate.Type != domain.GatePreview || w.Version != 2 {
-		t.Errorf("steps[4] = %+v, version %d; want the preview gate in version 2", w.Steps[4], w.Version)
+	if w.Steps[4].ID != "preview" || w.Steps[4].Gate.Type != domain.GatePreview || w.Version != 3 {
+		t.Errorf("steps[4] = %+v, version %d; want the preview gate in version 3", w.Steps[4], w.Version)
 	}
 	// D89: what the queue sends back goes to the coder.
 	if o := w.Steps[5].OnFail; o == nil || o.Action != config.OnFailGoto || o.Goto != "implement" || o.MaxLoops != 2 {
@@ -180,5 +180,34 @@ func TestConfigChange(t *testing.T) {
 	}
 	if _, err := Raw("nope"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Raw(nope) = %v", err)
+	}
+}
+
+// M20 (D243): the built-in workflows that check a change with the project's
+// checks select its suites of the run phase instead of listing lint and test;
+// bug-fix keeps its commands until its gates move to suites too.
+func TestBuiltInChecksSelectSuites(t *testing.T) {
+	for _, name := range []string{"default-build", "build-e2e", "config-change", "flag-cleanup"} {
+		t.Run(name, func(t *testing.T) {
+			w, err := Get(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var checks *config.Gate
+			for _, s := range w.Steps {
+				if s.ID == "checks" {
+					checks = s.Gate
+				}
+			}
+			if checks == nil || checks.Type != domain.GateCommand || checks.Suites == nil || checks.Suites.Phase != config.PhaseRun || len(checks.Run) != 0 {
+				t.Errorf("checks gate = %+v, want suites of the run phase and no commands", checks)
+			}
+		})
+	}
+	e2e, _ := Get("build-e2e")
+	for _, s := range e2e.Steps {
+		if s.ID == "e2e" && (s.Gate.Suites != nil || !slices.Equal(s.Gate.Run, []string{"mise run e2e:local"}) || s.Gate.Repos != config.GateReposPrimary) {
+			t.Errorf("build-e2e's e2e gate = %+v, want the raw command in the primary", s.Gate)
+		}
 	}
 }

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  addBranch, addStep, defaultInsertIndex, findStep, outlineOf, problemLine, referencesTo, removeStep, rolesOf, setStepIn, stepAtLine, stepIds, uniqueId,
+  addBranch, addStep, defaultInsertIndex, findStep, outlineOf, problemLine, referencesTo, removeStep, rolesOf, setStepIn, stepAtLine, stepIds, suitesOf, uniqueId,
 } from "./workflow-yaml";
 
 // The platform's own definitions are the fixtures: they are what a person starts from.
@@ -35,7 +35,7 @@ test("M14 D171: the outline reads steps, parallel branches, gates and loops from
   expect(stepIds(o)).toEqual(["implement", "checks", "review", "code-reviewer", "open-change-request", "preview", "merge"]);
   const checks = findStep(o, "checks")!;
   expect(checks.kind).toBe("gate");
-  expect(checks.gate).toMatchObject({ type: "command", run: ["mise run lint", "mise run test"], goto: "implement", maxLoops: 3 });
+  expect(checks.gate).toMatchObject({ type: "command", suites: "the run phase", run: [], goto: "implement", maxLoops: 3 });
   const review = findStep(o, "review")!;
   expect(review.kind).toBe("parallel");
   expect(review.gate).toMatchObject({ type: "agent-verdict", require: "all", goto: "implement", maxLoops: 2 });
@@ -176,4 +176,16 @@ test("M14 D171: ids are made from a word and kept unique", () => {
   expect(uniqueId("coder", ["coder", "coder-2"])).toBe("coder-3");
   expect(uniqueId("9lives", [])).toBe("step-9lives");
   expect(uniqueId("", [])).toBe("step");
+});
+
+test("M20 D243: a gate that selects suites says which, and has no commands to edit", () => {
+  const o = outline(defaultBuild);
+  const checks = o.steps.find((s) => s.id === "checks")!.gate!;
+  expect(checks.suites).toBe("the run phase");
+  expect(checks.run).toEqual([]);
+  expect(suitesOf({ tags: ["test", "backend"] })).toBe("tagged test, backend");
+  expect(suitesOf({ names: ["a:unit"] })).toBe("named a:unit");
+  expect(suitesOf(undefined)).toBeUndefined();
+  // The bug-fix workflow still lists its commands.
+  expect(outline(bugFix).steps.find((s) => s.gate?.type === "command")!.gate!.suites).toBeUndefined();
 });

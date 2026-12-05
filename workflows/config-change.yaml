@@ -6,14 +6,14 @@
 # path, D44) and the merge queue merges it. A project that wants other checks
 # overrides it with `.factory/workflows/config-change.yaml`.
 name: config-change
-version: 1
+version: 2
 steps:
   - id: adopt
     action: config-change.adopt
   - id: checks
     gate:
       type: command
-      run: ["mise run lint", "mise run test"]
+      suites: { phase: run }
   - id: open-change-request
     action: change-request.open
   - id: merge

@@ -151,6 +151,10 @@ type interpretFixture struct {
 	partErr error
 	// images records the branches the several-repository image was asked for.
 	images []string
+	// suiteFilters records the requests to choose the suites a change calls
+	// for (M20, D243); filter decides them (nil: every suite runs).
+	suiteFilters []activities.SuiteFilterRequest
+	filter       func(req activities.SuiteFilterRequest) []activities.SuiteRun
 }
 
 func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpretFixture {
@@ -283,6 +287,21 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 			return f.gate(req), nil
 		}
 		return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true, Summary: "all checks passed"}, nil
+	})
+	f.env.OnActivity(a.FilterSuites, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.SuiteFilterRequest) ([]activities.SuiteRun, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.suiteFilters = append(f.suiteFilters, req)
+		if f.filter != nil {
+			return f.filter(req), nil
+		}
+		var out []activities.SuiteRun
+		for _, r := range req.Repos {
+			for _, s := range r.Suites {
+				out = append(out, activities.SuiteRun{Name: s.Name, Repo: r.Repo, Commands: s.Run, Timeout: time.Duration(s.Timeout), Services: s.Services})
+			}
+		}
+		return out, nil
 	})
 	f.env.OnActivity(a.RecordLoop, mock.Anything, testRun.RunID, mock.Anything, mock.Anything).Return(func(_ context.Context, _, gate string, loops int) error {
 		f.loops = append(f.loops, fmt.Sprintf("%s=%d", gate, loops))
@@ -664,6 +683,7 @@ var interpretHistories = []struct{ file, what string }{
 	{"testdata/interpret_sub_issue_repository.json", "M15.1: a sub-issue runs in its own repository alone, its change request merged through that repository's queue"},
 	{"testdata/interpret_joint_change_set.json", "M15.1: a member of a change set across issues is released once for another member failing, takes its place again, and merges with the set"},
 	{"testdata/interpret_open_issue.json", "M15: open-issue version, a coder whose role opens follow-up issues runs with the tool"},
+	{"testdata/interpret_suite_gates.json", "M20: suite-gates version, a command gate selects the project's suites by phase, one skipped for its paths, the first run fails and the loop back fixes it"},
 }
 
 func TestInterpretReplaysRecordedHistories(t *testing.T) {

@@ -6,14 +6,14 @@
 # - in between, a project with a preview stage checks the change request in a
 #   preview of its head (D126); Frankie's previews are whole factories (D131).
 name: default-build
-version: 2
+version: 3
 steps:
   - id: implement
     agent: { role: coder }
   - id: checks
     gate:
       type: command
-      run: ["mise run lint", "mise run test"]
+      suites: { phase: run }
       onFail: { goto: implement, maxLoops: 3 }
   - id: review
     parallel:

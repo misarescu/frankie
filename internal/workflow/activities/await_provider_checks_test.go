@@ -175,7 +175,11 @@ func TestAwaitProviderChecksIgnore(t *testing.T) {
 		summary  string
 	}{
 		{"its own pending status is not CI", own, []string{domain.PreviewStatusContext}, true, false, "the repo has no CI checks on this commit"},
-		{"without ignoring it waits for itself", own, nil, false, true, "the repo's CI did not finish within 60ms"},
+		// Since M20 (D243) every frankie/ context is left out, so the caller need not ask.
+		{"it does not wait for itself without being told", own, nil, true, false, "the repo has no CI checks on this commit"},
+		// M20 (D243): every frankie/ context is Frankie's own, whatever the caller ignores.
+		{"a suite's pending status is not CI", `[{"context":"frankie/backend:unit","state":"pending"}]`, nil, true, false, "the repo has no CI checks on this commit"},
+		{"a suite's failed status is not CI", `[{"context":"frankie/lint","state":"failure"}]`, nil, true, false, "the repo has no CI checks on this commit"},
 		{"another pending status is waited for", `[{"context":"ci/legacy","state":"pending"}]`, []string{domain.PreviewStatusContext}, false, true, "the repo's CI did not finish within 60ms"},
 		{"a failed status is still failed", `[{"context":"frankie/preview","state":"pending"},{"context":"ci/legacy","state":"failure"}]`, []string{domain.PreviewStatusContext}, false, false, "the repo's CI failed: ci/legacy"},
 	} {

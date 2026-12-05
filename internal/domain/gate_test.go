@@ -13,6 +13,11 @@ func TestCommandGateDetailsPassed(t *testing.T) {
 		{"one fails", CommandGateDetails{Commands: []CommandResult{{ExitCode: &zero}, {ExitCode: &one}}}, false},
 		{"one never ran", CommandGateDetails{Commands: []CommandResult{{ExitCode: &zero}, {}}}, false},
 		{"no commands", CommandGateDetails{}, false},
+		// M20 (D243): a gate whose every suite was skipped has nothing to fail.
+		{"every suite skipped", CommandGateDetails{Suites: []SuiteResult{{Name: "a", Verdict: SuiteSkipped}, {Name: "b", Verdict: SuiteSkipped}}}, true},
+		{"no commands, a suite that did not run", CommandGateDetails{Suites: []SuiteResult{{Name: "a", Verdict: SuiteSkipped}, {Name: "b", Verdict: SuiteNotRun}}}, false},
+		{"every suite skipped but the gate could not run", CommandGateDetails{Error: "no image", Suites: []SuiteResult{{Name: "a", Verdict: SuiteSkipped}}}, false},
+		{"every suite skipped, yet the gate expects failure", CommandGateDetails{ExpectFail: true, Suites: []SuiteResult{{Name: "a", Verdict: SuiteSkipped}}}, false},
 		{"gate error", CommandGateDetails{Commands: []CommandResult{{ExitCode: &zero}}, Error: "clone failed"}, false},
 	}
 	for _, tt := range tests {

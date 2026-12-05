@@ -265,6 +265,22 @@ func (s *stubActivities) RunGate(_ context.Context, _ activities.IssueRunInput, 
 	return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true, Summary: "all checks passed"}, nil
 }
 
+// FilterSuites (M20, D243) runs every suite but `web`, whose paths the recorded
+// change does not touch.
+func (s *stubActivities) FilterSuites(_ context.Context, req activities.SuiteFilterRequest) ([]activities.SuiteRun, error) {
+	var out []activities.SuiteRun
+	for _, r := range req.Repos {
+		for _, su := range r.Suites {
+			run := activities.SuiteRun{Name: su.Name, Repo: r.Repo, Commands: su.Run, Timeout: time.Duration(su.Timeout), Services: su.Services}
+			if su.Name == "web" {
+				run.Skip = activities.SkipNoMatchingPaths
+			}
+			out = append(out, run)
+		}
+	}
+	return out, nil
+}
+
 func (s *stubActivities) RecordLoop(context.Context, string, string, int) error { return nil }
 
 func (s *stubActivities) OpenChangeRequest(_ context.Context, in activities.IssueRunInput, _ activities.StartRunResult, _ activities.SessionResult) (string, error) {
@@ -484,6 +500,10 @@ func TestRecordInterpretHistories(t *testing.T) {
 		// another hands its part to their change set; the first set is released because
 		// the other member failed, so it takes its place again, and the second merges.
 		{"interpret_joint_change_set.json", defaultBuildSnapshot(t), func(activities.GateRequest) bool { return false }, nil, true, false, false, false, false, false, false},
+		// suite-gates version (M20, D243): the command gate selects the project's suites
+		// by phase, `web` is skipped for its paths, the first run fails and the loop
+		// back to implement fixes it.
+		{"interpret_suite_gates.json", suitesSnapshot(t, projectSuites...), failFirst("checks"), nil, false, false, false, false, false, false, false},
 	}
 	// setup adjusts the stub Activities of the scenarios that need more.
 	setup := map[string]func(*stubActivities){

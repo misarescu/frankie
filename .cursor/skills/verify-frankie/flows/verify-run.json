@@ -1,0 +1,40 @@
+{
+  "name": "verify-run",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "expect": [
+    {"url": "/api/verify/evidence/", "status": "any", "note": "the evidence endpoint is C2's (M20, D252): until it lands the pictures do not load"},
+    {"url": "/verify/runs", "status": "any", "note": "so is the endpoint Run now posts to"}
+  ],
+  "ignoreConsole": ["Failed to load resource"],
+  "steps": [
+    {"goto": "/projects/vfy/verify", "note": "M20, D252: the targets, then a run's report, evidence and deep links"},
+    {"waitFor": {"role": "heading", "name": "Verify"}},
+    {"expectPresent": {"text": "https://staging.verify.example.com"}},
+    {"expectPresent": {"role": "region", "name": "Feature map"}},
+    {"expectPresent": {"role": "button", "name": "A run is going"}, "note": "api has a run going: Run now is off for it"},
+    {"click": {"role": "button", "name": "Run now"}, "note": "starting one posts to the control plane; here it answers an error the card shows"},
+    {"screenshot": "run-now"},
+
+    {"click": {"role": "link", "name": "2 findings"}},
+    {"expectUrl": "/verify-runs/00000000-0000-7000-8000-000000000a01"},
+    {"waitFor": {"role": "heading", "name": "Verify run on staging"}},
+    {"expectPresent": {"text": "Sign in with the admin password and sign out"}},
+    {"expectPresent": {"text": "Search finds nothing for a title on the shelf"}},
+    {"expectPresent": {"text": "Not covered"}},
+    {"click": {"role": "button", "name": "Open The results page for \"dune\": No books found."}, "note": "a finding's picture opens in a window"},
+    {"waitFor": {"role": "dialog", "name": "The results page for \"dune\": No books found."}},
+    {"screenshot": "lightbox"},
+    {"press": "Escape"},
+    {"expectAbsent": {"role": "dialog"}},
+
+    {"goto": "/verify-runs/00000000-0000-7000-8000-000000000a01#evidence-00000000-0000-7000-8000-000000000b02", "note": "a finding links its evidence by anchor"},
+    {"waitFor": {"role": "heading", "name": "Verify run on staging"}},
+    {"screenshot": "anchor"},
+    {"click": {"role": "link", "name": "Agent run transcript"}},
+    {"expectUrl": "/runs/00000000-0000-7000-8000-000000000d01"},
+    {"waitFor": {"role": "heading", "name": "Verify run on staging"}, "note": "the agent run is headed by the target and links back"},
+    {"click": {"role": "link", "name": "Verify"}},
+    {"expectUrl": "/projects/vfy/verify"}
+  ]
+}

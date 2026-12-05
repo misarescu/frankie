@@ -77,7 +77,26 @@ const idOf = (i) => 9000 + i.number;
 
 // ---- git: verify/demo's repository, as a map of commits to their files ----
 const seedFiles = {
-  ".factory/config.yaml": "workflows: {bug: quick-fix}\n",
+  // Two stages and the Verify targets of M20 (D217, D252): staging runs on a
+  // schedule, after a release and on demand; api only on a schedule and on
+  // demand; prod-smoke only on its schedule.
+  ".factory/config.yaml": [
+    "workflows: {bug: quick-fix}",
+    "stages:",
+    "  - {name: staging, driver: flux, url: \"https://staging.verify.example.com\"}",
+    "  - {name: production, driver: flux, url: \"https://verify.example.com\"}",
+    "verify:",
+    "  targets:",
+    "    - {name: staging, schedule: \"0 3 * * *\", afterRelease: true, budgetUSD: 5}",
+    "    - {name: api, url: \"https://api.staging.verify.example.com\", schedule: \"30 */6 * * *\"}",
+    "    - {name: prod-smoke, stage: production, onDemand: false, schedule: \"0 7 * * 1\"}",
+    "",
+  ].join("\n"),
+  // The feature map (D251): a README and a file per feature.
+  ".factory/verify/README.md": "# Feature map\n\nWhat the verifier tries on each target. One file per feature in features/.\n",
+  ".factory/verify/features/search.md": "# Search\n\n- Find a book by title: type a title in the search box, see it in the results.\n",
+  ".factory/verify/features/shelves.md": "# Shelves\n\n- Add a shelf, rename it, put a book on it.\n",
+  ".factory/verify/features/login.md": "# Sign in\n\n- Sign in with ADMIN_PASSWORD, sign out.\n",
   ".factory/workflows/quick-fix.yaml": [
     "name: quick-fix",
     "version: 1",

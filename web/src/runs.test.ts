@@ -32,6 +32,17 @@ test("projectRuns keeps a preview check's run with its repository's project, and
   expect(previewCheckName({ PreviewCheckRepo: "acme/gc", PreviewCheckNumber: 7 })).toBe("acme/gc#7");
 });
 
+// M20 (D252): the agent run of a Verify run belongs to the project the Verify run does.
+test("projectRuns keeps the agent runs of the project's Verify runs", () => {
+  const withVerify = [
+    ...runs,
+    run("v1", { VerifyRunID: "vr-1", VerifyTarget: "staging", CreatedAt: "2026-11-28T14:00:00Z" }),
+    run("v2", { VerifyRunID: "vr-9", VerifyTarget: "staging", CreatedAt: "2026-11-28T15:00:00Z" }),
+  ];
+  expect(projectRuns(withVerify, "gc", new Set(["rel-1"]), "", new Set(["vr-1"])).map((r) => r.ID)).toEqual(["v1", "c", "e", "a"]);
+  expect(projectRuns(withVerify, "gc", new Set(["rel-1"])).map((r) => r.ID)).toEqual(["c", "e", "a"]);
+});
+
 test("filterRuns keeps all, the active ones or the failed ones", () => {
   const mine = projectRuns(runs, "gc", new Set(["rel-1"]));
   expect(filterRuns(mine, undefined).map((r) => r.ID)).toEqual(["c", "e", "a"]);

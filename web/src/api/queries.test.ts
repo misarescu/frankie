@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ApiError, getJSON, issueQuery, keys, modelsQuery, workflowCheckQuery, workflowsQuery } from "./queries";
+import { ApiError, getJSON, issueQuery, keys, modelsQuery, verifyQuery, verifyRunQuery, verifyRunsQuery, workflowCheckQuery, workflowsQuery } from "./queries";
 
 const answer = (status: number, body: string) => (async () => new Response(body, { status })) as unknown as typeof fetch;
 
@@ -66,4 +66,21 @@ test("M14: the model query reads GET /api/models", async () => {
   const e = await run(500, "boom").catch((e: unknown) => e);
   expect(e).toBeInstanceOf(ApiError);
   expect((e as ApiError).status).toBe(500);
+});
+
+// M20, D252: the Verify pages read three resources and follow a run that goes.
+test("M20: the Verify queries have their own keys and poll only while a run goes", () => {
+  expect([...verifyQuery("gc").queryKey]).toEqual(["verify", "gc"]);
+  expect([...verifyRunsQuery("gc").queryKey]).toEqual(["verify", "gc", "runs", ""]);
+  expect([...verifyRunsQuery("gc", "staging").queryKey]).toEqual(["verify", "gc", "runs", "staging"]);
+  expect([...verifyRunQuery("v1").queryKey]).toEqual(["verify-run", "v1"]);
+  const interval = (q: { refetchInterval?: unknown }, data: unknown) => (q.refetchInterval as (x: { state: { data: unknown } }) => unknown)({ state: { data } });
+  const run = (status: string) => ({ status });
+  expect(interval(verifyRunQuery("v1"), undefined)).toBe(3_000);
+  expect(interval(verifyRunQuery("v1"), run("running"))).toBe(3_000);
+  expect(interval(verifyRunQuery("v1"), run("failed"))).toBe(false);
+  expect(interval(verifyRunsQuery("gc"), [run("passed"), run("queued")])).toBe(3_000);
+  expect(interval(verifyRunsQuery("gc"), [run("passed")])).toBe(15_000);
+  expect(interval(verifyQuery("gc"), { targets: [{ latest: run("running") }] })).toBe(3_000);
+  expect(interval(verifyQuery("gc"), { targets: [{ latest: run("passed") }, {}] })).toBe(15_000);
 });

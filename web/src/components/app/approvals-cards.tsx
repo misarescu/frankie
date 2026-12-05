@@ -1,9 +1,10 @@
-import { ChevronDownIcon, EyeIcon, ExternalLinkIcon, FileTextIcon, FlagIcon, GavelIcon, GitPullRequestIcon, MessageCircleQuestionIcon, RocketIcon, ShieldAlertIcon } from "lucide-react";
+import { ChevronDownIcon, ClipboardCheckIcon, EyeIcon, ExternalLinkIcon, FileTextIcon, FlagIcon, GavelIcon, GitPullRequestIcon, MessageCircleQuestionIcon, RocketIcon, ShieldAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { AdviceNote } from "@/components/app/advice-note";
 import { AppLink } from "@/components/app/AppLink";
 import { GateDecision, QuestionAnswer, SpecDecision } from "@/components/app/decisions";
 import { IssueLink } from "@/components/app/IssueLink";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { expiresIn, type Approval } from "@/approvals";
@@ -14,6 +15,8 @@ import { paths } from "@/paths";
 import type { Question } from "@/questions";
 import type { Spec } from "@/specs";
 import { editedNote } from "@/spec-edit";
+import { statusTone } from "@/status";
+import { gateVerifyText, verifyWords } from "@/verify";
 
 const link = "inline-flex items-center gap-1 text-xs text-primary hover:underline";
 
@@ -101,8 +104,27 @@ export function GateCard({ approval: a, release, findingRelease = false }: {
       footer={<GateDecision approval={a} />}
     >
       <Reason>{a.reason}</Reason>
+      {sha && <VerifyNote approval={a} />}
       <AdviceNote advice={a.advice} />
     </InboxCard>
+  );
+}
+
+// VerifyNote is what the stage before a release gate's Verify run found
+// (M20, D252): its latest finished result, linked, or that none has run.
+function VerifyNote({ approval: a }: { approval: Approval }) {
+  const text = gateVerifyText(a);
+  if (!text) return null;
+  return (
+    <p aria-label="Verify result" className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+      <ClipboardCheckIcon className="size-4 shrink-0 text-muted-fg" aria-hidden />
+      {a.verify ? (
+        <>
+          <Badge tone={statusTone(a.verify.status)}>{verifyWords(a.verify.status)}</Badge>
+          <AppLink href={paths.verifyRun(a.verify.id)} className="text-primary hover:underline">{text}</AppLink>
+        </>
+      ) : <span className="text-muted-fg">{text}</span>}
+    </p>
   );
 }
 

@@ -1,0 +1,492 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math"
+	"net/http"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/misarescu/frankie/internal/config"
+	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/store"
+)
+
+// The read side of the Verify pages (M20, D252): a project's targets with the
+// latest result of each, its feature map, its runs, and one run with its
+// report and evidence. The targets come from `.factory/config.yaml` at the
+// base branch head, read through the git provider; a read that fails shows as
+// an error in the answer, not as a failed request.
+
+// verifyEvidencePath is where a piece of evidence is served (D249).
+const verifyEvidencePath = "/api/verify/evidence/"
+
+// maxVerifyRunList caps the runs one request lists.
+const maxVerifyRunList = 200
+
+type verifyReleaseJSON struct {
+	ID      uuid.UUID `json:"id"`
+	Version string    `json:"version,omitempty"`
+	SHA     string    `json:"sha"`
+}
+
+// verifyRunJSON is a Verify run as the lists show it.
+type verifyRunJSON struct {
+	ID      uuid.UUID `json:"id"`
+	Project string    `json:"project"`
+	Target  string    `json:"target"`
+	Trigger string    `json:"trigger"`
+	Status  string    `json:"status"`
+	Summary string    `json:"summary"`
+	// Findings counts the report's findings; Evidence the files it saved.
+	Findings    int                `json:"findings"`
+	Evidence    int                `json:"evidence"`
+	CostUSD     float64            `json:"cost_usd"`
+	BudgetUSD   float64            `json:"budget_usd"`
+	Release     *verifyReleaseJSON `json:"release,omitempty"`
+	RequestedBy string             `json:"requested_by,omitempty"`
+	CreatedAt   time.Time          `json:"created_at"`
+	StartedAt   *time.Time         `json:"started_at,omitempty"`
+	FinishedAt  *time.Time         `json:"finished_at,omitempty"`
+	// RunID is the agent run that drove the target, once one started.
+	RunID *uuid.UUID `json:"run_id,omitempty"`
+}
+
+type verifyMapJSON struct {
+	Present    bool   `json:"present"`
+	ReadmePath string `json:"readme_path,omitempty"`
+	Features   int    `json:"features"`
+	// BaseSHA is the branch head the map was read at.
+	BaseSHA string `json:"base_sha,omitempty"`
+}
+
+type verifyTargetJSON struct {
+	Name         string         `json:"name"`
+	Stage        string         `json:"stage"`
+	URL          string         `json:"url,omitempty"`
+	Schedule     string         `json:"schedule,omitempty"`
+	NextRunAt    *time.Time     `json:"next_run_at,omitempty"`
+	AfterRelease bool           `json:"after_release"`
+	OnDemand     bool           `json:"on_demand"`
+	BudgetUSD    float64        `json:"budget_usd"`
+	Latest       *verifyRunJSON `json:"latest,omitempty"`
+}
+
+type verifyOverviewJSON struct {
+	Configured bool               `json:"configured"`
+	Targets    []verifyTargetJSON `json:"targets"`
+	Map        verifyMapJSON      `json:"map"`
+	// MaintainSchedule is when verify-maintain checks the map, "" when off.
+	MaintainSchedule string `json:"maintain_schedule"`
+	// Error says why the configuration could not be read; the rest is then
+	// what Frankie knows without it.
+	Error string `json:"error,omitempty"`
+}
+
+// verifySource is the project's configuration at its base branch head.
+type verifySource struct {
+	Project config.Project
+	SHA     string
+	Repo    string
+	Files   []string
+}
+
+// readVerifySource reads the project's primary repository's config and, when
+// listFiles is set, its file listing, at the base branch head.
+func (s *Server) readVerifySource(ctx context.Context, projectID uuid.UUID, listFiles bool) (verifySource, error) {
+	if s.Editor == nil || s.Editor.Repo == nil {
+		return verifySource{}, errors.New("the git host is not reachable from here: no git connection router")
+	}
+	repos, err := s.Store.ListProjectRepos(ctx, projectID)
+	if err != nil {
+		return verifySource{}, errors.New("could not read the project's repositories")
+	}
+	i := slices.IndexFunc(repos, func(r store.ProjectRepo) bool { return r.Primary })
+	if i < 0 {
+		return verifySource{}, errors.New("the project has no repository")
+	}
+	repo := repos[i]
+	sha, err := s.Editor.Repo.ResolveRef(ctx, repo.FullName, repo.BaseBranch)
+	if err != nil {
+		s.Log.Warn("verify: resolve base branch", "repository", repo.FullName, "error", err)
+		return verifySource{}, errors.New("could not read " + repo.FullName + " at " + repo.BaseBranch)
+	}
+	raw, found, err := s.Editor.Repo.FileAt(ctx, repo.FullName, config.ProjectConfigPath, sha)
+	if err != nil {
+		s.Log.Warn("verify: read config", "repository", repo.FullName, "error", err)
+		return verifySource{}, errors.New("could not read " + config.ProjectConfigPath)
+	}
+	out := verifySource{SHA: sha, Repo: repo.FullName}
+	var invalid error
+	if found {
+		if out.Project, err = config.ParseProject(raw, math.MaxInt); err != nil {
+			invalid = errors.New(config.ProjectConfigPath + " is not valid: " + err.Error())
+		}
+	}
+	if listFiles {
+		if out.Files, _, err = s.Editor.Repo.ListFiles(ctx, repo.FullName, sha); err != nil {
+			s.Log.Warn("verify: list files", "repository", repo.FullName, "error", err)
+			return out, errors.New("could not list the feature map's files")
+		}
+	}
+	return out, invalid
+}
+
+// featureMap says what the file listing holds of the feature map: any Markdown
+// under .factory/verify, and how many of them describe a feature.
+func featureMap(files []string, sha string) verifyMapJSON {
+	m := verifyMapJSON{BaseSHA: sha}
+	featuresDir := config.VerifyMapDir + "/features/"
+	for _, f := range files {
+		if !strings.HasPrefix(f, config.VerifyMapDir+"/") || path.Ext(f) != ".md" {
+			continue
+		}
+		m.Present = true
+		if f == config.VerifyMapDir+"/README.md" {
+			m.ReadmePath = f
+		}
+		if strings.HasPrefix(f, featuresDir) && !strings.Contains(strings.TrimPrefix(f, featuresDir), "/") {
+			m.Features++
+		}
+	}
+	return m
+}
+
+// getVerify is a project's Verify overview: GET /api/projects/{project}/verify.
+func (s *Server) getVerify(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	p, ok, err := s.projectByPrefix(ctx, r.PathValue("project"))
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		http.Error(w, "no such project", http.StatusNotFound)
+		return
+	}
+	out := verifyOverviewJSON{Targets: []verifyTargetJSON{}}
+	src, srcErr := s.readVerifySource(ctx, p.ID, true)
+	if srcErr != nil {
+		out.Error = srcErr.Error()
+	}
+	cfg := src.Project.Verify
+	out.Configured = cfg.Configured()
+	out.MaintainSchedule = cfg.MaintainSchedule()
+	out.Map = featureMap(src.Files, src.SHA)
+
+	latest, err := s.Store.LatestVerifyRuns(ctx, p.ID)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	views, err := s.verifyRunViews(ctx, p, latest)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	byTarget := make(map[string]*verifyRunJSON, len(latest))
+	for i := range views {
+		byTarget[views[i].Target] = &views[i]
+	}
+	now := time.Now().UTC()
+	for _, t := range cfg.Targets {
+		budget := t.BudgetUSD
+		if budget == 0 {
+			budget = config.DefaultVerifyBudgetUSD
+		}
+		tj := verifyTargetJSON{Name: t.Name, Stage: t.StageName(), URL: t.BaseURL(src.Project.Stages), Schedule: t.Schedule,
+			AfterRelease: t.AfterRelease, OnDemand: t.OnDemandAllowed(), BudgetUSD: budget, Latest: byTarget[t.Name]}
+		if t.Schedule != "" {
+			if sched, err := config.ParseSchedule(t.Schedule); err == nil {
+				if next := sched.Next(now); !next.IsZero() {
+					tj.NextRunAt = &next
+				}
+			}
+		}
+		out.Targets = append(out.Targets, tj)
+	}
+	writeJSON(w, out)
+}
+
+// listVerifyRuns lists a project's Verify runs, newest first:
+// GET /api/projects/{project}/verify/runs?target=&limit=.
+func (s *Server) listVerifyRuns(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	p, ok, err := s.projectByPrefix(ctx, r.PathValue("project"))
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		http.Error(w, "no such project", http.StatusNotFound)
+		return
+	}
+	limit := 50
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > maxVerifyRunList {
+			http.Error(w, "limit must be a number from 1 to 200", http.StatusBadRequest)
+			return
+		}
+		limit = n
+	}
+	runs, err := s.Store.ListVerifyRuns(ctx, p.ID, r.URL.Query().Get("target"), limit)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	views, err := s.verifyRunViews(ctx, p, runs)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, views)
+}
+
+// verifyRunViews shapes runs of one project for the lists, with their stats
+// read in one query and each release read once.
+func (s *Server) verifyRunViews(ctx context.Context, p domain.Project, runs []store.VerifyRun) ([]verifyRunJSON, error) {
+	ids := make([]uuid.UUID, len(runs))
+	for i, r := range runs {
+		ids[i] = r.ID
+	}
+	stats, err := s.Store.VerifyRunStats(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	releases := map[uuid.UUID]*verifyReleaseJSON{}
+	out := make([]verifyRunJSON, len(runs))
+	for i, r := range runs {
+		st := stats[r.ID]
+		v := verifyRunJSON{ID: r.ID, Project: p.KeyPrefix, Target: r.Target, Trigger: string(r.Trigger), Status: string(r.Status), Summary: r.Summary,
+			Findings: st.Findings, Evidence: st.Evidence, CostUSD: st.CostUSD, BudgetUSD: r.BudgetUSD, RequestedBy: r.RequestedBy,
+			CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt}
+		if n := reportFindings(r.Report); n >= 0 {
+			v.Findings = n
+		}
+		if st.RunID != uuid.Nil {
+			id := st.RunID
+			v.RunID = &id
+		}
+		if r.ReleaseID != uuid.Nil {
+			rel, seen := releases[r.ReleaseID]
+			if !seen {
+				if got, err := s.Store.GetRelease(ctx, r.ReleaseID); err == nil {
+					rel = &verifyReleaseJSON{ID: got.ID, Version: got.Version, SHA: got.SHA}
+				} else if !errors.Is(err, store.ErrNotFound) {
+					return nil, err
+				}
+				releases[r.ReleaseID] = rel
+			}
+			v.Release = rel
+		}
+		out[i] = v
+	}
+	return out, nil
+}
+
+// reportFindings counts the findings of a stored report, -1 without one.
+func reportFindings(report json.RawMessage) int {
+	if len(report) == 0 {
+		return -1
+	}
+	var r struct {
+		Findings []json.RawMessage `json:"findings"`
+	}
+	if json.Unmarshal(report, &r) != nil {
+		return -1
+	}
+	return len(r.Findings)
+}
+
+type verifyFindingJSON struct {
+	Fingerprint string `json:"fingerprint"`
+	Title       string `json:"title"`
+	// Action is what the run did with the finding: opened an issue or
+	// commented on the open one.
+	Action string `json:"action"`
+	// IssueKey is Frankie's key for the issue once intake synced it; IssueRef
+	// the tracker's reference to it, a URL for most trackers.
+	IssueKey string `json:"issue_key,omitempty"`
+	IssueRef string `json:"issue_ref,omitempty"`
+}
+
+type verifyEvidenceJSON struct {
+	ID          uuid.UUID `json:"id"`
+	Kind        string    `json:"kind"`
+	ContentType string    `json:"content_type"`
+	SizeBytes   int64     `json:"size_bytes"`
+	Caption     string    `json:"caption"`
+	CreatedAt   time.Time `json:"created_at"`
+	URL         string    `json:"url"`
+}
+
+// verifyRunDetailJSON is one Verify run with its report, what it did with the
+// findings and its evidence.
+type verifyRunDetailJSON struct {
+	verifyRunJSON
+	MapSHA string `json:"map_sha,omitempty"`
+	// Report is the verifier's verify-report; null until the run ends with one.
+	Report json.RawMessage `json:"report"`
+	// Findings and Files replace the counts of the same names in the run's
+	// summary: the shallower field wins when encoding.
+	Findings []verifyFindingJSON  `json:"findings"`
+	Files    []verifyEvidenceJSON `json:"evidence"`
+}
+
+// getVerifyRun is one Verify run: GET /api/verify-runs/{id}.
+func (s *Server) getVerifyRun(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		http.Error(w, "invalid Verify run id", http.StatusBadRequest)
+		return
+	}
+	run, err := s.Store.GetVerifyRun(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "no such Verify run", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	p, err := s.Store.GetProject(ctx, run.ProjectID)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	views, err := s.verifyRunViews(ctx, p, []store.VerifyRun{run})
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	findings, err := s.Store.ListVerifyFindings(ctx, id)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	files, err := s.Store.ListVerifyEvidence(ctx, id)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	out := verifyRunDetailJSON{verifyRunJSON: views[0], MapSHA: run.MapSHA, Report: run.Report,
+		Findings: make([]verifyFindingJSON, len(findings)), Files: make([]verifyEvidenceJSON, len(files))}
+	if len(out.Report) == 0 {
+		out.Report = json.RawMessage("null")
+	}
+	for i, f := range findings {
+		out.Findings[i] = verifyFindingJSON{Fingerprint: f.Fingerprint, Title: f.Title, Action: string(f.Action), IssueRef: f.IssueRef}
+		if f.IssueID != uuid.Nil {
+			if is, err := s.Store.GetIssue(ctx, f.IssueID); err == nil {
+				out.Findings[i].IssueKey = is.Key
+			}
+		}
+	}
+	for i, e := range files {
+		out.Files[i] = verifyEvidenceJSON{ID: e.ID, Kind: string(e.Kind), ContentType: e.ContentType, SizeBytes: e.SizeBytes, Caption: e.Caption,
+			CreatedAt: e.CreatedAt, URL: verifyEvidencePath + e.ID.String()}
+	}
+	writeJSON(w, out)
+}
+
+// locateByVerifyRun finds the project of the route's {id} Verify run.
+func locateByVerifyRun(s *Server, r *http.Request) (located, error) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		return located{}, nil
+	}
+	run, err := s.Store.GetVerifyRun(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		return located{}, nil
+	}
+	if err != nil {
+		return located{}, err
+	}
+	return located{all: []uuid.UUID{run.ProjectID}}, nil
+}
+
+// gateVerify is what a release gate shows of the Verify run of the stage
+// before it (D139, D252): the target of the nearest earlier stage that has
+// one, and the latest finished run of that target. Both are nil for a gate
+// whose release has no earlier stage with a Verify target.
+type gateVerify struct {
+	Target string
+	Run    *verifyRunJSON
+}
+
+// verifyOfGate finds the Verify result for the release gate of a stage. The
+// project's config is read once per project in cache.
+func (s *Server) verifyOfGate(ctx context.Context, runID uuid.UUID, stage string, cache map[uuid.UUID]config.Project) (*gateVerify, error) {
+	run, err := s.Store.GetRun(ctx, runID)
+	if err != nil || run.ReleaseID == uuid.Nil {
+		return nil, ignoreNotFound(err)
+	}
+	rel, err := s.Store.GetRelease(ctx, run.ReleaseID)
+	if err != nil {
+		return nil, ignoreNotFound(err)
+	}
+	proj, seen := cache[rel.ProjectID]
+	if !seen {
+		src, err := s.readVerifySource(ctx, rel.ProjectID, false)
+		if err != nil {
+			s.Log.Warn("verify: a release gate's configuration", "project", rel.ProjectID, "error", err)
+		}
+		proj = src.Project
+		cache[rel.ProjectID] = proj
+	}
+	target, ok := earlierVerifyTarget(proj, stage)
+	if !ok {
+		return nil, nil
+	}
+	p, err := s.Store.GetProject(ctx, rel.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	runs, err := s.Store.ListVerifyRuns(ctx, rel.ProjectID, target, 20)
+	if err != nil {
+		return nil, err
+	}
+	out := &gateVerify{Target: target}
+	for _, r := range runs {
+		if !r.Status.Terminal() {
+			continue
+		}
+		views, err := s.verifyRunViews(ctx, p, []store.VerifyRun{r})
+		if err != nil {
+			return nil, err
+		}
+		out.Run = &views[0]
+		break
+	}
+	return out, nil
+}
+
+func ignoreNotFound(err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// earlierVerifyTarget is the target of the nearest stage before stage that
+// has one.
+func earlierVerifyTarget(p config.Project, stage string) (string, bool) {
+	at := slices.IndexFunc(p.Stages, func(s config.Stage) bool { return s.Name == stage })
+	for i := at - 1; i >= 0; i-- {
+		for _, t := range p.Verify.Targets {
+			if t.StageName() == p.Stages[i].Name {
+				return t.Name, true
+			}
+		}
+	}
+	return "", false
+}

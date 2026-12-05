@@ -26,6 +26,9 @@ export type RunSummary = {
   PreviewCheckNumber?: number;
   PreviewCheckTitle?: string;
   PreviewCheckURL?: string;
+  // The agent run of a Verify run (M20, D217) has no issue either; it names the target it verified.
+  VerifyRunID?: string;
+  VerifyTarget?: string;
   CreatedAt: string;
   StartedAt?: string | null;
   FinishedAt?: string | null;

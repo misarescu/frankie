@@ -33,6 +33,9 @@
 //              this JSON (status 200, or "status") instead of sending them, to see the page
 //              when the API leaves something out (a run older than the newest the list
 //              returns). A mock wins over a slow entry for the same URL.
+//              {"url": ..., "file": "features/fixtures/x.png"} answers with that file instead
+//              (a path from the skill's folder; the type follows its extension), for an image
+//              the page loads from an endpoint another change has not built yet.
 //   "viewports": ["desktop"]  load this path in only these of the walk's viewports (a check of
 //              something the phone layout hides, such as the sidebar).
 //   "budget":  4  most times one GET /api URL (path and query) may be requested
@@ -77,7 +80,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const PW_DIR = process.env.FRANKIE_VERIFY_PLAYWRIGHT ?? join(homedir(), ".cache", "frankie-verify", "playwright");
 const EVIDENCE_ROOT = process.env.FRANKIE_VERIFY_EVIDENCE ?? join(homedir(), ".frankie-verify", "evidence");
@@ -109,6 +113,13 @@ function parse(argv) {
   return { flags, pos };
 }
 
+const SKILL_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
+const FILE_TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml" };
+// mockResponse is what a "mock" entry answers with: a file's bytes or JSON.
+const mockResponse = (m) =>
+  m.file
+    ? { status: m.status ?? 200, contentType: FILE_TYPES[extname(m.file).toLowerCase()] ?? "application/octet-stream", body: readFileSync(join(SKILL_DIR, m.file)) }
+    : { status: m.status ?? 200, contentType: "application/json", body: JSON.stringify(m.json) };
 const matches = (pattern, url) =>
   pattern.length > 2 && pattern.startsWith("/") && pattern.endsWith("/") ? new RegExp(pattern.slice(1, -1)).test(url) : url.includes(pattern);
 
@@ -236,7 +247,7 @@ async function walkPaths(browser, base, spec, out, flags) {
         }
         for (const m of p.mock ?? []) {
           await page.route((u) => matches(m.url, u.href), (route) =>
-            route.fulfill({ status: m.status ?? 200, contentType: "application/json", body: JSON.stringify(m.json) }).catch(() => {}));
+            route.fulfill(mockResponse(m)).catch(() => {}));
         }
         const stem = join(out, name + "." + viewport + "." + theme);
         const t0 = Date.now();

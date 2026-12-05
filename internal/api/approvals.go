@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/workflow"
@@ -44,6 +45,11 @@ type approvalJSON struct {
 	// Project is the key prefix of the project the gate belongs to (D187); of
 	// the first when a preview check's repository is linked by several.
 	Project string `json:"project"`
+	// VerifyTarget is the Verify target of the stage before a release gate's
+	// stage, and Verify the latest finished run of it; Verify is absent while
+	// the target has not run (M20, D252).
+	VerifyTarget string         `json:"verify_target,omitempty"`
+	Verify       *verifyRunJSON `json:"verify,omitempty"`
 }
 
 // adviceJSON is the release agent's proposal for a gate.
@@ -83,13 +89,25 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]approvalJSON, 0, len(pending))
+	configs := map[uuid.UUID]config.Project{}
 	for _, p := range pending {
 		if !sees(visibleAll, visible, owners[p.RunID].ids...) {
 			continue
 		}
-		out = append(out, approvalJSON{Project: owners[p.RunID].prefix, StepRunID: p.StepRunID, RunID: p.RunID, Step: p.StepID, IssueKey: p.IssueKey,
+		var gv *gateVerify
+		if strings.HasPrefix(p.IssueKey, "release-") {
+			if gv, err = s.verifyOfGate(r.Context(), p.RunID, p.StepID, configs); err != nil {
+				http.Error(w, "store error", http.StatusInternalServerError)
+				return
+			}
+		}
+		a := approvalJSON{Project: owners[p.RunID].prefix, StepRunID: p.StepRunID, RunID: p.RunID, Step: p.StepID, IssueKey: p.IssueKey,
 			IssueTitle: p.IssueTitle, FlagProject: p.FlagProject, Reason: p.Reason, CommitSHA: p.CommitSHA, ChangeRequestURL: p.ChangeRequestURL,
-			ExpiresAt: p.ExpiresAt, CreatedAt: p.CreatedAt, CanRequestChanges: p.CanRequestChanges, Advice: adviceOf(p.Advice)})
+			ExpiresAt: p.ExpiresAt, CreatedAt: p.CreatedAt, CanRequestChanges: p.CanRequestChanges, Advice: adviceOf(p.Advice)}
+		if gv != nil {
+			a.VerifyTarget, a.Verify = gv.Target, gv.Run
+		}
+		out = append(out, a)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)

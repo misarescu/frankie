@@ -23,6 +23,8 @@ export const paths = {
   releases: (project: string) => `/projects/${enc(project)}/releases`,
   queue: (project: string) => `/projects/${enc(project)}/queue`,
   flags: (project: string) => `/projects/${enc(project)}/flags`,
+  verify: (project: string) => `/projects/${enc(project)}/verify`,
+  verifyRun: (id: string, anchor?: string) => `/verify-runs/${enc(id)}${anchor ? `#${anchor}` : ""}`,
   workflows: (project: string, s: { workflow?: string; role?: string; view?: "code"; step?: string; file?: string; repo?: string } = {}) =>
     `/projects/${enc(project)}/workflows${query({ workflow: s.role ? undefined : s.workflow, role: s.role, view: s.view, step: s.view ? undefined : s.step, file: s.view ? s.file : undefined, repo: s.repo })}`,
   projectSettings: (project: string) => `/projects/${enc(project)}/settings`,

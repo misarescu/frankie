@@ -87,11 +87,13 @@ SELECT r.id, r.status, r.created_at, r.started_at, r.finished_at,
        r.release_id, coalesce(rel.sha, '')::text AS release_sha, coalesce(rel.version, '')::text AS release_version,
        r.preview_check_id, coalesce(pc.repo, '')::text AS preview_check_repo, coalesce(pc.number, 0)::int AS preview_check_number,
        coalesce(pc.title, '')::text AS preview_check_title, coalesce(pc.change_request_url, '')::text AS preview_check_url,
+       r.verify_run_id, coalesce(vr.target, '')::text AS verify_target,
        (SELECT coalesce(sum(s.cost_usd), 0)::float8 FROM step_runs s WHERE s.run_id = r.id) AS cost_usd
 FROM runs r
 LEFT JOIN issues i ON i.id = r.issue_id
 LEFT JOIN releases rel ON rel.id = r.release_id
 LEFT JOIN preview_checks pc ON pc.id = r.preview_check_id
+LEFT JOIN verify_runs vr ON vr.id = r.verify_run_id
 ORDER BY r.created_at DESC
 LIMIT @max_runs;
 
@@ -103,11 +105,13 @@ SELECT r.id, r.status, r.created_at, r.started_at, r.finished_at,
        r.release_id, coalesce(rel.sha, '')::text AS release_sha, coalesce(rel.version, '')::text AS release_version,
        r.preview_check_id, coalesce(pc.repo, '')::text AS preview_check_repo, coalesce(pc.number, 0)::int AS preview_check_number,
        coalesce(pc.title, '')::text AS preview_check_title, coalesce(pc.change_request_url, '')::text AS preview_check_url,
+       r.verify_run_id, coalesce(vr.target, '')::text AS verify_target,
        (SELECT coalesce(sum(s.cost_usd), 0)::float8 FROM step_runs s WHERE s.run_id = r.id) AS cost_usd
 FROM runs r
 LEFT JOIN issues i ON i.id = r.issue_id
 LEFT JOIN releases rel ON rel.id = r.release_id
 LEFT JOIN preview_checks pc ON pc.id = r.preview_check_id
+LEFT JOIN verify_runs vr ON vr.id = r.verify_run_id
 WHERE r.id = @id;
 
 -- Records how many times a gate has looped back (docs/spec/03: loop counts are recorded per issue).

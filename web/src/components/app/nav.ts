@@ -1,9 +1,9 @@
-import { ActivityIcon, CpuIcon, FlagIcon, FolderKanbanIcon, GitBranchIcon, GitMergeIcon, InboxIcon, KeyRoundIcon, ListChecksIcon, ListTodoIcon, PlugIcon, RocketIcon, SettingsIcon, ShieldCheckIcon, SquareKanbanIcon, UsersIcon, WorkflowIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, ClipboardCheckIcon, CpuIcon, FlagIcon, FolderKanbanIcon, GitBranchIcon, GitMergeIcon, InboxIcon, KeyRoundIcon, ListChecksIcon, ListTodoIcon, PlugIcon, RocketIcon, SettingsIcon, ShieldCheckIcon, SquareKanbanIcon, UsersIcon, WorkflowIcon, type LucideIcon } from "lucide-react";
 import type { RunSummary } from "@/events";
 import { keyPrefix, type Project } from "@/issues";
 import { paths } from "@/paths";
 
-export type NavID = "board" | "backlog" | "runs" | "approvals" | "queue" | "releases" | "flags" | "workflows" | "project-settings" | "account" | "users" | "roles" | "projects" | "connections" | "trackers" | "providers" | "driver-credentials";
+export type NavID = "board" | "backlog" | "runs" | "approvals" | "queue" | "releases" | "verify" | "flags" | "workflows" | "project-settings" | "account" | "users" | "roles" | "projects" | "connections" | "trackers" | "providers" | "driver-credentials";
 
 // The sidebar's main pages, with the icons the palette shows them with too.
 export const navItems: { id: NavID; label: string; icon: LucideIcon; href: (project: string | undefined) => string }[] = [
@@ -13,6 +13,7 @@ export const navItems: { id: NavID; label: string; icon: LucideIcon; href: (proj
   { id: "approvals", label: "Approvals", icon: InboxIcon, href: () => paths.approvals() },
   { id: "queue", label: "Merge queue", icon: GitMergeIcon, href: (p) => (p ? paths.queue(p) : "/") },
   { id: "releases", label: "Releases", icon: RocketIcon, href: (p) => (p ? paths.releases(p) : "/") },
+  { id: "verify", label: "Verify", icon: ClipboardCheckIcon, href: (p) => (p ? paths.verify(p) : "/") },
   { id: "flags", label: "Flags", icon: FlagIcon, href: (p) => (p ? paths.flags(p) : "/") },
   { id: "workflows", label: "Workflows", icon: WorkflowIcon, href: (p) => (p ? paths.workflows(p) : "/") },
   { id: "project-settings", label: "Project settings", icon: SettingsIcon, href: (p) => (p ? paths.projectSettings(p) : "/") },
@@ -61,6 +62,7 @@ export function activeNav(path: string): NavID | undefined {
   if (/^\/projects\/[^/]+\/runs/.test(path) || path.startsWith("/runs/")) return "runs";
   if (/^\/projects\/[^/]+\/queue/.test(path)) return "queue";
   if (/^\/projects\/[^/]+\/releases/.test(path) || path.startsWith("/releases/")) return "releases";
+  if (/^\/projects\/[^/]+\/verify/.test(path) || path.startsWith("/verify-runs/")) return "verify";
   if (/^\/projects\/[^/]+\/flags/.test(path)) return "flags";
   if (/^\/projects\/[^/]+\/workflows/.test(path)) return "workflows";
   if (/^\/projects\/[^/]+\/settings/.test(path)) return "project-settings";
@@ -77,20 +79,21 @@ export function activeNav(path: string): NavID | undefined {
 }
 
 // PageEntity is what a path shows that belongs to one project: a project's
-// page, an issue (by its key's prefix), a run or a release (whose project
-// is known once they load).
+// page, an issue (by its key's prefix), a run, a release or a Verify run
+// (whose project is known once they load).
 export type PageEntity =
   | { kind: "project" | "issue"; prefix: string }
-  | { kind: "run" | "release"; id: string };
+  | { kind: "run" | "release" | "verify-run"; id: string };
 
 export function pageEntity(path: string): PageEntity | undefined {
-  const m = /^\/(projects|issues|runs|releases)\/([^/?#]+)/.exec(path);
+  const m = /^\/(projects|issues|runs|releases|verify-runs)\/([^/?#]+)/.exec(path);
   if (!m?.[2]) return undefined;
   const v = decodeURIComponent(m[2]);
   switch (m[1]) {
     case "projects": return { kind: "project", prefix: v };
     case "issues": return { kind: "issue", prefix: keyPrefix(v) };
     case "runs": return { kind: "run", id: v };
+    case "verify-runs": return { kind: "verify-run", id: v };
     default: return { kind: "release", id: v };
   }
 }
@@ -101,12 +104,13 @@ export function pageEntity(path: string): PageEntity | undefined {
 // it names. Undefined while what it takes has not loaded, or for a project
 // Frankie does not have.
 export function entityProject(e: PageEntity | undefined, projects: Pick<Project, "name" | "key_prefix">[],
-  loaded: { run?: Pick<RunSummary, "IssueKey" | "ReleaseID" | "PreviewCheckRepo">; release?: { project: string } } = {}): string | undefined {
+  loaded: { run?: Pick<RunSummary, "IssueKey" | "ReleaseID" | "PreviewCheckRepo">; release?: { project: string }; verifyRun?: { project: string } } = {}): string | undefined {
   const byPrefix = (p: string) => projects.find((x) => x.key_prefix === p)?.key_prefix;
   const byName = (n: string | undefined) => projects.find((x) => x.name === n)?.key_prefix;
   if (!e) return undefined;
   if (e.kind === "project" || e.kind === "issue") return byPrefix(e.prefix);
   if (e.kind === "run" && loaded.run?.IssueKey) return byPrefix(keyPrefix(loaded.run.IssueKey));
   if (e.kind === "run" && loaded.run?.PreviewCheckRepo) return byName(loaded.run.PreviewCheckRepo);
+  if (e.kind === "verify-run" || (e.kind === "run" && loaded.verifyRun)) return byPrefix(loaded.verifyRun?.project ?? "");
   return byName(loaded.release?.project);
 }

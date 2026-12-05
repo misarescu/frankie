@@ -410,9 +410,13 @@ type RunSummary struct {
 	PreviewCheckNumber int        `json:",omitempty"`
 	PreviewCheckTitle  string     `json:",omitempty"`
 	PreviewCheckURL    string     `json:",omitempty"`
-	CreatedAt          time.Time
-	StartedAt          *time.Time
-	FinishedAt         *time.Time
+	// VerifyRunID is set for the agent run of a Verify run (M20, D217); the
+	// target names what it verified.
+	VerifyRunID  *uuid.UUID `json:",omitempty"`
+	VerifyTarget string     `json:",omitempty"`
+	CreatedAt    time.Time
+	StartedAt    *time.Time
+	FinishedAt   *time.Time
 	// CostUSD is what the run's sessions spent on models (D53).
 	CostUSD float64
 }
@@ -472,5 +476,5 @@ func runSummary(r db.ListRecentRunsRow) RunSummary {
 	return RunSummary{ID: r.ID, Status: domain.ExecStatus(r.Status), IssueKey: r.IssueKey, IssueTitle: r.IssueTitle,
 		ReleaseID: r.ReleaseID, ReleaseSHA: r.ReleaseSha, ReleaseVersion: r.ReleaseVersion,
 		PreviewCheckID: r.PreviewCheckID, PreviewCheckRepo: r.PreviewCheckRepo, PreviewCheckNumber: int(r.PreviewCheckNumber),
-		PreviewCheckTitle: r.PreviewCheckTitle, PreviewCheckURL: r.PreviewCheckUrl, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, CostUSD: r.CostUsd}
+		PreviewCheckTitle: r.PreviewCheckTitle, PreviewCheckURL: r.PreviewCheckUrl, VerifyRunID: r.VerifyRunID, VerifyTarget: r.VerifyTarget, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, CostUSD: r.CostUsd}
 }

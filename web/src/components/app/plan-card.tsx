@@ -4,8 +4,7 @@
 // starts by itself. Sending it back needs feedback, and the planner runs again.
 
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, ExternalLinkIcon, ListTreeIcon, SaveIcon, Undo2Icon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useDecidePlan, useEditPlan } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
 import { can, issueProject } from "@/auth";
@@ -23,13 +22,14 @@ import { checkPlan, checkSplit, planCounts, samePlan, type PlanEdge, type PlanIn
 import { paths } from "@/paths";
 import { editedNote } from "@/spec-edit";
 
-const link = "inline-flex items-center gap-1 text-xs link";
+const link = "link text-[13px]";
 
 // PlanCard is one plan waiting in the inbox: the epic it breaks down, or the
 // story it splits across repositories (D198), the planner's note, the
 // proposal to edit, and the decision.
 export function PlanCard({ plan }: { plan: PlanInbox }) {
   const me = useQuery(meQuery());
+  const fid = useId();
   const writable = can(me.data, issueProject(plan.key), "issues.write");
   // draft is what the person changed; null shows the proposal as saved.
   const [draft, setDraft] = useState<{ items: PlanItem[]; edges: PlanEdge[] } | null>(null);
@@ -65,32 +65,32 @@ export function PlanCard({ plan }: { plan: PlanInbox }) {
   return (
     <InboxCard
       label={plan.key}
-      icon={<ListTreeIcon />}
-      kind={split ? "Split approval" : "Plan approval"}
-      meta={[<span>{planCounts(items, edges, plan.kind)}</span>, <span>in {plan.project}</span>, ...(plan.written.length > 0 ? [<span>{plan.written.length} of {plan.items.length} written</span>] : [])]}
-      title={`Approve the ${noun} of ${plan.key}`}
+      kind={split ? "split" : "plan"}
+      meta={[plan.key, planCounts(items, edges, plan.kind), `in ${plan.project}`, ...(plan.written.length > 0 ? [`${plan.written.length} of ${plan.items.length} written`] : [])]}
+      title={plan.title}
       links={
         <>
           <IssueLink issueKey={plan.key} title={plan.title} />
           {plan.run_id && <AppLink href={paths.run(plan.run_id)} className={link}>Planning run</AppLink>}
-          {plan.source_ref && <a href={plan.source_ref} target="_blank" rel="noreferrer" className={link}>Source<ExternalLinkIcon className="size-3" /></a>}
+          {plan.source_ref && <a href={plan.source_ref} target="_blank" rel="noreferrer" className={link}>Source</a>}
         </>
       }
       footer={
         writable ? (
           <div className="grid gap-2">
-            <Textarea aria-label="Feedback for the planner" rows={2} maxLength={4000} disabled={busy || plan.written.length > 0}
-              placeholder={plan.written.length > 0 ? "Some issues are already written; approve to write the rest, or remove them from the plan" : "Feedback (required to send it back: what the planner should change)"}
+            <label htmlFor={`${fid}-f`} className="field-label">Feedback for the planner</label>
+            <Textarea id={`${fid}-f`} rows={2} maxLength={4000} disabled={busy || plan.written.length > 0}
+              placeholder={plan.written.length > 0 ? "Some issues are already written; approve to write the rest, or remove them from the plan" : "Required to send it back: what the planner should change"}
               value={feedback} onChange={(e) => setFeedback(e.target.value)} />
             <div className="flex flex-wrap items-center gap-2">
               <Button disabled={busy || !!problem} onClick={approve}>
-                <CheckIcon className="size-3.5" />{plan.written.length > 0 ? `Write the remaining ${remaining}` : `Approve and write ${items.length} ${things}`}
+                {plan.written.length > 0 ? `Write the remaining ${remaining}` : `Approve and write ${items.length} ${things}`}
               </Button>
               {dirty && (
-                <Button variant="outline" disabled={busy || !!problem} onClick={save}><SaveIcon className="size-3.5" />Save changes</Button>
+                <Button variant="outline" disabled={busy || !!problem} onClick={save}>Save changes</Button>
               )}
               <Button variant="outline" disabled={busy || feedback.trim() === "" || plan.written.length > 0} onClick={sendBack}>
-                <Undo2Icon className="size-3.5" />Send back with feedback
+                Send back with feedback
               </Button>
               <Button asChild variant="outline"><AppLink href={paths.issue(plan.key)}>Open {plan.key}</AppLink></Button>
             </div>

@@ -5,8 +5,7 @@
 // queries refresh.
 
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, SendIcon, Undo2Icon, XIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useAnswerQuestion, useDecideGate, useDecideSpec } from "@/api/mutations";
 import { meQuery } from "@/api/queries";
 import { can, issueProject } from "@/auth";
@@ -27,6 +26,7 @@ export function GateDecision({ approval, children }: { approval: Pick<Approval, 
   const me = useQuery(meQuery());
   const writable = canDecideGate(me.data, approval);
   const help = approvalHelp(approval);
+  const id = useId();
   const [comment, setComment] = useState("");
   const m = useDecideGate();
   const send = (decision: Decision) =>
@@ -44,13 +44,14 @@ export function GateDecision({ approval, children }: { approval: Pick<Approval, 
   const busy = m.isPending || m.isSuccess;
   return (
     <div className="grid gap-2">
-      <Textarea aria-label="Comment" rows={2} maxLength={4000} placeholder={help.placeholder} value={comment} disabled={busy} onChange={(e) => setComment(e.target.value)} />
+      <label htmlFor={`${id}-c`} className="field-label">Comment</label>
+      <Textarea id={`${id}-c`} rows={2} maxLength={4000} placeholder={help.placeholder} value={comment} disabled={busy} onChange={(e) => setComment(e.target.value)} />
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={busy} onClick={() => send("approve")}><CheckIcon className="size-3.5" />Approve</Button>
+        <Button disabled={busy} onClick={() => send("approve")}>Approve</Button>
         {approval.can_request_changes && (
-          <Button variant="outline" disabled={busy || comment.trim() === ""} onClick={() => send("request-changes")}><Undo2Icon className="size-3.5" />Request changes</Button>
+          <Button variant="outline" disabled={busy || comment.trim() === ""} onClick={() => send("request-changes")}>Request changes</Button>
         )}
-        <Button variant="destructive" disabled={busy} onClick={() => send("reject")}><XIcon className="size-3.5" />{help.reject}</Button>
+        <Button variant="destructive" disabled={busy} onClick={() => send("reject")}>{help.reject}</Button>
         {children}
         {m.isSuccess && <span className="text-xs text-muted-fg">Sent; the run continues.</span>}
       </div>
@@ -64,6 +65,7 @@ export function GateDecision({ approval, children }: { approval: Pick<Approval, 
 export function QuestionAnswer({ question, children }: { question: Pick<Question, "id" | "project" | "issue_key">; children?: ReactNode }) {
   const me = useQuery(meQuery());
   const writable = can(me.data, question.project, "agents.interact");
+  const id = useId();
   const [text, setText] = useState("");
   const m = useAnswerQuestion();
   if (!writable) {
@@ -77,15 +79,14 @@ export function QuestionAnswer({ question, children }: { question: Pick<Question
   const busy = m.isPending || m.isSuccess;
   return (
     <div className="grid gap-2">
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <Textarea aria-label="Your answer" rows={2} maxLength={8000} placeholder="Your answer goes to the agent and to later steps of the issue"
-          value={text} disabled={busy} onChange={(e) => setText(e.target.value)} className="flex-1" />
-        <Button className="self-end" disabled={busy || text.trim() === ""}
-          onClick={() => m.mutate({ questionID: question.id, text }, { onSuccess: () => toast(`Answered the question on ${question.issue_key}.`) })}>
-          <SendIcon className="size-3.5" />Answer
-        </Button>
-      </div>
+      <label htmlFor={`${id}-a`} className="field-label">Your answer</label>
+      <Textarea id={`${id}-a`} rows={2} maxLength={8000} placeholder="Answer the agent"
+        value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
       <div className="flex flex-wrap items-center gap-2">
+        <Button disabled={busy || text.trim() === ""}
+          onClick={() => m.mutate({ questionID: question.id, text }, { onSuccess: () => toast(`Answered the question on ${question.issue_key}.`) })}>
+          Answer
+        </Button>
         {children}
         {m.isSuccess && <span className="text-xs text-muted-fg">Sent; the agent continues.</span>}
       </div>
@@ -100,6 +101,7 @@ export function QuestionAnswer({ question, children }: { question: Pick<Question
 export function SpecDecision({ issueKey, children }: { issueKey: string; children?: ReactNode }) {
   const me = useQuery(meQuery());
   const writable = can(me.data, issueProject(issueKey), "specs.edit");
+  const id = useId();
   const [comment, setComment] = useState("");
   const m = useDecideSpec();
   if (!writable) {
@@ -113,15 +115,16 @@ export function SpecDecision({ issueKey, children }: { issueKey: string; childre
   const busy = m.isPending || m.isSuccess;
   return (
     <div className="grid gap-2">
-      <Textarea aria-label="Feedback for the refiner" rows={2} maxLength={4000} placeholder="Feedback (required to send it back: what the refiner should change)"
+      <label htmlFor={`${id}-f`} className="field-label">Feedback for the refiner</label>
+      <Textarea id={`${id}-f`} rows={2} maxLength={4000} placeholder="Required to send it back: what the refiner should change"
         value={comment} disabled={busy} onChange={(e) => setComment(e.target.value)} />
       <div className="flex flex-wrap items-center gap-2">
         <Button disabled={busy} onClick={() => m.mutate({ key: issueKey, decision: "approve", comment }, { onSuccess: () => toast(`Approved the spec of ${issueKey}.`) })}>
-          <CheckIcon className="size-3.5" />Approve spec
+          Approve spec
         </Button>
         <Button variant="outline" disabled={busy || comment.trim() === ""}
           onClick={() => m.mutate({ key: issueKey, decision: "reject", comment }, { onSuccess: () => toast(`Sent the spec of ${issueKey} back to the refiner.`) })}>
-          <Undo2Icon className="size-3.5" />Send back with feedback
+          Send back with feedback
         </Button>
         {children}
       </div>

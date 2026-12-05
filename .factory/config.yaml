@@ -55,7 +55,7 @@ checks:
     timeout: 25m
     tags: [lint, go]
   go:test:
-    run: go test ./...
+    run: go test -timeout 55m ./...
     paths: ["**/*.go", go.mod, go.sum, go-packages.txt, "internal/**", "cmd/**", "gen/**", "roles/**", "workflows/**", "deploy/**", "proto/**", mise.toml, mise.lock]
     timeout: 60m
     tags: [test, go]

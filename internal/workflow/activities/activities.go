@@ -545,7 +545,8 @@ type Activities struct {
 	// nil makes stages that verify invalid.
 	Verifier Verifier
 	// VerifyStarter starts the Verify runs of a stage's afterRelease targets
-	// (M20, D250); nil starts none.
+	// (M20, D250) and, when it is also an activities.VerifyCreator, makes the
+	// proof run of verify.prove (D251); nil starts none.
 	VerifyStarter VerifyStarter
 	// Release times the release stages (D114).
 	Release ReleaseConfig

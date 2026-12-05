@@ -3,6 +3,7 @@ package workflows
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/misarescu/frankie/internal/config"
@@ -195,7 +196,7 @@ func TestConfigChange(t *testing.T) {
 // checks select its suites of the run phase instead of listing lint and test
 // (bug-fix too, D244, see TestBugFixIsTheDefaultForBugs).
 func TestBuiltInChecksSelectSuites(t *testing.T) {
-	for _, name := range []string{"default-build", "build-e2e", "config-change", "flag-cleanup", "bug-fix"} {
+	for _, name := range []string{"default-build", "build-e2e", "config-change", "flag-cleanup", "bug-fix", "verify-map", "verify-maintain"} {
 		t.Run(name, func(t *testing.T) {
 			w, err := Get(name)
 			if err != nil {
@@ -216,6 +217,39 @@ func TestBuiltInChecksSelectSuites(t *testing.T) {
 	for _, s := range e2e.Steps {
 		if s.ID == "e2e" && (s.Gate.Suites != nil || !slices.Equal(s.Gate.Run, []string{"mise run e2e:local"}) || s.Gate.Repos != config.GateReposPrimary) {
 			t.Errorf("build-e2e's e2e gate = %+v, want the raw command in the primary", s.Gate)
+		}
+	}
+}
+
+// M20 (D251): issues labelled verify-map and verify-maintain run the built-in
+// workflows that write and keep the feature map: the mapper, the project's
+// checks, a proof run of the map, a review, the change request and the queue.
+func TestVerifyMapWorkflows(t *testing.T) {
+	for label, name := range map[string]string{domain.LabelVerifyMap: "verify-map", domain.LabelVerifyMaintain: "verify-maintain"} {
+		if got := ForLabels([]string{"factory", "task", domain.LabelNoFlag, label}); got != name {
+			t.Errorf("ForLabels(%s) = %q, want %s", label, got, name)
+		}
+		w, err := Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		byID := map[string]config.Step{}
+		for _, s := range w.Steps {
+			ids = append(ids, s.ID)
+			byID[s.ID] = s
+		}
+		if got := strings.Join(ids, " "); got != "implement checks prove review open-change-request merge" {
+			t.Errorf("%s steps = %s", name, got)
+		}
+		if a := byID["implement"].Agent; a == nil || a.Role != "verify-mapper" {
+			t.Errorf("%s implement = %+v, want the verify-mapper", name, byID["implement"])
+		}
+		if p := byID["prove"]; p.Action != config.ActionVerifyProve || p.OnFail == nil || p.OnFail.Goto != "implement" || p.OnFail.MaxLoops != 2 {
+			t.Errorf("%s prove = %+v, want verify.prove looping back to implement twice", name, p)
+		}
+		if byID["merge"].Action != config.ActionEnqueue {
+			t.Errorf("%s merge = %+v", name, byID["merge"])
 		}
 	}
 }

@@ -19,7 +19,7 @@ import type { DriverCredential, DriverCredentialRequest } from "@/driver-credent
 import type { ProjectTracker, TrackerConnection, TrackerKind, TrackerOAuthApp, TrackerRequest, TrackerTestResult, TrackerWebhookResult } from "@/trackers";
 import type { DiscoverRequest, DiscoverResponse, LookupResponse, ProviderDelete, ProviderKind, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
-import { startVerifyRun } from "@/verify";
+import { startVerifyMap, startVerifyRun } from "@/verify";
 import type { VerifyCredential, VerifyCredentialRequest } from "@/verify-credentials";
 import { decideSpec, type SpecDecision } from "@/specs";
 import { editSpec } from "@/spec-edit";
@@ -759,6 +759,14 @@ export function useStartVerifyRun() {
   return useMutation({
     mutationFn: (v: { project: string; target: string }) => startVerifyRun(apiFetch, v.project, v.target),
     onSuccess: (_run, v) => refresh(qc, [keys.verify(v.project), keys.runs], true),
+  });
+}
+
+export function useStartVerifyMap() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; kind: "map" | "maintain" }) => startVerifyMap(apiFetch, v.project, v.kind),
+    onSuccess: (_issue, v) => refresh(qc, [keys.verify(v.project)], true),
   });
 }
 

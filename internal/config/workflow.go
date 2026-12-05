@@ -291,6 +291,10 @@ const (
 	// ActionAdoptBranch takes the branch the control plane wrote for the run as
 	// the work the later steps check (D169): a config change has no agent step.
 	ActionAdoptBranch = "config-change.adopt"
+	// ActionVerifyProve proves a draft feature map with a Verify run on the
+	// branch that holds it (M20, D251); its onFail may loop back like the
+	// queue's.
+	ActionVerifyProve = "verify.prove"
 )
 
 // Actions the control plane knows; the value says whether it is implemented yet.
@@ -298,6 +302,7 @@ var actions = map[string]bool{
 	"change-request.open": true,
 	"merge-queue.enqueue": true,  // M6, D88
 	"config-change.adopt": true,  // M14, D169
+	"verify.prove":        true,  // M20, D251
 	"release.create":      false, // M7
 	"issue.comment":       false,
 }
@@ -489,8 +494,8 @@ func (v *validator) step(path string, s Step, branch bool) {
 			v.errf(path+".when.equals", "must be true, false or a string")
 		}
 	}
-	if s.OnFail != nil && s.Action != ActionEnqueue {
-		v.errf(path+".onFail", "applies to merge-queue.enqueue only; a gate's onFail goes in its gate")
+	if s.OnFail != nil && s.Action != ActionEnqueue && s.Action != ActionVerifyProve {
+		v.errf(path+".onFail", "applies to merge-queue.enqueue and verify.prove only; a gate's onFail goes in its gate")
 	}
 	switch kind {
 	case StepAgent:
@@ -506,9 +511,9 @@ func (v *validator) step(path string, s Step, branch bool) {
 		if s.Action == ActionOpenChangeRequest {
 			v.opened = true
 		}
-		if s.OnFail != nil && s.Action == ActionEnqueue {
+		if s.OnFail != nil && (s.Action == ActionEnqueue || s.Action == ActionVerifyProve) {
 			if s.OnFail.Action == OnFailEscalate {
-				v.errf(path+".onFail", "nothing can accept a conflict or a failed check after the update, so the queue's onFail is fail or {goto, maxLoops}")
+				v.errf(path+".onFail", "nothing can accept a conflict, a failed check or a failed proof, so onFail here is fail or {goto, maxLoops}")
 			} else {
 				v.onFail(path+".onFail", *s.OnFail)
 			}

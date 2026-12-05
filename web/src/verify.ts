@@ -269,6 +269,20 @@ export async function startVerifyRun(fetchFn: Fetch, project: string, target: st
   return (await r.json()) as { id: string };
 }
 
+// startVerifyMap asks the control plane to write the issue that makes the
+// feature map ("map") or brings it up to date ("maintain"), and to start it
+// (D251). It answers 202 with the issue's key; 409 says why not.
+export async function startVerifyMap(fetchFn: Fetch, project: string, kind: "map" | "maintain"): Promise<{ key: string; kind: string }> {
+  const r = await fetchFn(`/api/projects/${encodeURIComponent(project)}/verify/map`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind }),
+  });
+  if (r.status !== 202) throw new Error((await r.text()).trim() || `status ${r.status}`);
+  return (await r.json()) as { key: string; kind: string };
+}
+
 // canRunNow: the target takes on-demand runs and none of its runs is going.
 export function canRunNow(t: Pick<VerifyTarget, "on_demand" | "latest">): boolean {
   return t.on_demand && !(t.latest && isActiveVerify(t.latest.status));

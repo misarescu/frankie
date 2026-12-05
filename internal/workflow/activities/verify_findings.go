@@ -101,8 +101,12 @@ func (a *Activities) FileVerifyFindings(ctx context.Context, req VerifyFilingReq
 		return VerifyOutcome{Status: domain.VerifyError, Summary: "the agent's report is not valid: " + reportErr.Error()}, nil
 	}
 
-	if err := a.fileFindings(ctx, vr, report); err != nil {
-		return VerifyOutcome{}, err
+	// A proof run of a draft map files nothing (D251): what it did not find
+	// in a draft is the map's flaw, not the application's.
+	if vr.Trigger != domain.VerifyTriggerProve {
+		if err := a.fileFindings(ctx, vr, report); err != nil {
+			return VerifyOutcome{}, err
+		}
 	}
 	raw, err := json.Marshal(report)
 	if err != nil {

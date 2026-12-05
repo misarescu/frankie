@@ -27,6 +27,7 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
+	"go.temporal.io/sdk/workflow"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/misarescu/frankie/internal/config"
@@ -72,7 +73,30 @@ type stubActivities struct {
 	parts chan activities.JointPartRequest
 	// unchanged, when set, says which agent sessions push nothing (D128).
 	unchanged func(run activities.StartRunResult) bool
+	// failProofs is how many proof runs of verify.prove find no journey that
+	// passed before one does (M20, D251).
+	failProofs, proofs int
 }
+
+func (s *stubActivities) StartVerifyProof(_ context.Context, _ activities.IssueRunInput, branch string) (activities.VerifyRunInput, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.proofs++
+	// The dev server keeps the child's workflow ID between recordings.
+	return activities.VerifyRunInput{VerifyRunID: fmt.Sprintf("0198f2a4-5555-7000-8000-%012d", time.Now().UnixNano()%1_000_000_000_000+int64(s.proofs)), ProjectID: "0198f2a4-1111-7000-8000-000000000001",
+		Target: "staging", Trigger: domain.VerifyTriggerProve, Ref: branch, MaxJourneys: 1, BudgetCapUSD: 1}, nil
+}
+
+func (s *stubActivities) JudgeVerifyProof(context.Context, string) (activities.VerifyProof, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.proofs <= s.failProofs {
+		return activities.VerifyProof{Summary: "no journey of the map passed", Feedback: "the map says Log in, the page says Sign in"}, nil
+	}
+	return activities.VerifyProof{Passed: true, Summary: "journey passed"}, nil
+}
+
+func (s *stubActivities) FinishVerifyRun(context.Context, activities.VerifyFinish) error { return nil }
 
 func (s *stubActivities) AwaitProviderChecks(_ context.Context, req activities.ProviderChecksRequest) (activities.GateOutcome, error) {
 	if s.ciFails {
@@ -507,6 +531,11 @@ func TestRecordInterpretHistories(t *testing.T) {
 		// queue-suites version (M20, D244): the run's gates record where each suite
 		// passed, `web` skipped for its paths, and the queue gets them all.
 		{"interpret_queue_suites.json", suitesSnapshot2(t, suiteMergeDefinition, projectSuites...), failFirst("checks"), nil, false, false, false, false, true, false, false},
+		// verify-prove version (M20, D251): the map is proved by a Verify run on the
+		// branch, a protected change is approved and the queue merges it; in the second
+		// the first proof fails and the map goes back to its writer.
+		{"interpret_verify_map.json", verifyMapSnapshot(t, "verify-map"), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
+		{"interpret_verify_map_loop.json", verifyMapSnapshot(t, "verify-map"), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
 	}
 	// setup adjusts the stub Activities of the scenarios that need more.
 	setup := map[string]func(*stubActivities){
@@ -522,6 +551,7 @@ func TestRecordInterpretHistories(t *testing.T) {
 			s.multi, s.submits, s.revertFirst = true, make(chan activities.SubmitSetRequest, 2), true
 		},
 		"interpret_joint_change_set.json": func(s *stubActivities) { s.parts = make(chan activities.JointPartRequest, 2) },
+		"interpret_verify_map_loop.json":  func(s *stubActivities) { s.failProofs = 1 },
 	}
 	for i, sc := range scenarios {
 		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != sc.file {
@@ -531,6 +561,11 @@ func TestRecordInterpretHistories(t *testing.T) {
 			queue := fmt.Sprintf("record-%d-%d", time.Now().UnixNano(), i)
 			w := worker.New(c, queue, worker.Options{})
 			w.RegisterWorkflow(Interpret)
+			// The Verify run of verify.prove is a child; its own recording is
+			// verify_run_*.json, so here it ends at once.
+			w.RegisterWorkflowWithOptions(func(workflow.Context, activities.VerifyRunInput) (VerifyRunResult, error) {
+				return VerifyRunResult{Status: domain.VerifyPassed}, nil
+			}, workflow.RegisterOptions{Name: "VerifyRun"})
 			stub := &stubActivities{failGate: sc.failGate, failReview: sc.failReview, opened: make(chan string, 4), protected: sc.protected,
 				enqueued: make(chan activities.EnqueueRequest, 2)}
 			if sc.intervene {

@@ -22,6 +22,11 @@ type VerifyStart struct {
 	// Ref is the branch the feature map and the workspace are read from; empty
 	// means the base branch of the project's primary repository.
 	Ref string
+	// MaxJourneys, when positive, tells the session to walk at most that many
+	// journeys of the map: a proof run of a draft map walks one (D251).
+	MaxJourneys int
+	// BudgetCapUSD, when positive, caps the run's budget below the target's.
+	BudgetCapUSD float64
 	// By is who or what asked: a person's name, or the trigger's own.
 	By string
 }
@@ -31,6 +36,13 @@ type VerifyStart struct {
 // own answer: a person is told, a schedule skips the tick.
 type VerifyStarter interface {
 	Start(ctx context.Context, in VerifyStart) (uuid.UUID, error)
+}
+
+// VerifyCreator is a VerifyStarter that can also make the run's row without
+// starting its workflow, for a caller that runs the workflow itself as a child
+// (the proof run of verify.prove, D251). Create returns the workflow's input.
+type VerifyCreator interface {
+	Create(ctx context.Context, in VerifyStart) (VerifyRunInput, error)
 }
 
 // Why a Verify run is not started.

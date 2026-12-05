@@ -40,11 +40,20 @@ type Project struct {
 	BaseBranch string
 }
 
-// Poller fires the schedules of Verify targets.
+// Maintainer keeps a project's feature map current when its maintenance
+// schedule comes due (M20, D251).
+type Maintainer interface {
+	Maintain(ctx context.Context, projectID uuid.UUID, repo, baseBranch string) error
+}
+
+// Poller fires the schedules of Verify targets, and, with a Maintainer, each
+// project's map maintenance schedule (kind maintain, target "").
 type Poller struct {
 	Store   Store
 	Files   Files
 	Starter activities.VerifyStarter
+	// Maintainer, when set, is asked to maintain the map on its schedule.
+	Maintainer Maintainer
 	// ListProjects lists the projects, with their primary repositories.
 	ListProjects func(ctx context.Context) ([]Project, error)
 	// Now is the clock; nil is time.Now.
@@ -113,7 +122,40 @@ func (p *Poller) pollProject(ctx context.Context, pr Project, now time.Time) err
 			errs = append(errs, fmt.Errorf("target %s: %w", t.Name, err))
 		}
 	}
+	if p.Maintainer != nil {
+		if err := p.pollMaintain(ctx, pr, cfg.Verify, now); err != nil {
+			errs = append(errs, fmt.Errorf("maintain: %w", err))
+		}
+	}
 	return errors.Join(errs...)
+}
+
+// pollMaintain fires the project's maintenance schedule with the same rules as
+// a target's: the first sighting records only, the slot is recorded before the
+// Maintainer acts, and missed slots count once.
+func (p *Poller) pollMaintain(ctx context.Context, pr Project, v config.Verify, now time.Time) error {
+	spec := v.MaintainSchedule()
+	if !v.Configured() || spec == "" {
+		return nil
+	}
+	sched, err := config.ParseSchedule(spec)
+	if err != nil {
+		return fmt.Errorf("schedule: %w", err)
+	}
+	last, err := p.Store.VerifyScheduleFired(ctx, pr.ID, "", store.VerifyScheduleMaintain)
+	if err != nil {
+		return fmt.Errorf("last fired: %w", err)
+	}
+	if last.IsZero() {
+		return p.Store.SetVerifyScheduleFired(ctx, pr.ID, "", store.VerifyScheduleMaintain, now)
+	}
+	if Due(sched, last, now).IsZero() {
+		return nil
+	}
+	if err := p.Store.SetVerifyScheduleFired(ctx, pr.ID, "", store.VerifyScheduleMaintain, now); err != nil {
+		return fmt.Errorf("record the fire: %w", err)
+	}
+	return p.Maintainer.Maintain(ctx, pr.ID, pr.Repo, pr.BaseBranch)
 }
 
 // Due returns the slot a schedule fires for: the first slot after last when it

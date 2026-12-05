@@ -440,6 +440,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 				return out, nil
 			}}
 		go fc.Run(ctx)
+
 	}
 	sch := &scheduler.Scheduler{
 		Store: st,

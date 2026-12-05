@@ -57,6 +57,11 @@ type VerifyRunInput struct {
 	// means the base branch of the project's primary repository. The proof run
 	// that ends verify-map reads the map from the branch that holds it (D251).
 	Ref string `json:",omitempty"`
+	// MaxJourneys and BudgetCapUSD limit a proof run of a draft map (D251):
+	// the session walks at most that many journeys, and the run's budget is
+	// the lesser of the target's and the cap. Zero means no limit.
+	MaxJourneys  int     `json:",omitempty"`
+	BudgetCapUSD float64 `json:",omitempty"`
 }
 
 // VerifyRunWorkflowID is the workflow ID of a Verify run.
@@ -149,6 +154,9 @@ func (a *Activities) PrepareVerifySession(ctx context.Context, in VerifyRunInput
 		return VerifySession{}, verifyConfigError("%v", err)
 	}
 	budget := cmp.Or(target.BudgetUSD, role.DefaultBudgetUSD, config.DefaultVerifyBudgetUSD)
+	if in.BudgetCapUSD > 0 {
+		budget = min(budget, in.BudgetCapUSD)
+	}
 	harness := role.DefaultHarness
 
 	mapFiles, err := a.verifyMapFiles(ctx, repo, sha)
@@ -172,7 +180,7 @@ func (a *Activities) PrepareVerifySession(ctx context.Context, in VerifyRunInput
 		return VerifySession{}, err
 	}
 	task := verifyTask(verifyTaskData{RunID: runID, Target: in.Target, URL: url, Repo: repo, SHA: sha, Trigger: in.Trigger, Harness: harness,
-		BudgetUSD: budget, CredentialNames: names, MapFiles: mapFiles, BrowserImages: api == config.APIAnthropic})
+		BudgetUSD: budget, CredentialNames: names, MapFiles: mapFiles, BrowserImages: api == config.APIAnthropic, MaxJourneys: in.MaxJourneys})
 
 	if _, err := a.Store.SetVerifyRunMapSHA(ctx, runID, sha); err != nil {
 		return VerifySession{}, err
@@ -252,6 +260,8 @@ type verifyTaskData struct {
 	MapFiles        []string
 	// BrowserImages says screenshots come back to the model as images.
 	BrowserImages bool
+	// MaxJourneys limits a proof run to that many journeys (D251); zero none.
+	MaxJourneys int
 }
 
 // verifyTask is the task of a Verify session: the target, the map, the tools
@@ -284,6 +294,10 @@ func verifyTask(d verifyTaskData) string {
 			fmt.Fprintf(&b, "- `%s`\n", p)
 		}
 		b.WriteString("\n")
+	}
+
+	if d.Trigger == domain.VerifyTriggerProve {
+		fmt.Fprintf(&b, "## This is a proof run\n\nThe map is a draft that an agent has just written on this branch, and this run only proves that it can be followed. Walk at most %d journey(s): the simplest one that proves the application is reachable and that the map's sign-in steps work. Follow the map's steps as written. If a step cannot be followed (a label that is not on the page, a sign-in that does not work, a page that is not there), mark the journey `failed` and say in its notes which step and what you saw instead, so the map can be fixed; do not work around it. A journey you could complete is `passed`. Do not file or report findings for the application: leave `findings` empty, because a feature missing from a draft map is not a bug in the application.\n\n", max(d.MaxJourneys, 1))
 	}
 
 	b.WriteString("## Your tools\n\n")

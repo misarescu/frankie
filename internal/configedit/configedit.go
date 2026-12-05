@@ -407,7 +407,7 @@ func usedFor(p config.Project, name string) []string {
 	if _, set := p.Workflows["bug"]; !set && workflows.DefaultFor("bug") == name && p.Workflow == "" {
 		out = append(out, "bug issues")
 	}
-	for _, label := range []string{domain.LabelFlagCleanup, domain.LabelConfigChange} {
+	for _, label := range []string{domain.LabelFlagCleanup, domain.LabelConfigChange, domain.LabelVerifyMap, domain.LabelVerifyMaintain} {
 		if workflows.ForLabels([]string{label}) == name {
 			out = append(out, "issues labelled "+label)
 		}

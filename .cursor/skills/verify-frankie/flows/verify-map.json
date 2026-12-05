@@ -1,0 +1,21 @@
+{
+  "name": "verify-map",
+  "auth": {"username": "${ADMIN_USER}", "password": "${ADMIN_PASSWORD}"},
+  "storage": {"frankie.project": "vfy"},
+  "viewports": ["desktop"],
+  "ignoreConsole": ["Failed to load resource"],
+  "steps": [
+    {"goto": "/projects/vfy/verify", "note": "M20, D251: the feature map card asks for the update issue"},
+    {"waitFor": {"role": "heading", "name": "Verify"}},
+    {"expectPresent": {"role": "region", "name": "Feature map"}},
+    {"expectPresent": {"role": "button", "name": "Update the feature map"}, "note": "the demo project has a map and targets, so the button is on"},
+    {"screenshot": "map-card"},
+    {"click": {"role": "button", "name": "Update the feature map"}},
+    {"expectPresent": {"text": "its change request waits for a person to approve it"}, "note": "the new issue is written, ready, and linked from the card"},
+    {"expectPresent": {"role": "button", "name": "Update the feature map"}, "enabled": false, "note": "asked once: a second ask waits for the first issue"},
+    {"screenshot": "map-started"},
+    {"click": {"role": "link", "name": "vfy-32"}},
+    {"waitFor": {"text": "Update the Verify feature map"}, "note": "the issue is a task with the verify-maintain label that the scheduler would start"},
+    {"expectPresent": {"text": "verify-maintain"}}
+  ]
+}

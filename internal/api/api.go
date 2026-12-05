@@ -288,6 +288,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/projects/{project}/workflows/save", s.requireProject(domain.PermEditWorkflows, locateByPrefix, s.saveWorkflows))
 	mux.HandleFunc("POST /api/projects/{project}/flags/{key}/rollout", s.requireProject(domain.PermDecideReleases, locateByPrefix, s.resumeFlagRollout))
 	mux.HandleFunc("POST /api/projects/{project}/verify/runs", s.requireProject(domain.PermRunVerify, locateByPrefix, s.startVerifyRun))
+	mux.HandleFunc("POST /api/projects/{project}/verify/map", s.requireProject(domain.PermRunVerify, locateByPrefix, s.startVerifyMap))
 	mux.HandleFunc("GET /api/verify/evidence/{id}", s.requireRead(false, locateVerifyEvidence, s.getVerifyEvidence))
 	mux.HandleFunc("GET /api/projects/{project}/verify", s.requireProject(domain.PermViewProject, locateByPrefix, s.getVerify))
 	mux.HandleFunc("GET /api/projects/{project}/verify/runs", s.requireProject(domain.PermViewProject, locateByPrefix, s.listVerifyRuns))

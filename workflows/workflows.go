@@ -37,7 +37,8 @@ func DefaultFor(issueType string) string {
 // byLabel are the built-in definitions an issue labelled so runs, whatever its
 // type or its project names (D163). A repo's own `.factory/workflows/<name>.yaml`
 // of the same name still replaces the built-in one.
-var byLabel = []struct{ label, workflow string }{{domain.LabelFlagCleanup, "flag-cleanup"}, {domain.LabelConfigChange, "config-change"}}
+var byLabel = []struct{ label, workflow string }{{domain.LabelFlagCleanup, "flag-cleanup"}, {domain.LabelConfigChange, "config-change"},
+	{domain.LabelVerifyMap, "verify-map"}, {domain.LabelVerifyMaintain, "verify-maintain"}}
 
 // ForLabels is the built-in definition an issue's labels select, or "" when
 // none does.

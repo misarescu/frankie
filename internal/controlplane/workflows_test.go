@@ -197,7 +197,7 @@ func TestChooseWorkflowMergeApproval(t *testing.T) {
 // as the run input's labels say.
 func TestChooseWorkflowForFlagCleanup(t *testing.T) {
 	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.StaticProviders{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
-	for labels, want := range map[string]string{"factory": "default-build", "factory flag-cleanup": "flag-cleanup"} {
+	for labels, want := range map[string]string{"factory": "default-build", "factory flag-cleanup": "flag-cleanup", "factory no-flag verify-map": "verify-map", "factory no-flag verify-maintain": "verify-maintain"} {
 		in := activities.IssueRunInput{IssueKey: "gc-31", Repo: "acme/app", BaseBranch: "main", Type: "task", Labels: strings.Fields(labels)}
 		_, arg, err := chooseWorkflow(t.Context(), repoFiles{files: map[string]string{}}, models, false, nil, in)
 		if err != nil {

@@ -216,3 +216,46 @@ func TestVerifyStarterWorkflowFailure_M20(t *testing.T) {
 		t.Errorf("the target is busy after a failed start: %v", err)
 	}
 }
+
+// M20, D251: a proof run of a draft map asks for no target: Create picks the
+// first one that allows runs on demand, on the branch's own config, with the
+// journey limit and the budget cap in the input, and starts nothing (the
+// workflow runs it as a child).
+func TestVerifyStarterCreatesProofRun_M20(t *testing.T) {
+	f := newStarterFx(t)
+	f.files["agent/gc-1/map:"+config.ProjectConfigPath] = starterConfig
+	in, err := f.starter.Create(t.Context(), VerifyStart{ProjectID: f.project, Trigger: domain.VerifyTriggerProve, Ref: "agent/gc-1/map",
+		MaxJourneys: 1, BudgetCapUSD: 1, By: "verify.prove"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.MustParse(in.VerifyRunID)
+	want := activities.VerifyRunInput{VerifyRunID: id.String(), ProjectID: f.project.String(), Target: "staging", Trigger: domain.VerifyTriggerProve,
+		Ref: "agent/gc-1/map", MaxJourneys: 1, BudgetCapUSD: 1}
+	if in != want {
+		t.Errorf("input = %+v, want %+v", in, want)
+	}
+	run, err := f.st.GetVerifyRun(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Trigger != domain.VerifyTriggerProve || run.BudgetUSD != 1 || run.Status != domain.VerifyQueued {
+		t.Errorf("run = %+v, want queued, prove, budget capped at 1 (the target's is 2)", run)
+	}
+	if len(f.exec.started) != 0 {
+		t.Errorf("Create started %d workflows", len(f.exec.started))
+	}
+	// The run is active, so a second proof of the target is refused.
+	if _, err := f.starter.Create(t.Context(), VerifyStart{ProjectID: f.project, Trigger: domain.VerifyTriggerProve, Ref: "agent/gc-1/map"}); !errors.Is(err, activities.ErrVerifyTargetBusy) {
+		t.Errorf("second proof = %v, want busy", err)
+	}
+}
+
+// A project whose targets all refuse runs on demand has none to prove against.
+func TestVerifyStarterProofNeedsOnDemandTarget_M20(t *testing.T) {
+	f := newStarterFx(t)
+	f.files[config.ProjectConfigPath] = "verify:\n  targets:\n    - name: prod\n      url: https://example.com\n      onDemand: false\n      schedule: \"0 6 * * *\"\n"
+	if _, err := f.starter.Create(t.Context(), VerifyStart{ProjectID: f.project, Trigger: domain.VerifyTriggerProve}); !errors.Is(err, activities.ErrVerifyTargetUnknown) {
+		t.Errorf("proof without an on-demand target = %v, want unknown target", err)
+	}
+}

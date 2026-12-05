@@ -28,6 +28,14 @@ const LabelFlagCleanup = "flag-cleanup"
 // it run the built-in config-change workflow.
 const LabelConfigChange = "config-change"
 
+// LabelVerifyMap and LabelVerifyMaintain mark the issues Frankie writes to
+// write and to keep a project's Verify feature map (M20, D251). Issues carrying
+// them run the built-in verify-map and verify-maintain workflows.
+const (
+	LabelVerifyMap      = "verify-map"
+	LabelVerifyMaintain = "verify-maintain"
+)
+
 // Days a flag stays at full before its cleanup issue opens (D154).
 const (
 	DefaultFlagCleanupDays = 14

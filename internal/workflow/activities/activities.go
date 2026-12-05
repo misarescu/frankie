@@ -544,6 +544,9 @@ type Activities struct {
 	// Verifier checks a stage once it runs a release (verify: e2e-suite);
 	// nil makes stages that verify invalid.
 	Verifier Verifier
+	// VerifyStarter starts the Verify runs of a stage's afterRelease targets
+	// (M20, D250); nil starts none.
+	VerifyStarter VerifyStarter
 	// Release times the release stages (D114).
 	Release ReleaseConfig
 	// IntakeLabel is the label intake syncs issues by; the bug issue a failed

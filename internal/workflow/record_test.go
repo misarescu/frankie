@@ -814,6 +814,12 @@ type releaseStub struct {
 	// versions gives the mobile client's stage a driver that publishes its
 	// version (D196).
 	versions bool
+	// verifyAfter gives staging an afterRelease Verify target (M20, D250).
+	verifyAfter bool
+}
+
+func (s *releaseStub) StartVerifyRuns(context.Context, activities.StartVerifyRunsRequest) error {
+	return nil
 }
 
 func (s *releaseStub) PrepareRelease(_ context.Context, req activities.PrepareReleaseRequest) (activities.ReleasePlan, error) {
@@ -847,6 +853,9 @@ func (s *releaseStub) PrepareRelease(_ context.Context, req activities.PrepareRe
 			{Name: "staging", Driver: "flux", Config: []byte(`{"path":"apps/goodreads/staging"}`), URL: "https://goodreads-stg.example.ts.net", Verify: "e2e-suite", Rollback: true},
 			{Name: "production", Driver: "flux", Config: []byte(`{"path":"apps/goodreads/production"}`), Rollback: true, Gate: map[bool]string{true: config.GateHuman}[s.gated]},
 		}}
+	if s.verifyAfter {
+		plan.Stages[0].VerifyTargets = []string{"nightly"}
+	}
 	if s.flags {
 		plan.Flags = []string{"new-ui"}
 		plan.Stages[0].Flags = &activities.ReleaseStageFlags{Driver: "flagd", Config: []byte(`{"path":"apps/goodreads/staging/flags.json"}`), Keys: plan.Flags}
@@ -1035,6 +1044,9 @@ func TestRecordReleaseHistories(t *testing.T) {
 		// release-github-releases (D185, D196): the mobile client's stage
 		// publishes its version, after its notes.
 		{"release_github_releases.json", &releaseStub{repositories: true, versions: true}, nil, []ReleaseRequest{{SHA: sha(1), Commits: releaseCommits(sha(1), sha(2))}}},
+		// release-verify-runs (M20, D250): staging passed, its afterRelease
+		// Verify target starts.
+		{"release_verify_runs.json", &releaseStub{verifyAfter: true}, nil, nil},
 	} {
 		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != rec.file {
 			continue

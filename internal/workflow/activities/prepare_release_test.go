@@ -576,3 +576,27 @@ func TestPrepareReleaseMarksTheIssuesOfARepositoryWithNoStage(t *testing.T) {
 		t.Error("the client issue, whose repository declares no stage, still needs one")
 	}
 }
+
+// M20, D250: a stage carries the Verify targets that start after a release
+// passed it, from the project's config at the released commit.
+func TestPrepareReleaseCarriesVerifyTargets(t *testing.T) {
+	f := newReleaseFixture(t, `
+stages: [{name: staging, driver: flux, url: "https://stg"}, {name: production, driver: flux, url: "https://prod"}]
+verify:
+  targets:
+    - {name: nightly, stage: staging, afterRelease: true}
+    - {name: smoke, stage: staging, afterRelease: true}
+    - {name: weekly, stage: staging, schedule: "0 3 * * 1"}
+    - {name: prodcheck, stage: production}
+`)
+	plan := f.prepare(t)
+	if plan.Failed != "" || len(plan.Stages) != 2 {
+		t.Fatalf("plan = %+v", plan)
+	}
+	if got := plan.Stages[0].VerifyTargets; !slices.Equal(got, []string{"nightly", "smoke"}) {
+		t.Errorf("staging verify targets = %v, want nightly, smoke", got)
+	}
+	if got := plan.Stages[1].VerifyTargets; len(got) != 0 {
+		t.Errorf("production verify targets = %v, want none", got)
+	}
+}

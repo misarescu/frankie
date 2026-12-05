@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -54,6 +55,11 @@ type releaseFixture struct {
 	sessionDelay time.Duration
 	sessions     []activities.ReleaseAgentRequest
 	notes        []activities.ReleaseNotesRequest
+
+	// verifyRuns records the afterRelease Verify starts (M20, D250); verifyRunsErr
+	// makes them fail.
+	verifyRuns    []activities.StartVerifyRunsRequest
+	verifyRunsErr error
 
 	// Human gates before stages (D139): gates opened, and how they closed.
 	gates  []activities.ReleaseGateRequest
@@ -124,6 +130,11 @@ func newReleaseFixture(t *testing.T, opts ...func(*releaseFixture)) *releaseFixt
 			return f.verify(req), nil
 		}
 		return activities.Verification{Passed: true}, nil
+	})
+	f.env.OnActivity(a.StartVerifyRuns, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.StartVerifyRunsRequest) error {
+		f.calls = append(f.calls, "verify-runs "+req.Stage)
+		f.verifyRuns = append(f.verifyRuns, req)
+		return f.verifyRunsErr
 	})
 	f.env.OnActivity(a.EndDeployment, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.EndDeploymentRequest) error {
 		f.ended = append(f.ended, req)
@@ -484,7 +495,8 @@ func TestReleaseReplaysRecordedHistories(t *testing.T) {
 	for _, f := range []string{"release_succeeded.json", "release_verify_failed_rolled_back.json", "release_batched.json", "release_bug_issue.json", "release_deployment_bug_issue.json",
 		"release_agent_versioned.json", "release_agent_analysis.json", "release_gate_approved.json", "release_flag_rollout.json",
 		"release_flag_states.json", "release_flag_states_failed.json", "release_several_repositories.json", "release_member_only.json",
-		"release_repository_versions.json", "release_unchanged_repository.json", "release_github_releases.json"} {
+		"release_repository_versions.json", "release_unchanged_repository.json", "release_github_releases.json",
+		"release_verify_runs.json"} {
 		if err := r.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/"+f); err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}
@@ -813,5 +825,69 @@ func TestReleaseVersionStageOfAnUnchangedRepository(t *testing.T) {
 	f.run(t, shaA)
 	if got := f.published[2]; got.Stage.Name != "store" || got.Versioned {
 		t.Errorf("the store stage's request = %+v, want no version", got)
+	}
+}
+
+// verifyAfterPlan releases through staging, whose Verify target "nightly" starts
+// after the release passed it, and production.
+func verifyAfterPlan(f *releaseFixture) {
+	f.plan = func(sha string) activities.ReleasePlan {
+		st := stagingStage
+		st.VerifyTargets = []string{"nightly"}
+		return activities.ReleasePlan{ReleaseID: "rel-" + sha, Stages: []activities.ReleaseStage{st, prodStage}, Status: domain.ReleaseInProgress}
+	}
+}
+
+// M20, D250: a stage with afterRelease Verify targets starts them once it
+// passed, before the next stage, and the release does not wait for them.
+func TestReleaseStartsVerifyRunsAfterAStagePassed(t *testing.T) {
+	f := newReleaseFixture(t, verifyAfterPlan)
+	f.run(t, shaA)
+	want := []string{"prepare " + shaA,
+		"start staging", "publish staging", "await staging", "verify staging", "verify-runs staging",
+		"start production", "publish production", "await production", "verify production"}
+	if !slices.Equal(f.calls, want) {
+		t.Errorf("calls = %v, want %v", f.calls, want)
+	}
+	if len(f.verifyRuns) != 1 || f.verifyRuns[0].ReleaseID != "rel-"+shaA || f.verifyRuns[0].Stage != "staging" || !slices.Equal(f.verifyRuns[0].Targets, []string{"nightly"}) {
+		t.Errorf("verify runs = %+v", f.verifyRuns)
+	}
+}
+
+// A release whose stage has no afterRelease target makes no start.
+func TestReleaseWithoutVerifyTargetsStartsNoVerifyRuns(t *testing.T) {
+	f := newReleaseFixture(t)
+	f.run(t, shaA)
+	if len(f.verifyRuns) != 0 {
+		t.Errorf("verify runs = %+v, want none", f.verifyRuns)
+	}
+}
+
+// A stage that failed starts no Verify run, and one that cannot start does not
+// fail the release.
+func TestReleaseVerifyRunsOnlyAfterPassAndNeverFailTheRelease(t *testing.T) {
+	failed := newReleaseFixture(t, verifyAfterPlan, func(f *releaseFixture) {
+		f.verify = func(activities.StageRequest) activities.Verification {
+			return activities.Verification{Passed: false, Summary: "red"}
+		}
+	})
+	failed.run(t, shaA)
+	if len(failed.verifyRuns) != 0 {
+		t.Errorf("a failed stage started Verify runs: %+v", failed.verifyRuns)
+	}
+	broken := newReleaseFixture(t, verifyAfterPlan, func(f *releaseFixture) { f.verifyRunsErr = errors.New("temporal down") })
+	broken.run(t, shaA)
+	if len(broken.finished) != 1 || broken.finished[0].Status != domain.ReleaseSucceeded {
+		t.Errorf("finished = %+v, want the release to succeed", broken.finished)
+	}
+}
+
+// A history from before release-verify-runs replays the stage without the start.
+func TestReleaseWithoutVerifyRunsVersion(t *testing.T) {
+	f := newReleaseFixture(t, verifyAfterPlan)
+	f.env.OnGetVersion("release-verify-runs", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
+	f.run(t, shaA)
+	if len(f.verifyRuns) != 0 {
+		t.Errorf("an old history started Verify runs: %+v", f.verifyRuns)
 	}
 }

@@ -60,6 +60,9 @@ type ReleaseStage struct {
 	// Gate is config.GateHuman when a person approves before the stage
 	// deploys (D139).
 	Gate string `json:",omitempty"`
+	// VerifyTargets are the project's Verify targets that start once this
+	// stage passed (afterRelease: true, D250), snapshotted with the stage.
+	VerifyTargets []string `json:",omitempty"`
 	// Progressive: the stage's driver rolls feature flags out (D161). The
 	// stage then deploys nothing: it publishes the release's flags, off, and a
 	// rollout per flag moves them through Steps.
@@ -324,6 +327,13 @@ func (a *Activities) releaseStages(ctx context.Context, primary string, raw []by
 		return nil, false, verr.Error(), nil
 	}
 	stages, invalid = a.checkReleaseStages(reg, config.ReleaseOwnedStages(owned, reg))
+	for i := range stages {
+		for _, t := range p.Verify.Targets {
+			if t.AfterRelease && t.StageName() == stages[i].Name {
+				stages[i].VerifyTargets = append(stages[i].VerifyTargets, t.Name)
+			}
+		}
+	}
 	return stages, p.Release.Agent && invalid == "", invalid, nil
 }
 

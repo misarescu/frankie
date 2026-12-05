@@ -345,6 +345,9 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 		IssueWriter: &issuewrite.Writer{Trackers: trackers, Store: st, Label: cfg.IntakeLabel}, FactoryDriver: &factorydriver.Driver{Store: st}, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
 	// Stages that verify with e2e-suite run the project's suite in a gate pod (D116).
 	acts.Verifier = activities.SuiteVerifier{A: acts}
+	// A release that passed a stage starts the Verify runs of its afterRelease
+	// targets (D250).
+	acts.VerifyStarter = &VerifyStarter{Store: st, Files: prov, Client: c}
 	// A Verify run keeps its evidence in the object store, nil when the
 	// deployment has none, and opens its target's credentials with the
 	// credentials key (D249); without the key a target with credentials fails

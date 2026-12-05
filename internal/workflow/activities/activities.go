@@ -368,8 +368,11 @@ type FinishInput struct {
 
 // AgentConfig describes how agent steps run.
 type AgentConfig struct {
-	Namespace      string
-	RunnerImage    string
+	Namespace   string
+	RunnerImage string
+	// VerifierImage is the runner image with a headless browser (D248): the
+	// default image of Verify runs, which may append a layer to it (D217).
+	VerifierImage  string
 	RuntimeClass   string
 	ServiceAccount string
 	EgressProxyURL string

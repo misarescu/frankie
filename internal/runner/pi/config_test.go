@@ -163,3 +163,40 @@ func TestMCPConfig(t *testing.T) {
 		t.Errorf("without servers: %v", plain)
 	}
 }
+
+// M20, D248: the Verify session's browser is a server of pi's mcp.json at its
+// /mcp path, pi's allowlist names each of its tools, and the session's
+// credentials are in no argument or file.
+func TestBrowserServer(t *testing.T) {
+	const secret = "s3cr3t-password"
+	cfg := runner.SessionConfig{Model: "m", AllowedTools: []string{"read", "bash"}, Env: map[string]string{"TEST_USER_PASSWORD": secret},
+		MCPServers: []runner.MCPServer{{Name: runner.BrowserServerName, URL: "http://127.0.0.1:41234/mcp", Tools: runner.BrowserToolNames}}}
+	if got := MCPToolName(runner.BrowserServerName, "browser_snapshot"); got != "mcp__playwright__browser_snapshot" {
+		t.Errorf("MCPToolName = %q", got)
+	}
+	args, err := Args(cfg, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	for _, tool := range runner.BrowserToolNames {
+		if !strings.Contains(joined, "mcp__playwright__"+tool) {
+			t.Errorf("%s is not allowed: %v", tool, args)
+		}
+	}
+	raw, err := MCP(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		MCPServers map[string]struct {
+			URL string `json:"url"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil || m.MCPServers["playwright"].URL != "http://127.0.0.1:41234/mcp" {
+		t.Errorf("mcp.json = %s, %v", raw, err)
+	}
+	if all := joined + string(raw); strings.Contains(all, secret) || strings.Contains(all, "run_code_unsafe") {
+		t.Errorf("args or mcp.json hold an unsafe tool or the credential: %s", all)
+	}
+}

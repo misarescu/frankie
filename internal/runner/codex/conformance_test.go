@@ -20,6 +20,7 @@ func TestConformance(t *testing.T) {
 		AskTool:          "mcp__frankie__ask_human",
 		FactoryTool:      "mcp__factory_driver__release_status",
 		FactoryEventTool: "mcp__factory-driver__release_status",
+		BrowserTool:      "mcp__playwright__browser_snapshot",
 		MCPToolsUnlisted: true,
 		APIs:             []runner.ModelAPI{runner.ModelAPIOpenAI},
 		ReadOnlyRole:     []string{"read", "grep", "glob", "bash:readonly"},

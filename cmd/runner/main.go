@@ -40,6 +40,7 @@ func run() error {
 	piBin := flag.String("pi-bin", "pi", "pi executable")
 	codexBin := flag.String("codex-bin", "codex", "Codex executable")
 	agyBin := flag.String("agy-bin", "agy", "Antigravity CLI executable")
+	browserBin := flag.String("browser-bin", "", "frankie-browser executable, for Verify sessions that ask for a browser (the verifier image sets it)")
 	flag.Parse()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -53,13 +54,15 @@ func run() error {
 	}
 	// Accept the control plane's keepalive pings, which detect a lost sandbox (D102).
 	srv := grpc.NewServer(keepalive.Server())
-	runnerv1.RegisterRunnerServiceServer(srv, runner.NewServer(*workdir, map[runnerv1.Harness]runner.Harness{
+	server := runner.NewServer(*workdir, map[runnerv1.Harness]runner.Harness{
 		runnerv1.Harness_HARNESS_CLAUDE_CODE: &claudecode.Harness{Binary: *claudeBin},
 		runnerv1.Harness_HARNESS_OPENCODE:    &opencode.Harness{Binary: *opencodeBin},
 		runnerv1.Harness_HARNESS_PI:          &pi.Harness{Binary: *piBin},
 		runnerv1.Harness_HARNESS_CODEX:       &codex.Harness{Binary: *codexBin},
 		runnerv1.Harness_HARNESS_ANTIGRAVITY: &antigravity.Harness{Binary: *agyBin},
-	}))
+	})
+	server.BrowserBin = *browserBin
+	runnerv1.RegisterRunnerServiceServer(srv, server)
 
 	go func() {
 		<-ctx.Done()

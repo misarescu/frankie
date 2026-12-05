@@ -1,0 +1,23 @@
+#!/bin/sh
+# frankie-browser: the verifier image's browser tool (D248). The runner starts it
+# for a Verify session (runner --browser-bin) and offers it to the harness as
+# the playwright MCP server on a loopback port it chooses (--host, --port 0,
+# --output-dir, --image-responses and the egress proxy come from the runner).
+#
+# What belongs to the image is fixed here:
+#   --browser chromium     the Chromium baked into /opt/ms-playwright, not Chrome
+#   --headless             no display in a pod
+#   --no-sandbox           Chromium's own sandbox needs user namespaces or
+#                          capabilities, which the pod's seccomp profile and
+#                          dropped capabilities deny; the pod is the sandbox
+#   --isolated             the browser profile lives in memory
+#   --shared-browser-context  a harness that reconnects keeps its logged-in page
+#   --ignore-roots         the working directory (the evidence directory) is the
+#                          only place the server reads or writes files
+#   --snapshot-mode none   an action returns the page's URL and title; the agent
+#                          reads the page with browser_snapshot, as text in the
+#                          reply rather than a file it would have to open
+#   --viewport-size        a desktop viewport; the agent resizes for a phone
+exec /usr/local/bin/node /opt/frankie-browser/node_modules/@playwright/mcp/cli.js \
+  --browser chromium --headless --no-sandbox --isolated --shared-browser-context \
+  --ignore-roots --snapshot-mode none --viewport-size 1280x800 "$@"

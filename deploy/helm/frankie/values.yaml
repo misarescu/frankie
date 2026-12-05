@@ -72,8 +72,11 @@ images:
   registry: ghcr.io/misarescu
   tag: ""
   pullPolicy: IfNotPresent
-  # Full image references per component, for verifying dev builds before they
-  # are published, e.g. { controlplane: docker.io/library/frankie-controlplane:dev }.
+  # Full image references per component (controlplane, web, egress-proxy, runner,
+  # verifier), for verifying dev builds before they are published, e.g.
+  # { controlplane: docker.io/library/frankie-controlplane:dev }. The verifier image
+  # (M20, D248) is frankie-verifier at the same registry and tag; the control plane
+  # is told its reference as agent.verifierImage.
   overrides: {}
 
 # Whether the chart creates the agents and build namespaces. false when whoever

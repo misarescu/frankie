@@ -24,6 +24,7 @@ func TestConformance(t *testing.T) {
 		ShellTool:   shellTool,
 		AskTool:     MCPToolName(askhuman.ServerName, askhuman.ToolName),
 		FactoryTool: MCPToolName(askhuman.FactoryDriverServerName, askhuman.ToolReleaseStatus),
+		BrowserTool: MCPToolName(runner.BrowserServerName, "browser_snapshot"),
 		APIs:        []runner.ModelAPI{runner.ModelAPIGemini},
 		// The CLI cannot hide its write tools from the model; it refuses them.
 		ReadOnlyRole: []string{"read", "grep", "glob", "bash:readonly"},

@@ -120,6 +120,7 @@ sha-{{ trunc 7 $commit }}
   "agent" (dict
     "namespace" .Values.agents.namespace
     "runnerImage" (include "frankie.image" (list . "runner"))
+    "verifierImage" (include "frankie.image" (list . "verifier"))
     "runtimeClass" .Values.agents.runtimeClassName
     "serviceAccount" .Values.agents.serviceAccountName
     "egressProxyURL" (printf "http://%s-egress-proxy.%s.svc:%v" $full .Release.Namespace .Values.egressProxy.port)

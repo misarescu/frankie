@@ -1,0 +1,9 @@
+{
+  "name": "frankie-verifier-browser",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The browser tool of the verifier image (D248). Exact versions; package-lock.json pins the tree, and the Dockerfile installs it with npm ci.",
+  "dependencies": {
+    "@playwright/mcp": "0.0.86"
+  }
+}

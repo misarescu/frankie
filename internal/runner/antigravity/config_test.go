@@ -178,3 +178,52 @@ func TestHomeDir(t *testing.T) {
 		t.Error("no HOME accepted")
 	}
 }
+
+// M20, D248: the Verify session's browser is a server of the CLI's
+// mcp_config.json at its /mcp path, its tools are permitted by name in a
+// restricted role, and the session's credentials are in no file it writes.
+func TestBrowserServer(t *testing.T) {
+	const secret = "s3cr3t-password"
+	home := t.TempDir()
+	cfg := runner.SessionConfig{
+		Model: "gemini-3.8-flash", Workdir: "/w", Gateway: testGateway, AllowedTools: []string{"read", "bash"},
+		Env:        map[string]string{"TEST_USER_PASSWORD": secret, "HOME": home},
+		MCPServers: []runner.MCPServer{{Name: runner.BrowserServerName, URL: "http://127.0.0.1:41234/mcp", Tools: runner.BrowserToolNames}},
+	}
+	raw, err := MCP(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		MCPServers map[string]struct {
+			ServerURL    string   `json:"serverUrl"`
+			EnabledTools []string `json:"enabledTools"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	if s := c.MCPServers["playwright"]; s.ServerURL != "http://127.0.0.1:41234/mcp" || !slices.Equal(s.EnabledTools, runner.BrowserToolNames) {
+		t.Errorf("mcp_config.json = %s", raw)
+	}
+	settings, err := Settings(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range runner.BrowserToolNames {
+		if !strings.Contains(string(settings), "mcp(playwright/"+tool+")") {
+			t.Errorf("%s is not permitted: %s", tool, settings)
+		}
+	}
+	cleanup, err := writeConfig(cfg, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	for _, rel := range []string{settingsPath, mcpPath} {
+		b, err := os.ReadFile(filepath.Join(home, rel))
+		if err != nil || strings.Contains(string(b), secret) || strings.Contains(string(b), "run_code_unsafe") {
+			t.Errorf("%s = %s, %v", rel, b, err)
+		}
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -52,6 +53,10 @@ type Adapter struct {
 	// for that tool when it is not the model's (Codex reports the server's own
 	// name where the model uses it with _ for -); default FactoryTool.
 	FactoryEventTool string
+	// BrowserTool is the Verify browser server's browser_snapshot tool as the
+	// harness names it for the model (runner.BrowserServerName and
+	// browser_snapshot; M20, D248).
+	BrowserTool string
 	// MCPToolsUnlisted is set for a harness whose request to the model lists no
 	// MCP tool though a call by name runs (Codex 0.172.0): the offered tools
 	// are then not checked.
@@ -119,6 +124,7 @@ func RunConformance(t *testing.T, a Adapter) {
 			t.Run("read-only shell", func(t *testing.T) { conformReadOnly(t, a, bin, api) })
 			t.Run("ask human", func(t *testing.T) { conformAskHuman(t, a, bin, api) })
 			t.Run("factory driver", func(t *testing.T) { conformFactoryDriver(t, a, bin, api) })
+			t.Run("browser", func(t *testing.T) { conformBrowser(t, a, bin, api) })
 		})
 	}
 }
@@ -499,6 +505,84 @@ func conformFactoryDriver(t *testing.T, a Adapter, bin string, api runner.ModelA
 			t.Errorf("the model was not offered %s; offered %v", name, offered)
 		}
 	}
+}
+
+// conformBrowser: a Verify session's browser (M20, D248) is the Playwright MCP
+// server, reached over HTTP at its /mcp path, not at the root as the runner's
+// own servers are. The model calls browser_snapshot, the page text it returns
+// reaches the model, and every tool of the list is offered to it under the
+// server's name, in the strictest role. A stand-in serves the tool names; with
+// FRANKIE_BROWSER_BIN set (inside the verifier image, which also carries the
+// harnesses) the runner starts the real browser instead, so each harness is
+// checked against the server it will meet.
+func conformBrowser(t *testing.T, a Adapter, bin string, api runner.ModelAPI) {
+	server, marker, calls := browserServer(t)
+	f := a.fake(t)
+	f.AskTool = a.BrowserTool
+	f.AskInput = func(string) map[string]any {
+		in := map[string]any{}
+		if a.AskInput != nil {
+			in = a.AskInput(AskQuestion)
+			delete(in, "question")
+		}
+		return in
+	}
+	s := start(t, a, bin, api, f, a.ReadOnlyRole, server)
+	s.send(t, "Open the app")
+	d := s.wait(t)
+
+	if calls != nil {
+		select {
+		case tool := <-calls:
+			if tool != "browser_snapshot" {
+				t.Errorf("the server got %q", tool)
+			}
+		default:
+			t.Fatalf("the harness never called the browser tool; offered %v; events %+v", f.TaskRequests()[0].Tools, s.rec.All())
+		}
+	}
+	if d.Status != runner.DoneSucceeded || !strings.Contains(d.Result, marker) {
+		t.Errorf("done = %+v; the page text did not reach the model (want %q)", d, marker)
+	}
+	offered := f.TaskRequests()[0].Tools
+	for _, tool := range runner.BrowserToolNames {
+		if a.MCPToolsUnlisted {
+			break
+		}
+		name := strings.Replace(a.BrowserTool, "browser_snapshot", tool, 1)
+		if !slices.Contains(offered, name) {
+			t.Errorf("the model was not offered %s; offered %v", name, offered)
+		}
+	}
+}
+
+// browserServer is the browser server a conformance session gets: the real
+// one when FRANKIE_BROWSER_BIN names it, else a stand-in. It returns the text
+// the snapshot tool's result holds and, for the stand-in, the tools called.
+func browserServer(t *testing.T) (server runner.MCPServer, marker string, calls chan string) {
+	t.Helper()
+	if bin := os.Getenv("FRANKIE_BROWSER_BIN"); bin != "" {
+		server, stop, err := runner.StartBrowser(runner.BrowserSpec{Bin: bin, Dir: t.TempDir(), Environ: os.Environ()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(stop)
+		return server, "about:blank", nil
+	}
+	const page = "### Page\n- Page URL: http://app.test/\n### Snapshot\n- heading \"Todo-demo-marker\" [level=1]"
+	calls = make(chan string, 4)
+	var tools []askhuman.Tool
+	for _, name := range runner.BrowserToolNames {
+		tools = append(tools, askhuman.Tool{
+			Name: name, Description: "stand-in for the Playwright MCP tool " + name, Schema: map[string]any{"type": "object", "properties": map[string]any{}},
+			Call: func(context.Context, json.RawMessage) (string, error) { calls <- name; return page, nil },
+		})
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", &askhuman.Handler{Name: runner.BrowserServerName, Tools: tools})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return runner.MCPServer{Name: runner.BrowserServerName, URL: srv.URL + "/mcp", Tools: runner.BrowserToolNames}, "Todo-demo-marker", calls
 }
 
 // fake is the scripted model for one of the adapter's sessions.

@@ -17,6 +17,7 @@ func TestConformance(t *testing.T) {
 		ShellTool:    shellTool,
 		AskTool:      "frankie_ask_human",
 		FactoryTool:  "factory-driver_release_status",
+		BrowserTool:  "playwright_browser_snapshot",
 		APIs:         []runner.ModelAPI{runner.ModelAPIOpenAI, runner.ModelAPIAnthropic},
 		ReadOnlyRole: []string{"read", "grep", "bash:readonly"},
 		WriteTools:   []string{"edit", "write", "webfetch", "question"},

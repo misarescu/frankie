@@ -188,3 +188,34 @@ func TestCatalogDescribesTheSessionModel(t *testing.T) {
 		t.Errorf("use_responses_lite = %s", m["use_responses_lite"])
 	}
 }
+
+// M20, D248: the Verify session's browser is an MCP server of Codex's
+// configuration at its /mcp path, with every tool of the list enabled, and the
+// session's credentials are not in the file.
+func TestConfigBrowserServer(t *testing.T) {
+	const secret = "s3cr3t-password"
+	cfg := sessionConfig()
+	cfg.Env = map[string]string{"TEST_USER_PASSWORD": secret}
+	cfg.MCPServers = []runner.MCPServer{{Name: runner.BrowserServerName, URL: "http://127.0.0.1:41234/mcp", Tools: runner.BrowserToolNames}}
+	raw, err := Config(cfg, sessionFiles{catalog: "c.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := parseConfig(t, cfg, sessionFiles{catalog: "c.json"})
+	s := table(t, conf, "mcp_servers", runner.BrowserServerName)
+	if s["url"] != "http://127.0.0.1:41234/mcp" {
+		t.Errorf("server = %v", s)
+	}
+	enabled, _ := s["enabled_tools"].([]any)
+	if len(enabled) != len(runner.BrowserToolNames) {
+		t.Errorf("enabled_tools = %v", enabled)
+	}
+	for _, tool := range enabled {
+		if tool == "browser_run_code_unsafe" {
+			t.Error("the code-running tool is enabled")
+		}
+	}
+	if strings.Contains(string(raw), secret) {
+		t.Errorf("config holds the credential: %s", raw)
+	}
+}

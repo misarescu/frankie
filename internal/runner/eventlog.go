@@ -1,8 +1,10 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"time"
 
@@ -27,6 +29,39 @@ type EventLog struct {
 	changed chan struct{} // closed and replaced on every append
 	last    time.Time
 	now     func() time.Time
+	redact  []redaction
+}
+
+// redaction replaces one secret value, as it is written in a JSON string, with
+// a marker that names it.
+type redaction struct{ needle, marker []byte }
+
+// minRedacted is the shortest value that is replaced: a shorter one would
+// match inside ordinary text and make events unreadable.
+const minRedacted = 4
+
+// Redact makes the log replace each value in secrets, wherever it appears in
+// an event's payload, with [redacted:NAME] (M20, D248: the credentials of a
+// Verify session, which the agent's commands read from their environment and
+// may print). Call it before the first Append.
+func (l *EventLog) Redact(secrets map[string]string) {
+	var rs []redaction
+	for name, value := range secrets {
+		if len(value) < minRedacted {
+			continue
+		}
+		// As json.Marshal writes it, which is also how Append wrote the payload.
+		quoted, err := json.Marshal(value)
+		if err != nil {
+			continue
+		}
+		rs = append(rs, redaction{needle: quoted[1 : len(quoted)-1], marker: []byte("[redacted:" + name + "]")})
+	}
+	// Longest first, so a value that contains another is replaced whole.
+	slices.SortFunc(rs, func(a, b redaction) int { return len(b.needle) - len(a.needle) })
+	l.mu.Lock()
+	l.redact = rs
+	l.mu.Unlock()
 }
 
 // NewEventLog returns an empty log using now for timestamps.
@@ -45,6 +80,9 @@ func (l *EventLog) Append(typ domain.EventType, payload any) bool {
 	defer l.mu.Unlock()
 	if l.closed {
 		return false
+	}
+	for _, r := range l.redact {
+		raw = bytes.ReplaceAll(raw, r.needle, r.marker)
 	}
 	l.last = l.now()
 	l.events = append(l.events, Event{Seq: int64(len(l.events)) + 1, Time: l.last, Type: typ, Payload: raw})

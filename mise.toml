@@ -88,6 +88,10 @@ run = "go test -tags smoke -count=1 -v -timeout 10m -run '^TestSmokeRealModel$' 
 description = "Smoke-test the Antigravity adapter against a real Gemini model (spends usage; skips without GEMINI_API_KEY)"
 run = "go test -tags smoke -count=1 -v -timeout 10m -run '^TestSmokeRealModel$' ./internal/runner/antigravity/"
 
+[tasks."test:smoke-browser"]
+description = "Smoke-test the verifier image's browser inside the image (Docker; no model usage): scripts/smoke-browser.sh [image], default frankie-verifier:local"
+run = "scripts/smoke-browser.sh"
+
 [tasks."e2e:factory"]
 description = "The factory's own e2e check against a preview of it (D132): wait for its issue in frankie-dummy to end; needs E2E_BASE_URL"
 run = "go run ./cmd/factory-e2e"

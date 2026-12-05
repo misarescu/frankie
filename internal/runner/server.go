@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -66,6 +68,13 @@ type Server struct {
 	prepareAll     func(context.Context, []workspace.Config) (publisher, error)
 	publishTimeout time.Duration
 
+	// BrowserBin is the image's frankie-browser executable (--browser-bin); a
+	// Verify session that asks for a browser fails to start without it (M20,
+	// D248).
+	BrowserBin string
+	// browser starts the session's browser; tests replace it.
+	browser func(BrowserSpec) (MCPServer, func(), error)
+
 	mu        sync.Mutex
 	starting  bool
 	sessionID string
@@ -82,7 +91,7 @@ type Server struct {
 // of its subdirectories.
 func NewServer(workdir string, harnesses map[runnerv1.Harness]Harness) *Server {
 	return &Server{harnesses: harnesses, workdir: workdir, root: filepath.Dir(workdir), now: time.Now, tick: time.Second,
-		prepare: prepareWorkspace, prepareAll: prepareWorkspaces, publishTimeout: 10 * time.Minute}
+		prepare: prepareWorkspace, prepareAll: prepareWorkspaces, publishTimeout: 10 * time.Minute, browser: StartBrowser}
 }
 
 // Start launches the harness session.
@@ -101,6 +110,13 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 	}
 	if req.GetMaxTurns() < 0 {
 		return nil, status.Error(codes.InvalidArgument, "max_turns must be >= 0")
+	}
+	verify := req.GetVerify()
+	if err := ValidateVerifyEnv(verify.GetEnv()); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	if verify.GetBrowser() && s.BrowserBin == "" {
+		return nil, status.Error(codes.FailedPrecondition, "the session asks for a browser, which this image does not carry (use the verifier image)")
 	}
 
 	// Hold the lock only to claim the runner, not during the clone.
@@ -136,6 +152,9 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 	}
 
 	log := NewEventLog(s.now)
+	// A Verify session's credentials may be printed by the agent's commands:
+	// they are replaced in every event (M20, D248).
+	log.Redact(verify.GetEnv())
 	emit := func(t domain.EventType, p any) {
 		if d, ok := p.(Done); ok && t == domain.EventDone && ws != nil {
 			p = s.publish(ws, log, d)
@@ -146,7 +165,7 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 		Workdir:      workdir,
 		Model:        req.GetModel(),
 		SystemPrompt: req.GetSystemPrompt(),
-		Env:          req.GetEnv(),
+		Env:          sessionEnv(req.GetEnv(), verify.GetEnv()),
 		MaxTurns:     int(req.GetMaxTurns()),
 		AllowedTools: req.GetAllowedTools(),
 		Gateway:      gatewayConfig(req.GetGateway()),
@@ -188,6 +207,14 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 		}
 		cfg.MCPServers, stops = append(cfg.MCPServers, server), append(stops, stop)
 	}
+	if verify.GetBrowser() {
+		server, stop, err := s.browser(BrowserSpec{Bin: s.BrowserBin, Dir: EvidenceDir, Images: verify.GetBrowserImages(), Environ: os.Environ()})
+		if err != nil {
+			stopAll()
+			return nil, status.Errorf(codes.Internal, "browser: %v", err)
+		}
+		cfg.MCPServers, stops = append(cfg.MCPServers, server), append(stops, stop)
+	}
 	// The session outlives this RPC, so it must not inherit its cancellation.
 	sess, err := h.Start(context.WithoutCancel(ctx), cfg, emit)
 	if err != nil {
@@ -206,6 +233,21 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 	s.mu.Unlock()
 	go s.watch(sess, log, qs, timeout, idle)
 	return &runnerv1.StartResponse{SessionId: id}, nil
+}
+
+// sessionEnv is the environment the harness process gets: the request's, and
+// a Verify session's credentials, which cannot replace one of the request's
+// (ValidateVerifyEnv keeps them off the names the runner sets).
+func sessionEnv(env, verify map[string]string) map[string]string {
+	if len(verify) == 0 {
+		return env
+	}
+	out := maps.Clone(env)
+	if out == nil {
+		out = map[string]string{}
+	}
+	maps.Copy(out, verify)
+	return out
 }
 
 // publish pushes the workspace of a succeeded session and records the outcome on

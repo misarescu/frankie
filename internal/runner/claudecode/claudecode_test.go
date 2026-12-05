@@ -395,3 +395,36 @@ func TestSessionEndsWhenClaudeLingersAfterItsResult(t *testing.T) {
 		})
 	}
 }
+
+// M20, D248: a Verify session's browser is one more session server: Claude
+// Code reaches it over HTTP at its /mcp path, every tool of the list is allowed
+// by name in a restricted role (a role with bash allows every tool, as for the
+// other servers), and the session's credentials are in no argument.
+func TestArgsBrowserServer(t *testing.T) {
+	const secret = "s3cr3t-password"
+	servers := []runner.MCPServer{{Name: runner.BrowserServerName, URL: "http://127.0.0.1:41234/mcp", Tools: runner.BrowserToolNames}}
+	env := map[string]string{"TEST_USER_PASSWORD": secret}
+	for _, allowed := range [][]string{{"read", "bash"}, {"read", "bash:readonly"}} {
+		args, err := Args(runner.SessionConfig{AllowedTools: allowed, Env: env, MCPServers: servers})
+		if err != nil {
+			t.Fatal(err)
+		}
+		joined := strings.Join(args, " ")
+		if !strings.Contains(joined, `"playwright":{"type":"http","url":"http://127.0.0.1:41234/mcp"}`) {
+			t.Errorf("%v: the browser server is not registered: %v", allowed, args)
+		}
+		if strings.Contains(joined, secret) {
+			t.Errorf("%v: args hold the credential: %v", allowed, args)
+		}
+		if allowed[1] == "bash:readonly" {
+			for _, tool := range runner.BrowserToolNames {
+				if !strings.Contains(joined, "mcp__playwright__"+tool) {
+					t.Errorf("%s is not allowed: %v", tool, args)
+				}
+			}
+			if strings.Contains(joined, "run_code_unsafe") {
+				t.Errorf("the code-running tool is allowed: %v", args)
+			}
+		}
+	}
+}

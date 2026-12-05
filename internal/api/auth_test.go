@@ -561,3 +561,103 @@ func signTestRS256(t *testing.T, key *rsa.PrivateKey, kid string, claims map[str
 	}
 	return input + "." + base64.RawURLEncoding.EncodeToString(sig)
 }
+
+// previewUserServer is a test server in light preview mode (M20.1, D266): the
+// seeded administrator "preview" acts for every request without a credential.
+func previewUserServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	_, srv, _, _ := testServerFull(t, nil, AuthConfig{}, func(s *Server) {
+		u, err := s.Store.CreateUser(t.Context(), store.NewUser{Username: "preview", DisplayName: "Preview", Email: "preview@frankie.local", Admin: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Auth.PreviewUser = &u
+	})
+	return srv
+}
+
+func getMe(t *testing.T, srv *httptest.Server, header http.Header) (int, map[string]any) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/auth/me", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range header {
+		req.Header[k] = v
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+func TestPreviewUserActsWithoutSignIn(t *testing.T) {
+	srv := previewUserServer(t)
+
+	code, me := getMe(t, srv, nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/auth/me without credentials = %d, want 200", code)
+	}
+	user := me["user"].(map[string]any)
+	if user["username"] != "preview" || me["admin"] != true {
+		t.Fatalf("user = %v admin = %v, want the preview administrator", user, me["admin"])
+	}
+	if _, ok := me["projects"].(map[string]any)["gc"]; !ok {
+		t.Errorf("the preview administrator does not see project gc: %v", me["projects"])
+	}
+
+	// A write needs no Origin: the preview user is not a browser session.
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/api/auth/logout", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		t.Errorf("POST /api/auth/logout = %d, want the preview user let through", resp.StatusCode)
+	}
+}
+
+func TestPreviewUserShowsTheProxyName(t *testing.T) {
+	srv := previewUserServer(t)
+	long := strings.Repeat("x", 300)
+	for _, tc := range []struct{ name, header, want string }{
+		{"a person", "Ada Lovelace", "Ada Lovelace"},
+		{"padded", "  ada@example.com  ", "ada@example.com"},
+		{"unprintable characters", "Ada\u200b\tLovelace", "AdaLovelace"},
+		{"too long", long, long[:100]},
+		{"empty", "", "Preview"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := http.Header{}
+			if tc.header != "" {
+				h["X-Frankie-User"] = []string{tc.header}
+			}
+			_, me := getMe(t, srv, h)
+			if got := me["user"].(map[string]any)["display_name"]; got != tc.want {
+				t.Errorf("display_name = %q, want %q", got, tc.want)
+			}
+			if me["admin"] != true {
+				t.Errorf("the name granted or removed a permission: admin = %v", me["admin"])
+			}
+		})
+	}
+}
+
+func TestPreviewUserKeepsBadCredentialsRefused(t *testing.T) {
+	srv := previewUserServer(t)
+	if code, _ := getMe(t, srv, http.Header{"Authorization": {"Bearer frk_nottherightone"}}); code != http.StatusUnauthorized {
+		t.Errorf("a bad bearer token with the preview user on = %d, want 401", code)
+	}
+}
+
+func TestPreviewUserOffMeansSignInAndNoName(t *testing.T) {
+	_, srv, _, _ := testServer(t)
+	if code, _ := getMe(t, srv, http.Header{"X-Frankie-User": {"Ada"}}); code != http.StatusUnauthorized {
+		t.Errorf("GET /api/auth/me with the name header and no preview user = %d, want 401", code)
+	}
+}

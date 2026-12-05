@@ -53,6 +53,7 @@ func run() error {
 	gitAddr := flag.String("gitproxy-listen", ":8081", "git proxy listen address (agent pods)")
 	previewsAddr := flag.String("previews-listen", "", "preview proxy listen address (default from previews.listen, else :8083); used only when previews.domain is set")
 	configPath := flag.String("config", os.Getenv("FRANKIE_CONFIG"), "JSON configuration file")
+	seedDir := flag.String("seed", "", "directory of SQL applied once after the migrations (seed.dir in the config file), for a light preview (M20.1, D266)")
 	flag.Parse()
 
 	cfg := controlplane.Config{
@@ -90,6 +91,9 @@ func run() error {
 		if err := controlplane.LoadConfigFile(*configPath, &cfg); err != nil {
 			return err
 		}
+	}
+	if *seedDir != "" {
+		cfg.SeedDir = *seedDir
 	}
 	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
 		rc, err := rest.InClusterConfig()

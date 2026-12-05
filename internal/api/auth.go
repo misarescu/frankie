@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -103,14 +104,45 @@ func (s *Server) authenticate(r *http.Request) (*Actor, bool) {
 
 	cookie, err := r.Cookie(s.sessionCookieName(r))
 	if err != nil || strings.TrimSpace(cookie.Value) == "" {
-		return nil, false
+		return s.previewUserActor(r)
 	}
 	hash := auth.HashToken(cookie.Value)
 	_, u, err := s.Store.GetSessionByHash(r.Context(), hash)
 	if err != nil {
-		return nil, false
+		return s.previewUserActor(r)
 	}
 	return &Actor{User: u, ViaSession: true, SessionHash: hash}, true
+}
+
+// PreviewUserHeader is where the preview proxy passes the signed-in person's
+// name upstream (M20.1, D263).
+const PreviewUserHeader = "X-Frankie-User"
+
+// previewUserActor is the caller of a light Frankie preview (M20.1, D266): the
+// seeded administrator, shown under the person's name from the proxy's header
+// when it carries one. The name is informational: it labels what the person
+// does in the preview and grants nothing.
+func (s *Server) previewUserActor(r *http.Request) (*Actor, bool) {
+	if s.Auth.PreviewUser == nil {
+		return nil, false
+	}
+	u := *s.Auth.PreviewUser
+	if name := previewDisplayName(r.Header.Get(PreviewUserHeader)); name != "" {
+		u.DisplayName = name
+	}
+	return &Actor{User: u}, true
+}
+
+// previewDisplayName cleans the proxy's header: printable text, at most 100
+// characters; empty when nothing usable is left.
+func previewDisplayName(raw string) string {
+	var b strings.Builder
+	for _, c := range strings.TrimSpace(raw) {
+		if unicode.IsPrint(c) && b.Len() < 100 {
+			b.WriteRune(c)
+		}
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func isMutatingMethod(method string) bool {

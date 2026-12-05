@@ -19,3 +19,6 @@ fi
 
 # The packages the dependency image pre-compiles (M3.1).
 scripts/go-packages.sh
+
+# The seed of a light Frankie preview, from the verify-frankie seeds (M20.1).
+scripts/preview-seed.sh

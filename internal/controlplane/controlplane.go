@@ -87,6 +87,10 @@ type Config struct {
 	// ObjectStore is where Verify evidence is kept (M20, D216): kind s3 or fs,
 	// or none, which runs without evidence.
 	ObjectStore objectstore.Config
+	// SeedDir holds SQL files applied once, in name order, after the
+	// migrations, the bootstrap and the repositories: the seed data of a light
+	// Frankie preview (M20.1, D266). Empty means no seed.
+	SeedDir string
 	// DBWait bounds how long startup waits for Postgres (and Temporal); default 2 minutes.
 	DBWait time.Duration
 
@@ -196,6 +200,18 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	}
 	if err := seedRepos(ctx, st, credBox, cfg, log); err != nil {
 		return err
+	}
+	if cfg.SeedDir != "" {
+		if applied, err := st.ApplySeedOnce(ctx, cfg.SeedDir); err != nil {
+			return fmt.Errorf("controlplane: seed %s: %w", cfg.SeedDir, err)
+		} else if applied {
+			log.Info("applied the seed", "dir", cfg.SeedDir)
+		}
+	}
+	if cfg.Auth.PreviewUser {
+		if authCfg.PreviewUser, err = ensurePreviewUser(ctx, st); err != nil {
+			return err
+		}
 	}
 	provSvc, catalog, err := startProviders(ctx, st, credBox, &cfg, log)
 	if err != nil {

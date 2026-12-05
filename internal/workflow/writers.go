@@ -48,6 +48,9 @@ type writerResult struct {
 	reason    string
 	branch    string
 	unchanged bool
+	// skipped is set for a side writer that had nothing to add on a first
+	// pass: its step succeeds and nothing is merged for it (M20, D254).
+	skipped bool
 }
 
 // writers runs a group's writers at the same time (D122), or only the one a
@@ -76,6 +79,10 @@ func (it *interpreter) runWriters(ctx workflow.Context, pc int, s config.Step, p
 	defer stopRouting()
 	workflow.Go(routing, router.route)
 
+	// A side writer with nothing to add on a pass that includes the coder
+	// succeeds; only a coder that pushed nothing fails (M20, D254).
+	sideMayBeEmpty := !disputable && pick(0) && workflow.GetVersion(ctx, "side-writer-no-changes", workflow.DefaultVersion, 1) >= 1
+
 	wg := workflow.NewWaitGroup(ctx)
 	failed := -1
 	for i, b := range s.Parallel {
@@ -94,7 +101,9 @@ func (it *interpreter) runWriters(ctx workflow.Context, pc int, s config.Step, p
 			r.session, r.stepRunID, r.reason = it.agentSessionOn(c, b, branch, router, it.alongside(s, i))
 			if r.stepRunID != "" {
 				if r.reason == "" && !r.session.Pushed {
-					if r.unchanged = disputable; !disputable {
+					if i > 0 && sideMayBeEmpty {
+						r.skipped = true
+					} else if r.unchanged = disputable; !disputable {
 						r.reason = noChanges
 					}
 				}
@@ -120,6 +129,8 @@ func (it *interpreter) runWriters(ctx workflow.Context, pc int, s config.Step, p
 	for i, r := range results {
 		switch {
 		case r == nil:
+		case r.skipped:
+			results[i] = nil
 		case r.unchanged:
 			reports = append(reports, agentReport{step: s.Parallel[i].ID, role: s.Parallel[i].Agent.RoleName(), text: r.session.Result})
 			results[i] = nil

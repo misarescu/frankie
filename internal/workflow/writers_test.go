@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"go.temporal.io/sdk/workflow"
+
+	"github.com/misarescu/frankie/internal/snapshot"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
 
@@ -259,6 +262,80 @@ func TestInterpretWritersDispute(t *testing.T) {
 	if len(f.gates) != 2 || f.gates[1].CommitSHA != "merged-2" {
 		t.Errorf("gates = %+v", f.gates)
 	}
+}
+
+// M20 (D254): a side writer with nothing to add on the first pass succeeds and
+// nothing is merged for it; a coder with nothing to add still fails the run.
+func TestInterpretWritersSideWriterNoChanges(t *testing.T) {
+	t.Run("side writer empty on the first pass", func(t *testing.T) {
+		f := newInterpretFixture(t)
+		f.unchanged = func(run activities.StartRunResult) bool { return run.StepRunID == "sr-e2e-tests-1" }
+		if out := f.run(t, loopSnapshot(t, disputeDefinition)); !out.Succeeded {
+			t.Fatalf("result = %+v", out)
+		}
+		got := f.stepIDs()
+		if strings.Contains(got, "build-merge") || !strings.Contains(got, "e2e-tests/1") || !f.ended["sr-e2e-tests-1"] || len(f.updates) != 0 {
+			t.Errorf("steps = %s, ended %v, updates %+v", got, f.ended, f.updates)
+		}
+	})
+	t.Run("coder empty on the first pass", func(t *testing.T) {
+		f := newInterpretFixture(t)
+		f.unchanged = func(run activities.StartRunResult) bool { return run.StepRunID == "sr-implement-1" }
+		out := f.run(t, loopSnapshot(t, disputeDefinition))
+		if out.Succeeded || !strings.Contains(out.Reason, "branch implement: agent session made no changes") {
+			t.Fatalf("result = %+v", out)
+		}
+	})
+	t.Run("a run recorded before", func(t *testing.T) {
+		f := newInterpretFixture(t)
+		f.env.OnGetVersion("side-writer-no-changes", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
+		f.unchanged = func(run activities.StartRunResult) bool { return run.StepRunID == "sr-e2e-tests-1" }
+		out := f.run(t, loopSnapshot(t, disputeDefinition))
+		if out.Succeeded || !strings.Contains(out.Reason, "branch e2e-tests: agent session made no changes") {
+			t.Fatalf("result = %+v", out)
+		}
+	})
+}
+
+// multiWriterSnapshot is disputeDefinition for a project of two repositories.
+func multiWriterSnapshot(t *testing.T) snapshot.Snapshot {
+	t.Helper()
+	snap := multiSnapshot(t)
+	loop := loopSnapshot(t, disputeDefinition)
+	snap.Workflow, snap.Roles = loop.Workflow, loop.Roles
+	return snap
+}
+
+// M20 (D255): across several repositories the writers of a group run one after
+// another, and the same rule holds: a writer after the first with nothing to
+// add succeeds; the coder with nothing to add still fails.
+func TestInterpretWritersSideWriterNoChangesMultiRepo(t *testing.T) {
+	t.Run("side writer empty on the first pass", func(t *testing.T) {
+		f := newMultiFixture(t)
+		f.unchanged = func(run activities.StartRunResult) bool { return run.StepRunID == "sr-e2e-tests-1" }
+		out := f.run(t, multiWriterSnapshot(t))
+		got := f.stepIDs()
+		if !strings.Contains(got, "e2e-tests/1") || !f.ended["sr-e2e-tests-1"] || len(f.gates) == 0 {
+			t.Fatalf("result = %+v, steps = %s, ended %v, gates %d", out, got, f.ended, len(f.gates))
+		}
+	})
+	t.Run("coder empty on the first pass", func(t *testing.T) {
+		f := newMultiFixture(t)
+		f.unchanged = func(run activities.StartRunResult) bool { return run.StepRunID == "sr-implement-1" }
+		out := f.run(t, multiWriterSnapshot(t))
+		if out.Succeeded || !strings.Contains(out.Reason, "branch implement: agent session made no changes") {
+			t.Fatalf("result = %+v", out)
+		}
+	})
+	t.Run("a run recorded before", func(t *testing.T) {
+		f := newMultiFixture(t)
+		f.env.OnGetVersion("side-writer-no-changes-seq", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
+		f.unchanged = func(run activities.StartRunResult) bool { return run.StepRunID == "sr-e2e-tests-1" }
+		out := f.run(t, multiWriterSnapshot(t))
+		if out.Succeeded || !strings.Contains(out.Reason, "branch e2e-tests: agent session made no changes") {
+			t.Fatalf("result = %+v", out)
+		}
+	})
 }
 
 // When the writer stands by its work too, or the writer sent back is the

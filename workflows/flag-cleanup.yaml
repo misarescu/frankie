@@ -3,14 +3,14 @@
 # default-build with the flag-cleanup role as the coder. A project that wants
 # another overrides it with `.factory/workflows/flag-cleanup.yaml`.
 name: flag-cleanup
-version: 1
+version: 2
 steps:
   - id: implement
     agent: { role: flag-cleanup }
   - id: checks
     gate:
       type: command
-      run: ["mise run lint", "mise run test"]
+      suites: { phase: run }
       onFail: { goto: implement, maxLoops: 3 }
   - id: review
     parallel:

@@ -313,6 +313,11 @@ type GateRequest struct {
 	// toolchain image, all at the same time; Branch and CommitSHA are then
 	// unused. The result is one verdict over all of them.
 	Repos []GateRepo `json:",omitempty"`
+	// Suites, for a gate that selects named suites (M20, D243), are the suites
+	// it selected, each for one repository, with those the changed paths do not
+	// call for marked skipped. They replace Commands: the gate runs the commands
+	// of the suites that are not skipped, each command tagged with its suite.
+	Suites []SuiteRun `json:",omitempty"`
 }
 
 // GateRepo is one repository a command gate checks.

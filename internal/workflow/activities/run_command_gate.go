@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -88,8 +89,12 @@ func (a *Activities) commandGate(ctx context.Context, in IssueRunInput, step dom
 		return out, err
 	}
 
+	// A gate that runs suites (M20, D243) runs a repository's pod only when one
+	// of its suites is not skipped.
+	suiteGate := len(req.Suites) > 0
 	runs := make([]repoGate, len(repos))
 	errs := make([]error, len(repos))
+	hasPod := make([]bool, len(repos)) // a pod runs in repos[i]
 	var wg sync.WaitGroup
 	for i, r := range repos {
 		rin := in
@@ -100,12 +105,24 @@ func (a *Activities) commandGate(ctx context.Context, in IssueRunInput, step dom
 		}
 		rreq := req
 		rreq.Branch, rreq.CommitSHA, rreq.Repos = r.Branch, r.CommitSHA, nil
+		if suiteGate {
+			if rreq.Suites = suitesIn(req.Suites, r.Repo); len(rreq.Suites) == 0 {
+				continue
+			}
+		}
+		hasPod[i] = true
 		// Services are the primary's: a member contributes only its toolchain (D175).
 		services := len(req.Repos) == 0 || r.Repo == in.Repos[primaryRepo(in)].FullName
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			if suiteGate {
+				a.setSuiteStatuses(ctx, r.Repo, r.CommitSHA, req.RunID, pendingSuites(rreq.Suites))
+			}
 			runs[i], errs[i] = a.gateInRepo(ctx, rin, step, rreq, suffix, services, i == 0)
+			if suiteGate && errs[i] == nil {
+				a.setSuiteStatuses(ctx, r.Repo, r.CommitSHA, req.RunID, suiteResults(rreq.Suites, runs[i].details))
+			}
 		}()
 	}
 	wg.Wait()
@@ -113,11 +130,33 @@ func (a *Activities) commandGate(ctx context.Context, in IssueRunInput, step dom
 		return out, err
 	}
 
-	details := runs[0].details
+	var details domain.CommandGateDetails
 	if len(req.Repos) > 0 {
-		details = joinGateDetails(repos, runs)
+		var ran []GateRepo
+		var found []repoGate
+		for i, r := range repos {
+			if hasPod[i] {
+				ran, found = append(ran, r), append(found, runs[i])
+			}
+		}
+		details = joinGateDetails(ran, found)
+	} else {
+		details = runs[0].details
 	}
 	details.ExpectFail = req.ExpectFail
+	if suiteGate {
+		details.Suites = suiteResults(req.Suites, details)
+		// Suites no pod ran are skipped; say so on each repository's commit.
+		for _, r := range repos {
+			var skipped []domain.SuiteResult
+			for _, s := range req.Suites {
+				if s.Repo == r.Repo && s.Skip != "" {
+					skipped = append(skipped, suiteVerdict(s, details))
+				}
+			}
+			a.setSuiteStatuses(ctx, r.Repo, r.CommitSHA, req.RunID, skipped)
+		}
+	}
 	out, err := a.finishGate(ctx, step, details)
 	if err != nil {
 		return out, err
@@ -171,13 +210,17 @@ func (a *Activities) gateInRepo(ctx context.Context, in IssueRunInput, step doma
 	}
 	image = cmp.Or(image, a.Agent.RunnerImage)
 	commands := req.Commands
+	var owners []string // the suite of each command, for a gate that runs suites
+	if len(req.Suites) > 0 {
+		commands, owners = suiteCommands(req.Suites)
+	}
 	if len(commands) == 0 {
 		commands = a.Gate.Commands
 	}
 	if len(commands) == 0 {
 		commands = DefaultGateCommands
 	}
-	deadline := cmp.Or(req.Timeout, a.Gate.Deadline)
+	deadline := cmp.Or(SuiteDeadline(req.Suites), req.Timeout, a.Gate.Deadline)
 	// Services also come from the commit under test; a broken declaration
 	// there fails the gate, it is the agent's change.
 	var services []sandbox.Service
@@ -188,6 +231,10 @@ func (a *Activities) gateInRepo(ctx context.Context, in IssueRunInput, step doma
 		}
 		if err != nil {
 			return repoGate{}, err
+		}
+		if names, all := suiteServices(req.Suites); len(req.Suites) > 0 && !all {
+			// Only the services the suites name (M20, D243).
+			services = slices.DeleteFunc(services, func(s sandbox.Service) bool { return !slices.Contains(names, s.Name) })
 		}
 	}
 	token, err := a.Signer.Issue(gitproxy.Grant{Repo: in.Repo, IssueKey: in.IssueKey, StepRunID: step.ID.String(), ReadOnly: true},
@@ -234,7 +281,13 @@ func (a *Activities) gateInRepo(ctx context.Context, in IssueRunInput, step doma
 		}
 		return repoGate{}, err
 	}
-	return repoGate{details: a.gateDetails(ctx, finished, image, commands), pod: pod.Name}, nil
+	details := a.gateDetails(ctx, finished, image, commands)
+	if owners != nil {
+		for i := range details.Commands {
+			details.Commands[i].Suite = owners[i]
+		}
+	}
+	return repoGate{details: details, pod: pod.Name}, nil
 }
 
 // joinGateDetails is the one result of a gate across several repositories:
@@ -377,12 +430,15 @@ func summarize(d domain.CommandGateDetails) string {
 	for _, c := range d.Commands {
 		switch {
 		case c.ExitCode == nil:
-			failed = append(failed, inRepo(c.Repo, c.Command+" did not run"))
+			failed = append(failed, inRepo(c.Repo, inSuite(c.Suite, c.Command+" did not run")))
 		case *c.ExitCode != 0:
-			failed = append(failed, inRepo(c.Repo, fmt.Sprintf("%s exited %d", c.Command, *c.ExitCode)))
+			failed = append(failed, inRepo(c.Repo, inSuite(c.Suite, fmt.Sprintf("%s exited %d", c.Command, *c.ExitCode))))
 		}
 	}
 	if len(failed) == 0 {
+		if len(d.Commands) == 0 && d.Passed() {
+			return "every suite was skipped: " + skippedWhy(d.Suites)
+		}
 		return "all checks passed"
 	}
 	return strings.Join(failed, "; ")
@@ -426,6 +482,9 @@ func feedback(d domain.CommandGateDetails) string {
 		if c.Repo != "" {
 			where = "In " + c.Repo + ", "
 		}
+		if c.Suite != "" {
+			where += "suite `" + c.Suite + "`: "
+		}
 		fmt.Fprintf(&b, "%s`%s` exited %d. The end of its output:\n```\n%s\n```\n", where, c.Command, *c.ExitCode, strings.TrimRight(tail(c.LogTail, feedbackTailBytes), "\n"))
 	}
 	return b.String()
@@ -444,6 +503,24 @@ func tail(s string, n int) string {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// inSuite prefixes text with the suite a command of a gate that runs suites
+// belongs to, so a summary names the suite that failed.
+func inSuite(suite, text string) string {
+	if suite == "" {
+		return text
+	}
+	return suite + ": " + text
+}
+
+// skippedWhy lists the suites a gate skipped with the reason of each.
+func skippedWhy(suites []domain.SuiteResult) string {
+	parts := make([]string, 0, len(suites))
+	for _, s := range suites {
+		parts = append(parts, s.Name+" ("+s.Reason+")")
+	}
+	return strings.Join(parts, ", ")
+}
 
 // inRepo prefixes text with the repository a command of a gate across several
 // repositories ran in; a single-repository gate's commands name none.

@@ -21,6 +21,11 @@ func QueueGatesOf(w config.Workflow, primary string) []QueueGate {
 			continue
 		}
 		qg := QueueGate{StepID: s.ID, Commands: g.Run, Timeout: time.Duration(g.Timeout)}
+		if g.Suites != nil && len(g.Run) == 0 {
+			// The queue does not run suites yet (M20): it re-runs what a gate
+			// that lists no commands has always run.
+			qg.Commands = DefaultGateCommands
+		}
 		if g.Repos == config.GateReposPrimary {
 			qg.Repo = primary
 		}

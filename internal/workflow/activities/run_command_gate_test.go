@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -541,5 +542,184 @@ func TestRunCommandGateCanceledDeletesItsPod(t *testing.T) {
 	pods, _ := f.kube.CoreV1().Pods("frankie-agents").List(t.Context(), metav1.ListOptions{})
 	if len(pods.Items) != 0 {
 		t.Errorf("%d gate pods left after the gate was canceled", len(pods.Items))
+	}
+}
+
+// suiteGate runs a gate that selected suites and returns its outcome and recorded details.
+func (f *gateFixture) suiteGate(t *testing.T, req GateRequest) (GateOutcome, domain.CommandGateDetails) {
+	t.Helper()
+	stepRunID := startStep(t, f.a, StepStart{RunID: f.run.RunID, StepID: "checks", Kind: domain.StepGate, Attempt: 1})
+	req.RunID, req.StepRunID, req.StepID = f.run.RunID, stepRunID, "checks"
+	if req.Repos == nil {
+		req.Branch, req.CommitSHA = f.run.Branch, pushedSHA
+	}
+	v, err := activityEnv(f.a).ExecuteActivity(f.a.RunGate, f.in, req)
+	if err != nil {
+		t.Fatalf("RunGate: %v", err)
+	}
+	var out GateOutcome
+	if err := v.Get(&out); err != nil {
+		t.Fatal(err)
+	}
+	results, _ := f.a.Store.ListGateResultsForRun(t.Context(), uuid.MustParse(f.run.RunID))
+	if len(results) != 1 {
+		t.Fatalf("results = %+v", results)
+	}
+	var d domain.CommandGateDetails
+	if err := json.Unmarshal(results[0].Details, &d); err != nil {
+		t.Fatal(err)
+	}
+	return out, d
+}
+
+// M20 (D243): a gate that runs suites runs their commands in one pod, tags each
+// command with its suite, records a verdict per suite (a skipped one too),
+// names the failing suite to the coder and sets a commit status per suite.
+func TestRunGateRunsSuites(t *testing.T) {
+	f := newGateFixture(t, code(0), code(0), code(1))
+	spy := &spyProvider{Provider: f.a.GitHub}
+	f.a.GitHub, f.a.PublicURL = spy, "https://frankie.example"
+	m := 15 * time.Minute
+	out, d := f.suiteGate(t, GateRequest{Suites: []SuiteRun{
+		{Name: "lint", Repo: f.in.Repo, Commands: []string{"mise run lint"}, Timeout: m},
+		{Name: "test", Repo: f.in.Repo, Commands: []string{"mise run test"}, Timeout: m},
+		{Name: "web", Repo: f.in.Repo, Commands: []string{"bun test"}, Skip: SkipNoMatchingPaths},
+	}})
+	if out.Passed || out.Summary != "test: mise run test exited 1" || !strings.Contains(out.Feedback, "suite `test`: `mise run test` exited 1") {
+		t.Fatalf("outcome = %+v", out)
+	}
+	if len(f.created) != 1 || len(f.created[0].Spec.InitContainers) != 3 { // clone, lint, test: the skipped suite has no container
+		t.Fatalf("pods = %+v", f.created)
+	}
+	if got := *f.created[0].Spec.ActiveDeadlineSeconds; got != int64((2 * m).Seconds()) {
+		t.Errorf("pod deadline = %ds, want the suites' timeouts summed", got)
+	}
+	if len(d.Commands) != 2 || d.Commands[0].Suite != "lint" || d.Commands[1].Suite != "test" {
+		t.Errorf("commands = %+v, want each tagged with its suite", d.Commands)
+	}
+	want := []domain.SuiteResult{{Name: "lint", Verdict: domain.SuitePassed},
+		{Name: "test", Verdict: domain.SuiteFailed, Reason: "mise run test exited 1"},
+		{Name: "web", Verdict: domain.SuiteSkipped, Reason: SkipNoMatchingPaths}}
+	if !slices.Equal(d.Suites, want) {
+		t.Errorf("suites = %+v", d.Suites)
+	}
+	got := spy.contexts()
+	slices.Sort(got)
+	if wantStatuses := []string{"frankie/lint=pending", "frankie/lint=success", "frankie/test=failure", "frankie/test=pending", "frankie/web=success"}; !slices.Equal(got, wantStatuses) {
+		t.Errorf("statuses = %v", got)
+	}
+	for _, s := range spy.statuses {
+		if s.SHA != pushedSHA || !strings.HasPrefix(s.URL, "https://frankie.example/runs/") {
+			t.Errorf("status %+v: want the gate's commit and a link to the run", s)
+		}
+	}
+}
+
+// A gate whose every suite the change did not call for passes without a pod,
+// and says so on each suite.
+func TestRunGateWithEverySuiteSkippedPasses(t *testing.T) {
+	f := newGateFixture(t)
+	spy := &spyProvider{Provider: f.a.GitHub}
+	f.a.GitHub = spy
+	out, d := f.suiteGate(t, GateRequest{Suites: []SuiteRun{
+		{Name: "backend", Repo: f.in.Repo, Commands: []string{"go test ./..."}, Skip: SkipNoMatchingPaths},
+		{Name: "web", Repo: f.in.Repo, Commands: []string{"bun test"}, Skip: SkipNoMatchingPaths},
+	}})
+	if !out.Passed || !strings.Contains(out.Summary, "every suite was skipped") || len(f.created) != 0 {
+		t.Fatalf("outcome = %+v, pods %d", out, len(f.created))
+	}
+	if len(d.Suites) != 2 || d.Suites[0].Verdict != domain.SuiteSkipped || d.Suites[1].Verdict != domain.SuiteSkipped || len(d.Commands) != 0 {
+		t.Errorf("details = %+v", d)
+	}
+	got := spy.contexts()
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"frankie/backend=success", "frankie/web=success"}) {
+		t.Errorf("statuses = %v", got)
+	}
+	step, _ := f.a.Store.GetStepRun(t.Context(), uuid.MustParse(out.StepRunID))
+	if step.Status != domain.ExecSucceeded {
+		t.Errorf("step = %+v", step)
+	}
+}
+
+// The pod runs the services the suites name and no others.
+func TestRunGateRunsOnlyTheServicesTheSuitesName(t *testing.T) {
+	cfg := "services: [postgres:17]\n"
+	for _, tt := range []struct {
+		name     string
+		services []string
+		want     string
+	}{
+		{"none", []string{}, "clone,check-0"},
+		{"named", []string{"postgres"}, "svc-postgres,clone,check-0"},
+		{"all", nil, "svc-postgres,clone,check-0"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newGateFixtureWithFiles(t, map[string]string{".factory/config.yaml": cfg}, code(0), code(0), code(0))
+			out, _ := f.suiteGate(t, GateRequest{Suites: []SuiteRun{{Name: "unit", Repo: f.in.Repo, Commands: []string{"go test ./..."}, Services: tt.services}}})
+			if !out.Passed {
+				t.Fatalf("outcome = %+v", out)
+			}
+			var names []string
+			for _, c := range f.created[0].Spec.InitContainers {
+				names = append(names, c.Name)
+			}
+			if got := strings.Join(names, ","); got != tt.want {
+				t.Errorf("init containers = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+// A commit that breaks its own configuration fails the gate, and each suite is
+// reported as not run.
+func TestRunGateReportsSuitesNotRunWhenTheGateCannotRun(t *testing.T) {
+	f := newGateFixtureWithFiles(t, map[string]string{".factory/config.yaml": "services: [postgres:17, redis:7]\n"})
+	spy := &spyProvider{Provider: f.a.GitHub}
+	f.a.GitHub = spy
+	out, d := f.suiteGate(t, GateRequest{Suites: []SuiteRun{{Name: "unit", Repo: f.in.Repo, Commands: []string{"go test ./..."}}}})
+	if out.Passed || len(d.Suites) != 1 || d.Suites[0].Verdict != domain.SuiteNotRun || !strings.Contains(d.Suites[0].Reason, "the platform allows 1") {
+		t.Fatalf("outcome %+v, suites %+v", out, d.Suites)
+	}
+	if got := spy.contexts(); !slices.Equal(got, []string{"frankie/unit=pending", "frankie/unit=failure"}) {
+		t.Errorf("statuses = %v: a suite that did not run vouches for nothing", got)
+	}
+}
+
+// Across repositories a suite runs only in its own: one pod per repository with
+// something to run, and a status on each repository's commit.
+func TestRunGateRunsSuitesAcrossRepositories(t *testing.T) {
+	const mobileHead = "fedcba9876543210fedcba9876543210fedcba98"
+	f := newGateFixture(t, code(0), code(0), code(0))
+	spy := &spyProvider{Provider: f.a.GitHub}
+	f.a.GitHub = spy
+	f.in.Repos = []RepoRef{{FullName: f.in.Repo, BaseBranch: "main", Primary: true}, {FullName: repoMobile, BaseBranch: "develop"}}
+	out, d := f.suiteGate(t, GateRequest{
+		Repos: []GateRepo{
+			{Repo: f.in.Repo, BaseBranch: "main", Branch: f.run.Branch, CommitSHA: pushedSHA},
+			{Repo: repoMobile, BaseBranch: "develop", Branch: f.run.Branch, CommitSHA: mobileHead},
+		},
+		Suites: []SuiteRun{
+			{Name: "api", Repo: f.in.Repo, Commands: []string{"go test ./..."}, Skip: SkipNoMatchingPaths},
+			{Name: "mobile", Repo: repoMobile, Commands: []string{"yarn test"}},
+		},
+	})
+	if !out.Passed || len(f.created) != 1 || !strings.Contains(podCloneURL(f.created[0]), "GoodreadsCloneMobile") {
+		t.Fatalf("outcome %+v, pods %d: want one pod, in the repository with a suite to run", out, len(f.created))
+	}
+	if len(d.Commands) != 1 || d.Commands[0].Repo != repoMobile || d.Commands[0].Suite != "mobile" || len(d.Images) != 1 {
+		t.Errorf("details = %+v", d)
+	}
+	var onWeb, onMobile []string
+	for _, s := range spy.statuses {
+		switch s.Repo {
+		case f.in.Repo:
+			onWeb = append(onWeb, s.Context+"@"+s.SHA[:7])
+		case repoMobile:
+			onMobile = append(onMobile, s.Context+"@"+s.SHA[:7])
+		}
+	}
+	if !slices.Equal(onWeb, []string{"frankie/api@89abcde"}) || !slices.Equal(onMobile, []string{"frankie/mobile@fedcba9", "frankie/mobile@fedcba9"}) {
+		t.Errorf("statuses: %v, %v", onWeb, onMobile)
 	}
 }

@@ -117,3 +117,18 @@ test("M6: gates for bugs say what they expect and keep", () => {
   expect(summary(ev("gate_result", { type: "preserve", verdict: "pass", details: { step: "reproduce", files: ["a_test.go"] } })))
     .toBe("preserve gate passed\nkeeps what reproduce wrote in 1 files");
 });
+
+test("M20 D243: a gate that runs suites lists each suite with its verdict and why", () => {
+  expect(summary(ev("gate_result", { type: "command", verdict: "fail", details: {
+    suites: [
+      { name: "lint", verdict: "passed" },
+      { name: "backend", verdict: "failed", reason: "go test ./... exited 1" },
+      { name: "e2e", verdict: "not-run", reason: "go test ./... did not run" },
+      { name: "web", verdict: "skipped", reason: "no matching paths" },
+    ],
+    commands: [{ command: "mise run lint", exitCode: 0, suite: "lint" }, { command: "go test ./...", exitCode: 1, suite: "backend" }] } })))
+    .toBe("command gate failed\nsuite lint: passed\nsuite backend: failed (go test ./... exited 1)\nsuite e2e: not-run (go test ./... did not run)\nsuite web: skipped (no matching paths)\nlint: mise run lint: exit 0\nbackend: go test ./...: exit 1");
+  // Every suite skipped: the gate passes with nothing to run.
+  expect(summary(ev("gate_result", { type: "command", verdict: "pass", details: { suites: [{ name: "web", verdict: "skipped", reason: "no matching paths" }] } })))
+    .toBe("command gate passed\nsuite web: skipped (no matching paths)");
+});

@@ -75,8 +75,13 @@ func (a *Activities) AwaitProviderChecks(ctx context.Context, req ProviderChecks
 		if err != nil {
 			return GateOutcome{}, err
 		}
-		if len(req.Ignore) > 0 {
-			st.Checks = slices.DeleteFunc(st.Checks, func(c domain.Check) bool { return slices.Contains(req.Ignore, c.Name) })
+		// Frankie's own statuses (frankie/preview, frankie/<suite>) are never the
+		// repository's CI (M20, D243).
+		own := func(c domain.Check) bool {
+			return slices.Contains(req.Ignore, c.Name) || strings.HasPrefix(c.Name, domain.StatusContextPrefix)
+		}
+		if len(req.Ignore) > 0 || slices.ContainsFunc(st.Checks, own) {
+			st.Checks = slices.DeleteFunc(st.Checks, own)
 			st.State = domain.CombineChecks(st.Checks)
 		}
 		waited := time.Since(start)

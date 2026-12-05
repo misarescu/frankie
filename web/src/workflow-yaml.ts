@@ -21,6 +21,8 @@ export type GateOutline = {
   type: string;
   policy?: string;
   run: string[];
+  // M20 (D243): what a gate that runs the project's suites selects, in words.
+  suites?: string;
   require?: string;
   step?: string;
   expect?: string;
@@ -61,12 +63,24 @@ type Plain = Record<string, unknown>;
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
 
+// suitesOf says in words which suites a gate selects: by phase, tag or name.
+export function suitesOf(v: unknown): string | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const s = v as Plain;
+  const list = (x: unknown) => (Array.isArray(x) ? x.map(String).join(", ") : "");
+  if (str(s.phase)) return `the ${String(s.phase)} phase`;
+  if (list(s.tags)) return `tagged ${list(s.tags)}`;
+  if (list(s.names)) return `named ${list(s.names)}`;
+  return undefined;
+}
+
 function gateOf(raw: Plain): GateOutline {
   const onFail = (raw.onFail ?? raw.sendBack) as Plain | undefined;
   return {
     type: str(raw.type) ?? "",
     policy: str(raw.policy),
     run: Array.isArray(raw.run) ? raw.run.map(String) : [],
+    suites: suitesOf(raw.suites),
     require: str(raw.require),
     step: str(raw.step),
     expect: str(raw.expect),

@@ -504,20 +504,28 @@ func (it *interpreter) gate(ctx workflow.Context, pc int, s config.Step) (int, s
 			}
 		}
 	}
+	suites, why := it.suiteRuns(ctx, g, repos)
+	if why != "" {
+		return 0, why
+	}
 	stepRunID, err := it.startStep(ctx, s.ID, domain.StepGate)
 	if err != nil {
 		return 0, err.Error()
 	}
 	opts := gateOptions
-	if g.Timeout > 0 {
+	timeout := time.Duration(g.Timeout)
+	if d := activities.SuiteDeadline(suites); d > 0 {
+		timeout = d // the suites' own timeouts, summed
+	}
+	if timeout > 0 {
 		// The gate may first build the commit's toolchain and dependency images.
-		opts.StartToCloseTimeout = time.Duration(g.Timeout) + 120*time.Minute
+		opts.StartToCloseTimeout = timeout + 120*time.Minute
 	}
 	req := activities.GateRequest{
 		RunID: it.run.RunID, StepRunID: stepRunID, StepID: s.ID, Commands: g.Run, Timeout: time.Duration(g.Timeout),
 		Branch: it.session.Branch, CommitSHA: it.session.CommitSHA, ExpectFail: g.Expect == config.ExpectFail,
 	}
-	req.Repos = repos
+	req.Repos, req.Suites = repos, suites
 	var outcome activities.GateOutcome
 	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, opts), it.a.RunGate, it.in.Issue, req).Get(ctx, &outcome)
 	if err != nil {

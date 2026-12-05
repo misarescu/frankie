@@ -147,7 +147,41 @@ type CommandResult struct {
 	LogTail  string `json:"logTail,omitempty"`
 	// Repo names the repository the command ran in, for a gate across several (M15, D175).
 	Repo string `json:"repo,omitempty"`
+	// Suite names the suite the command belongs to, for a gate that runs named
+	// suites (M20, D243).
+	Suite string `json:"suite,omitempty"`
 }
+
+// SuiteVerdict is how one suite of a command gate ended (M20, D243).
+type SuiteVerdict string
+
+// Verdicts of a suite. Skipped is a suite the gate selected but did not run
+// (its paths were not touched); NotRun one that should have run and did not,
+// because the gate could not (the checkout failed, an earlier suite's failure
+// ended the pod's commands).
+const (
+	SuitePassed  SuiteVerdict = "passed"
+	SuiteFailed  SuiteVerdict = "failed"
+	SuiteSkipped SuiteVerdict = "skipped"
+	SuiteNotRun  SuiteVerdict = "not-run"
+)
+
+// SuiteResult is one suite of a command gate that runs named suites, over every
+// repository it ran in (M20, D243).
+type SuiteResult struct {
+	Name    string       `json:"name"`
+	Verdict SuiteVerdict `json:"verdict"`
+	// Reason says why: the failing command, the reason a suite was skipped or not run.
+	Reason string `json:"reason,omitempty"`
+}
+
+// StatusContextPrefix starts the context of every commit status Frankie sets:
+// frankie/preview (D151) and frankie/<suite> (M20, D243). A check Frankie sets
+// itself is never evidence that a repository's own CI passed.
+const StatusContextPrefix = "frankie/"
+
+// SuiteStatusContext is the commit status context of a suite.
+func SuiteStatusContext(suite string) string { return StatusContextPrefix + suite }
 
 // RepoImage is the image a command gate ran one repository's commands in.
 type RepoImage struct {
@@ -165,14 +199,21 @@ type CommandGateDetails struct {
 	ExpectFail bool `json:"expect_fail,omitempty"`
 	// Images are the images a gate across several repositories ran each in (M15, D175); Image is the first.
 	Images []RepoImage `json:"images,omitempty"`
+	// Suites are the suites of a gate that runs named suites, each with its own
+	// verdict (M20, D243); empty for a gate that lists commands.
+	Suites []SuiteResult `json:"suites,omitempty"`
 }
 
 // Passed reports whether every command ran and exited 0 (docs/spec/03: pass =
 // all exit 0); for a gate that expects failure, whether a command ran and
 // failed (D95).
 func (d CommandGateDetails) Passed() bool {
-	if d.Error != "" || len(d.Commands) == 0 {
+	if d.Error != "" {
 		return false
+	}
+	if len(d.Commands) == 0 {
+		// A gate whose suites were all skipped has nothing to run and passes.
+		return !d.ExpectFail && d.allSuitesSkipped()
 	}
 	if d.ExpectFail {
 		for _, c := range d.Commands {
@@ -188,6 +229,16 @@ func (d CommandGateDetails) Passed() bool {
 		}
 	}
 	return true
+}
+
+// allSuitesSkipped reports whether the gate selected suites and ran none.
+func (d CommandGateDetails) allSuitesSkipped() bool {
+	for _, s := range d.Suites {
+		if s.Verdict != SuiteSkipped {
+			return false
+		}
+	}
+	return len(d.Suites) > 0
 }
 
 // ReviewResult is one reviewer's verdict in an agent-verdict gate. Error is set

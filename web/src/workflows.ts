@@ -29,6 +29,8 @@ export type Step = {
     policy?: string;
     onFail?: { action?: string; goto?: string; maxLoops?: number };
     run?: string[];
+    // M20 (D243): the project's suites the gate runs instead of listed commands.
+    suites?: { phase?: string; tags?: string[]; names?: string[] };
     require?: string;
     step?: string;
     expect?: string;

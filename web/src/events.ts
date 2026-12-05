@@ -106,7 +106,8 @@ const verdicts: Record<string, string> = { pass: "passed", fail: "failed", escal
 // reviewer's verdict.
 function gateSummary(p: Record<string, unknown>): string {
   const head = `${str(p.type)} gate ${verdicts[str(p.verdict)] ?? str(p.verdict)}`;
-  const d = (p.details ?? {}) as { error?: string; commands?: { command: string; exitCode?: number | null; reason?: string }[];
+  const d = (p.details ?? {}) as { error?: string; commands?: { command: string; exitCode?: number | null; reason?: string; suite?: string }[];
+    suites?: { name: string; verdict: "passed" | "failed" | "skipped" | "not-run"; reason?: string }[];
     reviews?: { role?: string; step?: string; verdict?: string; summary?: string; error?: string }[];
     checks?: { name: string; state: string; summary?: string; url?: string; log?: string }[]; state?: string;
     expect_fail?: boolean; step?: string; files?: string[]; changed?: { file: string; status: string; lines?: string[] }[];
@@ -130,8 +131,13 @@ function gateSummary(p: Record<string, unknown>): string {
     for (const f of d.failures ?? []) lines.push(`${f.test}${f.message ? `: ${f.message}` : ""}`);
     if (d.removeError) lines.push(`not removed: ${d.removeError}`);
   }
+  // M20 (D243): each suite of a gate that runs the project's suites, with why a
+  // suite failed, was skipped or did not run; its commands follow.
+  for (const s of d.suites ?? []) {
+    lines.push(`suite ${s.name}: ${s.verdict}${s.reason ? ` (${s.reason})` : ""}`);
+  }
   for (const c of d.commands ?? []) {
-    lines.push(`${c.command}: ${c.exitCode === undefined || c.exitCode === null ? "did not run" : `exit ${c.exitCode}`}${c.reason ? ` (${c.reason})` : ""}`);
+    lines.push(`${c.suite ? `${c.suite}: ` : ""}${c.command}: ${c.exitCode === undefined || c.exitCode === null ? "did not run" : `exit ${c.exitCode}`}${c.reason ? ` (${c.reason})` : ""}`);
   }
   for (const r of d.reviews ?? []) {
     const v = r.error ? `no verdict: ${r.error}` : `${r.verdict ?? ""}${r.summary ? `: ${r.summary}` : ""}`;

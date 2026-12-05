@@ -6,11 +6,14 @@ import { LiveRunCard } from "@/components/app/issue-live-run";
 import { SpecEditable } from "@/components/app/spec-editor";
 import { IssueLink } from "@/components/app/IssueLink";
 import { StatusBadge } from "@/components/app/StatusBadge";
+import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { issueProject } from "@/auth";
 import { formatWhen } from "@/format";
 import { specDecidable, type IssueDetail, type IssueRef } from "@/issues";
 import { latestRun, watch, type LiveRunRef } from "@/live";
 import { paths } from "@/paths";
+import { entryHref, previewForChangeRequest, removeReason, statusLabel, statusTone, type Preview } from "@/previews";
 
 // useWatched is the runs the Overview follows (M5.1): an issue that does the
 // work its latest run, finished or not; a parent the runs in progress under
@@ -22,6 +25,22 @@ function useWatched(issue: IssueDetail): LiveRunRef[] {
   const sig = JSON.stringify(incoming);
   useEffect(() => setWatched((w) => watch(w, JSON.parse(sig) as LiveRunRef[])), [sig]);
   return watched;
+}
+
+// PreviewLink is a change request's preview environment (M20.1, D264): the
+// address people open once it is ready, else where it stands, and the previews
+// page for the rest.
+function PreviewLink({ preview: p, project }: { preview?: Preview; project: string }) {
+  if (!p) return null;
+  const href = p.status === "ready" ? entryHref(p) : undefined;
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]" data-testid="preview-link">
+      {href
+        ? <a href={href} target="_blank" rel="noreferrer" className="link inline-block min-h-6 py-0.5">Open preview</a>
+        : <Badge tone={statusTone[p.status]} title={p.status === "removed" ? removeReason(p.remove_reason) : p.error}>preview {statusLabel[p.status]}</Badge>}
+      {project && <AppLink href={paths.previews(project)} className="link inline-block min-h-6 py-0.5">all previews</AppLink>}
+    </span>
+  );
 }
 
 // Plate is one of the Overview's panels (the mock's .plate with an h2).
@@ -142,7 +161,10 @@ export function IssueOverview({ issue }: { issue: IssueDetail }) {
                 {crs.map((c) => (
                   <Fragment key={c.url}>
                     <dt><a href={c.url} target="_blank" rel="noreferrer" className="link inline-block min-h-6 py-0.5">{c.repo}#{c.number}</a></dt>
-                    <dd><StatusBadge status={c.status} /></dd>
+                    <dd className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                      <StatusBadge status={c.status} />
+                      <PreviewLink preview={previewForChangeRequest(issue.previews ?? [], c.repo, c.number)} project={issueProject(issue.key) ?? ""} />
+                    </dd>
                   </Fragment>
                 ))}
               </Dl>

@@ -1,9 +1,9 @@
-import { ActivityIcon, ClipboardCheckIcon, CpuIcon, FlagIcon, FolderKanbanIcon, GitBranchIcon, GitMergeIcon, InboxIcon, KeyRoundIcon, ListChecksIcon, ListTodoIcon, PlugIcon, RocketIcon, SettingsIcon, ShieldCheckIcon, SquareKanbanIcon, UsersIcon, WorkflowIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, ClipboardCheckIcon, CpuIcon, EyeIcon, FlagIcon, FolderKanbanIcon, GitBranchIcon, GitMergeIcon, InboxIcon, KeyRoundIcon, ListChecksIcon, ListTodoIcon, PlugIcon, RocketIcon, SettingsIcon, ShieldCheckIcon, SquareKanbanIcon, UsersIcon, WorkflowIcon, type LucideIcon } from "lucide-react";
 import type { RunSummary } from "@/events";
 import { keyPrefix, type Project } from "@/issues";
 import { paths } from "@/paths";
 
-export type NavID = "board" | "backlog" | "runs" | "approvals" | "queue" | "releases" | "verify" | "flags" | "workflows" | "project-settings" | "account" | "users" | "roles" | "projects" | "connections" | "trackers" | "providers" | "driver-credentials";
+export type NavID = "board" | "backlog" | "runs" | "approvals" | "queue" | "releases" | "verify" | "previews" | "flags" | "workflows" | "project-settings" | "account" | "users" | "roles" | "projects" | "connections" | "trackers" | "providers" | "driver-credentials";
 
 // The sidebar's main pages, with the icons the palette shows them with too.
 export const navItems: { id: NavID; label: string; icon: LucideIcon; href: (project: string | undefined) => string }[] = [
@@ -14,6 +14,7 @@ export const navItems: { id: NavID; label: string; icon: LucideIcon; href: (proj
   { id: "queue", label: "Merge queue", icon: GitMergeIcon, href: (p) => (p ? paths.queue(p) : "/") },
   { id: "releases", label: "Releases", icon: RocketIcon, href: (p) => (p ? paths.releases(p) : "/") },
   { id: "verify", label: "Verify", icon: ClipboardCheckIcon, href: (p) => (p ? paths.verify(p) : "/") },
+  { id: "previews", label: "Previews", icon: EyeIcon, href: (p) => (p ? paths.previews(p) : "/") },
   { id: "flags", label: "Flags", icon: FlagIcon, href: (p) => (p ? paths.flags(p) : "/") },
   { id: "workflows", label: "Workflows", icon: WorkflowIcon, href: (p) => (p ? paths.workflows(p) : "/") },
   { id: "project-settings", label: "Project settings", icon: SettingsIcon, href: (p) => (p ? paths.projectSettings(p) : "/") },
@@ -63,6 +64,7 @@ export function activeNav(path: string): NavID | undefined {
   if (/^\/projects\/[^/]+\/queue/.test(path)) return "queue";
   if (/^\/projects\/[^/]+\/releases/.test(path) || path.startsWith("/releases/")) return "releases";
   if (/^\/projects\/[^/]+\/verify/.test(path) || path.startsWith("/verify-runs/")) return "verify";
+  if (/^\/projects\/[^/]+\/previews/.test(path)) return "previews";
   if (/^\/projects\/[^/]+\/flags/.test(path)) return "flags";
   if (/^\/projects\/[^/]+\/workflows/.test(path)) return "workflows";
   if (/^\/projects\/[^/]+\/settings/.test(path)) return "project-settings";

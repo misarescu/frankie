@@ -10,6 +10,7 @@
     {"path": "/projects/vfy/runs", "name": "runs"},
     {"path": "/projects/vfy/queue", "name": "queue"},
     {"path": "/projects/vfy/releases", "name": "releases"},
+    {"path": "/projects/vfy/previews", "name": "previews"},
     {"path": "/projects/vfy/flags", "name": "flags"},
     {"path": "/projects/vfy/verify", "name": "verify"},
     {"path": "/projects/vfy/workflows", "name": "workflows"},

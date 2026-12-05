@@ -2,6 +2,7 @@
 // starting them (D62), and the board's tree and dependency graph.
 
 import type { GitProviderKind } from "./connections";
+import type { Preview } from "./previews";
 import type { LiveRunRef } from "./live";
 import type { ProjectRepo } from "./project-repos";
 import type { SpecEditLog, SpecEditState } from "./spec-edit";
@@ -132,6 +133,8 @@ export type IssueDetail = {
   // The issue's cost with every issue under it (D142); its own is usage.cost_usd.
   total_cost_usd: number;
   change_requests: { repo: string; number: number; url: string; status: string }[];
+  // The preview environments of its change requests (M20.1, D264).
+  previews?: Preview[];
   file_hints: string[];
   changed_paths: string[];
   overlaps: Overlap[];

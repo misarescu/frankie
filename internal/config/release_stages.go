@@ -65,6 +65,15 @@ func ProjectStages(ctx context.Context, p Project, repos []RepoStages, ds StageD
 			if caps.Preview && !r.Primary {
 				errs = append(errs, fmt.Errorf("%s: %s: %s: a preview stage belongs to the project's primary repository", r.Repo, ProjectConfigPath, at))
 			}
+			if caps.Preview && r.Primary {
+				names := make([]string, len(repos))
+				for i, m := range repos {
+					names[i] = m.Repo
+				}
+				if err := ValidatePreviewRepos(s, names); err != nil {
+					errs = append(errs, fmt.Errorf("%s: %w", ProjectConfigPath, err))
+				}
+			}
 			if caps.Versions && !p.Release.Agent {
 				errs = append(errs, fmt.Errorf("%s: %s: driver %s publishes the release agent's version and notes, so the project needs release.agent", r.Repo, at, s.Driver))
 			}

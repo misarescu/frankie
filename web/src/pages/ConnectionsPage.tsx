@@ -1,8 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  CheckCircle2Icon, FolderGit2Icon, GitBranchIcon, PencilIcon, PlusIcon,
-  RefreshCwIcon, Trash2Icon, XCircleIcon,
-} from "lucide-react";
+import { CheckCircle2Icon, RefreshCwIcon, XCircleIcon } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import {
   useCreateConnection, useCreateRepository, useDeleteConnection, useDeleteRepository,
@@ -18,14 +15,15 @@ import { Alert } from "@/components/ui/alert";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Note, PlateHead, SectionHead } from "@/components/app/plate";
+import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import {
-  authTypeLabel, defaultBaseURL, deleteConnectionConfirmation, deleteRepositoryConfirmation, findRegistered, lastDeliveryLabel, rotateSecretConfirmation, settingsChangeLabel, registeredHook, providerLabel, suggestKeyPrefix, webhookFailures, webhookState,
+  authTypeLabel, defaultBaseURL, deleteConnectionConfirmation, deleteRepositoryConfirmation, findRegistered, lastDeliveryLabel, rotateSecretConfirmation, settingsChangeParts, shortDay, registeredHook, providerLabel, suggestKeyPrefix, webhookFailures, webhookState,
   type Confirmation, type ConnectionAuthType, type ConnectionTestResult, type GitConnection, type GitProviderKind, type Repository,
   type WebhookResponse,
 } from "@/connections";
@@ -114,15 +112,11 @@ export function ConnectionsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Git connections"
-        sub="Connect GitHub, GitLab, and Bitbucket hosts and manage repositories tracked by Frankie."
+        sub="Credentials are encrypted at rest in Postgres and never returned by the API."
         actions={
           <>
-            <Button variant="outline" onClick={openNewRepo} disabled={connList.length === 0}>
-              <FolderGit2Icon className="size-3.5" />Add repository
-            </Button>
-            <Button onClick={openNewConn}>
-              <PlusIcon className="size-3.5" />Add connection
-            </Button>
+            <Button variant="outline" onClick={openNewConn}>Add connection</Button>
+            <Button onClick={openNewRepo} disabled={connList.length === 0}>Add repository</Button>
           </>
         }
       />
@@ -140,24 +134,17 @@ export function ConnectionsPage() {
 
       <WriteError error={deleteConn.error || deleteRepo.error || testConn.error || rotateSecret.error || registerHooks.error} />
 
+      <SectionHead>Connections</SectionHead>
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <GitBranchIcon className="size-4 text-muted-fg" />Connections
-          </CardTitle>
-          <CardDescription>
-            Credentials are encrypted at rest in Postgres and never returned by the API.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+        <CardContent className="p-0">
           {connections.isPending ? (
             <LoadingState rows={3} />
           ) : connections.isError ? (
             <ErrorState what="connections" error={connections.error} onRetry={() => void connections.refetch()} />
           ) : connList.length === 0 ? (
-            <p className="text-sm text-muted-fg">No git connections yet. Add GitHub, GitLab, or Bitbucket to register repositories.</p>
+            <p className="p-3 text-sm text-muted-fg">No git connections yet. Add GitHub, GitLab, or Bitbucket to register repositories.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -223,18 +210,18 @@ export function ConnectionsPage() {
                             <Button size="sm" variant="outline" onClick={() => runTest(c)} disabled={testConn.isPending}>
                               Test
                             </Button>
-                            <Button size="sm" variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => openEditConn(c)}>
-                              <PencilIcon className="size-3.5" />
+                            <Button size="sm" variant="outline" aria-label={`Edit ${c.name}`} onClick={() => openEditConn(c)}>
+                              Edit
                             </Button>
                             <Button
                               size="sm"
-                              variant="ghost"
+                              variant="destructive"
                               aria-label={`Delete ${c.name}`}
                               disabled={c.repository_count > 0 || deleteConn.isPending}
                               title={c.repository_count > 0 ? "Remove repositories using this connection first" : "Delete connection"}
                               onClick={() => confirm(deleteConnectionConfirmation(c), () => deleteConn.mutate(c.id, { onSuccess: () => toast(`Deleted connection ${c.name}.`) }))}
                             >
-                              <Trash2Icon className="size-3.5" />
+                              Delete
                             </Button>
                           </div>
                         </TableCell>
@@ -248,24 +235,17 @@ export function ConnectionsPage() {
         </CardContent>
       </Card>
 
+      <SectionHead>Repositories</SectionHead>
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <FolderGit2Icon className="size-4 text-muted-fg" />Repositories
-          </CardTitle>
-          <CardDescription>
-            A repository can belong to several Frankie projects (the primary of one, a member of the others) and a project can have several repositories, ordered in its settings. Intake and the git proxy pick up changes immediately.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+        <CardContent className="p-0">
           {repositories.isPending ? (
             <LoadingState rows={3} />
           ) : repositories.isError ? (
             <ErrorState what="repositories" error={repositories.error} onRetry={() => void repositories.refetch()} />
           ) : repoList.length === 0 ? (
-            <p className="text-sm text-muted-fg">No repositories configured yet.</p>
+            <p className="p-3 text-sm text-muted-fg">No repositories configured yet.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -319,17 +299,17 @@ export function ConnectionsPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1.5">
-                          <Button size="sm" variant="ghost" aria-label={`Edit ${r.full_name}`} onClick={() => openEditRepo(r)}>
-                            <PencilIcon className="size-3.5" />
+                          <Button size="sm" variant="outline" aria-label={`Edit ${r.full_name}`} onClick={() => openEditRepo(r)}>
+                            Edit
                           </Button>
                           <Button
                             size="sm"
-                            variant="ghost"
+                            variant="destructive"
                             aria-label={`Remove ${r.full_name}`}
                             disabled={deleteRepo.isPending}
                             onClick={() => confirm(deleteRepositoryConfirmation(r), () => deleteRepo.mutate(r.id, { onSuccess: () => toast(`Removed repository ${r.full_name}.`) }))}
                           >
-                            <Trash2Icon className="size-3.5" />
+                            Remove
                           </Button>
                         </div>
                       </TableCell>
@@ -341,13 +321,12 @@ export function ConnectionsPage() {
           )}
         </CardContent>
       </Card>
+      <Note>A repository can belong to several projects, ordered in each project&apos;s settings. Intake and the git proxy pick up changes immediately.</Note>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Recent changes</CardTitle>
-          <CardDescription>Who added, edited or deleted a connection or repository, and rotated a webhook secret.</CardDescription>
-        </CardHeader>
+      <Card className="mt-3.5">
+        <PlateHead title="Recent changes" />
         <CardContent>
+          <Note className="mt-0 mb-2">Who added, edited or deleted a connection or repository, and rotated a webhook secret.</Note>
           {changes.isPending ? (
             <LoadingState rows={2} />
           ) : changes.isError ? (
@@ -355,13 +334,15 @@ export function ConnectionsPage() {
           ) : changes.data.length === 0 ? (
             <p className="text-sm text-muted-fg">No changes recorded yet.</p>
           ) : (
-            <ul className="space-y-1.5 text-sm" data-testid="recent-changes">
-              {changes.data.map((c) => (
-                <li key={c.id} className="flex flex-wrap justify-between gap-x-4">
-                  <span>{settingsChangeLabel(c)}</span>
-                  <span className="text-xs text-muted-fg">{new Date(c.created_at).toLocaleString()}</span>
-                </li>
-              ))}
+            <ul className="list-disc space-y-1 pl-[18px] text-[13.5px] [overflow-wrap:anywhere]" data-testid="recent-changes">
+              {changes.data.map((c) => {
+                const { who, what } = settingsChangeParts(c);
+                return (
+                  <li key={c.id}>
+                    <b className="font-semibold">{who}</b> {what} · <time dateTime={c.created_at} title={new Date(c.created_at).toLocaleString()}>{shortDay(c.created_at)}</time>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </CardContent>

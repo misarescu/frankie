@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownIcon, ArrowUpIcon, LinkIcon, UnlinkIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useLinkProjectRepository, useOrderProjectRepositories, useSetFlagCleanupDays, useUnlinkProjectRepository } from "@/api/mutations";
 import { meQuery, projectSettingsQuery, repositoriesQuery } from "@/api/queries";
@@ -15,7 +15,8 @@ import { Alert } from "@/components/ui/alert";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Note, PlateHead, RowList } from "@/components/app/plate";
+import { Card, CardContent } from "@/components/ui/card";
 import { Stepper } from "@/components/ui/stepper";
 import { toast } from "@/components/ui/toast";
 import { projectCrumb, projectTitle } from "@/crumbs";
@@ -61,66 +62,60 @@ export function ProjectSettingsPage() {
     <div className="space-y-5">
       {header}
       {settings.isError && <Alert tone="warn">Could not refresh the settings: {settings.error.message}. Showing what loaded last.</Alert>}
-      <RepositoriesCard project={project.key_prefix} repositories={project.repositories ?? []} admin={admin} canOrder={writable} />
+      <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <div className="grid content-start gap-2.5">
+          <RepositoriesCard project={project.key_prefix} repositories={project.repositories ?? []} admin={admin} canOrder={writable} />
 
-      <ProjectTrackerCard project={project.key_prefix} admin={admin} />
+          <Card>
+            <PlateHead title="Feature flags" />
+            <CardContent>
+              <form onSubmit={submit} className="grid gap-2.5">
+                <div className="grid gap-1">
+                  <label htmlFor="cleanup-days" className="field-label">Days a flag stays at everyone before its cleanup issue opens</label>
+                  <Stepper id="cleanup-days" min={0} max={MAX_CLEANUP_DAYS} value={days} disabled={!writable || save.isPending} less="Fewer days" more="More days"
+                    aria-invalid={!("days" in parsed) || undefined} aria-describedby="cleanup-help" onChange={setDays} />
+                </div>
+                <Note id="cleanup-help" className={"days" in parsed ? "mt-0" : "mt-0 text-bad"}>
+                  {"days" in parsed ? cleanupSentence(parsed.days) : parsed.error} {s.flagsEnabled ? "The project uses feature flags." : "The project does not use feature flags yet: turn them on in .factory/config.yaml."}
+                  {!writable && " Your role does not include editing the project settings."}
+                </Note>
+                <WriteError error={save.error} what="save the setting" />
+                {writable && (
+                  <div>
+                    <Button type="submit" disabled={save.isPending || !changed}>{save.isPending ? "Saving…" : "Save"}</Button>
+                  </div>
+                )}
+              </form>
+            </CardContent>
+          </Card>
 
-      {writable && <VerifyCredentialsCard project={project.key_prefix} />}
+          {writable && <VerifyCredentialsCard project={project.key_prefix} />}
+        </div>
 
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Feature flags</CardTitle>
-            <CardDescription>
-              {s.flagsEnabled
-                ? "The project uses feature flags: a story or task needs a flag to start, unless it is labelled no-flag."
-                : "The project does not use feature flags. Turn them on with flags: {enabled: true} in .factory/config.yaml."}
-            </CardDescription>
-          </div>
-          <Badge tone={s.flagsEnabled ? "ok" : "neutral"}>{s.flagsEnabled ? "On" : "Off"}</Badge>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={submit} className="grid max-w-md gap-3">
-            <div className="grid gap-1">
-              <label htmlFor="cleanup-days" className="field-label">Days a flag stays at everyone before its cleanup issue opens</label>
-              <Stepper id="cleanup-days" min={0} max={MAX_CLEANUP_DAYS} value={days} disabled={!writable || save.isPending} less="Fewer days" more="More days"
-                aria-invalid={!("days" in parsed) || undefined} aria-describedby="cleanup-help" onChange={setDays} />
-            </div>
-            <p id="cleanup-help" className={"days" in parsed ? "text-xs text-muted-fg" : "text-xs text-bad"}>
-              {"days" in parsed ? cleanupSentence(parsed.days) : parsed.error} The issue waits for someone to start it. From 0 to {MAX_CLEANUP_DAYS} days.
-            </p>
-            {!writable && <p className="text-xs text-muted-fg">Your role does not include editing the project settings.</p>}
-            <WriteError error={save.error} what="save the setting" />
-            {writable && (
-              <div>
-                <Button type="submit" disabled={save.isPending || !changed}>{save.isPending ? "Saving…" : "Save"}</Button>
-              </div>
-            )}
-          </form>
-        </CardContent>
-      </Card>
+        <div className="grid content-start gap-2.5">
+          {can(me.data, project.key_prefix, "members.manage") && <ProjectMembers project={project.key_prefix} />}
 
-      {can(me.data, project.key_prefix, "members.manage") && <ProjectMembers project={project.key_prefix} />}
+          <ProjectTrackerCard project={project.key_prefix} admin={admin} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Changes made here</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {s.changes.length === 0 ? (
-            <p className="text-[13px] text-muted-fg">Nobody has changed a setting here yet.</p>
-          ) : (
-            <ul className="space-y-2 text-[13px]">
-              {s.changes.map((c) => (
-                <li key={`${c.at}-${c.setting}`} className="flex flex-wrap items-baseline gap-x-2">
-                  <span>{changeText(c)} by <span className="font-medium">{c.by}</span></span>
-                  <time dateTime={c.at} title={formatWhen(c.at)} className="tnum text-xs text-muted-fg">{ago(c.at)}</time>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+          <Card>
+            <PlateHead title="Changes made here" />
+            <CardContent>
+              {s.changes.length === 0 ? (
+                <p className="text-[13px] text-muted-fg">Nobody has changed a setting here yet.</p>
+              ) : (
+                <ul className="list-disc space-y-1 pl-[18px] text-[13.5px] [overflow-wrap:anywhere]">
+                  {s.changes.map((c) => (
+                    <li key={`${c.at}-${c.setting}`}>
+                      {changeText(c)} by <b className="font-semibold">{c.by}</b>
+                      {" · "}<time dateTime={c.at} title={formatWhen(c.at)}>{ago(c.at)}</time>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
     </div>
   );
 }
@@ -147,54 +142,44 @@ function RepositoriesCard({ project, repositories, admin, canOrder }: { project:
 
   return (
     <Card>
-      <CardHeader>
-        <div>
-          <CardTitle>Repositories</CardTitle>
-          <CardDescription>
-            The project's changes merge in this order. Its issues come from the primary repository, which also holds its .factory/ configuration. A repository can belong to several projects: it is the primary of one, a member of the others, and has one merge queue.
-          </CardDescription>
-        </div>
-        <Badge tone="neutral">{repositories.length}</Badge>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <ol className="divide-y divide-line rounded-md border border-line" aria-label="Repositories in merge order">
+      <PlateHead title="Repositories in merge order" />
+      <CardContent>
+        <RowList aria-label="Repositories in merge order">
           {repositories.map((r, i) => (
-            <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
-              <span className="tnum w-5 text-xs text-muted-fg" aria-label={`Position ${i + 1}`}>{i + 1}</span>
-              <div className="min-w-0 flex-1 basis-48">
-                <div className="mono break-all text-[13px] font-medium">{r.full_name}</div>
-                <div className="text-xs text-muted-fg">
-                  {r.provider ? `${providerLabel(r.provider)}, ` : ""}base branch <span className="mono">{r.base_branch}</span>
-                </div>
-                {alsoIn(r.also_in) && <div className="text-xs text-muted-fg" data-testid="repo-also-in">{alsoIn(r.also_in)}</div>}
-              </div>
+            <li key={r.id}>
+              <span className="tnum w-4 text-xs text-muted-fg" aria-label={`Position ${i + 1}`}>{i + 1}</span>
+              <span className="mono text-[12.5px] [overflow-wrap:anywhere]">{r.full_name}</span>
               {r.primary && <Badge tone="primary">Primary</Badge>}
+              <span className="text-xs text-muted-fg">
+                {r.provider ? `${providerLabel(r.provider)}, ` : ""}base branch <span className="mono">{r.base_branch}</span>
+                {alsoIn(r.also_in) && <span data-testid="repo-also-in">, {alsoIn(r.also_in)}</span>}
+              </span>
               {(admin || canOrder) && (
-                <div className="flex items-center gap-1">
-                  <Button size="sm" variant="ghost" aria-label={`Move ${r.full_name} up`} disabled={busy || !canOrder || i === 0}
+                <div className="ml-auto flex items-center gap-1">
+                  <Button size="icon-sm" variant="ghost" aria-label={`Move ${r.full_name} up`} disabled={busy || !canOrder || i === 0}
                     onClick={() => order.mutate({ project, ids: moved(repositories, i, -1) })}>
                     <ArrowUpIcon className="size-3.5" />
                   </Button>
-                  <Button size="sm" variant="ghost" aria-label={`Move ${r.full_name} down`} disabled={busy || !canOrder || i === repositories.length - 1}
+                  <Button size="icon-sm" variant="ghost" aria-label={`Move ${r.full_name} down`} disabled={busy || !canOrder || i === repositories.length - 1}
                     onClick={() => order.mutate({ project, ids: moved(repositories, i, 1) })}>
                     <ArrowDownIcon className="size-3.5" />
                   </Button>
                   {admin && !r.primary && (
-                    <Button size="sm" variant="ghost" aria-label={`Unlink ${r.full_name}`} disabled={busy}
+                    <Button size="sm" variant="destructive" aria-label={`Unlink ${r.full_name}`} disabled={busy}
                       onClick={() => unlink.mutate({ project, repositoryID: r.id }, { onSuccess: () => toast(`Unlinked ${r.full_name}.`) })}>
-                      <UnlinkIcon className="size-3.5" />Unlink
+                      Unlink
                     </Button>
                   )}
                 </div>
               )}
             </li>
           ))}
-          {repositories.length === 0 && <li className="px-3 py-2 text-[13px] text-muted-fg">No repository is linked.</li>}
-        </ol>
-        <WriteError error={failure} what="change the repositories" />
-        {admin ? (
-          <form onSubmit={submit} className="flex max-w-xl flex-wrap items-end gap-2">
-            <label className="grid min-w-0 flex-1 basis-60 gap-1 field-label">
+          {repositories.length === 0 && <li className="text-[13px] text-muted-fg">No repository is linked.</li>}
+        </RowList>
+        <WriteError error={failure} what="change the repositories" className="mb-2" />
+        {admin && (
+          <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
+            <label className="field-label grid min-w-0 flex-1 basis-60 gap-1">
               Link a registered repository
               <Select value={choice} disabled={busy || free.length === 0} onChange={(e) => setChoice(e.target.value)}>
                 <option value="">{free.length === 0 ? "None left: add one under Git connections" : "Choose a repository…"}</option>
@@ -205,11 +190,14 @@ function RepositoriesCard({ project, repositories, admin, canOrder }: { project:
                 ))}
               </Select>
             </label>
-            <Button type="submit" disabled={busy || !choice}><LinkIcon className="size-3.5" />Link</Button>
+            <Button type="submit" variant="outline" disabled={busy || !choice}>Link</Button>
           </form>
-        ) : (
-          <p className="text-xs text-muted-fg">Only a deployment administrator links or unlinks repositories.</p>
         )}
+        <Note>
+          {admin
+            ? "Changes merge in this order. Issues and .factory/ come from the primary repository; a repository can belong to several projects."
+            : "Only a deployment administrator links or unlinks repositories."}
+        </Note>
       </CardContent>
     </Card>
   );

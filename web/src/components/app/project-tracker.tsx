@@ -7,7 +7,8 @@ import { Alert } from "@/components/ui/alert";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Note, PlateHead } from "@/components/app/plate";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { providerLabel } from "@/connections";
@@ -37,17 +38,12 @@ const hostText = (t: ProjectTracker) => `Primary repository's host${t.host_provi
 function TrackerSummary({ saved }: { saved: ProjectTracker }) {
   return (
     <Card role="region" aria-label="Issue tracker">
-      <CardHeader>
-        <div>
-          <CardTitle>Issue tracker</CardTitle>
-          <CardDescription>Where the project takes its issues from. Only a deployment administrator changes it.</CardDescription>
-        </div>
-        <Badge tone="neutral">{saved.kind ? kindLabel(saved.kind) : "Git host"}</Badge>
-      </CardHeader>
+      <PlateHead title="Issue tracker" right={<Badge tone="neutral">{saved.kind ? kindLabel(saved.kind) : "Git host"}</Badge>} />
       <CardContent className="text-[13px]">
         {saved.connection_id
           ? <p><span className="font-medium">{saved.connection_name}</span>, {scopeLabel(saved.kind)} <span className="mono">{saved.scope}</span>{saved.filter ? <>, filtered by <span className="mono [overflow-wrap:anywhere]">{saved.filter}</span></> : null}</p>
           : <p>{hostText(saved)}</p>}
+        <Note>Only a deployment administrator changes it.</Note>
       </CardContent>
     </Card>
   );
@@ -77,18 +73,9 @@ function TrackerForm({ project, saved, connections, loading }: { project: string
   const known = scopes.data?.some((s) => s.key === form.scope) ?? false;
   return (
     <Card role="region" aria-label="Issue tracker">
-      <CardHeader>
-        <div>
-          <CardTitle>Issue tracker</CardTitle>
-          <CardDescription>
-            Where the project takes its issues from: its primary repository's git host, or a tracker connection and the Jira project or Linear team to read.
-            A tracker's scope belongs to one project. Once the project has issues it can change its filter, not its tracker.
-          </CardDescription>
-        </div>
-        <Badge tone="neutral">{saved.kind ? kindLabel(saved.kind) : "Git host"}</Badge>
-      </CardHeader>
+      <PlateHead title="Issue tracker" right={<Badge tone="neutral">{saved.kind ? kindLabel(saved.kind) : "Git host"}</Badge>} />
       <CardContent>
-        <form onSubmit={submit} className="grid max-w-xl gap-3">
+        <form onSubmit={submit} className="grid gap-3">
           <div className="grid gap-1">
             <label htmlFor={`${id}-tracker`} className="field-label">Tracker</label>
             <Select id={`${id}-tracker`} value={form.connection} disabled={save.isPending || loading}
@@ -133,6 +120,7 @@ function TrackerForm({ project, saved, connections, loading }: { project: string
           <div>
             <Button type="submit" disabled={save.isPending || !changed || !!problem}>{save.isPending ? "Saving…" : "Save"}</Button>
           </div>
+          <Note className="mt-0">Where the project takes its issues from. Once it has issues it can change its filter, not its tracker.</Note>
         </form>
       </CardContent>
     </Card>

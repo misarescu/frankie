@@ -1,4 +1,4 @@
-import { LoaderCircleIcon, PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from "lucide-react";
+import { PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useLookupModel } from "@/api/mutations";
 import { Badge } from "@/components/ui/badge";
@@ -79,8 +79,7 @@ export function ModelPicker({ kind, form, setForm, discovered, loading, loadErro
       <div className="flex flex-wrap items-center justify-between gap-2">
         <legend className="text-xs font-medium">Models</legend>
         <Button type="button" variant="outline" size="sm" disabled={!canLoad || loading} onClick={onLoad}>
-          {loading ? <LoaderCircleIcon className="size-3.5 animate-spin" /> : <RefreshCwIcon className="size-3.5" />}
-          {discovered ? "Reload models" : "Load models"}
+          {loading ? "Loading…" : discovered ? "Reload models" : "Load models"}
         </Button>
       </div>
       {loadError && <p role="alert" className="text-xs text-bad [overflow-wrap:anywhere]">{loadError}</p>}
@@ -121,7 +120,7 @@ export function ModelPicker({ kind, form, setForm, discovered, loading, loadErro
           <Input id="custom-model" value={customId} onChange={(e) => setCustomId(e.target.value)} placeholder="An id the list above lacks"
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); look(); } }} />
           <Button type="button" variant="outline" disabled={!customId.trim() || lookup.isPending} onClick={look}>
-            {lookup.isPending ? <LoaderCircleIcon className="size-3.5 animate-spin" /> : <PlusIcon className="size-3.5" />}Look up price
+            {lookup.isPending ? "Looking up…" : "Look up price"}
           </Button>
         </div>
         {lookup.isError && <p role="alert" className="text-xs text-bad">{lookup.error.message}</p>}

@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { CheckIcon, CopyIcon, KeyRoundIcon, LinkIcon, PlusIcon, Trash2Icon, UnlinkIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   useChangePassword, useCreateToken, useRevokeToken, useUnlinkIdentity, useUpdateProfile,
@@ -15,12 +14,14 @@ import { useWindows } from "@/components/app/windows";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Note, PlateHead } from "@/components/app/plate";
+import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "@/components/ui/toast";
 import { formatWhen } from "@/format";
+import { shortDay } from "@/connections";
 
 const route = getRouteApi("/settings/account");
 
@@ -84,10 +85,10 @@ export function AccountPage() {
 
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3.5">
       <PageHeader
         title="Account & API tokens"
-        sub="Manage your profile, sign-in methods and personal API tokens."
+        sub="Recorded on decisions, answers, steers and start requests."
       />
 
       {search.linked && (
@@ -101,190 +102,167 @@ export function AccountPage() {
         </Alert>
       )}
 
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Your projects</CardTitle>
-            <CardDescription>
-              {user.admin
-                ? "As a deployment administrator you see and manage every project; a role below is one you also hold as a member."
-                : "You see only the projects you belong to. What you may do in each is set by your role there."}
-            </CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {Object.keys(user.projects).length === 0 ? (
-            <p className="text-[13px] text-muted-fg">{user.admin ? "You are not a member of a project." : "You do not belong to any project yet. Ask an administrator to add you."}</p>
-          ) : (
-            <ul className="divide-y divide-line" aria-label="Your projects">
-              {Object.entries(user.projects).sort(([a], [b]) => a.localeCompare(b)).map(([key, access]) => (
-                <li key={key} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2">
-                  <div className="flex items-center gap-2">
-                    <span className="mono text-[13px] font-medium">{key}</span>
-                    {access.role && <Badge tone="neutral">{access.role}</Badge>}
-                  </div>
-                  <span className="max-w-[60ch] text-xs text-muted-fg">
-                    {user.admin ? "Everything" : (permissionLabels(access.permissions, roles.data?.permissions ?? []).join(", ") || access.permissions.join(", "))}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Profile</CardTitle>
-              <CardDescription>Recorded on decisions, answers, steers and start requests.</CardDescription>
-            </div>
-            <Badge tone={user.admin ? "primary" : "neutral"}>{user.admin ? "Administrator" : "Not an administrator"}</Badge>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={saveProfile} className="grid gap-3">
-              <label className="grid gap-1 field-label">
-                Username
-                <Input value={user.username} disabled className="mono" />
-              </label>
-              <label className="grid gap-1 field-label">
-                Display name
-                <Input value={displayName} disabled={updateProfile.isPending} onChange={(e) => setDisplayName(e.target.value)} />
-              </label>
-              <label className="grid gap-1 field-label">
-                Email
-                <Input type="email" value={email} disabled={updateProfile.isPending} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
-              </label>
-              <WriteError error={updateProfile.error} what="update profile" />
-              <div>
-                <Button type="submit" disabled={updateProfile.isPending}>
-                  {updateProfile.isPending ? "Saving…" : "Save profile"}
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>{user.has_password ? "Change password" : "Set a password"}</CardTitle>
-              <CardDescription>
-                {user.has_password
-                  ? "Changing your password signs out your other browser sessions."
-                  : "Add a local password alongside your linked SSO account."}
-              </CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={savePassword} className="grid gap-3">
-              {user.has_password && (
+      <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <div className="grid content-start gap-2.5">
+          <Card>
+            <PlateHead title="Profile" right={<Badge tone={user.admin ? "primary" : "neutral"}>{user.admin ? "Administrator" : "Not an administrator"}</Badge>} />
+            <CardContent>
+              <form onSubmit={saveProfile} className="grid gap-2.5">
                 <label className="grid gap-1 field-label">
-                  Current password
+                  Username
+                  <Input value={user.username} disabled className="mono" />
+                </label>
+                <label className="grid gap-1 field-label">
+                  Display name
+                  <Input value={displayName} disabled={updateProfile.isPending} onChange={(e) => setDisplayName(e.target.value)} />
+                </label>
+                <label className="grid gap-1 field-label">
+                  Email
+                  <Input type="email" value={email} disabled={updateProfile.isPending} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+                </label>
+                <WriteError error={updateProfile.error} what="update profile" />
+                <div>
+                  <Button type="submit" disabled={updateProfile.isPending}>
+                    {updateProfile.isPending ? "Saving…" : "Save profile"}
+                  </Button>
+                </div>
+                
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <PlateHead title={user.has_password ? "Change password" : "Set a password"} />
+            <CardContent>
+              <form onSubmit={savePassword} className="grid gap-2.5">
+                {user.has_password && (
+                  <label className="grid gap-1 field-label">
+                    Current password
+                    <Input
+                      type="password"
+                      autoComplete="current-password"
+                      value={currentPassword}
+                      disabled={changePassword.isPending}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                    />
+                  </label>
+                )}
+                <label className="grid gap-1 field-label">
+                  New password (at least 12 characters)
                   <Input
                     type="password"
-                    autoComplete="current-password"
-                    value={currentPassword}
+                    autoComplete="new-password"
+                    value={newPassword}
                     disabled={changePassword.isPending}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    onChange={(e) => setNewPassword(e.target.value)}
                   />
                 </label>
+                <WriteError error={changePassword.error} what="update password" />
+                <div>
+                  <Button
+                    type="submit"
+                    disabled={changePassword.isPending || newPassword.length < 12 || (user.has_password && currentPassword === "")}
+                  >
+                    {changePassword.isPending ? "Updating…" : user.has_password ? "Update password" : "Set password"}
+                  </Button>
+                </div>
+                <Note className="mt-0">
+                  {user.has_password
+                    ? "Changing your password signs out your other browser sessions."
+                    : "Add a local password alongside your linked SSO account."}
+                </Note>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="grid content-start gap-2.5">
+          <Card>
+            <PlateHead
+              title="Linked sign-in providers"
+              right={availableSSO.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {availableSSO.map((p) => (
+                    <Button key={p.id} asChild size="sm" variant="outline">
+                      <a href={`/api/auth/sso/${encodeURIComponent(p.id)}/link`}>Link {p.name}</a>
+                    </Button>
+                  ))}
+                </div>
               )}
-              <label className="grid gap-1 field-label">
-                New password (at least 12 characters)
-                <Input
-                  type="password"
-                  autoComplete="new-password"
-                  value={newPassword}
-                  disabled={changePassword.isPending}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                />
-              </label>
-              <WriteError error={changePassword.error} what="update password" />
-              <div>
-                <Button
-                  type="submit"
-                  disabled={changePassword.isPending || newPassword.length < 12 || (user.has_password && currentPassword === "")}
-                >
-                  {changePassword.isPending ? "Updating…" : user.has_password ? "Update password" : "Set password"}
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+            />
+            <CardContent className="space-y-3">
+              <Note className="mt-0">Link external accounts to sign in with SSO. Keep at least one sign-in method active.</Note>
+              <WriteError error={unlinkIdentity.error} what="unlink provider" />
+              {identities.length === 0 ? (
+                <p className="text-[13px] text-muted-fg">
+                  No SSO accounts linked.{(providers.data?.sso.length ?? 0) === 0 ? " No external SSO providers are configured on this deployment." : ""}
+                </p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Provider</TableHead>
+                      <TableHead>Account</TableHead>
+                      <TableHead>Linked</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {identities.map((id) => (
+                      <TableRow key={id.id}>
+                        <TableCell className="capitalize">{id.provider}</TableCell>
+                        <TableCell className="mono text-xs">{id.email || id.login || "linked"}</TableCell>
+                        <TableCell>{shortDay(id.created_at)}</TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            disabled={unlinkIdentity.isPending || authMethodCount <= 1}
+                            title={authMethodCount <= 1 ? "Set a password or link another provider before unlinking your last sign-in method" : undefined}
+                            onClick={() => unlinkIdentity.mutate(id.id, { onSuccess: () => toast(`Unlinked ${id.provider}.`) })}
+                          >
+                            Unlink
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <PlateHead title="Your projects" />
+            <CardContent>
+              {Object.keys(user.projects).length === 0 ? (
+                <p className="text-[13px] text-muted-fg">{user.admin ? "You are not a member of a project." : "You do not belong to any project yet. Ask an administrator to add you."}</p>
+              ) : (
+                <ul className="list-disc space-y-1 pl-[18px] text-[13.5px]" aria-label="Your projects">
+                  {Object.entries(user.projects).sort(([a], [b]) => a.localeCompare(b)).map(([key, access]) => (
+                    <li key={key}>
+                      <span className="mono text-[13px]">{key}</span>{access.role && <> · {access.role}</>}
+                      <span className="block text-xs text-muted-fg">
+                        {user.admin ? "Everything" : (permissionLabels(access.permissions, roles.data?.permissions ?? []).join(", ") || access.permissions.join(", "))}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <Note>
+                {user.admin
+                  ? "As a deployment administrator you see and manage every project; a role is one you also hold as a member."
+                  : "You see only the projects you belong to. What you may do in each is set by your role there."}
+              </Note>
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
       <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Linked sign-in providers</CardTitle>
-            <CardDescription>Link external accounts to sign in with SSO. Keep at least one sign-in method active.</CardDescription>
-          </div>
-          {availableSSO.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {availableSSO.map((p) => (
-                <Button key={p.id} asChild size="sm" variant="outline">
-                  <a href={`/api/auth/sso/${encodeURIComponent(p.id)}/link`}>
-                    <LinkIcon className="size-3.5" />Link {p.name}
-                  </a>
-                </Button>
-              ))}
-            </div>
-          )}
-        </CardHeader>
+        <PlateHead title="Personal API tokens" right={<Button size="sm" onClick={() => windows.open("token", (close) => <TokenDialog close={close} />)}>New token</Button>} />
         <CardContent className="space-y-3">
-          <WriteError error={unlinkIdentity.error} what="unlink provider" />
-          {identities.length === 0 ? (
-            <p className="text-[13px] text-muted-fg">
-              No SSO accounts linked.{(providers.data?.sso.length ?? 0) === 0 ? " No external SSO providers are configured on this deployment." : ""}
-            </p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Provider</TableHead>
-                  <TableHead>Account</TableHead>
-                  <TableHead>Linked</TableHead>
-                  <TableHead className="text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {identities.map((id) => (
-                  <TableRow key={id.id}>
-                    <TableCell className="font-medium capitalize">{id.provider}</TableCell>
-                    <TableCell className="mono text-xs">{id.email || id.login || "linked"}</TableCell>
-                    <TableCell className="text-xs text-muted-fg">{formatWhen(id.created_at)}</TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={unlinkIdentity.isPending || authMethodCount <= 1}
-                        title={authMethodCount <= 1 ? "Set a password or link another provider before unlinking your last sign-in method" : undefined}
-                        onClick={() => unlinkIdentity.mutate(id.id, { onSuccess: () => toast(`Unlinked ${id.provider}.`) })}
-                      >
-                        <UnlinkIcon className="size-3.5" />Unlink
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Personal API tokens</CardTitle>
-            <CardDescription>Bearer tokens (<span className="mono">Authorization: Bearer frk_…</span>) inherit your role and identity for CLI and automation.</CardDescription>
-          </div>
-          <Button size="sm" onClick={() => windows.open("token", (close) => <TokenDialog close={close} />)}>
-            <PlusIcon className="size-3.5" />New token
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-3">
+          <Note className="mt-0">Bearer tokens (<span className="mono">Authorization: Bearer frk_…</span>) inherit your role and identity for CLI and automation.</Note>
           <WriteError error={revokeToken.error} what="revoke token" />
           {tokens.isPending ? (
             <p className="text-[13px] text-muted-fg">Loading tokens…</p>
@@ -348,7 +326,6 @@ function TokenDialog({ close }: { close: () => void }) {
             <div className="flex items-center gap-2">
               <Input readOnly value={createdSecret} className="mono text-xs" />
               <Button variant="outline" onClick={() => void copySecret()}>
-                {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
                 {copied ? "Copied" : "Copy"}
               </Button>
             </div>
@@ -374,7 +351,7 @@ function TokenDialog({ close }: { close: () => void }) {
             <DialogFooter>
               <Button variant="outline" type="button" onClick={close}>Cancel</Button>
               <Button type="submit" disabled={createToken.isPending || tokenName.trim() === ""}>
-                <KeyRoundIcon className="size-3.5" />Create token
+                Create token
               </Button>
             </DialogFooter>
           </form>
@@ -409,8 +386,8 @@ function TokenTable({ tokens, busy, onRevoke }: { tokens: APIToken[]; busy: bool
             </TableCell>
             <TableCell className="text-right">
               {!t.revoked_at && (
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => onRevoke(t.id, t.name)}>
-                  <Trash2Icon className="size-3.5" />Revoke
+                <Button size="sm" variant="destructive" disabled={busy} onClick={() => onRevoke(t.id, t.name)}>
+                  Revoke
                 </Button>
               )}
             </TableCell>

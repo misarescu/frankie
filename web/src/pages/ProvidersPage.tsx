@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CpuIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { CpuIcon } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useCreateProvider, useDeleteProvider, useDiscoverModels, useUpdateProvider } from "@/api/mutations";
 import { meQuery, modelProvidersQuery } from "@/api/queries";
@@ -14,13 +14,15 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Note } from "@/components/app/plate";
+import { Card, CardContent } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ModelPicker } from "@/components/app/ModelPicker";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import {
-  blankForm, formOf, kindLabel, priceLabel, providerKinds, requestOf, storedByUpstream, syncLabel, unpricedModels, unpricedVariants,
+  blankForm, contextLabel, effortLabel, formatPrice, formOf, kindLabel, priceLabel, sourceLabel, providerKinds, requestOf, storedByUpstream, syncLabel, unpricedModels, unpricedVariants,
   type DiscoveredModel, type ModelProvider, type ProviderForm, type ProviderKind, type ProviderWrite,
 } from "@/providers";
 
@@ -46,12 +48,12 @@ export function ProvidersPage() {
   const sync = note ? syncLabel({ gateway_synced: note.synced, gateway_error: note.error }) : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3.5">
       <PageHeader
         title="Model providers"
-        sub="The providers and models Frankie's agents can use. API keys are stored encrypted and never shown again."
+        sub="Agents run on the models picked here. Prices let budgets cap each step. API keys are stored encrypted and never shown again."
         actions={admin ? (
-          <Button onClick={openNew}><PlusIcon className="size-3.5" />Add provider</Button>
+          <Button onClick={openNew}>Add provider</Button>
         ) : undefined}
       />
 
@@ -63,7 +65,7 @@ export function ProvidersPage() {
             <p className="font-medium">{note.what}: {sync.label.toLowerCase()}.</p>
             {note.error && <p className="text-xs">{note.error}. The change is saved; the gateway catches up on its next sync.</p>}
           </div>
-          <Button variant="ghost" size="sm" aria-label="Dismiss" onClick={() => setNote(null)}><XIcon className="size-3.5" /></Button>
+          <Button variant="outline" size="sm" aria-label="Dismiss" onClick={() => setNote(null)}>Dismiss</Button>
         </Alert>
       )}
 
@@ -73,64 +75,73 @@ export function ProvidersPage() {
         <ErrorState what="model providers" error={providers.error} onRetry={() => void providers.refetch()} />
       ) : list.length === 0 ? (
         <EmptyState icon={<CpuIcon className="size-6" />} title="No model providers yet"
-          action={admin ? <Button onClick={openNew}><PlusIcon className="size-3.5" />Add provider</Button> : undefined}>
+          action={admin ? <Button onClick={openNew}>Add provider</Button> : undefined}>
           Add a provider with its API key so agents have models to run on.
         </EmptyState>
       ) : (
-        <div className="space-y-4">
+        <div className="grid gap-2.5">
           {list.map((p) => {
             const unpriced = unpricedModels(p);
             return (
               <Card key={p.id} aria-label={p.name}>
-                <CardHeader>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+                <CardContent className="pt-3">
+                  <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
                     <div className="min-w-0">
-                      <CardTitle className="flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
-                        <CpuIcon className="size-4 shrink-0 text-muted-fg" />{p.name}
-                        <Badge tone="neutral">{kindLabel(p.kind)}</Badge>
-                      </CardTitle>
-                      <CardDescription className="mono [overflow-wrap:anywhere]">{p.api_base || "default API base"}</CardDescription>
+                      <div className="mono text-xs text-muted-fg">{p.kind}</div>
+                      <h2 className="display my-0.5 text-[15px] leading-5 [overflow-wrap:anywhere]">{p.name}</h2>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge tone={p.has_key ? "ok" : "warn"}>
-                        <KeyRoundIcon className="size-3" />{p.has_key ? "Key set" : "No key"}
-                      </Badge>
-                      {admin && (
-                        <>
-                          <Button size="sm" variant="ghost" aria-label={`Edit ${p.name}`} onClick={() => openEdit(p)}>
-                            <PencilIcon className="size-3.5" />
-                          </Button>
-                          <Button size="sm" variant="ghost" aria-label={`Delete ${p.name}`}
-                            onClick={() => windows.open(`delete ${p.id}`, (close) => <DeleteProviderDialog provider={p} close={close} onNote={setNote} />)}>
-                            <Trash2Icon className="size-3.5" />
-                          </Button>
-                        </>
-                      )}
-                    </div>
+                    {admin && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button size="sm" variant="outline" aria-label={`Edit ${p.name}`} onClick={() => openEdit(p)}>Edit</Button>
+                        <Button size="sm" variant="destructive" aria-label={`Delete ${p.name}`}
+                          onClick={() => windows.open(`delete ${p.id}`, (close) => <DeleteProviderDialog provider={p} close={close} onNote={setNote} />)}>
+                          Delete provider
+                        </Button>
+                      </div>
+                    )}
                   </div>
-                </CardHeader>
-                <CardContent className="space-y-2">
+                  <div className="mt-1 mb-2 flex flex-wrap gap-x-3.5 gap-y-1 text-[12.5px] text-muted-fg">
+                    <span>API key <b className="font-semibold text-fg">{p.has_key ? "set" : "none"}</b></span>
+                    <span>API base <b className="mono font-semibold text-fg [overflow-wrap:anywhere]">{p.api_base || "the provider's default"}</b></span>
+                    <span>{p.updated_by ? `Last changed by ${p.updated_by}` : "Seeded"}</span>
+                  </div>
                   {p.models.length === 0 ? (
                     <p className="text-sm text-muted-fg">No models listed.</p>
                   ) : (
-                    <ul className="divide-y divide-line rounded-md border border-line">
-                      {p.models.map((m) => (
-                        <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-3 py-2 text-sm">
-                          <span className="min-w-0">
-                            <span className="block [overflow-wrap:anywhere]">{m.label || m.id}</span>
-                            <span className="mono block text-xs text-muted-fg [overflow-wrap:anywhere]">{p.kind}/{m.id}</span>
-                          </span>
-                          <span className="text-xs text-muted-fg">{priceLabel(m)}</span>
-                        </li>
-                      ))}
-                    </ul>
+                    <div tabIndex={0} role="region" aria-label={`${p.name} models`} className="scroll-thin overflow-x-auto [&_[data-slot=table-container]]:overflow-visible">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Model</TableHead>
+                          <TableHead className="text-right">In / 1M</TableHead>
+                          <TableHead className="text-right">Out / 1M</TableHead>
+                          <TableHead>Reasoning</TableHead>
+                          <TableHead>Context window</TableHead>
+                          <TableHead>Price</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {p.models.map((m) => (
+                          <TableRow key={m.id}>
+                            <TableCell className="mono text-[12.5px]" title={`${p.kind}/${m.id}`}>{m.label || m.id}<span className="block text-xs text-muted-fg [overflow-wrap:anywhere]">{p.kind}/{m.id}</span></TableCell>
+                            <TableCell className="tnum text-right">{m.input_usd_per_mtok === null ? "—" : formatPrice(m.input_usd_per_mtok)}</TableCell>
+                            <TableCell className="tnum text-right">{m.output_usd_per_mtok === null ? "—" : formatPrice(m.output_usd_per_mtok)}</TableCell>
+                            <TableCell>{effortLabel(m.reasoning_effort ?? "")}</TableCell>
+                            <TableCell>{m.context_window === null ? "Default" : contextLabel(m.context_window)}</TableCell>
+                            <TableCell>
+                              <Badge tone={m.input_usd_per_mtok === null || m.output_usd_per_mtok === null ? "warn" : "ok"} title={priceLabel(m)}>
+                                {m.input_usd_per_mtok === null || m.output_usd_per_mtok === null ? "No price" : m.price_source ? `Priced · ${sourceLabel(m.price_source)}` : "Priced"}
+                              </Badge>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                    </div>
                   )}
                   {unpriced.length > 0 && (
-                    <p className="text-xs text-muted-fg">Without a price, budgets do not apply to {unpriced.join(", ")}.</p>
+                    <Note>Without a price, budgets do not apply to {unpriced.join(", ")}.</Note>
                   )}
-                  <p className="text-xs text-muted-fg">
-                    {p.updated_by ? `Last changed by ${p.updated_by}` : "Seeded"}
-                  </p>
                 </CardContent>
               </Card>
             );
@@ -278,7 +289,7 @@ function DeleteProviderDialog({ provider, close, onNote }: { provider: ModelProv
         <AlertDialogFooter>
           <AlertDialogCancel disabled={remove.isPending}>Keep it</AlertDialogCancel>
           <Button variant="destructive" disabled={remove.isPending} onClick={confirmDelete}>
-            <Trash2Icon className="size-3.5" />Delete provider
+            Delete provider
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { PlusIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { useCreateIssue } from "@/api/mutations";
 import { issuesQuery } from "@/api/queries";
@@ -158,7 +157,7 @@ export function NewIssueDialog({ project, close, parentKey, defaultType }: {
           <DialogFooter>
             <Button type="button" variant="outline" disabled={create.isPending} onClick={close}>Cancel</Button>
             <Button type="submit" disabled={create.isPending || (touched && (!!problem || tooLong))}>
-              <PlusIcon className="size-3.5" />{create.isPending ? "Writing..." : "Write issue"}
+              {create.isPending ? "Writing..." : "Write issue"}
             </Button>
           </DialogFooter>
         </form>

@@ -1,5 +1,4 @@
 import { useNavigate } from "@tanstack/react-router";
-import { ListTreeIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { usePlanIdea } from "@/api/mutations";
 import { WriteError } from "@/components/app/states";
@@ -53,7 +52,7 @@ export function PlanIdeaDialog({ project, close }: { project: Project; close: ()
           <DialogFooter>
             <Button type="button" variant="outline" disabled={plan.isPending} onClick={close}>Cancel</Button>
             <Button type="submit" disabled={plan.isPending || idea.trim() === "" || tooLong}>
-              <ListTreeIcon className="size-3.5" />{plan.isPending ? "Writing the epic..." : "Write the epic and plan it"}
+              {plan.isPending ? "Writing the epic..." : "Write the epic and plan it"}
             </Button>
           </DialogFooter>
         </form>

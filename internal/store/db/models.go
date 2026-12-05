@@ -262,6 +262,28 @@ type ModelProviderModel struct {
 	PriceFetchedAt   *time.Time
 }
 
+type Preview struct {
+	ID           uuid.UUID
+	ProjectID    uuid.UUID
+	Key          string
+	AnchorRepo   string
+	AnchorNumber int32
+	RunID        *uuid.UUID
+	Status       string
+	Desired      []byte
+	Deployed     []byte
+	Entries      []byte
+	DriverState  []byte
+	Error        string
+	RemoveReason *string
+	LastPushAt   time.Time
+	ExpiresAt    time.Time
+	QueuedAt     *time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	RemovedAt    *time.Time
+}
+
 type PreviewCheck struct {
 	ID                 uuid.UUID
 	Repo               string

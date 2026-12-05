@@ -62,7 +62,9 @@ type Project struct {
 	// opened (D151, D158) when the project has a preview stage: "auto" (the
 	// default, also when empty) checks its head in a preview and sets the
 	// commit status frankie/preview; "human" waits for a person's go-ahead in
-	// the approvals inbox before it checks; "off" checks nothing.
+	// the approvals inbox before it checks; "off" checks nothing. Since M20.1
+	// (D260) it is an alias: "off" turns the project's preview environments off,
+	// and any other value leaves them on (EnvironmentsEnabled).
 	PreviewChecks string `json:"previewChecks,omitempty"`
 	// Stages are where a merged commit is released, in order, and an
 	// optional preview stage for change requests before they merge (D113).
@@ -91,7 +93,16 @@ type Project struct {
 func (p Project) validateStageSuites() []error {
 	var errs []error
 	suites := p.Suites()
+	names := make([]string, len(suites))
+	for i, u := range suites {
+		names[i] = u.Name
+	}
 	for _, s := range p.Stages {
+		if s.Preview != nil && s.Preview.Seed != "" {
+			if _, ok := SuiteByName(suites, s.Preview.Seed); !ok {
+				errs = append(errs, fmt.Errorf("stages.%s: preview.seed %q is not a suite of the project (checks: %s)", s.Name, s.Preview.Seed, strings.Join(names, ", ")))
+			}
+		}
 		if !s.Verify.Set() {
 			continue
 		}
@@ -101,10 +112,6 @@ func (p Project) validateStageSuites() []error {
 		if s.Verify.IsE2ESuite() {
 			errs = append(errs, fmt.Errorf("stages.%s: verify %s needs e2e.command", s.Name, VerifyE2ESuite))
 			continue
-		}
-		names := make([]string, len(suites))
-		for i, u := range suites {
-			names[i] = u.Name
 		}
 		errs = append(errs, fmt.Errorf("stages.%s: verify suite %q is not a suite of the project (checks: %s)", s.Name, s.Verify.Suite, strings.Join(names, ", ")))
 	}

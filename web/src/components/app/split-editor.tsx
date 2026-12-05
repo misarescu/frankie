@@ -4,10 +4,9 @@
 // merged together or after the other is released. Sub-issues already written
 // to the git host are locked and show their keys.
 
-import { ChevronDownIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { ChevronDownIcon, Trash2Icon } from "lucide-react";
 import { useId, useState } from "react";
 import { IssueLink } from "@/components/app/IssueLink";
-import { TypeIcon } from "@/components/app/TypeIcon";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -40,11 +39,10 @@ function SubIssue({ item, ctx }: { item: PlanItem; ctx: Ctx }) {
   // The repositories no other sub-issue is in: one sub-issue per repository.
   const choices = ctx.repositories.filter((r) => r.toLowerCase() === (item.repository ?? "").toLowerCase() || repositoriesLeft(ctx.items, [r]).length > 0);
   return (
-    <li className="min-w-0 rounded-md border border-line bg-card p-2.5">
+    <li className="min-w-0 border border-line bg-card p-2.5">
       <div className="flex min-w-0 items-center gap-2 text-xs text-muted-fg">
-        <TypeIcon type="task" />
-        <span>sub-issue</span>
-        <span className="mono rounded bg-muted px-1.5 py-0.5 text-fg" title="its name in this split">{item.id}</span>
+        <span className="mono px-[5px] py-px text-[11px] font-semibold tracking-[0.04em] text-muted-fg uppercase outline outline-1 -outline-offset-1 outline-current">sub-issue</span>
+        <span className="mono bg-muted px-1.5 py-0.5 text-fg" title="its name in this split">{item.id}</span>
         {key && <span className="inline-flex items-center gap-1">written as <IssueLink issueKey={key} /></span>}
         {!locked && (
           <Button type="button" variant="ghost" size="icon-sm" className="ml-auto" aria-label={`Remove ${item.id}`} title="Remove it from the split"
@@ -77,7 +75,7 @@ function SubIssue({ item, ctx }: { item: PlanItem; ctx: Ctx }) {
         </CollapsibleTrigger>
         <CollapsibleContent className="mt-2 space-y-3">
           {locked ? (
-            <div className="scroll-thin max-h-60 space-y-2 overflow-y-auto rounded-md bg-code px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+            <div className="scroll-thin max-h-60 space-y-2 overflow-y-auto bg-code px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
               <p>{item.body || <span className="text-muted-fg">(no text)</span>}</p>
               {item.contract && <p><span className="text-muted-fg">Contract: </span>{item.contract}</p>}
             </div>
@@ -131,10 +129,10 @@ function Order({ ctx }: { ctx: Ctx }) {
             const fixed = ctx.readOnly || ctx.written.has(e.to);
             const name = `${label(byID.get(e.to))} waits for ${label(byID.get(e.from))}`;
             return (
-              <li key={`${e.from}>${e.to}`} className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-line bg-card px-2.5 py-1.5 text-[13px]">
+              <li key={`${e.from}>${e.to}`} className="flex min-w-0 flex-wrap items-center gap-2 border border-line bg-card px-2.5 py-1.5 text-[13px]">
                 <span className="min-w-0 [overflow-wrap:anywhere]"><span className="mono">{label(byID.get(e.to))}</span> waits for <span className="mono">{label(byID.get(e.from))}</span></span>
                 {fixed ? (
-                  <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{EDGE_MODES.find((m) => m.value === e.mode)?.label}</span>
+                  <span className="bg-muted px-1.5 py-0.5 text-xs">{EDGE_MODES.find((m) => m.value === e.mode)?.label}</span>
                 ) : (
                   <Select aria-label={`How ${name}`} className="ml-auto !w-auto" value={e.mode}
                     onChange={(ev) => ctx.onChange(ctx.items, setEdge(ctx.edges, e.from, e.to, ev.target.value as EdgeMode))}>
@@ -152,7 +150,7 @@ function Order({ ctx }: { ctx: Ctx }) {
         </ul>
       )}
       {!ctx.readOnly && ctx.items.length > 1 && (
-        <div className="grid gap-2 rounded-md border border-dashed border-line p-2.5 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
+        <div className="grid gap-2 border border-dashed border-line p-2.5 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
           <div className="space-y-1">
             <label htmlFor={`${id}-to`} className="field-label">This one</label>
             <Select id={`${id}-to`} value={to} onChange={(e) => { setTo(e.target.value); setFrom(""); }}>
@@ -173,7 +171,7 @@ function Order({ ctx }: { ctx: Ctx }) {
               {EDGE_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
             </Select>
           </div>
-          <Button type="button" variant="outline" disabled={to === "" || from === "" || !!splitEdge(ctx.edges, from, to)} onClick={add}><PlusIcon className="size-3.5" />Add</Button>
+          <Button type="button" variant="outline" disabled={to === "" || from === "" || !!splitEdge(ctx.edges, from, to)} onClick={add}>Add</Button>
           {to !== "" && fromOptions.length === 0 && (
             <p role="status" className="text-xs text-muted-fg sm:col-span-4">Nothing can be added for {label(byID.get(to))}: every other sub-issue is ordered with it already, or would wait in a circle.</p>
           )}
@@ -200,7 +198,7 @@ export function SplitEditor({ items, edges, written, repositories, flags, readOn
           <span className="text-xs text-muted-fg">Add a sub-issue in</span>
           {free.map((r) => (
             <Button key={r} type="button" variant="outline" size="sm" onClick={() => onChange([...items, newSplitItem(items, r)], edges)}>
-              <PlusIcon className="size-3.5" />{r}
+              {r}
             </Button>
           ))}
         </div>

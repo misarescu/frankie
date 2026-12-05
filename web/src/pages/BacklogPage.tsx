@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangleIcon, ArchiveIcon, CheckIcon, InboxIcon, MergeIcon, PlusIcon } from "lucide-react";
+import { AlertTriangleIcon, CheckIcon, InboxIcon } from "lucide-react";
 import { useState } from "react";
 import { useBacklogAction } from "@/api/mutations";
 import { issuesQuery, meQuery } from "@/api/queries";
@@ -38,7 +38,7 @@ export function BacklogPage() {
 
 type Action = "ready" | "merge" | "archive";
 
-const label = "mono block text-[11px] font-semibold tracking-[0.06em] text-muted-fg uppercase";
+const label = "field-label block";
 
 function Backlog({ project }: { project: Project }) {
   const issues = useQuery(issuesQuery(project.name));
@@ -61,7 +61,7 @@ function Backlog({ project }: { project: Project }) {
       sub="Drafts waiting for a spec or a start"
       actions={writable && (
         <>
-          <Button onClick={() => windows.open("new-issue", (close) => <NewIssueDialog project={project} close={close} />)}><PlusIcon className="size-3.5" />New draft</Button>
+          <Button onClick={() => windows.open("new-issue", (close) => <NewIssueDialog project={project} close={close} />)}>New draft</Button>
         </>
       )}
     />
@@ -144,7 +144,6 @@ function Backlog({ project }: { project: Project }) {
               <Select
                 value={spec}
                 onChange={(e) => setSpec(e.target.value as SpecFilter)}
-                className="flex h-8 w-full cursor-pointer border border-edge bg-bg px-2 text-[13px] text-fg pointer-coarse:min-h-11"
               >
                 <option value="any">Any spec</option>
                 <option value="none">No spec</option>
@@ -157,16 +156,16 @@ function Backlog({ project }: { project: Project }) {
             <span className="flex-1" />
             {canReady && (
               <Button size="sm" disabled={chosen.length === 0 || act.isPending} onClick={() => ask("ready")}>
-                <CheckIcon className="size-3" />Mark ready ({chosen.length})
+                Mark ready ({chosen.length})
               </Button>
             )}
             {canClose && (
               <>
                 <Button size="sm" variant="outline" disabled={chosen.length < 2 || act.isPending} onClick={() => ask("merge")}>
-                  <MergeIcon className="size-3" />Merge duplicates ({chosen.length})
+                  Merge duplicates ({chosen.length})
                 </Button>
                 <Button size="sm" variant="destructive" disabled={chosen.length === 0 || act.isPending} onClick={() => ask("archive")}>
-                  <ArchiveIcon className="size-3" />Archive ({chosen.length})
+                  Archive ({chosen.length})
                 </Button>
               </>
             )}

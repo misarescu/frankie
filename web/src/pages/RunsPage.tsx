@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { AlertTriangleIcon, ClipboardCheckIcon, GitPullRequestIcon, HistoryIcon, PackageIcon } from "lucide-react";
+import { AlertTriangleIcon, HistoryIcon } from "lucide-react";
 import { releasesQuery, runsQuery, verifyRunsQuery } from "@/api/queries";
 import { AppLink } from "@/components/app/AppLink";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
@@ -46,21 +46,18 @@ export function RunsPage() {
   const verifyRuns = useQuery(verifyRunsQuery(project.key_prefix));
 
   const header = (
-    <PageHeader
-      title="Runs"
-      sub="every workflow run of the project, newest first"
-      actions={
-        <Segmented
-          label="Show"
-          value={status ?? "all"}
-          onValueChange={(v) => void navigate({ search: { status: v === "all" ? undefined : v } })}
-          options={filters}
-        />
-      }
-    />
+    <>
+      <PageHeader title="Runs" sub={`${project.name} · every run of its issues, releases and preview checks`} />
+      <Segmented
+        label="Show"
+        value={status ?? "all"}
+        onValueChange={(v) => void navigate({ search: { status: v === "all" ? undefined : v } })}
+        options={filters}
+      />
+    </>
   );
-  if (runs.isPending || releases.isPending) return <div className="space-y-5">{header}<LoadingState rows={8} /></div>;
-  if (!runs.data) return <div className="space-y-5">{header}<ErrorState error={runs.error} what="the runs" onRetry={() => void runs.refetch()} /></div>;
+  if (runs.isPending || releases.isPending) return <div className="space-y-4">{header}<LoadingState rows={8} /></div>;
+  if (!runs.data) return <div className="space-y-4">{header}<ErrorState error={runs.error} what="the runs" onRetry={() => void runs.refetch()} /></div>;
 
   const releaseIDs = new Set(releases.data?.map((r) => r.id));
   const verifyRunIDs = new Set(verifyRuns.data?.map((v) => v.id));
@@ -69,7 +66,7 @@ export function RunsPage() {
   const filterName = filters.find((f) => f.value === status)?.label.toLowerCase();
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {header}
       {(runs.isError || releases.isError || verifyRuns.isError) && (
         <Alert tone="warn">
@@ -102,6 +99,10 @@ export function RunsPage() {
   );
 }
 
+// kindOf names what a run is when it is not an issue's: the mock's word after
+// the run id.
+const kindOf = (r: RunSummary) => (r.ReleaseID ? "release agent" : r.VerifyRunID ? "verifier" : r.PreviewCheckID ? "preview check" : "");
+
 function RunsTable({ runs }: { runs: RunSummary[] }) {
   const now = new Date();
   return (
@@ -123,35 +124,33 @@ function RunsTable({ runs }: { runs: RunSummary[] }) {
                 <AppLink href={paths.run(r.ID)} className="mono text-xs font-medium link" title={`run ${r.ID}`} aria-label={`run ${shortID(r.ID)}`}>
                   {shortID(r.ID)}
                 </AppLink>
+                {kindOf(r) && <span className="ml-2 text-muted-fg">{kindOf(r)}</span>}
               </td>
               <td className={cn(cell, "min-w-0 max-md:order-0 max-md:basis-full")}>
                 {r.ReleaseID ? (
                   <span className="flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]">
-                    <PackageIcon className="mt-0.5 size-3.5 shrink-0 text-muted-fg" />
                     <span className="min-w-0">
                       <AppLink href={paths.release(r.ReleaseID)} className="link">
                         release <span className="mono text-[12.5px]">{releaseName({ sha: r.ReleaseSHA ?? "", version: r.ReleaseVersion })}</span>
                       </AppLink>
-                      <span className="whitespace-nowrap text-muted-fg"> · the release agent</span>
+                      
                     </span>
                   </span>
                 ) : r.VerifyRunID ? (
                   <span className="flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]">
-                    <ClipboardCheckIcon className="mt-0.5 size-3.5 shrink-0 text-muted-fg" />
                     <span className="min-w-0">
                       <AppLink href={paths.verifyRun(r.VerifyRunID)} className="link">Verify run on {r.VerifyTarget}</AppLink>
-                      <span className="whitespace-nowrap text-muted-fg"> · the verifier</span>
+                      
                     </span>
                   </span>
                 ) : r.PreviewCheckID ? (
                   <span className="flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]">
-                    <GitPullRequestIcon className="mt-0.5 size-3.5 shrink-0 text-muted-fg" />
                     <span className="min-w-0">
                       {r.PreviewCheckURL
                         ? <a href={r.PreviewCheckURL} target="_blank" rel="noreferrer" className="link">{previewCheckName(r)}</a>
                         : <span className="mono text-[12.5px]">{previewCheckName(r)}</span>}
                       {r.PreviewCheckTitle && <span> {r.PreviewCheckTitle}</span>}
-                      <span className="whitespace-nowrap text-muted-fg"> · preview check</span>
+                      
                     </span>
                   </span>
                 ) : (
@@ -162,7 +161,7 @@ function RunsTable({ runs }: { runs: RunSummary[] }) {
               <td className={cn(cell, "tnum whitespace-nowrap text-muted-fg max-md:order-3")} title={formatWhen(r.CreatedAt)}>
                 {ago(r.CreatedAt, now)}
               </td>
-              <td className={cn(cell, "tnum pr-4 text-right max-md:order-4 max-md:ml-auto max-md:pr-0")}>{usd(r.CostUSD ?? 0)}</td>
+              <td className={cn(cell, "mono tnum pr-4 text-right max-md:order-4 max-md:ml-auto max-md:pr-0")}>{usd(r.CostUSD ?? 0)}</td>
             </tr>
           ))}
         </tbody>

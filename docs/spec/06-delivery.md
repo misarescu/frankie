@@ -35,6 +35,41 @@ One ephemeral namespace per change request, via Flux Operator ResourceSets (D14)
 
 Goodreads-Clone's previews run on the homelab, next to its stages (D124, superseding D108 (4)). Frankie's `flux-preview` driver (D125) adds a change request's number and head image tag to a ResourceSet's inputs in `misarescu/Goodreads-CD` by commit, and drops the entries of change requests that merged or closed whenever it next writes; the homelab's Flux renders a namespace `goodreads-pr-<number>` per entry and prunes it when the entry goes. A preview's namespace admits traffic only from one proxy, the tailnet entry point for all previews (`goodreads-previews`), which routes `/pr-<number>/...` to it; Frankie reaches the proxy through one egress Service on Kapsule, so a preview's URL is `http://goodreads-previews.stages.svc.cluster.local/pr-<number>`. A preview holds no secrets, has no egress but DNS and keeps its database on an `emptyDir`. At most `maxPreviews` run at once (default 2): a new one is refused while that many change requests that are still open have previews. Rolling back a preview removes it. A preview left from an earlier check, because its removal failed, is removed before the next check adds the head, which waits until the old preview no longer answers (D137). A run whose workflow has the `preview` gate checks its change request in a preview (D126; the built-in `default-build` and `build-e2e` have none since versions 4 and 5, D265, and a repository's own definition may still use it): once the change request is open and its CI passed, the gate deploys the head, waits until the preview runs it, runs the e2e suite against `http://goodreads-previews.stages.svc.cluster.local/pr-<number>` and removes the preview, so a preview lives only for its check. Frankie's own previews (M7.1) run on Kapsule (D131). An entry also holds a slot, `0` to `maxPreviews` - 1: the lowest free one when its preview starts, kept while the entry stays (a preview left from before gives its slot up, D137). A ResourceSet derives from it whatever must differ between previews but cannot be named after the change request, such as a NodePort (D134).
 
+**Environments (M20.1, D219, D260).** A preview is an environment people use: one row of the `previews` table per change request, or per run when its change requests share one (D179). The preview stage's `preview` block configures it:
+
+```yaml
+stages:
+  - name: preview
+    driver: flux-preview
+    url: http://goodreads-previews.stages.svc.cluster.local/pr-{changeRequest}
+    verify: {suite: e2e}               # advisory: runs after each deploy
+    preview:
+      ttl: 72h                         # since the last push; default 72h, 10m to 720h
+      maxPreviews: 2                   # at once; more queue; default 2, 1 to 10
+      seed: preview:seed               # a suite of `checks`, run against each deployed preview (PREVIEW_URL)
+      repos:                           # default: the primary alone, entry point "app" at the stage's url
+        - repo: misarescu/Goodreads-Clone
+          name: app                    # entry point name; the first one's host is <key>.<domain>, the others' <key>-<name>.<domain>
+          url: http://goodreads-previews.stages.svc.cluster.local/pr-{changeRequest}
+        - repo: misarescu/goodreads-api    # no url: deployed (the head when the change touches it, else its base), no host
+        - repo: misarescu/GoodreadsCloneMobile
+          preview: false               # never deployed; a change touching only such repositories gets no preview
+```
+
+The block is checked when the config is saved: only a preview stage has one, every repository is one of the project's, names and repositories are unique, an entry's `url` is an absolute http(s) URL, `seed` names a suite, and there is at least one entry point. `previewChecks: off` turns environments off (D158 kept as an alias); `auto`, `human` and unset leave them on.
+
+| `previews` column | What it holds |
+|---|---|
+| `key` | `<project key prefix>-<anchor number>` (the anchor's repository slug between them when it is not the project's primary): a DNS label of at most 46 characters, never `frankie` or `www`, unique among the previews not removed |
+| `project_id`, `anchor_repo`, `anchor_number`, `run_id` | the project, the change request that anchors it (one preview each while it exists), and the run whose change requests share it |
+| `status` | `queued`, `deploying`, `ready`, `failed`, `removing`, `removed`; queued to deploying, removing or removed; deploying to ready, failed, queued or removing; ready and failed to deploying or removing; removing to removed |
+| `desired`, `deployed` | lists of `{repo, number, sha, role, base}`: the head of each deployed repository, `base` when the change does not touch it |
+| `entries` | `{name, repo, host, upstream}` per entry point: the public host and the internal URL, `{changeRequest}` filled in |
+| `driver_state`, `error`, `remove_reason` | what the driver needs to take it down, why the last deployment failed, and `merged`, `closed`, `ttl`, `evicted` or `config` |
+| `last_push_at`, `expires_at`, `queued_at` | the last changed head, when it goes, and when it first queued; a new head moves the first two forward, `extend` moves the second |
+
+A removed row stays as history and frees its key, hosts and change request. The store's `TransitionPreview` moves the status only from the one the caller saw.
+
 ## Merge queue
 
 Two change requests can each pass against old `main` and still break when combined, so merges are serialized. The queue is owned by the control plane, independent of git provider tier.
@@ -84,7 +119,7 @@ stages:
   - { name: store, driver: github-releases, gate: human }
 ```
 
-A stage (D113) has a `name`, a `driver`, the driver's own `config` (a JSON object), the `url` it serves the project at, `verify` (`e2e-suite`, or `{suite: <name>}` for any of the project's suites (M20, D244); either needs the `url`; or nothing), `gate` (`human` or nothing: a person approves in the approvals inbox before the release deploys to the stage, and a rejection or no decision within 72 hours stops the release there, D139), `rollback` (`true` requires it, `false` never, unset when the driver can) and `readyTimeout` (how long the stage may take to run a deployment, from 1 to 25 minutes; the platform's default when unset: 15 minutes for a release, 10 for a preview, D134). The stage whose driver deploys previews, at most one, comes first and has no gate; a release moves through the others in order. A stage whose driver is progressive (D160), at most one, comes last, has no `verify` and has `steps`: its rollout. A stage may also carry `flags: {driver, config}`, a progressive driver and its config for the flag file the stage's own app reads.
+A stage (D113) has a `name`, a `driver`, the driver's own `config` (a JSON object), the `url` it serves the project at, `verify` (`e2e-suite`, or `{suite: <name>}` for any of the project's suites (M20, D244); either needs the `url`; or nothing), `preview` (the preview stage's environment settings, M20.1, D260), `gate` (`human` or nothing: a person approves in the approvals inbox before the release deploys to the stage, and a rejection or no decision within 72 hours stops the release there, D139), `rollback` (`true` requires it, `false` never, unset when the driver can) and `readyTimeout` (how long the stage may take to run a deployment, from 1 to 25 minutes; the platform's default when unset: 15 minutes for a release, 10 for a preview, D134). The stage whose driver deploys previews, at most one, comes first and has no gate; a release moves through the others in order. A stage whose driver is progressive (D160), at most one, comes last, has no `verify` and has `steps`: its rollout. A stage may also carry `flags: {driver, config}`, a progressive driver and its config for the flag file the stage's own app reads.
 
 - **FR-RL-1** On merge, a **release agent** prepares the release: semver bump, changelog, release notes, interpretation of verification results. The control plane executes `Publish`, `Promote` and `Rollback` as Temporal Activities behind gates. Agents prepare; they do not deploy.
 - **FR-RL-2** **Failure handling**: if a stage's verification fails, the release is marked failed, the stage is rolled back when its driver supports rollback (Flux: revert the env-repo commit), and a **bug issue** linked to the release and its suspect issues is created automatically.

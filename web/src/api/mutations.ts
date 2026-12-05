@@ -4,7 +4,7 @@
 
 import { useMutation, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { decide, type Decision } from "@/approvals";
-import { apiFetch, type APIToken, type Invite, type User } from "@/auth";
+import { apiFetch, meFrom, type APIToken, type Invite, type Me, type User } from "@/auth";
 import type { ConnectionAuthType, ConnectionTestResult, GitConnection, GitProviderKind, Repository, WebhookResponse } from "@/connections";
 import { putProjectSettings, resumeFlagRollout } from "@/flags";
 import { putProjectMember } from "@/members";
@@ -119,7 +119,9 @@ export function useLogin() {
       return (await r.json()) as { user: User };
     },
     onSuccess: ({ user }) => {
-      qc.setQueryData(keys.me, user);
+      // Signed in: the person's projects come from /api/auth/me.
+      qc.setQueryData<Me | null>(keys.me, meFrom(user));
+      void qc.invalidateQueries({ queryKey: keys.me });
     },
   });
 }
@@ -152,7 +154,8 @@ export function useAcceptInvite() {
       return (await r.json()) as { user: User };
     },
     onSuccess: ({ user }) => {
-      qc.setQueryData(keys.me, user);
+      qc.setQueryData<Me | null>(keys.me, meFrom(user));
+      void qc.invalidateQueries({ queryKey: keys.me });
     },
   });
 }
@@ -163,7 +166,7 @@ export function useUpdateProfile() {
     mutationFn: (v: { display_name: string; email: string }) =>
       jsonRequest<{ user: User }>(apiFetch, "/api/auth/me", "PATCH", v),
     onSuccess: ({ user }) => {
-      qc.setQueryData(keys.me, user);
+      qc.setQueryData<Me | null>(keys.me, (known) => meFrom(user, known));
     },
   });
 }

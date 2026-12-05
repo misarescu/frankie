@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { accessSummary, accessText, can, displayUserName, initials, inviteProjectKey, issueProject, safeNextPath, ssoErrorMessage, withSession } from "./auth";
+import { accessSummary, accessText, can, displayUserName, initials, inviteProjectKey, issueProject, meFrom, safeNextPath, ssoErrorMessage, withSession, type Me, type User } from "./auth";
 
 describe("auth helpers (M10)", () => {
   test("D187, D188: a person holds a permission in a project through their role there", () => {
@@ -72,4 +72,25 @@ test("D225: an avatar shows a person's initials", () => {
   expect(initials("  ana  maria pop ")).toBe("AM");
   expect(initials("verifier")).toBe("VE");
   expect(initials("")).toBe("?");
+});
+
+// frk#321 (found by a Verify run of Frankie staging): after signing in, the
+// Account page read the signed-in user's projects from the bare user the sign-in
+// answered with, and crashed until a reload.
+describe("meFrom", () => {
+  const user: User = { id: "u1", username: "admin", display_name: "Admin", admin: true, has_password: true, created_at: "2026-12-05T00:00:00Z" };
+
+  test("a fresh sign-in has projects, empty until /api/auth/me answers", () => {
+    const me = meFrom(user);
+    expect(me.projects).toEqual({});
+    expect(me.admin).toBe(true);
+    expect(accessSummary(me.projects)).toBeString();
+  });
+
+  test("a profile edit keeps the projects already known", () => {
+    const known: Me = { ...user, projects: { gc: { role: "member", permissions: ["project.view"] } } } as Me;
+    const me = meFrom({ ...user, display_name: "Mihai" }, known);
+    expect(me.display_name).toBe("Mihai");
+    expect(me.projects).toEqual(known.projects);
+  });
 });

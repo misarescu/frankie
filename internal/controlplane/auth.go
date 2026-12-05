@@ -32,6 +32,10 @@ type AuthConfig struct {
 	SecureCookie   *bool
 	StateKey       []byte
 	PreviewMode    bool
+	// PreviewUser makes every request the seeded preview administrator, in a
+	// light Frankie preview (M20.1, D266); refused with SSO, a bootstrap admin
+	// or PreviewMode.
+	PreviewUser    bool
 	BootstrapAdmin BootstrapAdminConfig
 	Allowlist      auth.Allowlist
 
@@ -69,6 +73,9 @@ func validateAuthConfig(cfg Config) error {
 			return fmt.Errorf("controlplane: API token must be at least %d bytes when auth.previewMode is enabled", api.MinTokenLen)
 		}
 	}
+	if err := checkPreviewUser(a); err != nil {
+		return err
+	}
 	if len(a.StateKey) > 0 && len(a.StateKey) < auth.MinStateKeyLen {
 		return fmt.Errorf("controlplane: FRANKIE_AUTH_STATE_KEY must be at least %d bytes", auth.MinStateKeyLen)
 	}
@@ -86,6 +93,49 @@ func validateAuthConfig(cfg Config) error {
 		return errors.New("controlplane: GitHub SSO is enabled but FRANKIE_SSO_GITHUB_CLIENT_ID/SECRET are not set")
 	}
 	return nil
+}
+
+// PreviewUserName and PreviewUserEmail identify the seeded administrator of a
+// light Frankie preview (M20.1, D266).
+const (
+	PreviewUserName  = "preview"
+	PreviewUserEmail = "preview@frankie.local"
+)
+
+// checkPreviewUser refuses auth.previewUser next to anything that signs
+// someone in: with it every request is the administrator, so a second way in
+// would mean nothing, and PreviewMode (D146) is another feature.
+func checkPreviewUser(a AuthConfig) error {
+	if !a.PreviewUser {
+		return nil
+	}
+	switch {
+	case a.GoogleEnabled || a.GitLabEnabled || a.GitHubEnabled:
+		return errors.New("controlplane: auth.previewUser cannot be enabled with SSO")
+	case a.BootstrapAdmin.Password != "" || a.BootstrapAdmin.Username != "":
+		return errors.New("controlplane: auth.previewUser cannot be enabled with a bootstrap admin")
+	case a.PreviewMode:
+		return errors.New("controlplane: auth.previewUser cannot be enabled with auth.previewMode")
+	}
+	return nil
+}
+
+// ensurePreviewUser makes the preview administrator exist, without a
+// password, and returns it. A restart finds it again.
+func ensurePreviewUser(ctx context.Context, st *store.Store) (*domain.User, error) {
+	u, err := st.GetUserByLogin(ctx, PreviewUserName)
+	if errors.Is(err, store.ErrNotFound) {
+		u, err = st.CreateUser(ctx, store.NewUser{
+			Username: PreviewUserName, DisplayName: "Preview", Email: PreviewUserEmail, Admin: true,
+		})
+	}
+	if err != nil {
+		return nil, fmt.Errorf("controlplane: preview user: %w", err)
+	}
+	if !u.Admin || !u.Active() {
+		return nil, errors.New("controlplane: preview user exists but is not an active administrator")
+	}
+	return &u, nil
 }
 
 func buildAuthConfig(cfg Config) (api.AuthConfig, error) {

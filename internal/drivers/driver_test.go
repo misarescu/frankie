@@ -87,8 +87,13 @@ func TestRequestValidate(t *testing.T) {
 		}, false},
 		{"commits on a preview", func(r *drivers.Request) {
 			*r = previewRequest()
-			r.Subject.Commits = []drivers.Commit{{Repo: "misarescu/toy", SHA: "abc123"}}
-		}, false},
+			r.Subject.Commits = []drivers.Commit{{Repo: "misarescu/toy", SHA: "abc123"}, {Repo: "misarescu/toy-mobile", SHA: "def456"}}
+		}, true}, // M20.1, D261
+		{"preview key and hosts", func(r *drivers.Request) {
+			*r = previewRequest()
+			r.Subject.PreviewKey, r.Subject.Hosts = "frk-7", map[string]string{"app": "frk-7.example.org"}
+		}, true},
+		{"preview key on a release", func(r *drivers.Request) { r.Subject.PreviewKey = "frk-7" }, false},
 		{"negative change request", func(r *drivers.Request) { r.Subject.ReleaseID, r.Subject.ChangeRequest = uuid.Nil, -1 }, false},
 	}
 	for _, tt := range tests {

@@ -154,6 +154,11 @@ type fileConfig struct {
 		PathStyle bool   `json:"pathStyle"`
 		Dir       string `json:"dir"`
 	} `json:"objectStore"`
+	// Seed names the directory of SQL applied once after the migrations and
+	// the bootstrap, in a light Frankie preview (M20.1, D266).
+	Seed struct {
+		Dir string `json:"dir"`
+	} `json:"seed"`
 	// Auth configures M10 sign-in, sessions, allowlist and SSO (D144-D147).
 	Auth struct {
 		PublicURL      string   `json:"publicURL"`
@@ -161,7 +166,10 @@ type fileConfig struct {
 		SessionTTL     string   `json:"sessionTTL"`
 		SecureCookie   *bool    `json:"secureCookie"`
 		PreviewMode    bool     `json:"previewMode"`
-		Allowlist      struct {
+		// PreviewUser makes every request the seeded preview administrator, in
+		// a light Frankie preview (M20.1, D266).
+		PreviewUser bool `json:"previewUser"`
+		Allowlist   struct {
 			EmailDomains []string `json:"emailDomains"`
 			GitHubOrgs   []string `json:"githubOrgs"`
 			DefaultRole  string   `json:"defaultRole"`
@@ -523,6 +531,7 @@ func LoadConfigFile(path string, cfg *Config) error {
 	if err := fc.loadAuth(&cfg.Auth); err != nil {
 		return err
 	}
+	cfg.SeedDir = strings.TrimSpace(fc.Seed.Dir)
 	// The keys stay as the environment set them (FRANKIE_OBJECTSTORE_*).
 	o := fc.ObjectStore
 	cfg.ObjectStore.Kind, cfg.ObjectStore.Endpoint, cfg.ObjectStore.Region = o.Kind, o.Endpoint, o.Region
@@ -542,6 +551,7 @@ func (fc fileConfig) loadAuth(out *AuthConfig) error {
 	if out.PreviewMode && out.PublicURL != "" {
 		return errors.New("controlplane: config: auth.previewMode cannot be enabled with auth.publicURL")
 	}
+	out.PreviewUser = a.PreviewUser
 	if a.SessionTTL != "" {
 		d, err := time.ParseDuration(a.SessionTTL)
 		if err != nil || d <= 0 {
@@ -563,7 +573,7 @@ func (fc fileConfig) loadAuth(out *AuthConfig) error {
 	out.GitLabEnabled = a.SSO.GitLab.Enabled
 	out.GitLabIssuerURL = strings.TrimSpace(a.SSO.GitLab.IssuerURL)
 	out.GitHubEnabled = a.SSO.GitHub.Enabled
-	return nil
+	return checkPreviewUser(*out)
 }
 
 // models validates the default model's form. Whether a provider serves it is

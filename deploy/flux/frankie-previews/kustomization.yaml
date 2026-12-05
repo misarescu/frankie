@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - resourceset.yaml
+# The entries, which Frankie's flux-preview driver writes; a strategic merge
+# patch replaces the ResourceSet's whole inputs list.
+patches:
+  - path: inputs.yaml

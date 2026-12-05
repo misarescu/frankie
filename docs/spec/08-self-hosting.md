@@ -38,6 +38,10 @@ The preview gate was first exercised on Frankie's own change requests on 2026-11
 
 The preview is a second instance and never production (FR-SH-1). Frankie's only stage is this preview, so its releases deploy nothing, and production still moves only when a person merges a bump in `misarescu/frankie-cd` (FR-SH-2).
 
+## Frankie's light preview (M20.1, D266)
+
+A Frankie change request's preview is no longer a whole factory (D131): it is the UI with seed data, which a person opens through the preview proxy that already admitted them (D219 (5), D263). It is web, a control plane and a Postgres on an `emptyDir` in namespace `frankie-pr-<n>`, from the images CI pushed for the head, with no Temporal, agents, model gateway or builds. The control plane runs with `auth.previewUser`, so the proxy's admission is the only sign-in and the person acts as the seeded administrator under their own name (`X-Frankie-User`), and applies the seed in its image (`/seed`, from the verify-frankie seeds) once at start. `deploy/flux/frankie-previews/` holds the ResourceSet that renders it per entry of the flux-preview driver's inputs; the GitOps repository installs it. The full-factory preview below, its chart values and its `preview` gate stay for repositories that declare them.
+
 ## What it gives back
 
 The best dogfooding signal available. If the factory struggles with its own issues (long loops, failed gates, weak specs), the metrics show where to improve. Several of its roles (Go coder, React coder, Helm reviewer, security reviewer) match the stack in other projects, so tuning them for the factory tunes them everywhere.

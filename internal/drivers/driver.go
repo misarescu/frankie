@@ -97,7 +97,8 @@ type Subject struct {
 	Flags []string
 	// Commits are the commit of every repository of the project the release
 	// records (D180), the subject's own included, in the project's order; empty
-	// for a preview and for a project with one repository. A driver deploys
+	// for a project with one repository. A preview carries one per repository
+	// the environment deploys, the anchor's included (M20.1, D261). A driver deploys
 	// the commits it knows how to and reports the others in Status.NotDeployed.
 	Commits []Commit
 	// Version and Notes are the subject repository's version (vX.Y.Z) and its
@@ -106,6 +107,12 @@ type Subject struct {
 	// release (nothing changed since its last), and always for a preview.
 	Version string
 	Notes   string
+	// PreviewKey is a preview environment's key, a DNS label, and Hosts the
+	// public host of each entry the environment serves, by entry name
+	// (M20.1, D261). A ResourceSet may render an Ingress from them. Both are
+	// empty for a release and for a preview without a public domain.
+	PreviewKey string
+	Hosts      map[string]string
 }
 
 // Commit is the commit of one repository.
@@ -143,8 +150,8 @@ func (s Subject) Validate() error {
 		return errors.New("subject is a release or a change request, exactly one")
 	case s.Preview() && len(s.Flags) > 0:
 		return errors.New("subject: a preview introduces no flags")
-	case s.Preview() && len(s.Commits) > 0:
-		return errors.New("subject: a preview records no commits of other repositories")
+	case !s.Preview() && (s.PreviewKey != "" || len(s.Hosts) > 0):
+		return errors.New("subject: only a preview has a key and hosts")
 	case s.Preview() && s.Version != "":
 		return errors.New("subject: a preview has no version")
 	case s.Version == "" && s.Notes != "":

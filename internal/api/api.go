@@ -54,6 +54,11 @@ type AuthConfig struct {
 	// preview setup Job. Never enabled in production.
 	PreviewMode  bool
 	PreviewToken string
+	// PreviewUser, when set, is the seeded administrator every request without
+	// a credential acts as, in a light Frankie preview (M20.1, D266): the
+	// preview proxy in front already admitted the person, so there is no second
+	// sign-in. Distinct from PreviewMode, which is the D131 judge's mode.
+	PreviewUser *domain.User
 }
 
 // Server holds the API's dependencies.

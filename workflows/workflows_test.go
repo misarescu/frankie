@@ -40,26 +40,46 @@ func TestDefaultBuildShape(t *testing.T) {
 	for _, s := range w.Steps {
 		kinds = append(kinds, s.Kind())
 	}
-	want := []config.StepKind{config.StepAgent, config.StepGate, config.StepParallel, config.StepAction, config.StepGate, config.StepAction}
+	want := []config.StepKind{config.StepAgent, config.StepGate, config.StepParallel, config.StepAction, config.StepAction}
 	if !slices.Equal(kinds, want) {
 		t.Fatalf("kinds = %v, want %v", kinds, want)
 	}
 	// M6 (D88): the change request is opened, then merged by the queue.
-	if w.Steps[3].Action != config.ActionOpenChangeRequest || w.Steps[5].Action != config.ActionEnqueue {
-		t.Errorf("actions = %q, %q", w.Steps[3].Action, w.Steps[5].Action)
+	if w.Steps[3].Action != config.ActionOpenChangeRequest || w.Steps[4].Action != config.ActionEnqueue {
+		t.Errorf("actions = %q, %q", w.Steps[3].Action, w.Steps[4].Action)
 	}
-	// M7.1 (D131, D132): in between, a project with a preview stage checks the
-	// change request in a preview; Frankie's issues run default-build.
-	if w.Steps[4].ID != "preview" || w.Steps[4].Gate.Type != domain.GatePreview || w.Version != 3 {
-		t.Errorf("steps[4] = %+v, version %d; want the preview gate in version 3", w.Steps[4], w.Version)
+	// M20.1 (D265): no preview gate; a preview is an environment, not a step.
+	for _, st := range w.Steps {
+		if st.Gate != nil && st.Gate.Type == domain.GatePreview {
+			t.Errorf("step %q is a preview gate; default-build has none since version 4", st.ID)
+		}
+	}
+	if w.Version != 4 {
+		t.Errorf("version = %d, want 4", w.Version)
 	}
 	// D89: what the queue sends back goes to the coder.
-	if o := w.Steps[5].OnFail; o == nil || o.Action != config.OnFailGoto || o.Goto != "implement" || o.MaxLoops != 2 {
+	if o := w.Steps[4].OnFail; o == nil || o.Action != config.OnFailGoto || o.Goto != "implement" || o.MaxLoops != 2 {
 		t.Errorf("merge onFail = %+v", o)
 	}
-	for _, i := range []int{1, 2, 4} {
+	for _, i := range []int{1, 2} {
 		if o := w.Steps[i].Gate.OnFail; o.Action != config.OnFailGoto || o.Goto != "implement" {
 			t.Errorf("steps[%d] onFail = %+v, want goto implement", i, o)
+		}
+	}
+}
+
+// M20.1 (D265): build-e2e drops the preview gate in version 5.
+func TestBuildE2EHasNoPreviewGate(t *testing.T) {
+	w, err := Get("build-e2e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Version != 5 {
+		t.Errorf("version = %d, want 5", w.Version)
+	}
+	for _, st := range w.Steps {
+		if st.Gate != nil && st.Gate.Type == domain.GatePreview {
+			t.Errorf("step %q is a preview gate", st.ID)
 		}
 	}
 }
@@ -146,6 +166,11 @@ func TestFlagCleanupWorkflow(t *testing.T) {
 	def, err := Get(Default)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// M20.1 (D265): flag-cleanup mirrors default-build, preview gate dropped in
+	// version 3 as default-build dropped it in version 4.
+	if fc.Version != 3 {
+		t.Errorf("flag-cleanup version = %d, want 3", fc.Version)
 	}
 	if len(fc.Steps) != len(def.Steps) {
 		t.Fatalf("flag-cleanup has %d steps, default-build %d", len(fc.Steps), len(def.Steps))

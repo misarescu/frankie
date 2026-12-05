@@ -51,9 +51,10 @@ type Starter interface {
 	// StartPreviewEnvironment starts the workflow; one already running under the
 	// same ID is left as it is.
 	StartPreviewEnvironment(ctx context.Context, workflowID string, in activities.PreviewEnvironmentInput) error
-	// CancelPreviewEnvironment cancels a running workflow; none running is not
-	// an error.
-	CancelPreviewEnvironment(ctx context.Context, workflowID string) error
+	// CancelPreviewEnvironment cancels a running workflow and says whether it is
+	// still running (a deployment finishes the call it is in before it stops);
+	// none running is not an error.
+	CancelPreviewEnvironment(ctx context.Context, workflowID string) (running bool, err error)
 }
 
 // Reconciler brings each project's preview environments to what its change
@@ -86,12 +87,46 @@ type Reconciler struct {
 	// complained remembers the configuration error last logged per project, so
 	// an invalid one does not log at every pass.
 	complained map[uuid.UUID]string
-	// stages is the preview stage last read for each project, which taking a
-	// preview down needs when the configuration is unreadable or no longer has
-	// the stage.
+	// stages is the preview stage last read for each project, which a preview
+	// is checked against; taking one down uses the stage stored with it.
 	stages map[uuid.UUID]projectStage
 	// notPreviewed remembers the heads already given the not-previewed status.
 	notPreviewed map[string]bool
+	// admitted remembers when a queued preview took a place, so that one that
+	// comes back queued (no room) is known; held keeps it from taking a place
+	// again at every pass.
+	admitted map[uuid.UUID]time.Time
+	held     map[uuid.UUID]backoff
+	// retries is the backoff of a failed preview that never reached its driver,
+	// for the heads it last tried.
+	retries map[uuid.UUID]retry
+}
+
+// Backoffs of a preview that waits for room and of a failed one that is tried
+// again: the first wait, doubled at each failure up to the cap.
+const (
+	noRoomBackoff    = 2 * time.Minute
+	noRoomBackoffMax = 20 * time.Minute
+	retryBackoff     = time.Minute
+	retryBackoffMax  = 15 * time.Minute
+)
+
+type backoff struct {
+	n     int
+	until time.Time
+}
+
+func (b backoff) next(now time.Time, first, limit time.Duration) backoff {
+	d := first << min(b.n, 16)
+	if d > limit || d <= 0 {
+		d = limit
+	}
+	return backoff{n: b.n + 1, until: now.Add(d)}
+}
+
+type retry struct {
+	backoff
+	heads string
 }
 
 // projectStage is what a project's configuration says of its previews, read at
@@ -185,10 +220,23 @@ func (r *Reconciler) Tick(ctx context.Context) error {
 	for _, id := range order {
 		p := byProject[id]
 		if p.primary.FullName == "" {
-			continue // a project with no primary has no configuration to read
+			// A project with no primary has no configuration to read, and nothing
+			// to preview: what it still has is taken down.
+			if err := r.removeAll(ctx, p, previews[id], domain.PreviewRemovedConfig); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", p.prefix, err))
+			}
+			delete(previews, id)
+			continue
 		}
 		if err := r.project(ctx, t, p, previews[id]); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", p.prefix, err))
+		}
+		delete(previews, id)
+	}
+	// A project with no linked repository at all is gone from the list above.
+	for id, list := range previews {
+		if err := r.removeAll(ctx, &project{id: id}, list, domain.PreviewRemovedConfig); err != nil {
+			errs = append(errs, fmt.Errorf("project %s: %w", id, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -225,7 +273,10 @@ func (r *Reconciler) project(ctx context.Context, t *tick, p *project, existing 
 	}
 	ps, known := r.stages[p.id]
 	if !known {
-		return nil // invalid from the start: nothing to deploy with
+		// Invalid from the start: nothing to deploy with, but what exists still
+		// goes at its ttl and what is being removed is taken down.
+		existing = r.expire(ctx, p, existing)
+		return errors.Join(r.work(ctx, p, projectStage{}, existing)...)
 	}
 
 	var errs []error
@@ -246,9 +297,11 @@ func (r *Reconciler) project(ctx context.Context, t *tick, p *project, existing 
 func (r *Reconciler) removeAll(ctx context.Context, p *project, existing []domain.Preview, reason domain.PreviewRemoveReason) error {
 	var errs []error
 	for _, pv := range existing {
-		pv, ok := r.remove(ctx, pv, reason)
-		if !ok {
-			continue
+		if pv.Status != domain.PreviewRemoving {
+			var ok bool
+			if pv, ok = r.remove(ctx, pv, reason); !ok {
+				continue
+			}
 		}
 		if pv.Status == domain.PreviewRemoving {
 			if err := r.startRemove(ctx, p, r.stages[p.id], pv); err != nil {
@@ -277,15 +330,6 @@ func (g group) hasRepo(repo string) bool {
 	return slices.ContainsFunc(g.members, func(m member) bool { return strings.EqualFold(m.repo.FullName, repo) })
 }
 
-func (g group) member(repo string, number int) (member, bool) {
-	for _, m := range g.members {
-		if strings.EqualFold(m.repo.FullName, repo) && m.cr.Number == number {
-			return m, true
-		}
-	}
-	return member{}, false
-}
-
 func anchorKey(repo string, number int) string {
 	return fmt.Sprintf("%s#%d", strings.ToLower(repo), number)
 }
@@ -299,12 +343,8 @@ func (r *Reconciler) sync(ctx context.Context, t *tick, p *project, ps projectSt
 		return existing, err
 	}
 	byAnchor := map[string]domain.Preview{}
-	byRun := map[uuid.UUID]domain.Preview{}
 	for _, pv := range existing {
 		byAnchor[anchorKey(pv.AnchorRepo, pv.AnchorNumber)] = pv
-		if pv.RunID != nil {
-			byRun[*pv.RunID] = pv
-		}
 	}
 	// A preview taken down for its ttl or by a person is not made again until a
 	// change request has a new head.
@@ -322,7 +362,20 @@ func (r *Reconciler) sync(ctx context.Context, t *tick, p *project, ps projectSt
 	var errs []error
 	present := map[string]bool{}
 	for _, g := range groups {
-		anchor, prev := r.anchor(p, g, byAnchor, byRun)
+		anchor, ok := g.anchor(p)
+		if !ok {
+			// Only a change request of the primary repository anchors a preview
+			// (D262): the driver's entry, its version URL and its images are the
+			// primary's.
+			for _, m := range g.members {
+				r.markNotPreviewed(ctx, m.repo.FullName, m.cr, fmt.Sprintf("Not previewed: a preview needs an open change request in %s", p.primary.FullName))
+			}
+			continue
+		}
+		var prev *domain.Preview
+		if pv, ok := byAnchor[anchorKey(anchor.repo.FullName, anchor.cr.Number)]; ok {
+			prev = &pv
+		}
 		key := anchorKey(anchor.repo.FullName, anchor.cr.Number)
 		present[key] = true
 		heads, ready, err := r.desired(ctx, t, p, ps, g, prev)
@@ -340,7 +393,7 @@ func (r *Reconciler) sync(ctx context.Context, t *tick, p *project, ps projectSt
 		} else if prev.Status == domain.PreviewRemoving {
 			continue
 		}
-		pkey := domain.PreviewKey(p.prefix, domain.PreviewSlug(anchor.repo.FullName), anchor.cr.Number, strings.EqualFold(anchor.repo.FullName, p.primary.FullName))
+		pkey := domain.PreviewKey(p.prefix, domain.PreviewSlug(anchor.repo.FullName), anchor.cr.Number, true)
 		entries := r.entries(ps, pkey, anchor.cr.Number)
 		if prev != nil && domain.PreviewHeadsEqual(prev.Desired, heads) && slices.Equal(prev.Entries, entries) && (g.run == uuid.Nil || prev.RunID != nil) {
 			continue
@@ -392,7 +445,7 @@ func (r *Reconciler) fresh(ctx context.Context, p *project, old []domain.Preview
 // deploys its repository. It is not over (false) while the anchor is open, a
 // draft or from a fork, or when the provider cannot say.
 func (r *Reconciler) ended(ctx context.Context, p *project, ps projectStage, pv domain.Preview) (domain.PreviewRemoveReason, bool) {
-	if repo, ok := p.repo(pv.AnchorRepo); !ok || ps.settings.Role(repo.FullName) == domain.PreviewRoleNever {
+	if repo, ok := p.repo(pv.AnchorRepo); !ok || ps.settings.Role(repo.FullName) == domain.PreviewRoleNever || !strings.EqualFold(repo.FullName, p.primary.FullName) {
 		return domain.PreviewRemovedConfig, true
 	}
 	st, err := r.Source.ChangeRequestStatus(ctx, pv.AnchorRepo, pv.AnchorNumber)
@@ -443,7 +496,7 @@ func (r *Reconciler) groups(ctx context.Context, t *tick, p *project, ps project
 				continue
 			}
 			if never {
-				r.markNotPreviewed(ctx, p, repo.FullName, cr)
+				r.markNotPreviewed(ctx, repo.FullName, cr, fmt.Sprintf("Not previewed: %s is not deployed by the preview stage of %s", repo.FullName, p.primary.FullName))
 				continue
 			}
 			m := member{repo: repo, cr: cr, run: runs[cr.Number]}
@@ -497,14 +550,14 @@ func (r *Reconciler) openRuns(ctx context.Context, repo string) (map[int]uuid.UU
 	return r.Store.ListOpenChangeRequestRuns(ctx, repo)
 }
 
-// markNotPreviewed gives a change request in a repository the stage does not
-// deploy the not-previewed status, once per head (D182).
-func (r *Reconciler) markNotPreviewed(ctx context.Context, p *project, repo string, cr domain.OpenChangeRequest) {
+// markNotPreviewed gives a change request that no preview shows (its repository
+// is not deployed by the stage, or no change request of the primary repository
+// anchors a preview with it) the not-previewed status, once per head (D182).
+func (r *Reconciler) markNotPreviewed(ctx context.Context, repo string, cr domain.OpenChangeRequest, desc string) {
 	key := fmt.Sprintf("%s#%d@%s", strings.ToLower(repo), cr.Number, cr.HeadSHA)
 	if r.Statuses == nil || r.notPreviewed[key] {
 		return
 	}
-	desc := fmt.Sprintf("Not previewed: %s is not deployed by the preview stage of %s", repo, p.primary.FullName)
 	if err := r.Statuses.SetCommitStatus(ctx, repo, cr.HeadSHA, domain.PreviewStatusContext, domain.CheckSuccess, desc, ""); err != nil {
 		if !errors.Is(err, domain.ErrProviderUnsupported) {
 			r.Log.Warn("preview environments: setting the not-previewed status", "repo", repo, "change_request", cr.Number, "error", err)
@@ -517,42 +570,21 @@ func (r *Reconciler) markNotPreviewed(ctx context.Context, p *project, repo stri
 	r.notPreviewed[key] = true
 }
 
-// anchor picks the change request that names a group's preview: the one its
-// existing preview has (matched by run, else by any member), else the primary
-// repository's, else the first of the project's repositories in order. prev is
-// the project's preview of that change request, if there is one.
-func (r *Reconciler) anchor(p *project, g group, byAnchor map[string]domain.Preview, byRun map[uuid.UUID]domain.Preview) (member, *domain.Preview) {
-	var prev *domain.Preview
-	if pv, ok := byRun[g.run]; ok && g.run != uuid.Nil {
-		prev = &pv
-	}
-	for i := 0; prev == nil && i < len(g.members); i++ {
-		if pv, ok := byAnchor[anchorKey(g.members[i].repo.FullName, g.members[i].cr.Number)]; ok {
-			prev = &pv
+// anchor is the change request that names a group's preview: the primary
+// repository's (the lowest number when a run has several there). A group with
+// none has no preview.
+func (g group) anchor(p *project) (member, bool) {
+	var chosen member
+	found := false
+	for _, m := range g.members {
+		if !strings.EqualFold(m.repo.FullName, p.primary.FullName) {
+			continue
+		}
+		if !found || m.cr.Number < chosen.cr.Number {
+			chosen, found = m, true
 		}
 	}
-	if prev != nil {
-		if m, ok := g.member(prev.AnchorRepo, prev.AnchorNumber); ok {
-			return m, prev
-		}
-	}
-	position := func(m member) int {
-		return slices.IndexFunc(p.repos, func(a store.ActiveProjectRepo) bool { return a.RepositoryID == m.repo.RepositoryID })
-	}
-	chosen := slices.MinFunc(g.members, func(a, b member) int {
-		primary := func(m member) int {
-			if strings.EqualFold(m.repo.FullName, p.primary.FullName) {
-				return 0
-			}
-			return 1
-		}
-		return cmp.Or(cmp.Compare(primary(a), primary(b)), cmp.Compare(position(a), position(b)), cmp.Compare(a.cr.Number, b.cr.Number))
-	})
-	pv, ok := byAnchor[anchorKey(chosen.repo.FullName, chosen.cr.Number)]
-	if !ok {
-		return chosen, nil
-	}
-	return chosen, &pv
+	return chosen, found
 }
 
 // desired is what the group's preview should run: each change request's head
@@ -696,7 +728,7 @@ func (r *Reconciler) expire(ctx context.Context, p *project, existing []domain.P
 // has rolled them back. ok is false when the preview is gone already or moved.
 func (r *Reconciler) remove(ctx context.Context, pv domain.Preview, reason domain.PreviewRemoveReason) (domain.Preview, bool) {
 	to := domain.PreviewRemoving
-	if pv.Status == domain.PreviewQueued && (len(pv.DriverState) == 0 || string(pv.DriverState) == "{}") {
+	if pv.Status == domain.PreviewQueued && emptyState(pv.DriverState) {
 		to = domain.PreviewRemoved
 	}
 	if !pv.Status.CanMoveTo(to) {
@@ -713,17 +745,47 @@ func (r *Reconciler) remove(ctx context.Context, pv domain.Preview, reason domai
 	return updated, true
 }
 
+// holdsNothing says a preview takes no place of the stage: it failed before
+// its driver returned anything, so nothing runs for it.
+func holdsNothing(pv domain.Preview) bool {
+	return pv.Status == domain.PreviewFailed && emptyState(pv.DriverState)
+}
+
+func emptyState(s []byte) bool { return len(s) == 0 || string(s) == "{}" || string(s) == "null" }
+
+// occupied counts the places the previews take.
+func occupied(existing []domain.Preview) int {
+	n := 0
+	for _, pv := range existing {
+		if pv.Status.Occupies() && !holdsNothing(pv) {
+			n++
+		}
+	}
+	return n
+}
+
 // admit lets the queued previews take the places the stage has, the one that
-// waited longest first. A preview being removed still holds its place.
+// waited longest first. A preview being removed still holds its place; one
+// that came back queued for want of room waits before it tries again.
 func (r *Reconciler) admit(ctx context.Context, p *project, ps projectStage, existing []domain.Preview) []domain.Preview {
-	occupied := 0
+	now := r.now()
+	places := occupied(existing)
 	var queued []int
+	live := map[uuid.UUID]bool{}
 	for i, pv := range existing {
-		switch {
-		case pv.Status == domain.PreviewQueued:
+		live[pv.ID] = true
+		if pv.Status == domain.PreviewQueued {
 			queued = append(queued, i)
-		case pv.Status.Occupies():
-			occupied++
+		}
+	}
+	for id := range r.admitted {
+		if !live[id] {
+			delete(r.admitted, id)
+		}
+	}
+	for id := range r.held {
+		if !live[id] {
+			delete(r.held, id)
 		}
 	}
 	since := func(pv domain.Preview) time.Time {
@@ -736,32 +798,80 @@ func (r *Reconciler) admit(ctx context.Context, p *project, ps projectStage, exi
 		return cmp.Or(since(existing[a]).Compare(since(existing[b])), strings.Compare(existing[a].ID.String(), existing[b].ID.String()))
 	})
 	for _, i := range queued {
-		if occupied >= ps.settings.MaxPreviews {
+		pv := existing[i]
+		// One this pass admitted earlier and that is queued again had no room.
+		if _, was := r.admitted[pv.ID]; was {
+			delete(r.admitted, pv.ID)
+			if r.held == nil {
+				r.held = map[uuid.UUID]backoff{}
+			}
+			r.held[pv.ID] = r.held[pv.ID].next(now, noRoomBackoff, noRoomBackoffMax)
+		}
+		if h, ok := r.held[pv.ID]; ok && now.Before(h.until) {
+			continue
+		}
+		if places >= ps.settings.MaxPreviews {
 			break
 		}
-		updated, err := r.Store.TransitionPreview(ctx, existing[i].ID, domain.PreviewQueued, domain.PreviewDeploying, store.PreviewUpdate{})
+		// The reason it waited stays with it until a deployment ends.
+		updated, err := r.Store.TransitionPreview(ctx, pv.ID, domain.PreviewQueued, domain.PreviewDeploying, store.PreviewUpdate{Error: pv.Error})
 		if err != nil {
 			if !errors.Is(err, store.ErrConflict) {
-				r.Log.Warn("preview environments: admitting a preview", "preview", existing[i].Key, "error", err)
+				r.Log.Warn("preview environments: admitting a preview", "preview", pv.Key, "error", err)
 			}
 			continue
 		}
 		existing[i] = updated
-		occupied++
+		places++
+		if r.admitted == nil {
+			r.admitted = map[uuid.UUID]time.Time{}
+		}
+		r.admitted[pv.ID] = now
 	}
 	return existing
+}
+
+// headsKey names a set of heads, for telling whether a retry is for the same.
+func headsKey(heads []domain.PreviewHead) string {
+	var b strings.Builder
+	for _, h := range heads {
+		fmt.Fprintf(&b, "%s#%d@%s|", strings.ToLower(h.Repo), h.Number, h.SHA)
+	}
+	return b.String()
 }
 
 // work starts the workflow each preview that needs one: a deployment for one
 // being deployed, or whose desired heads are not the deployed ones, and a
 // removal for one being removed (after canceling a deployment that still runs).
+// A failed preview whose heads never reached the driver is tried again with a
+// backoff, at once for a new head, and only where the stage has room.
 func (r *Reconciler) work(ctx context.Context, p *project, ps projectStage, existing []domain.Preview) []error {
 	var errs []error
+	now := r.now()
+	places := occupied(existing)
 	for _, pv := range existing {
+		if ps.stage.Driver == "" && pv.Status != domain.PreviewRemoving {
+			continue // no stage to deploy with
+		}
 		switch pv.Status {
 		case domain.PreviewReady, domain.PreviewFailed:
 			if !pv.NeedsDeploy() {
 				continue
+			}
+			var next retry
+			if pv.Status == domain.PreviewFailed {
+				sig := headsKey(pv.Desired)
+				cur, seen := r.retries[pv.ID]
+				if !seen || cur.heads != sig {
+					cur = retry{heads: sig}
+				}
+				if now.Before(cur.until) {
+					continue
+				}
+				if holdsNothing(pv) && places >= ps.settings.MaxPreviews {
+					continue
+				}
+				next = retry{backoff: cur.next(now, retryBackoff, retryBackoffMax), heads: sig}
 			}
 			updated, err := r.Store.TransitionPreview(ctx, pv.ID, pv.Status, domain.PreviewDeploying, store.PreviewUpdate{})
 			if err != nil {
@@ -769,6 +879,15 @@ func (r *Reconciler) work(ctx context.Context, p *project, ps projectStage, exis
 					errs = append(errs, fmt.Errorf("%s: %w", pv.Key, err))
 				}
 				continue
+			}
+			if pv.Status == domain.PreviewFailed {
+				if r.retries == nil {
+					r.retries = map[uuid.UUID]retry{}
+				}
+				r.retries[pv.ID] = next
+				if holdsNothing(pv) {
+					places++
+				}
 			}
 			pv = updated
 			fallthrough
@@ -784,13 +903,26 @@ func (r *Reconciler) work(ctx context.Context, p *project, ps projectStage, exis
 			}
 		}
 	}
+	for id := range r.retries {
+		if !slices.ContainsFunc(existing, func(pv domain.Preview) bool { return pv.ID == id && pv.Status == domain.PreviewFailed }) {
+			delete(r.retries, id)
+		}
+	}
 	return errs
 }
 
+// startRemove takes a preview down: it cancels the deployment, waits until that
+// workflow has closed (it finishes the call it is in, so that the driver's
+// state is in the row), and only then starts the removal, which rolls back with
+// the stage stored with that state.
 func (r *Reconciler) startRemove(ctx context.Context, p *project, ps projectStage, pv domain.Preview) error {
 	id := pv.ID.String()
-	if err := r.Starter.CancelPreviewEnvironment(ctx, activities.PreviewEnvironmentWorkflowID(id)); err != nil {
+	running, err := r.Starter.CancelPreviewEnvironment(ctx, activities.PreviewEnvironmentWorkflowID(id))
+	if err != nil {
 		return fmt.Errorf("%s: %w", pv.Key, err)
+	}
+	if running {
+		return nil // the next pass asks again
 	}
 	in := activities.PreviewEnvironmentInput{PreviewID: id, Op: activities.PreviewOpRemove, Stage: ps.stage, Primary: p.primary.FullName, BaseBranch: p.primary.BaseBranch}
 	if err := r.Starter.StartPreviewEnvironment(ctx, activities.PreviewEnvironmentRemoveWorkflowID(id), in); err != nil {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -151,7 +152,9 @@ type fakeStarter struct {
 	mu       sync.Mutex
 	started  []startedWorkflow
 	canceled []string
-	err      error
+	// running holds the IDs of workflows that stay open after a cancel (M20.1).
+	running map[string]bool
+	err     error
 }
 
 type startedWorkflow struct {
@@ -169,11 +172,11 @@ func (s *fakeStarter) StartPreviewEnvironment(_ context.Context, id string, in a
 	return nil
 }
 
-func (s *fakeStarter) CancelPreviewEnvironment(_ context.Context, id string) error {
+func (s *fakeStarter) CancelPreviewEnvironment(_ context.Context, id string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.canceled = append(s.canceled, id)
-	return nil
+	return s.running[id], nil
 }
 
 func (s *fakeStarter) take() []startedWorkflow {
@@ -729,5 +732,221 @@ func TestReconcilerRunWakesOnHints(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if n := listed(); n != 3 {
 		t.Errorf("an issue hint woke it: listed %d times", n)
+	}
+}
+
+// failPublish does what the workflow does when the driver never took the heads:
+// the preview fails with nothing deployed and no driver state.
+func (f *fixture) failPublish(key string) domain.Preview {
+	f.t.Helper()
+	p := f.preview(key)
+	out, err := f.st.TransitionPreview(f.t.Context(), p.ID, domain.PreviewDeploying, domain.PreviewFailed, store.PreviewUpdate{Error: "publishing it failed"})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return out
+}
+
+// M20.1 (D262): only a change request of the primary repository anchors a
+// preview. One in another repository (even one the stage deploys) has none, says
+// so once per head, and does not collide with the primary's change request of
+// the same number.
+func TestReconcilerAnchorsOnlyOnThePrimaryRepository(t *testing.T) {
+	f := newFixture(t, multiConfig, webRepo, apiRepo)
+	f.prov.setOpen(apiRepo, cr(apiRepo, 4, 4))
+	f.tick()
+	f.tick()
+	if got := f.previews(); len(got) != 0 {
+		t.Fatalf("previews = %+v for a change request of a secondary repository", got)
+	}
+	if len(f.prov.statuses) != 1 || !strings.Contains(f.prov.statuses[0], apiRepo) || !strings.Contains(f.prov.statuses[0], "success Not previewed") {
+		t.Errorf("statuses = %v", f.prov.statuses)
+	}
+
+	// A web change request with the same number is the preview's anchor, in the
+	// primary's key; the api's change request stays without one.
+	f.prov.setOpen(webRepo, cr(webRepo, 4, 1))
+	f.tick()
+	p := f.preview("ac-4")
+	if p.AnchorRepo != webRepo || head(p, webRepo).Number != 4 || head(p, apiRepo).SHA != sha(80) || !head(p, apiRepo).Base {
+		t.Fatalf("preview = %+v", p)
+	}
+	if n := len(f.previews()); n != 1 {
+		t.Errorf("%d previews", n)
+	}
+}
+
+// A run whose primary change request is gone (merged first) has no anchor left:
+// its preview ends and the member that remains gets none.
+func TestReconcilerEndsAPreviewWhenItsPrimaryChangeRequestMerges(t *testing.T) {
+	f := newFixture(t, multiConfig, webRepo, apiRepo)
+	is, err := f.st.CreateIssue(t.Context(), store.NewIssue{ProjectID: f.project.ID, Type: domain.IssueTask, Title: "both", Status: domain.IssueRunning, CreatedBy: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.st.CreateRun(t.Context(), store.NewRun{IssueID: is.ID, WorkflowSnapshot: json.RawMessage(`{}`), WorkflowVersion: "1", TemporalWorkflowID: "wf-" + uuid.NewString()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.runs[apiRepo] = map[int]uuid.UUID{4: run.ID}
+	f.runs[webRepo] = map[int]uuid.UUID{9: run.ID}
+	f.prov.setOpen(apiRepo, cr(apiRepo, 4, 4))
+	f.prov.setOpen(webRepo, cr(webRepo, 9, 1))
+	f.tick()
+	if got := f.preview("ac-9"); got.RunID == nil {
+		t.Fatalf("preview = %+v", got)
+	}
+	f.prov.setOpen(webRepo)
+	f.prov.state[webRepo+"#9"] = domain.ChangeRequestMerged
+	f.tick()
+	if got := f.preview("ac-9"); got.Status != domain.PreviewRemoving || got.RemoveReason != domain.PreviewRemovedMerged {
+		t.Errorf("preview = %s (%s)", got.Status, got.RemoveReason)
+	}
+	for _, k := range []string{"ac-4", "ac-api-4"} {
+		if _, err := f.st.GetPreviewByKey(t.Context(), k); err == nil {
+			t.Errorf("the remaining member got a preview %s", k)
+		}
+	}
+}
+
+// M20.1 (D262): a preview whose Publish failed (nothing deployed) is tried again
+// with a growing wait, and at once for a new head.
+func TestReconcilerRetriesAFailedPublishWithBackoff(t *testing.T) {
+	f := newFixture(t, singleConfig)
+	f.prov.setOpen(webRepo, cr(webRepo, 7, 1))
+	f.tick()
+	f.starter.take()
+	f.failPublish("ac-7")
+
+	deployments := func() int { return len(f.starter.take()) }
+	f.tick() // the first retry is at once
+	if got := f.preview("ac-7"); got.Status != domain.PreviewDeploying || deployments() != 1 {
+		t.Fatalf("preview = %s", got.Status)
+	}
+	f.failPublish("ac-7")
+	f.tick()
+	if got := f.preview("ac-7"); got.Status != domain.PreviewFailed || deployments() != 0 {
+		t.Fatalf("retried again without waiting: %s", got.Status)
+	}
+	f.now = f.now.Add(retryBackoff + time.Second)
+	f.tick()
+	if got := f.preview("ac-7"); got.Status != domain.PreviewDeploying || deployments() != 1 {
+		t.Fatalf("not retried after the wait: %s", got.Status)
+	}
+	// The wait doubles.
+	f.failPublish("ac-7")
+	f.now = f.now.Add(retryBackoff + time.Second)
+	f.tick()
+	if got := f.preview("ac-7"); got.Status != domain.PreviewFailed {
+		t.Fatalf("retried before the doubled wait: %s", got.Status)
+	}
+	f.now = f.now.Add(retryBackoff)
+	f.tick()
+	if got := f.preview("ac-7"); got.Status != domain.PreviewDeploying {
+		t.Fatalf("not retried after the doubled wait: %s", got.Status)
+	}
+	// A new head does not wait.
+	f.failPublish("ac-7")
+	f.prov.setOpen(webRepo, cr(webRepo, 7, 2))
+	f.tick()
+	if got := f.preview("ac-7"); got.Status != domain.PreviewDeploying || head(got, webRepo).SHA != sha(2) {
+		t.Errorf("a new head waited: %s", got.Status)
+	}
+}
+
+// A failed preview with no driver state holds nothing, so it takes no place
+// from a preview that could run, and its retry waits for room.
+func TestReconcilerFailedPreviewWithoutStateTakesNoPlace(t *testing.T) {
+	f := newFixture(t, singleConfig) // maxPreviews: 1
+	f.prov.setOpen(webRepo, cr(webRepo, 7, 1))
+	f.tick()
+	f.failPublish("ac-7")
+	f.prov.setOpen(webRepo, cr(webRepo, 7, 1), cr(webRepo, 8, 2))
+	f.starter.take()
+	f.tick()
+	// 8 took the only place; 7 waits for it rather than deploying beside it.
+	if got := f.preview("ac-8"); got.Status != domain.PreviewDeploying {
+		t.Fatalf("ac-8 = %s", got.Status)
+	}
+	if got := f.preview("ac-7"); got.Status != domain.PreviewFailed {
+		t.Fatalf("ac-7 = %s: a failed preview with nothing deployed took a place", got.Status)
+	}
+	f.deployed("ac-8")
+	f.now = f.now.Add(time.Hour)
+	f.tick()
+	if got := f.preview("ac-7"); got.Status != domain.PreviewFailed {
+		t.Errorf("ac-7 deployed beyond maxPreviews: %s", got.Status)
+	}
+}
+
+// M20.1 (D262): a preview that came back queued for want of room waits before
+// it is admitted again, and the wait grows.
+func TestReconcilerBacksOffAPreviewWithoutRoom(t *testing.T) {
+	f := newFixture(t, singleConfig)
+	f.prov.setOpen(webRepo, cr(webRepo, 7, 1))
+	f.tick()
+	noRoom := func() {
+		p := f.preview("ac-7")
+		if _, err := f.st.TransitionPreview(t.Context(), p.ID, domain.PreviewDeploying, domain.PreviewQueued, store.PreviewUpdate{Error: "no room for a preview on preview"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	noRoom()
+	f.tick() // the reconciler sees it back in the queue
+	if got := f.preview("ac-7"); got.Status != domain.PreviewQueued {
+		t.Fatalf("admitted again at once: %s", got.Status)
+	}
+	f.now = f.now.Add(noRoomBackoff + time.Second)
+	f.tick()
+	if got := f.preview("ac-7"); got.Status != domain.PreviewDeploying || got.Error == "" {
+		t.Fatalf("not admitted after the wait: %s (error %q: the reason it waited is kept until a deployment ends)", got.Status, got.Error)
+	}
+	noRoom()
+	f.tick()
+	f.now = f.now.Add(noRoomBackoff + time.Second)
+	f.tick()
+	if got := f.preview("ac-7"); got.Status != domain.PreviewQueued {
+		t.Fatalf("the second wait is not longer: %s", got.Status)
+	}
+	f.now = f.now.Add(noRoomBackoff)
+	f.tick()
+	if got := f.preview("ac-7"); got.Status != domain.PreviewDeploying {
+		t.Errorf("not admitted after the longer wait: %s", got.Status)
+	}
+}
+
+// M20.1 (D262): taking a preview down does not depend on what the reconciler
+// remembers of the project's stage (the workflow reads the stage stored with
+// the preview), nor on the project still having a primary repository; and a
+// deployment that still runs closes first.
+func TestReconcilerRemovesWithoutAStageAndWaitsForTheDeployment(t *testing.T) {
+	f := newFixture(t, singleConfig)
+	f.prov.setOpen(webRepo, cr(webRepo, 7, 1))
+	f.tick()
+	f.deployed("ac-7")
+	f.starter.take()
+
+	// The control plane restarted (nothing remembered) and the project has no
+	// primary repository any more.
+	f.r.stages = nil
+	f.repos[0].Primary = false
+	deployID := "preview-env/" + f.preview("ac-7").ID.String()
+	f.starter.running = map[string]bool{deployID: true}
+	f.tick()
+	if got := f.preview("ac-7"); got.Status != domain.PreviewRemoving || got.RemoveReason != domain.PreviewRemovedConfig {
+		t.Fatalf("preview = %s (%s)", got.Status, got.RemoveReason)
+	}
+	if started := f.starter.take(); len(started) != 0 {
+		t.Fatalf("a removal started while the deployment still runs: %+v", started)
+	}
+	if !slices.Contains(f.starter.canceled, deployID) {
+		t.Errorf("the deployment was not canceled: %v", f.starter.canceled)
+	}
+
+	f.starter.running = nil
+	f.tick()
+	started := f.starter.take()
+	if len(started) != 1 || started[0].In.Op != activities.PreviewOpRemove || started[0].In.Stage.Driver != "" {
+		t.Errorf("started = %+v", started)
 	}
 }

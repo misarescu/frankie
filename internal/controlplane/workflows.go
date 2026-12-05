@@ -140,14 +140,27 @@ func (s previewEnvStarter) StartPreviewEnvironment(ctx context.Context, workflow
 	return err
 }
 
-func (s previewEnvStarter) CancelPreviewEnvironment(ctx context.Context, workflowID string) error {
+// CancelPreviewEnvironment asks a deployment to stop and says whether the
+// workflow is still open: it finishes the Activity it is in first, and a
+// removal must not start before it closed.
+func (s previewEnvStarter) CancelPreviewEnvironment(ctx context.Context, workflowID string) (bool, error) {
 	err := s.c.CancelWorkflow(ctx, workflowID, "")
 	var notFound *serviceerror.NotFound
 	var already *serviceerror.CancellationAlreadyRequested
-	if errors.As(err, &notFound) || errors.As(err, &already) {
-		return nil
+	switch {
+	case errors.As(err, &notFound):
+		return false, nil
+	case err != nil && !errors.As(err, &already):
+		return false, err
 	}
-	return err
+	desc, err := s.c.DescribeWorkflow(ctx, workflowID, "")
+	if errors.As(err, &notFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return desc.RawResponse.GetWorkflowExecutionInfo().GetStatus() == enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING, nil
 }
 
 // flagRolloutStarter starts the FlagRollout workflow of a flag (D161). The ID

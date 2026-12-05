@@ -117,11 +117,74 @@ func TestDeployPreviewEnvironment(t *testing.T) {
 	if call.Op != driverstest.OpPublish || call.Request.Deployment.ID != f.preview.ID || s.Repo != envWeb || s.SHA != envSHA(1) || s.ChangeRequest != 7 || len(s.Commits) != 0 {
 		t.Errorf("publish = %+v", call)
 	}
-	if got := f.get(t); string(got.DriverState) != string(dep.State) && !strings.Contains(string(got.DriverState), "sha") {
-		t.Errorf("driver state in the row = %s", got.DriverState)
+	// M20.1 (D262): the row keeps the stage that published it with the state.
+	stage, state := unwrapPreviewDriverState(f.get(t).DriverState)
+	if stage == nil || stage.Driver != "flux-preview" || stage.Name != "preview" || canonJSON(state) != canonJSON(dep.State) {
+		t.Errorf("driver state in the row = %s (stage %v, state %s)", f.get(t).DriverState, stage, state)
 	}
 	if len(f.prov.set) != 1 || !strings.HasPrefix(f.prov.set[0], envWeb+"@1 frankie/preview pending") {
 		t.Errorf("statuses = %v", f.prov.set)
+	}
+}
+
+// M20.1 (D262): a published preview names itself to the driver: its key and the
+// public host of each entry that has one (an ingress is rendered from them).
+func TestDeployPreviewEnvironmentCarriesKeyAndHosts(t *testing.T) {
+	f := newEnvFixture(t, true)
+	if _, err := execute[PreviewEnvironmentDeployed](t, f.a, f.a.DeployPreviewEnvironment, f.input); err != nil {
+		t.Fatal(err)
+	}
+	s := f.driver.Calls()[0].Request.Subject
+	if s.PreviewKey != "ac-7" || len(s.Hosts) != 1 || s.Hosts["app"] != "ac-7.xmischu.org" {
+		t.Errorf("subject = %+v", s)
+	}
+}
+
+// M20.1 (D262): a Publish that fails records nothing as deployed and no driver
+// state, so the preview is tried again, and the error carries the heads it was
+// for (the commit statuses name them).
+func TestDeployPreviewEnvironmentFailedPublishRecordsNothing(t *testing.T) {
+	f := newEnvFixture(t, false)
+	f.driver.Errs = map[string]error{driverstest.OpPublish: fmt.Errorf("git is down")}
+	_, err := execute[PreviewEnvironmentDeployed](t, f.a, f.a.DeployPreviewEnvironment, f.input)
+	tried := TriedHeadsOf(err)
+	if err == nil || !domain.PreviewHeadsEqual(tried, f.preview.Desired) {
+		t.Fatalf("err = %v, tried %v", err, tried)
+	}
+	res := PreviewEnvironmentResult{PreviewEnvironmentCall: PreviewEnvironmentCall{PreviewEnvironmentInput: f.input}, Outcome: PreviewDeployFailed, Reason: "publishing it failed", Tried: tried}
+	if _, err := execute[struct{}](t, f.a, f.a.FinishPreviewEnvironment, res); err != nil {
+		t.Fatal(err)
+	}
+	got := f.get(t)
+	if got.Status != domain.PreviewFailed || len(got.Deployed) != 0 || !got.NeedsDeploy() || !emptyDriverState(got.DriverState) {
+		t.Errorf("preview = %+v", got)
+	}
+	if last := f.prov.set[len(f.prov.set)-1]; !strings.Contains(last, envWeb+"@1 frankie/preview failure") {
+		t.Errorf("statuses = %v", f.prov.set)
+	}
+}
+
+// M20.1 (D262): a preview that waits for the same reason again repeats neither
+// the pending status at the start of its deployment nor when it queues again.
+func TestDeployPreviewEnvironmentNoRoomAgainKeepsStatus(t *testing.T) {
+	f := newEnvFixture(t, false)
+	f.driver.Errs = map[string]error{driverstest.OpPublish: fmt.Errorf("%w: 2 of 2 slots", drivers.ErrNoRoom)}
+	for round := range 3 {
+		dep, err := execute[PreviewEnvironmentDeployed](t, f.a, f.a.DeployPreviewEnvironment, f.input)
+		if err != nil || dep.NoRoom == "" {
+			t.Fatalf("round %d: %+v, %v", round, dep, err)
+		}
+		call := PreviewEnvironmentCall{PreviewEnvironmentInput: f.input, Heads: dep.Heads}
+		if _, err := execute[struct{}](t, f.a, f.a.FinishPreviewEnvironment, PreviewEnvironmentResult{PreviewEnvironmentCall: call, Outcome: PreviewDeployQueued, Reason: dep.NoRoom}); err != nil {
+			t.Fatal(err)
+		}
+		// The reconciler admits it again, keeping the reason it waited.
+		if _, err := f.a.Store.TransitionPreview(t.Context(), f.preview.ID, domain.PreviewQueued, domain.PreviewDeploying, store.PreviewUpdate{Error: f.get(t).Error}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(f.prov.set) != 2 {
+		t.Errorf("statuses = %v, want the deploying one and the waiting one, once", f.prov.set)
 	}
 }
 
@@ -248,6 +311,9 @@ func TestRunPreviewEnvironmentSuite(t *testing.T) {
 func TestFinishPreviewEnvironmentReady(t *testing.T) {
 	f := newEnvFixture(t, true)
 	state := json.RawMessage(`{"sha":"x"}`)
+	if _, err := f.a.Store.SetPreviewDriverState(t.Context(), f.preview.ID, state); err != nil {
+		t.Fatal(err)
+	}
 	res := PreviewEnvironmentResult{PreviewEnvironmentCall: PreviewEnvironmentCall{PreviewEnvironmentInput: f.input, Heads: f.preview.Desired, State: state},
 		Outcome: PreviewDeployReady, Summary: "12 tests passed"}
 	if _, err := execute[struct{}](t, f.a, f.a.FinishPreviewEnvironment, res); err != nil {
@@ -265,11 +331,11 @@ func TestFinishPreviewEnvironmentReady(t *testing.T) {
 	}
 }
 
-// A deployment that failed keeps what it tried as deployed, so that only a new
-// head deploys again, and says why on the head.
+// A deployment that failed after its heads were published keeps them as
+// deployed, so that only a new head deploys again, and says why on the head.
 func TestFinishPreviewEnvironmentFailed(t *testing.T) {
 	f := newEnvFixture(t, false)
-	res := PreviewEnvironmentResult{PreviewEnvironmentCall: PreviewEnvironmentCall{PreviewEnvironmentInput: f.input}, Outcome: PreviewDeployFailed, Reason: strings.Repeat("seeding it failed ", 20)}
+	res := PreviewEnvironmentResult{PreviewEnvironmentCall: PreviewEnvironmentCall{PreviewEnvironmentInput: f.input, Heads: f.preview.Desired}, Outcome: PreviewDeployFailed, Reason: strings.Repeat("seeding it failed ", 20)}
 	if _, err := execute[struct{}](t, f.a, f.a.FinishPreviewEnvironment, res); err != nil {
 		t.Fatal(err)
 	}
@@ -352,4 +418,43 @@ func TestRemovePreviewEnvironmentRollbackFails(t *testing.T) {
 	if got := f.get(t); got.Status != domain.PreviewRemoving {
 		t.Errorf("preview = %s", got.Status)
 	}
+}
+
+// M20.1 (D262): a removal rolls back with the stage stored with the driver's
+// state, not the one the workflow was started with, so it does not depend on
+// the project's configuration being readable then.
+func TestRemovePreviewEnvironmentUsesStoredStage(t *testing.T) {
+	f := newEnvFixture(t, false)
+	record, err := wrapPreviewDriverState(f.input.Stage, []byte(`{"commit":"c1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.a.Store.SetPreviewDriverState(t.Context(), f.preview.ID, record); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.a.Store.TransitionPreview(t.Context(), f.preview.ID, domain.PreviewDeploying, domain.PreviewRemoving, store.PreviewUpdate{RemoveReason: domain.PreviewRemovedClosed}); err != nil {
+		t.Fatal(err)
+	}
+	in := f.input
+	in.Op, in.Stage = PreviewOpRemove, config.Stage{} // the project has no preview stage any more
+	if _, err := execute[struct{}](t, f.a, f.a.RemovePreviewEnvironment, in); err != nil {
+		t.Fatal(err)
+	}
+	calls := f.driver.Calls()
+	if len(calls) != 1 || calls[0].Op != driverstest.OpRollback || calls[0].Request.Stage.Name != "preview" || canonJSON(calls[0].Request.Deployment.State) != `{"commit":"c1"}` {
+		t.Errorf("calls = %+v", calls)
+	}
+	if got := f.get(t); got.Status != domain.PreviewRemoved {
+		t.Errorf("preview = %s", got.Status)
+	}
+}
+
+// canonJSON is raw JSON without the spacing Postgres gives jsonb.
+func canonJSON(raw []byte) string {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return string(raw)
+	}
+	out, _ := json.Marshal(v)
+	return string(out)
 }

@@ -305,3 +305,38 @@ func TestPreviewEnvironmentReplaysRecordedHistories(t *testing.T) {
 		})
 	}
 }
+
+// M20.1 (D262): a Publish that fails for good records no head as deployed (the
+// result carries none, so the preview is tried again) and carries the heads it
+// was for to the commit statuses; one that failed after the driver took the
+// heads records them.
+func TestPreviewEnvironmentFailedPublishDeploysNothing(t *testing.T) {
+	tried := []domain.PreviewHead{{Repo: "acme/web", Number: 7, SHA: "a1", Role: domain.PreviewRoleEntry}}
+	f := newEnvFixture(t, func(f *envFixture) {
+		f.deploy = func() (activities.PreviewEnvironmentDeployed, error) {
+			return activities.PreviewEnvironmentDeployed{}, temporal.NewNonRetryableApplicationError("git is down", "driver", nil, tried)
+		}
+	})
+	f.run(t, previewEnvironmentInput(activities.PreviewOpDeploy, false))
+	res := f.result(t)
+	if res.Outcome != activities.PreviewDeployFailed || len(res.Heads) != 0 || len(res.State) != 0 || !domain.PreviewHeadsEqual(res.Tried, tried) {
+		t.Errorf("result = %+v", res)
+	}
+
+	g := newEnvFixture(t, func(g *envFixture) {
+		g.await = func() activities.StageStatus { return activities.StageStatus{Reason: "never ran it"} }
+	})
+	g.run(t, previewEnvironmentInput(activities.PreviewOpDeploy, false))
+	if res := g.result(t); len(res.Heads) != 1 || len(res.Tried) != 0 {
+		t.Errorf("a failure after publishing: %+v", res)
+	}
+}
+
+// M20.1 (D262): publishing is retried like a removal is, and a cancel (a
+// removal's first step) waits for a Publish in flight, so that the driver's
+// state is in the row before the rollback.
+func TestPreviewDeployOptions(t *testing.T) {
+	if !previewDeployOptions.WaitForCancellation || previewDeployOptions.RetryPolicy.MaximumAttempts < removeOptions.RetryPolicy.MaximumAttempts {
+		t.Errorf("previewDeployOptions = %+v", previewDeployOptions)
+	}
+}

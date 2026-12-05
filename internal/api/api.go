@@ -20,6 +20,7 @@ import (
 	"github.com/misarescu/frankie/internal/configedit"
 	"github.com/misarescu/frankie/internal/connectors/router"
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/objectstore"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/tracker"
@@ -58,8 +59,11 @@ type AuthConfig struct {
 // Server holds the API's dependencies.
 type Server struct {
 	Store *store.Store
-	Hub   *Hub
-	Log   *slog.Logger
+	// Objects keeps Verify evidence (M20, D216); nil when no object store is
+	// configured, and evidence is then not kept.
+	Objects objectstore.Store
+	Hub     *Hub
+	Log     *slog.Logger
 	// Signaler delivers human gate decisions, steers and aborts to
 	// workflows; nil when the control plane runs without Temporal.
 	Signaler Signaler

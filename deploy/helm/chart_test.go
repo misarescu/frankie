@@ -186,8 +186,8 @@ func TestPreviewKeepsNoVolumeClaims(t *testing.T) {
 	if got := claims(preview(t)); len(got) != 0 {
 		t.Errorf("preview claims volumes: %v", got)
 	}
-	if got := claims(production(t)); len(got) != 4 {
-		t.Errorf("production claims %v, want Postgres, Temporal, the registry and the Go module proxy", got)
+	if got := claims(production(t)); len(got) != 5 {
+		t.Errorf("production claims %v, want Postgres, Temporal, the registry, the Go module proxy and the object store", got)
 	}
 }
 
@@ -541,5 +541,111 @@ func TestImageTagFromChartVersion(t *testing.T) {
 	out, err := exec.CommandContext(t.Context(), "helm", "template", "frankie", "frankie").CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "images.tag is required") {
 		t.Fatalf("a chart without a commit version and without images.tag rendered: %v\n%s", err, out)
+	}
+}
+
+// M20, D216, D245: Verify evidence goes on a volume of the control plane (the
+// concrete profile), in a bucket, or nowhere. A preview, which keeps no claims,
+// gets an emptyDir.
+func TestObjectStoreChart(t *testing.T) {
+	cp := func(objs []object) (config map[string]any, spec string, claims []string) {
+		for _, o := range objs {
+			switch {
+			case o.Kind == "ConfigMap" && strings.HasSuffix(o.Name, "-controlplane-config"):
+				raw, _ := o.Doc["data"].(map[string]any)["config.json"].(string)
+				if err := json.Unmarshal([]byte(raw), &config); err != nil {
+					t.Fatal(err)
+				}
+			case o.Kind == "Deployment" && strings.HasSuffix(o.Name, "-controlplane"):
+				b, _ := yaml.Marshal(o.Doc["spec"])
+				spec = string(b)
+			case o.Kind == "PersistentVolumeClaim":
+				claims = append(claims, o.Name)
+			}
+		}
+		return config, spec, claims
+	}
+	store := func(config map[string]any) map[string]any {
+		m, _ := config["objectStore"].(map[string]any)
+		return m
+	}
+
+	// The concrete profile: a claim mounted at the directory the config names,
+	// writable by the control plane's group.
+	config, spec, claims := cp(production(t))
+	if o := store(config); o["kind"] != "fs" || o["dir"] != "/var/lib/frankie/objects" {
+		t.Errorf("concrete objectStore = %v, want fs at /var/lib/frankie/objects", o)
+	}
+	for _, want := range []string{"mountPath: /var/lib/frankie/objects", "claimName: frankie-objects", "fsGroup: 65532"} {
+		if !strings.Contains(spec, want) {
+			t.Errorf("the control plane lacks %q:\n%s", want, spec)
+		}
+	}
+	if !slices.Contains(claims, "frankie-objects") {
+		t.Errorf("claims = %v, want frankie-objects", claims)
+	}
+	if strings.Contains(spec, "OBJECTSTORE") {
+		t.Errorf("fs takes no bucket keys:\n%s", spec)
+	}
+	sized := render(t, "frankie", "frankie", "-f", "frankie/values-concrete.yaml", "--set", "objectStore.fs.size=20Gi", "--set", "persistence.storageClassName=keep")
+	found := false
+	for _, o := range sized {
+		if o.Kind == "PersistentVolumeClaim" && o.Name == "frankie-objects" {
+			found = true
+			b, _ := yaml.Marshal(o.Doc["spec"])
+			if !strings.Contains(string(b), "storage: 20Gi") || !strings.Contains(string(b), "storageClassName: keep") {
+				t.Errorf("claim = %s, want 20Gi in class keep", b)
+			}
+		}
+	}
+	if !found {
+		t.Error("no frankie-objects claim with objectStore.fs.size set")
+	}
+
+	// A preview keeps no claims: its store is an emptyDir.
+	config, spec, claims = cp(preview(t))
+	if store(config)["kind"] != "fs" || slices.Contains(claims, "frankie-pr-7-objects") || strings.Contains(spec, "frankie-pr-7-objects") ||
+		!strings.Contains(spec, "name: objects") || !strings.Contains(spec, "sizeLimit: 5Gi") {
+		t.Errorf("preview objectStore = %v, claims %v, spec:\n%s", store(config), claims, spec)
+	}
+
+	// A bucket: no claim, no mount, the keys from the named Secret.
+	s3 := []string{"-f", "frankie/values-concrete.yaml", "--set", "objectStore.kind=s3",
+		"--set", "objectStore.endpoint=https://s3.fr-par.scw.cloud", "--set", "objectStore.region=fr-par",
+		"--set", "objectStore.bucket=frankie-evidence-xmischu", "--set", "objectStore.existingSecret=frankie-evidence"}
+	config, spec, claims = cp(render(t, "frankie", "frankie", s3...))
+	o := store(config)
+	if o["kind"] != "s3" || o["endpoint"] != "https://s3.fr-par.scw.cloud" || o["region"] != "fr-par" || o["bucket"] != "frankie-evidence-xmischu" || o["pathStyle"] != false || o["dir"] != nil {
+		t.Errorf("s3 objectStore = %v", o)
+	}
+	for _, want := range []string{"name: FRANKIE_OBJECTSTORE_ACCESS_KEY", "key: accessKey", "name: FRANKIE_OBJECTSTORE_SECRET_KEY", "key: secretKey", "name: frankie-evidence"} {
+		if !strings.Contains(spec, want) {
+			t.Errorf("the control plane lacks %q:\n%s", want, spec)
+		}
+	}
+	if slices.Contains(claims, "frankie-objects") || strings.Contains(spec, "name: objects") || strings.Contains(spec, "fsGroup") {
+		t.Errorf("s3 keeps a volume: claims %v, spec:\n%s", claims, spec)
+	}
+	config, _, _ = cp(render(t, "frankie", "frankie", append(s3, "--set", "objectStore.pathStyle=true")...))
+	if store(config)["pathStyle"] != true {
+		t.Errorf("pathStyle not carried: %v", store(config))
+	}
+
+	// No store: nothing mounted, nothing claimed.
+	config, spec, claims = cp(render(t, "frankie", "frankie", "-f", "frankie/values-concrete.yaml", "--set", "objectStore.kind=none"))
+	if store(config)["kind"] != "none" || slices.Contains(claims, "frankie-objects") || strings.Contains(spec, "name: objects") || strings.Contains(spec, "OBJECTSTORE") {
+		t.Errorf("kind none: %v, claims %v", store(config), claims)
+	}
+
+	// A mistake fails the render rather than the control plane's start.
+	for name, args := range map[string][]string{
+		"unknown kind":      {"--set", "objectStore.kind=gcs"},
+		"s3 without bucket": {"--set", "objectStore.kind=s3", "--set", "objectStore.endpoint=https://e", "--set", "objectStore.region=r", "--set", "objectStore.existingSecret=s"},
+		"s3 without secret": {"--set", "objectStore.kind=s3", "--set", "objectStore.endpoint=https://e", "--set", "objectStore.region=r", "--set", "objectStore.bucket=bucket"},
+	} {
+		out, err := exec.CommandContext(t.Context(), "helm", append([]string{"template", "frankie", "frankie", "--set", "images.tag=sha-test"}, args...)...).CombinedOutput()
+		if err == nil {
+			t.Errorf("%s rendered:\n%s", name, out)
+		}
 	}
 }

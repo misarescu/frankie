@@ -5,6 +5,11 @@ scheduler:
   maxConcurrentIssues: 1
   sequentialReviewers: true
 
+# Verify evidence on a volume of the control plane (M20, D216, D245); a
+# deployment with a bucket sets kind s3 instead.
+objectStore:
+  kind: fs
+
 previews:
   maxConcurrent: 1
 

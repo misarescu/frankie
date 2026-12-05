@@ -28,6 +28,7 @@ import (
 	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/issuewrite"
 	"github.com/misarescu/frankie/internal/modelcatalog"
+	"github.com/misarescu/frankie/internal/objectstore"
 	"github.com/misarescu/frankie/internal/providers"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/store"
@@ -70,6 +71,9 @@ type Config struct {
 	// internet (webhooks.publicURL). When set, the control plane keeps each
 	// connection's secret and registers its repositories' webhooks (D155).
 	WebhooksPublicURL string
+	// ObjectStore is where Verify evidence is kept (M20, D216): kind s3 or fs,
+	// or none, which runs without evidence.
+	ObjectStore objectstore.Config
 	// DBWait bounds how long startup waits for Postgres (and Temporal); default 2 minutes.
 	DBWait time.Duration
 
@@ -150,6 +154,12 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 			return err
 		}
 	}
+
+	objects, err := objectstore.New(cfg.ObjectStore)
+	if err != nil {
+		return err
+	}
+	logObjectStore(log, cfg.ObjectStore)
 
 	st, err := openStore(ctx, cfg, log)
 	if err != nil {
@@ -240,7 +250,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	go hub.Run(ctx)
 	mux := http.NewServeMux()
 	apiSrv := &api.Server{
-		Store: st, Hub: hub, Log: log, Signaler: signaler, Canceler: canceler, Auth: authCfg,
+		Store: st, Objects: objects, Hub: hub, Log: log, Signaler: signaler, Canceler: canceler, Auth: authCfg,
 		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
 		Router: connRouter, Trackers: trackers, IntakeLabel: cfg.IntakeLabel, Secrets: credBox, TrackerConns: trackerConns, Webhooks: registrar, TrackerWebhooks: trackerHooks, Queries: queries, Checks: connRouter, Rollouts: rollouts, Planner: planner, Reverter: reverter,
 		Providers: provSvc, Catalog: catalog, DefaultModel: cfg.Models.Default,
@@ -287,6 +297,18 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		_ = srv.Shutdown(shutdownCtx)
 	}
 	return nil
+}
+
+// logObjectStore says where evidence goes, or that it goes nowhere.
+func logObjectStore(log *slog.Logger, c objectstore.Config) {
+	switch c.Kind {
+	case objectstore.KindS3:
+		log.Info("object store", "kind", c.Kind, "endpoint", c.Endpoint, "region", c.Region, "bucket", c.Bucket, "pathStyle", c.PathStyle)
+	case objectstore.KindFS:
+		log.Info("object store", "kind", c.Kind, "dir", c.Dir)
+	default:
+		log.Info("object store", "kind", objectstore.KindNone, "note", "Verify evidence is not kept")
+	}
 }
 
 // editorModels is what the workflow and role editor checks models against:

@@ -19,6 +19,7 @@
 //	FRANKIE_API_TOKEN                preview-mode static bearer token, >= 32 bytes (preview only, D146)
 //	FRANKIE_GITHUB_TOKEN             fine-grained PAT for the project repos (D26)
 //	FRANKIE_GATEWAY_MASTER_KEY       LLM gateway admin key
+//	FRANKIE_OBJECTSTORE_ACCESS_KEY / FRANKIE_OBJECTSTORE_SECRET_KEY  S3 keys of the evidence store (objectStore.kind s3, M20)
 package main
 
 import (
@@ -36,6 +37,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/misarescu/frankie/internal/controlplane"
+	"github.com/misarescu/frankie/internal/objectstore"
 )
 
 func main() {
@@ -59,6 +61,10 @@ func run() error {
 		APIToken:         os.Getenv("FRANKIE_API_TOKEN"),
 		GitHubToken:      os.Getenv("FRANKIE_GITHUB_TOKEN"),
 		GatewayMasterKey: os.Getenv("FRANKIE_GATEWAY_MASTER_KEY"),
+		ObjectStore: objectstore.Config{
+			AccessKey: os.Getenv("FRANKIE_OBJECTSTORE_ACCESS_KEY"),
+			SecretKey: os.Getenv("FRANKIE_OBJECTSTORE_SECRET_KEY"),
+		},
 		Auth: controlplane.AuthConfig{
 			StateKey: []byte(os.Getenv("FRANKIE_AUTH_STATE_KEY")),
 			BootstrapAdmin: controlplane.BootstrapAdminConfig{

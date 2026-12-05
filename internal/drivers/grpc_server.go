@@ -107,7 +107,8 @@ func requestFromProto(stage *driverv1.Stage, subj *driverv1.Subject, dep *driver
 	return Request{
 		Stage: Stage{Name: stage.GetName(), Config: stage.GetConfigJson()},
 		Subject: Subject{Repo: subj.GetRepo(), SHA: subj.GetSha(), ReleaseID: releaseID,
-			ChangeRequest: int(subj.GetChangeRequest()), Flags: subj.GetFlags(), Commits: commitsFromProto(subj.GetCommits()), Version: subj.GetVersion(), Notes: subj.GetNotes()},
+			ChangeRequest: int(subj.GetChangeRequest()), Flags: subj.GetFlags(), Commits: commitsFromProto(subj.GetCommits()), Version: subj.GetVersion(), Notes: subj.GetNotes(),
+			PreviewKey: subj.GetPreviewKey(), Hosts: subj.GetHosts()},
 		Deployment: Deployment{ID: depID, State: dep.GetStateJson()},
 	}, nil
 }

@@ -114,6 +114,31 @@ message StartRequest {
   // The runner reaches no cluster and no database: each call is emitted as
   // EVENT_TYPE_FACTORY_CALL and waits for ToolResult from the control plane.
   bool factory_driver = 15;
+  // A Verify session (M20, D217, D248): an agent that drives a deployed app like
+  // a user. Unset: an ordinary session.
+  VerifySession verify = 16;
+}
+
+// VerifySession is what a Verify session adds to a session (M20, D248). The
+// runner holds no credential of its own: whatever it is given here lives for
+// this session only.
+message VerifySession {
+  // Start a headless browser in the pod and offer it to the agent as the
+  // playwright MCP server (page text as accessibility snapshots, screenshots
+  // saved to files). The image must carry one (the verifier image,
+  // runner --browser-bin); a session on any other image fails to start.
+  bool browser = 1;
+  // Let the browser's tools return screenshots to the model as images, for a
+  // model that reads them. Unset, a screenshot is only saved to a file and the
+  // tool result says where, which a text-only model needs.
+  bool browser_images = 2;
+  // Credentials and other values the agent's own commands read from its
+  // environment, e.g. a test account's password. They are added to the
+  // harness process's environment, never to its arguments or configuration
+  // files, and replaced with [redacted:NAME] wherever they would appear in an
+  // event. Names are upper-case identifiers; the runner refuses those it uses
+  // itself (PATH, HOME, the gateway and proxy variables, ...). Never logged.
+  map<string, string> env = 3;
 }
 
 // Workspace is the step's git checkout (FR-SB-6). Start clones base_ref through

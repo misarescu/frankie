@@ -21,7 +21,7 @@ func TestLoadConfigFile(t *testing.T) {
 	  "providers": [{"name": "anthropic", "kind": "anthropic", "keyEnv": "FRANKIE_TEST_ANTHROPIC_KEY", "models": [{"id": "claude-sonnet-5-5"}]},
 	                {"name": "openrouter", "kind": "openrouter", "apiBase": "https://openrouter.ai/api/v1", "rpm": 60, "keyEnv": "FRANKIE_TEST_NO_SUCH_KEY",
 	                 "models": [{"id": "openai/gpt-5.6-terra", "inputUSDPerMTok": 2, "outputUSDPerMTok": 12}]}],
-	  "agent": {"namespace": "frankie-agents", "runnerImage": "img", "cpu": "2", "memory": "3Gi", "workspaceSize": "10Gi",
+	  "agent": {"namespace": "frankie-agents", "runnerImage": "img", "verifierImage": "vimg", "cpu": "2", "memory": "3Gi", "workspaceSize": "10Gi",
 	            "podDeadline": "2h", "sessionTimeout": "2h", "idleTimeout": "20m", "model": "anthropic/claude-sonnet-5-5", "budgetUSD": 2}
 	}`), 0o600)
 	if err != nil {
@@ -38,6 +38,9 @@ func TestLoadConfigFile(t *testing.T) {
 	// Two durations with the same value must both be set.
 	if a.PodDeadline != 2*time.Hour || a.SessionTimeout != 2*time.Hour || a.IdleTimeout != 20*time.Minute || cfg.PollInterval != 30*time.Second {
 		t.Errorf("durations: deadline %s session %s idle %s poll %s", a.PodDeadline, a.SessionTimeout, a.IdleTimeout, cfg.PollInterval)
+	}
+	if a.VerifierImage != "vimg" || a.RunnerImage != "img" { // M20, D248
+		t.Errorf("images = %q, %q", a.RunnerImage, a.VerifierImage)
 	}
 	if a.Limits.Memory().String() != "3Gi" || a.WorkspaceSize.String() != "10Gi" || a.BudgetUSD != 2 {
 		t.Errorf("agent = %+v", a)

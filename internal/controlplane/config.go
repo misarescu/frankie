@@ -57,6 +57,7 @@ type fileConfig struct {
 	Agent           struct {
 		Namespace      string   `json:"namespace"`
 		RunnerImage    string   `json:"runnerImage"`
+		VerifierImage  string   `json:"verifierImage"` // the verifier image of this release (D248)
 		RuntimeClass   string   `json:"runtimeClass"`
 		ServiceAccount string   `json:"serviceAccount"`
 		EgressProxyURL string   `json:"egressProxyURL"`
@@ -431,7 +432,7 @@ func LoadConfigFile(path string, cfg *Config) error {
 	cfg.PollInterval = poll
 	a := fc.Agent
 	agent := activities.AgentConfig{
-		Namespace: a.Namespace, RunnerImage: a.RunnerImage, RuntimeClass: a.RuntimeClass, ServiceAccount: a.ServiceAccount,
+		Namespace: a.Namespace, RunnerImage: a.RunnerImage, VerifierImage: a.VerifierImage, RuntimeClass: a.RuntimeClass, ServiceAccount: a.ServiceAccount,
 		EgressProxyURL: a.EgressProxyURL, NoProxy: a.NoProxy, PodDeadline: deadline, GitProxyURL: a.GitProxyURL,
 		GatewayURL: a.GatewayURL, Model: config.GatewayModel(a.Model), BudgetUSD: a.BudgetUSD, IssueBudgetUSD: a.IssueBudgetUSD, SessionTimeout: session, IdleTimeout: idle,
 		AuthorName: a.AuthorName, AuthorEmail: a.AuthorEmail,

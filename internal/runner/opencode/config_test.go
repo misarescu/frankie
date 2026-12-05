@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -123,5 +124,45 @@ func TestConfigMCP(t *testing.T) {
 	none, _ := Config(runner.SessionConfig{Model: "m", Gateway: runner.Gateway{BaseURL: "http://gw"}}, "")
 	if strings.Contains(string(none), `"mcp"`) {
 		t.Errorf("MCP config without servers: %s", none)
+	}
+}
+
+// M20, D248: the Verify session's browser is a remote server at its /mcp path;
+// opencode names its tools playwright_<tool>, each allowed, and the session's
+// credentials are in no part of the configuration it is given.
+func TestConfigBrowserServer(t *testing.T) {
+	const secret = "s3cr3t-password"
+	cfg := runner.SessionConfig{Model: "m", Gateway: runner.Gateway{BaseURL: "http://gw"}, AllowedTools: []string{"read", "bash"},
+		Env:        map[string]string{"TEST_USER_PASSWORD": secret},
+		MCPServers: []runner.MCPServer{{Name: runner.BrowserServerName, URL: "http://127.0.0.1:41234/mcp", Tools: runner.BrowserToolNames}}}
+	raw, err := Config(cfg, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		MCP struct {
+			Servers map[string]struct {
+				Type string `json:"type"`
+				URL  string `json:"url"`
+			} `json:"servers"`
+		} `json:"mcp"`
+		Agents map[string]struct {
+			Permissions []rule `json:"permissions"`
+		} `json:"agents"`
+	}
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	if s := c.MCP.Servers["playwright"]; s.Type != "remote" || s.URL != "http://127.0.0.1:41234/mcp" {
+		t.Errorf("server = %+v", s)
+	}
+	rules := c.Agents[agentID].Permissions
+	for _, tool := range runner.BrowserToolNames {
+		if !slices.Contains(rules, rule{"playwright_" + tool, "*", "allow"}) {
+			t.Errorf("%s is not allowed: %v", tool, rules)
+		}
+	}
+	if strings.Contains(string(raw), secret) || strings.Contains(string(raw), "run_code_unsafe") {
+		t.Errorf("config holds an unsafe tool or the credential: %s", raw)
 	}
 }

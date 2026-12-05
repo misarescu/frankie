@@ -63,3 +63,63 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  # The verifier image (M20, D248) is built on the runner image of the same
+  # commit, so it waits for the matrix above and only exists where that pushed.
+  # It is smoke-tested before it is pushed: inside the image, the runner starts
+  # the real browser and each harness calls it (scripts/smoke-browser.sh).
+  verifier:
+    needs: build
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      DOCKER_METADATA_PR_HEAD_SHA: "true"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.COMMIT }}
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/frankie-verifier
+          tags: |
+            type=sha,prefix=sha-,format=short
+            type=raw,value=main,enable={{is_default_branch}}
+      # The runner image's tag, as its own job tagged it (type=sha, format=short).
+      - id: runner
+        run: echo "image=ghcr.io/${{ github.repository_owner }}/frankie-runner:sha-${COMMIT::7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/images/verifier/Dockerfile
+          platforms: linux/amd64
+          build-args: RUNNER_IMAGE=${{ steps.runner.outputs.image }}
+          load: true
+          tags: frankie-verifier:smoke
+          cache-from: type=gha,scope=verifier
+          cache-to: type=gha,mode=max,scope=verifier
+      - uses: jdx/mise-action@v5.2.8
+        with:
+          install_args: go
+          cache: true
+      - run: scripts/smoke-browser.sh frankie-verifier:smoke
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/images/verifier/Dockerfile
+          platforms: linux/amd64
+          build-args: RUNNER_IMAGE=${{ steps.runner.outputs.image }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=verifier

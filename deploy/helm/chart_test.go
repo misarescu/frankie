@@ -649,3 +649,33 @@ func TestObjectStoreChart(t *testing.T) {
 		}
 	}
 }
+
+// M20, D248: the control plane is told the verifier image of its own release,
+// beside the runner's: the same registry and tag, or the reference an override
+// names, so a Verify run never starts on a browser from another commit.
+func TestVerifierImageChart(t *testing.T) {
+	agent := func(objs []object) map[string]any {
+		for _, o := range objs {
+			if o.Kind == "ConfigMap" && strings.HasSuffix(o.Name, "-controlplane-config") {
+				var config map[string]any
+				raw, _ := o.Doc["data"].(map[string]any)["config.json"].(string)
+				if err := json.Unmarshal([]byte(raw), &config); err != nil {
+					t.Fatal(err)
+				}
+				a, _ := config["agent"].(map[string]any)
+				return a
+			}
+		}
+		t.Fatal("no control plane config")
+		return nil
+	}
+	a := agent(render(t, "frankie", "frankie", "-f", "frankie/values-concrete.yaml"))
+	if a["runnerImage"] != "ghcr.io/misarescu/frankie-runner:sha-test" || a["verifierImage"] != "ghcr.io/misarescu/frankie-verifier:sha-test" {
+		t.Errorf("images = %v, %v", a["runnerImage"], a["verifierImage"])
+	}
+	a = agent(render(t, "frankie", "frankie", "-f", "frankie/values-concrete.yaml",
+		"--set", "images.overrides.verifier=docker.io/library/frankie-verifier:dev"))
+	if a["verifierImage"] != "docker.io/library/frankie-verifier:dev" || a["runnerImage"] != "ghcr.io/misarescu/frankie-runner:sha-test" {
+		t.Errorf("with an override: %v, %v", a["runnerImage"], a["verifierImage"])
+	}
+}

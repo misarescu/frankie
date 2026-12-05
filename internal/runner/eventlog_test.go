@@ -2,7 +2,9 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -79,5 +81,38 @@ func TestEventLogUnencodablePayloadBecomesError(t *testing.T) {
 	events, _, _ := l.after(0)
 	if events[0].Type != domain.EventError {
 		t.Errorf("type = %s, want error", events[0].Type)
+	}
+}
+
+// M20, D248: values the log was told to redact never reach a stored payload,
+// in either of the forms a JSON string holds them.
+func TestEventLogRedactsSecrets(t *testing.T) {
+	l := NewEventLog(time.Now)
+	l.Redact(map[string]string{
+		"TOKEN":    "s3cr3t-token",
+		"PASSWORD": `pa"ss\word`,
+		"LONGER":   "s3cr3t-token-and-more", // contains TOKEN's value: replaced whole
+		"SHORT":    "ab",                    // too short to replace without mangling text
+	})
+	l.Append(domain.EventAssistantMessage, AssistantMessage{Text: `curl -H "Authorization: s3cr3t-token" ; pa"ss\word ; s3cr3t-token-and-more ; ab`})
+	l.Append(domain.EventToolResult, ToolResult{Content: "plain"})
+	events, _, _ := l.after(0)
+	got := string(events[0].Payload)
+	for _, leaked := range []string{"s3cr3t-token", `pa\"ss\\word`} {
+		if strings.Contains(got, leaked) {
+			t.Errorf("payload %s leaks %s", got, leaked)
+		}
+	}
+	for _, want := range []string{"[redacted:TOKEN]", "[redacted:PASSWORD]", "[redacted:LONGER]", " ab"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("payload %s lacks %s", got, want)
+		}
+	}
+	var m AssistantMessage
+	if err := json.Unmarshal(events[0].Payload, &m); err != nil {
+		t.Fatalf("a redacted payload is no longer JSON: %v", err)
+	}
+	if string(events[1].Payload) != `{"tool_call_id":"","name":"","content":"plain","is_error":false}` {
+		t.Errorf("an unrelated payload changed: %s", events[1].Payload)
 	}
 }

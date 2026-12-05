@@ -931,3 +931,176 @@ func TestAnswerWithoutAskHuman(t *testing.T) {
 	_, err = c.Answer(t.Context(), &runnerv1.AnswerRequest{})
 	wantCode(t, err, codes.InvalidArgument)
 }
+
+// verifyRunner is a runner whose browser is a stand-in that records its spec
+// and how often it was stopped.
+type verifyRunner struct {
+	c       runnerv1.RunnerServiceClient
+	h       *fakeHarness
+	mu      sync.Mutex
+	spec    BrowserSpec
+	started int
+	stopped int
+}
+
+func newVerifyRunner(t *testing.T, withBrowser bool) *verifyRunner {
+	t.Helper()
+	v := &verifyRunner{h: &fakeHarness{}}
+	srv := NewServer("/workspace", map[runnerv1.Harness]Harness{runnerv1.Harness_HARNESS_CLAUDE_CODE: v.h})
+	srv.tick = 10 * time.Millisecond
+	if withBrowser {
+		srv.BrowserBin = "/usr/local/bin/frankie-browser"
+	}
+	srv.browser = func(s BrowserSpec) (MCPServer, func(), error) {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		v.spec, v.started = s, v.started+1
+		return MCPServer{Name: BrowserServerName, URL: "http://127.0.0.1:1/mcp", Tools: BrowserToolNames}, func() {
+			v.mu.Lock()
+			v.stopped++
+			v.mu.Unlock()
+		}, nil
+	}
+	v.c = newTestClient(t, srv)
+	return v
+}
+
+// M20, D248: a Verify session that asks for a browser gets the playwright MCP
+// server beside the others, started with the evidence directory and the
+// request's choice about images, and stopped when the session ends.
+func TestVerifySessionOffersTheBrowser(t *testing.T) {
+	v := newVerifyRunner(t, true)
+	if _, err := v.c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, AskHuman: true,
+		Verify: &runnerv1.VerifySession{Browser: true}}); err != nil {
+		t.Fatal(err)
+	}
+	v.h.mu.Lock()
+	servers := v.h.cfg.MCPServers
+	v.h.mu.Unlock()
+	if len(servers) != 2 || servers[0].Name != "frankie" || servers[1].Name != "playwright" || !slices.Contains(servers[1].Tools, "browser_snapshot") {
+		t.Fatalf("MCP servers = %+v", servers)
+	}
+	v.mu.Lock()
+	if v.started != 1 || v.spec.Dir != EvidenceDir || v.spec.Images || v.spec.Bin != "/usr/local/bin/frankie-browser" {
+		t.Errorf("browser spec = %+v (started %d)", v.spec, v.started)
+	}
+	v.mu.Unlock()
+	v.h.sessions[0].finish(DoneSucceeded, "")
+	readAll(t, v.c, 0)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v.mu.Lock()
+		stopped := v.stopped
+		v.mu.Unlock()
+		if stopped == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the browser was stopped %d times after the session ended, want 1", stopped)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestVerifySessionBrowserImagesFollowTheRequest(t *testing.T) {
+	v := newVerifyRunner(t, true)
+	if _, err := v.c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE,
+		Verify: &runnerv1.VerifySession{Browser: true, BrowserImages: true}}); err != nil {
+		t.Fatal(err)
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if !v.spec.Images {
+		t.Errorf("browser spec = %+v, want images", v.spec)
+	}
+}
+
+// An image without a browser fails the start, before anything is cloned or run.
+func TestVerifySessionBrowserNeedsTheImage(t *testing.T) {
+	v := newVerifyRunner(t, false)
+	_, err := v.c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE,
+		Verify: &runnerv1.VerifySession{Browser: true}})
+	wantCode(t, err, codes.FailedPrecondition)
+	if v.started != 0 || len(v.h.sessions) != 0 {
+		t.Errorf("started %d browsers and %d sessions", v.started, len(v.h.sessions))
+	}
+	// The runner stays usable: a session that needs no browser starts.
+	if _, err := v.c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// M20, D248: a Verify session's credentials reach the harness's environment,
+// and nowhere an event, an error or a log could carry them.
+func TestVerifySessionEnvReachesTheHarnessAndNeverTheStream(t *testing.T) {
+	const password = "hunter2-Correct-Horse"
+	v := newVerifyRunner(t, true)
+	if _, err := v.c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE,
+		Env:    map[string]string{"HOME": "/home/agent"},
+		Verify: &runnerv1.VerifySession{Env: map[string]string{"TEST_USER_PASSWORD": password, "TEST_USER": "alice"}}}); err != nil {
+		t.Fatal(err)
+	}
+	v.h.mu.Lock()
+	env := v.h.cfg.Env
+	v.h.mu.Unlock()
+	if env["TEST_USER_PASSWORD"] != password || env["TEST_USER"] != "alice" || env["HOME"] != "/home/agent" {
+		t.Errorf("harness env = %v", env)
+	}
+	// The agent's own command prints the password, and the model echoes it.
+	if _, err := v.c.Prompt(t.Context(), &runnerv1.PromptRequest{Text: "I logged in with " + password + ` and "quoted ` + password + `"`}); err != nil {
+		t.Fatal(err)
+	}
+	v.h.sessions[0].finish(DoneFailed, "login failed for "+password)
+	events := readAll(t, v.c, 0)
+	for _, e := range events {
+		if strings.Contains(string(e.GetPayload()), password) {
+			t.Errorf("event %d (%s) carries the credential: %s", e.GetSeq(), e.GetType(), e.GetPayload())
+		}
+	}
+	if !strings.Contains(string(events[0].GetPayload()), "[redacted:TEST_USER_PASSWORD]") {
+		t.Errorf("the redaction left no marker: %s", events[0].GetPayload())
+	}
+	if d := donePayload(t, events); !strings.Contains(d.Reason, "[redacted:TEST_USER_PASSWORD]") {
+		t.Errorf("done reason = %q", d.Reason)
+	}
+}
+
+// Names the runner or a harness uses, and names that are not variables, are
+// refused with an error that does not repeat the value.
+func TestVerifySessionRefusesBadEnv(t *testing.T) {
+	v := newVerifyRunner(t, true)
+	for name, env := range map[string]map[string]string{
+		"reserved":       {"ANTHROPIC_BASE_URL": "http://evil.example"},
+		"proxy":          {"HTTPS_PROXY": "http://evil.example"},
+		"path":           {"PATH": "/tmp"},
+		"lowercase":      {"password": "x"},
+		"not identifier": {"A-B": "x"},
+	} {
+		_, err := v.c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, Verify: &runnerv1.VerifySession{Env: env}})
+		wantCode(t, err, codes.InvalidArgument)
+		for _, val := range env {
+			if len(val) > 1 && strings.Contains(err.Error(), val) {
+				t.Errorf("%s: the error repeats the value: %v", name, err)
+			}
+		}
+	}
+	if len(v.h.sessions) != 0 {
+		t.Errorf("a refused request started %d sessions", len(v.h.sessions))
+	}
+}
+
+// A browser that does not start fails the Start and takes the session's other
+// servers down with it.
+func TestVerifySessionBrowserStartFailure(t *testing.T) {
+	h := &fakeHarness{}
+	srv := NewServer("/workspace", map[runnerv1.Harness]Harness{runnerv1.Harness_HARNESS_CLAUDE_CODE: h})
+	srv.BrowserBin = "/usr/local/bin/frankie-browser"
+	srv.browser = func(BrowserSpec) (MCPServer, func(), error) { return MCPServer{}, nil, errors.New("chromium missing") }
+	c := newTestClient(t, srv)
+	_, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE, AskHuman: true,
+		Verify: &runnerv1.VerifySession{Browser: true}})
+	wantCode(t, err, codes.Internal)
+	if !strings.Contains(err.Error(), "chromium missing") || len(h.sessions) != 0 {
+		t.Errorf("err = %v, sessions = %d", err, len(h.sessions))
+	}
+}

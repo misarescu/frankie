@@ -23,7 +23,7 @@ export function ModelListbox({ models, harness, value, onChange, defaultLabel, d
   if (!models) {
     return (
       <div className="space-y-1">
-        <span id={id} className="text-xs font-medium">{label}</span>
+        <span id={id} className="block field-label">{label}</span>
         <Input aria-labelledby={id} value={value} disabled={disabled} placeholder="provider/model, or empty for the default" className="mono"
           onChange={(e) => onChange(e.target.value)} />
         <p className="text-xs2 text-muted-fg">The platform's model list could not be loaded, so type the model.</p>
@@ -34,7 +34,7 @@ export function ModelListbox({ models, harness, value, onChange, defaultLabel, d
   const listed = groups.some((g) => g.models.some((m) => m.ref === value));
   const row = (selected: boolean, text: string, price: string, ref: string, hint?: string) => (
     <button key={ref || "default"} type="button" role="option" aria-selected={selected} disabled={disabled} onClick={() => onChange(ref)}
-      className={cn("flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] disabled:cursor-not-allowed disabled:opacity-60", selected ? "bg-primary-soft" : "hover:bg-muted")}>
+      className={cn("flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] disabled:cursor-not-allowed disabled:opacity-60", selected ? "bg-primary-soft text-primary shadow-[inset_3px_0_0_var(--primary)]" : "hover:bg-muted")}>
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{text}{hint && <span className="text-muted-fg"> {hint}</span>}</span>
       {price && <span className="shrink-0 text-xs2 text-muted-fg tnum">{price}</span>}
       {selected && <CheckIcon className="size-3.5 shrink-0 text-primary" aria-hidden />}
@@ -42,8 +42,8 @@ export function ModelListbox({ models, harness, value, onChange, defaultLabel, d
   );
   return (
     <div className="space-y-1">
-      <span id={id} className="text-xs font-medium">{label}</span>
-      <div role="listbox" aria-labelledby={id} className="max-h-64 space-y-0.5 overflow-auto rounded-lg border border-line p-1">
+      <span id={id} className="block field-label">{label}</span>
+      <div role="listbox" aria-labelledby={id} className="max-h-64 space-y-0.5 overflow-auto border border-edge bg-card p-1">
         {row(value === "", `Default${defaultLabel ? ` (${defaultLabel})` : ""}`, "", "")}
         {value !== "" && !listed && row(true, value, "", value, "(not offered to this harness)")}
         {groups.map((g) => (

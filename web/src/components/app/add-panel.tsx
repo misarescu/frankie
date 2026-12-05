@@ -19,7 +19,7 @@ export function AddStepPanel({ roles, defaultRole, loopTo, onAdd, onCancel }: {
   const commands = run.split("\n").map((l) => l.trim()).filter(Boolean);
   const ready = kind === "agent" ? role !== "" : kind === "command-gate" ? commands.length > 0 : true;
   const choice = (value: Kind, title: string, what: string) => (
-    <label className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-[13px] ${kind === value ? "border-primary bg-primary-soft" : "border-line hover:bg-muted"}`}>
+    <label className={`flex cursor-pointer items-start gap-2.5 border px-3 py-2 text-[13px] ${kind === value ? "border-primary bg-primary-soft" : "border-line hover:bg-muted"}`}>
       <input type="radio" name={`${id}-kind`} checked={kind === value} onChange={() => setKind(value)} className="mt-0.5 accent-[var(--primary)]" />
       <span><span className="block">{title}</span><span className="block text-xs text-muted-fg">{what}</span></span>
     </label>

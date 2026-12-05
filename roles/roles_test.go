@@ -528,7 +528,9 @@ func TestVerifierRole(t *testing.T) {
 	}
 	for _, want := range []string{".factory/verify/README.md", "features/*.md", "record_evidence", "open_findings", "environment variables", "uncovered", "fingerprint",
 		// D258: a feature of the map that is gone is a finding.
-		"no longer has is a finding"} {
+		"no longer has is a finding",
+		// D259: the map is the only reference, and budget is a reason only when spent.
+		"Judge the application against the map only", "spent most of it"} {
 		if !strings.Contains(r.SystemPrompt, want) {
 			t.Errorf("the verifier's prompt lacks %q", want)
 		}

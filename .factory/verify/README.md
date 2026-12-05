@@ -22,8 +22,13 @@ administrator of the staging deployment.
 - GitHub: the project's issues live in misarescu/frankie-dummy, a private
   repository. Read one with
   `curl -s -H "Authorization: Bearer $DUMMY_GITHUB_TOKEN" https://api.github.com/repos/misarescu/frankie-dummy/issues/<number>`;
-  `state` is `open` or `closed`. The token reads issues only. Do not browse
-  github.com, and never print the token.
+  `state` is `open` or `closed`. Use the token only to read issues. Do not
+  browse github.com, and never print the token.
+
+## API
+
+The same factory answers on `/api/` at the target URL; `features/api.md`
+reads it with `curl` and only reads.
 
 ## Pages
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -56,6 +57,9 @@ type previewState struct {
 	// before D137 when the entry already had the head.
 	Commit string `json:"commit,omitempty"`
 	Tag    string `json:"tag,omitempty"`
+	// Repos are the entry's per-repository deployments, for a multi-repository
+	// preview (M20.1, D261).
+	Repos []entryRepo `json:"repos,omitempty"`
 	// Removed are the change requests, no longer open, whose entries Commit
 	// dropped.
 	Removed []int `json:"removed,omitempty"`
@@ -96,7 +100,7 @@ func (d *PreviewDriver) Publish(ctx context.Context, r drivers.Request) (drivers
 		return nil, err
 	}
 	n := r.Subject.ChangeRequest
-	want := previewEntry{ChangeRequest: strconv.Itoa(n), Tag: renderTag(cfg.Tag, r.Subject.SHA), SHA: r.Subject.SHA}
+	want := wantedEntry(cfg, r.Subject)
 	if err := want.check(); err != nil {
 		return nil, fmt.Errorf("%w: flux-preview: %w", drivers.ErrInvalidRequest, err)
 	}
@@ -105,19 +109,24 @@ func (d *PreviewDriver) Publish(ctx context.Context, r drivers.Request) (drivers
 		return nil, err
 	}
 	current, had := f.entry(n)
-	if had && current.Tag == want.Tag && current.SHA == want.SHA {
+	if had && current.same(want) {
 		if st.Commit == "" {
 			if st, err = d.findCommit(ctx, cfg, n, publishMarker(r.Deployment.ID)); err != nil {
 				return nil, err
 			}
 		}
-		if st.Commit != "" {
-			st.Tag = want.Tag
-			return encodePreview(st)
-		}
+		st.Tag, st.Repos = want.Tag, want.Repos
+		return encodePreview(st)
 	}
 	if had {
-		return nil, d.removeLeftover(ctx, cfg, r, f, blob, current)
+		// The change request already has a preview: it runs the new head in
+		// place, in its slot, and needs no room (M20.1, D261).
+		want.Slot = current.Slot
+		if want.Slot == "" {
+			others := slices.DeleteFunc(slices.Clone(f.entries), func(e previewEntry) bool { return e.number() == n })
+			want.Slot = freeSlot(others, cfg.MaxPreviews)
+		}
+		return d.write(ctx, cfg, r, f, blob, f.replace(want), want, nil, "Redeploy")
 	}
 	// An unreachable version URL counts as gone: a removed preview's Service
 	// name stops resolving.
@@ -148,12 +157,33 @@ func (d *PreviewDriver) Publish(ctx context.Context, r drivers.Request) (drivers
 		return nil, fmt.Errorf("flux-preview: %w: %d previews run, for change requests %s, at most %d", drivers.ErrNoRoom, len(keep), numbers(keep), cfg.MaxPreviews)
 	}
 	want.Slot = freeSlot(keep, cfg.MaxPreviews)
-	content, err := f.render(append(keep, want))
+	return d.write(ctx, cfg, r, f, blob, append(keep, want), want, removed, "Preview")
+}
+
+// wantedEntry is the entry that deploys the request's subject: a repository
+// list only when the preview deploys more than one repository.
+func wantedEntry(cfg PreviewConfig, s drivers.Subject) previewEntry {
+	e := previewEntry{ChangeRequest: strconv.Itoa(s.ChangeRequest), Tag: renderTag(cfg.Tag, s.SHA), SHA: s.SHA, Key: s.PreviewKey}
+	if len(s.Hosts) > 0 {
+		e.Hosts = maps.Clone(s.Hosts)
+	}
+	if len(s.Commits) > 1 {
+		for _, c := range s.Commits {
+			e.Repos = append(e.Repos, entryRepo{Repo: c.Repo, Tag: renderTag(cfg.Tag, c.SHA), SHA: c.SHA})
+		}
+	}
+	return e
+}
+
+// write commits entries as the inputs file; verb starts the commit message.
+func (d *PreviewDriver) write(ctx context.Context, cfg PreviewConfig, r drivers.Request, f inputsFile, blob string, entries []previewEntry, want previewEntry, removed []int, verb string) (drivers.State, error) {
+	n := r.Subject.ChangeRequest
+	content, err := f.render(entries)
 	if err != nil {
 		return nil, err
 	}
-	msg := fmt.Sprintf("Preview %s#%d at %s\n\nThe %s stage runs change request #%d as %s.",
-		r.Subject.Repo, n, short(r.Subject.SHA), r.Stage.Name, n, want.Tag)
+	msg := fmt.Sprintf("%s %s#%d at %s\n\nThe %s stage runs change request #%d as %s.",
+		verb, r.Subject.Repo, n, short(r.Subject.SHA), r.Stage.Name, n, want.Tag)
 	if len(removed) > 0 {
 		msg += fmt.Sprintf(" Removes the previews of %s, no longer open.", joinNumbers(removed))
 	}
@@ -162,24 +192,7 @@ func (d *PreviewDriver) Publish(ctx context.Context, r drivers.Request) (drivers
 	if err != nil {
 		return nil, fmt.Errorf("flux-preview: commit the preview of #%d to %s: %w", n, cfg.Repo, err)
 	}
-	return encodePreview(previewState{Commit: commit, Tag: want.Tag, Removed: removed})
-}
-
-// removeLeftover commits the removal of left, change request n's entry from
-// an earlier check, and returns drivers.ErrNoRoom: the preview it rendered is
-// still going away.
-func (d *PreviewDriver) removeLeftover(ctx context.Context, cfg PreviewConfig, r drivers.Request, f inputsFile, blob string, left previewEntry) error {
-	n := r.Subject.ChangeRequest
-	content, err := f.render(slices.DeleteFunc(slices.Clone(f.entries), func(e previewEntry) bool { return e.number() == n }))
-	if err != nil {
-		return err
-	}
-	msg := fmt.Sprintf("Remove the preview of %s#%d left from before\n\nIt runs %s from an earlier check; the %s stage checks %s in a new one.",
-		r.Subject.Repo, n, left.Tag, r.Stage.Name, short(r.Subject.SHA))
-	if _, err := d.repo.WriteFile(ctx, cfg.Repo, cfg.Path, cfg.Branch, content, blob, msg); err != nil {
-		return fmt.Errorf("flux-preview: remove the preview of #%d left from before: %w", n, err)
-	}
-	return fmt.Errorf("flux-preview: %w: removed the preview of #%d left from before, running %s", drivers.ErrNoRoom, n, left.Tag)
+	return encodePreview(previewState{Commit: commit, Tag: want.Tag, Repos: want.Repos, Removed: removed})
 }
 
 // Status implements drivers.Driver: ready once the preview's version URL
@@ -220,7 +233,7 @@ func (d *PreviewDriver) Rollback(ctx context.Context, r drivers.Request) (driver
 	switch {
 	case !had:
 		return encodePreview(st)
-	case current.Tag != st.Tag:
+	case current.Tag != st.Tag || !slices.Equal(current.Repos, st.Repos):
 		return nil, fmt.Errorf("%w: the preview of #%d no longer runs %s", ErrMovedOn, n, st.Tag)
 	}
 	content, err := f.render(slices.DeleteFunc(slices.Clone(f.entries), func(e previewEntry) bool { return e.number() == n }))

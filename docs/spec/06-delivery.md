@@ -70,6 +70,8 @@ The block is checked when the config is saved: only a preview stage has one, eve
 
 A removed row stays as history and frees its key, hosts and change request. The store's `TransitionPreview` moves the status only from the one the caller saw.
 
+**A preview as an environment (M20.1, D261).** A preview `Subject` may carry `Commits`, one per repository the environment deploys (the anchor's included, `Subject.Repo/SHA` stay the anchor's), a `PreviewKey` (a DNS label) and `Hosts` (entry name to public host); gRPC carries them as `commits`, `preview_key` and `hosts`. The entry the `flux-preview` driver writes keeps `changeRequest`, `tag`, `sha` and `slot` and gains `key`, `hosts` and, only when more than one repository is deployed, `repos: [{repo, tag, sha}]` (each tag rendered from that repository's commit), so a ResourceSet written before keeps working. A `Publish` for a change request that already has an entry replaces it in place with the new head, in its slot, and needs no room (`ErrNoRoom` is for a new entry only; D137's removal of a leftover entry is replaced by this). `Rollback` removes the entry only while it still holds the deployment's tag and repositories, else `ErrMovedOn`.
+
 ## Merge queue
 
 Two change requests can each pass against old `main` and still break when combined, so merges are serialized. The queue is owned by the control plane, independent of git provider tier.

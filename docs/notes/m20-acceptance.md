@@ -59,7 +59,7 @@ The change touched `.factory/`, so it waited at the protected-changes gate. Miha
   - a screenshot linked to the run page;
   - the map commit;
   - the fingerprint marker `top-bar-search-box-missing` for the target `staging`.
-- **The revert.** gc-109 was reverted with the queue page's call (`POST /api/issues/gc-109/revert`, D228). That opened Goodreads-Clone#214, which went through the queue like any change.
+- **The revert.** gc-109 was reverted with the queue page's call (`POST /api/issues/gc-109/revert`, D228). That opened Goodreads-Clone#214, which went through the queue like any change. The queue merged it at 14:36 UTC as `f890208`, and its release `01a246a2` passed staging at 14:40 and waited at the production gate. The gate showed the latest staging Verify result (D252): run `01a246cb` (15:20 UTC, 0.24 USD) found the search box back, so it did not report `top-bar-search-box-missing` again, and still commented on #212.
 - **#212.** This bug was found on the first run, before the planted defect was caught. It is a separate finding about the tag page and was not looked into here.
 
 ## 4. A Verify run of an API journey passes

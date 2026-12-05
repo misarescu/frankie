@@ -526,7 +526,9 @@ func TestVerifierRole(t *testing.T) {
 	if slices.ContainsFunc(r.AllowedTools, func(t string) bool { return t == "edit" || t == "write" }) || !slices.Contains(r.AllowedTools, "bash") {
 		t.Errorf("tools = %v: the verifier needs a shell for curl and the browser, and never edits files", r.AllowedTools)
 	}
-	for _, want := range []string{".factory/verify/README.md", "features/*.md", "record_evidence", "open_findings", "environment variables", "uncovered", "fingerprint"} {
+	for _, want := range []string{".factory/verify/README.md", "features/*.md", "record_evidence", "open_findings", "environment variables", "uncovered", "fingerprint",
+		// D258: a feature of the map that is gone is a finding.
+		"no longer has is a finding"} {
 		if !strings.Contains(r.SystemPrompt, want) {
 			t.Errorf("the verifier's prompt lacks %q", want)
 		}

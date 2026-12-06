@@ -152,15 +152,6 @@ func (s *Server) planningNow(ctx context.Context, epic domain.Issue) (bool, erro
 	return false, nil
 }
 
-// relationsOK says whether a git host keeps a parent and blockers on an issue,
-// which a plan is made of (D174); an unknown host is given the benefit of the
-// doubt.
-func relationsOK(k domain.GitProviderKind) bool {
-	return k == "" || k == domain.GitProviderGitHub
-}
-
-const noRelationsMessage = "this project's git host cannot keep a parent or blockers on an issue, which a plan is made of; write the issues one by one"
-
 // beginPlan starts the planner on an epic, passing it the epic's existing
 // issues and, for a plan that was sent back, the feedback and the proposal it
 // replaces (D178).
@@ -218,7 +209,7 @@ func (s *Server) startPlan(w http.ResponseWriter, r *http.Request) {
 	case epic.PlanProposal != nil && epic.PlanProposal.State == domain.PlanRejected && epic.PlanProposal.Kind == domain.PlanSplit:
 		http.Error(w, "a split of the issue was sent back; split it again instead", http.StatusConflict)
 		return
-	case epic.Status == domain.IssueMerged || epic.Status == domain.IssueReleased || epic.Status == domain.IssueCanceled || epic.Status == domain.IssueFailed:
+	case epic.Status == domain.IssueMerged || epic.Status == domain.IssueReleased || epic.Status == domain.IssueDone || epic.Status == domain.IssueCanceled || epic.Status == domain.IssueFailed:
 		http.Error(w, fmt.Sprintf("the issue is %s", epic.Status), http.StatusConflict)
 		return
 	case epic.SourceRef == "":
@@ -247,8 +238,8 @@ func (s *Server) startPlan(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
-	if !relationsOK(repo.Provider) {
-		http.Error(w, noRelationsMessage, http.StatusUnprocessableEntity)
+	if !repo.Provider.KeepsRelations() {
+		http.Error(w, domain.NoRelationsMessage, http.StatusUnprocessableEntity)
 		return
 	}
 	if err := s.beginPlan(ctx, epic, repo, epic.PlanProposal, false); err != nil {
@@ -417,8 +408,8 @@ func (s *Server) approvePlan(w http.ResponseWriter, r *http.Request, epic domain
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
-	if !relationsOK(repo.Provider) {
-		http.Error(w, noRelationsMessage, http.StatusUnprocessableEntity)
+	if !repo.Provider.KeepsRelations() {
+		http.Error(w, domain.NoRelationsMessage, http.StatusUnprocessableEntity)
 		return
 	}
 	if p := epic.PlanProposal; p != nil && p.Kind == domain.PlanSplit {
@@ -555,8 +546,8 @@ func (s *Server) planIdea(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
-	if !relationsOK(repo.Provider) {
-		http.Error(w, noRelationsMessage, http.StatusUnprocessableEntity)
+	if !repo.Provider.KeepsRelations() {
+		http.Error(w, domain.NoRelationsMessage, http.StatusUnprocessableEntity)
 		return
 	}
 	by := actorName(r)

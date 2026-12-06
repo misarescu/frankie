@@ -7,6 +7,7 @@ import type { LiveRunRef } from "./live";
 import type { ProjectRepo } from "./project-repos";
 import type { SpecEditLog, SpecEditState } from "./spec-edit";
 import type { Plan } from "./plan";
+import type { TriageDecision } from "./triage";
 
 export type Project = {
   id: string;
@@ -108,6 +109,8 @@ export type IssueDetail = {
   // The planner's breakdown of an epic while it waits, is written or was sent
   // back; planning is true while the planner runs (D178).
   plan?: Plan;
+  // The workflow triage picked for the issue and why (D270).
+  triage?: TriageDecision;
   planning?: boolean;
   // The provider issue's updated_at the spec was read at: an edit of a draft
   // carries it back (D153). spec_edit is how the spec may be edited now and
@@ -200,12 +203,12 @@ export async function cancelIssue(fetchFn: Fetch, key: string, reason: string): 
 
 export type Progress = { merged: number; canceled: number; total: number };
 
-// progress counts a parent's sub-issues (D70): merged (or released), canceled,
+// progress counts a parent's sub-issues (D70): merged (or released or done), canceled,
 // and all. The issue page uses the direct sub-issues, which completing needs
 // finished; the issue list counts the leaves under a parent, where the work is.
 export function progress(statuses: string[]): Progress {
   return {
-    merged: statuses.filter((s) => s === "merged" || s === "released").length,
+    merged: statuses.filter((s) => s === "merged" || s === "released" || s === "done").length,
     canceled: statuses.filter((s) => s === "canceled").length,
     total: statuses.length,
   };
@@ -242,6 +245,18 @@ export function canComplete(is: Pick<IssueDetail, "status" | "children">): boole
   const p = progress(is.children.map((c) => c.status));
   return (is.status === "draft" || is.status === "ready") && p.total > 0 &&
     is.children.every((c) => isFinished(c.status)) && p.canceled < p.total;
+}
+
+// delegatedLabel says what a run of the delegate workflow came to (M21, D274): the
+// sub-issues its lead wrote, or the plan of them that waits in the inbox; nothing
+// for another workflow's run, or one that did not delegate.
+export function delegatedLabel(is: Pick<IssueDetail, "children" | "plan">, run: { workflow: string; status: string }): string | undefined {
+  if (!run.workflow.startsWith("delegate@") || run.status !== "succeeded") return undefined;
+  const kids = is.children.filter((c) => c.status !== "canceled").length;
+  if (kids > 0) return `delegated: ${kids} sub-issue${kids === 1 ? "" : "s"}`;
+  const planned = is.plan?.items.length ?? 0;
+  if (planned > 0) return `delegated: ${planned} sub-issue${planned === 1 ? "" : "s"}, waiting for approval`;
+  return "delegated: no sub-issues yet";
 }
 
 // IssueActions is what the issue page offers (M5.1): a button only where it
@@ -322,8 +337,8 @@ export function specDecidable(is: Pick<IssueDetail, "status" | "type" | "childre
   return is.status === "draft" || (is.status === "refining" && !!is.spec_proposal);
 }
 
-// Finished issues: on main, released, or dropped.
-const finished = new Set(["merged", "released", "canceled"]);
+// Finished issues: on main, released, done without a change (D271), or dropped.
+const finished = new Set(["merged", "released", "done", "canceled"]);
 export const isFinished = (status: string): boolean => finished.has(status);
 
 export type TreeRow = { issue: IssueSummary; depth: number };

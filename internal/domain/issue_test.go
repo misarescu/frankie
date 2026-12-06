@@ -39,6 +39,14 @@ func TestCanTransitionIssue(t *testing.T) {
 		{IssueRunning, IssueReady, true},
 		{IssueAwaitingHuman, IssueReady, true},
 		{IssueQueued, IssueReady, false},
+		// D271 (M21): a run that ended with its report on the tracker and no
+		// change request leaves the issue done, which nothing leaves.
+		{IssueRunning, IssueDone, true},
+		{IssueDone, IssueReleased, false},
+		{IssueDone, IssueReady, false},
+		{IssueDone, IssueCanceled, false},
+		{IssueReady, IssueDone, false},
+		{IssueAwaitingHuman, IssueDone, false},
 		// D70: completing a parent goes through CheckComplete, not this table.
 		{IssueDraft, IssueMerged, false},
 		{IssueReady, IssueMerged, false},

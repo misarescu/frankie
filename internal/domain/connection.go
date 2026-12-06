@@ -30,6 +30,17 @@ func (p GitProviderKind) Valid() bool {
 	return false
 }
 
+// KeepsRelations says whether the git host keeps a parent and blockers on an
+// issue, which a plan is made of (D174); an unknown host is given the benefit of
+// the doubt.
+func (p GitProviderKind) KeepsRelations() bool {
+	return p == "" || p == GitProviderGitHub
+}
+
+// NoRelationsMessage is why a project on a host that keeps no relations is not
+// planned or delegated.
+const NoRelationsMessage = "this project's git host cannot keep a parent or blockers on an issue, which a plan is made of; write the issues one by one"
+
 // DefaultBaseURL returns the canonical cloud web URL for p.
 func (p GitProviderKind) DefaultBaseURL() string {
 	switch p {

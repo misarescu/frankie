@@ -193,6 +193,41 @@ func TestParseProjectSpecApproval(t *testing.T) {
 	}
 }
 
+// M21 (D273): plans wait for approval unless the project says auto; YAML's
+// booleans read as for specApproval, true being the default.
+func TestParseProjectPlanApproval(t *testing.T) {
+	for raw, want := range map[string]string{
+		"": "required", "planApproval: required\n": "required", "planApproval: true\n": "required",
+		"planApproval: auto\n": "auto", "planApproval: false\n": "auto",
+	} {
+		p, err := ParseProject([]byte(raw), 2)
+		if err != nil || p.PlanApprovalMode() != want {
+			t.Errorf("%q: mode = %q, %v; want %q", raw, p.PlanApprovalMode(), err, want)
+		}
+	}
+	if _, err := ParseProject([]byte("planApproval: always\n"), 2); err == nil || !strings.Contains(err.Error(), "planApproval") {
+		t.Errorf("unknown value: err = %v", err)
+	}
+}
+
+// M21 (D270): triage is off unless the project says auto or confirm; YAML's
+// unquoted off reads as false.
+func TestParseProjectTriage(t *testing.T) {
+	for raw, want := range map[string]string{
+		"": "off", "triage: off\n": "off", "triage: false\n": "off", "triage: auto\n": "auto", "triage: confirm\n": "confirm",
+	} {
+		p, err := ParseProject([]byte(raw), 2)
+		if err != nil || p.TriageMode() != want {
+			t.Errorf("%q: mode = %q, %v; want %q", raw, p.TriageMode(), err, want)
+		}
+	}
+	for _, raw := range []string{"triage: always\n", "triage: true\n"} {
+		if _, err := ParseProject([]byte(raw), 2); err == nil || !strings.Contains(err.Error(), "triage") {
+			t.Errorf("%q: err = %v", raw, err)
+		}
+	}
+}
+
 // M5.2 (D80): a project adds plain hostnames to the platform's egress list.
 // M6 (D88): a project picks how the merge queue merges; squash by default.
 func TestParseProjectMerge(t *testing.T) {

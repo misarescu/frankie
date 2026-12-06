@@ -30,8 +30,8 @@ func TestEveryBuiltInIsValid(t *testing.T) {
 	}
 }
 
-// M3 acceptance: default-build loops from the reviewer back to implement.
-func TestDefaultBuildShape(t *testing.T) {
+// M3 acceptance: feature loops from the reviewer back to implement.
+func TestFeatureShape(t *testing.T) {
 	w, err := Get(Default)
 	if err != nil {
 		t.Fatal(err)
@@ -51,11 +51,11 @@ func TestDefaultBuildShape(t *testing.T) {
 	// M20.1 (D265): no preview gate; a preview is an environment, not a step.
 	for _, st := range w.Steps {
 		if st.Gate != nil && st.Gate.Type == domain.GatePreview {
-			t.Errorf("step %q is a preview gate; default-build has none since version 4", st.ID)
+			t.Errorf("step %q is a preview gate; feature has none since version 4", st.ID)
 		}
 	}
-	if w.Version != 4 {
-		t.Errorf("version = %d, want 4", w.Version)
+	if w.Version != 5 {
+		t.Errorf("version = %d, want 5", w.Version)
 	}
 	// D89: what the queue sends back goes to the coder.
 	if o := w.Steps[4].OnFail; o == nil || o.Action != config.OnFailGoto || o.Goto != "implement" || o.MaxLoops != 2 {
@@ -133,8 +133,8 @@ func TestBugFixIsTheDefaultForBugs(t *testing.T) {
 	}
 	// M20 (D244): the test that shows the bug runs the suites tagged test, and
 	// the checks after the fix those of the run phase.
-	if g := byID["shows-bug"].Gate; g.Suites == nil || !slices.Equal(g.Suites.Tags, []string{"test"}) || len(g.Run) != 0 || w.Version != 2 {
-		t.Errorf("shows-bug selects %+v (workflow version %d), want suites tagged test in version 2", g.Suites, w.Version)
+	if g := byID["shows-bug"].Gate; g.Suites == nil || !slices.Equal(g.Suites.Tags, []string{"test"}) || len(g.Run) != 0 || w.Version != 3 {
+		t.Errorf("shows-bug selects %+v (workflow version %d), want suites tagged test in version 3", g.Suites, w.Version)
 	}
 	if g := byID["checks"].Gate; g.Suites == nil || g.Suites.Phase != config.PhaseRun || len(g.Run) != 0 {
 		t.Errorf("checks = %+v, want the suites of the run phase", g)
@@ -151,7 +151,7 @@ func TestBugFixIsTheDefaultForBugs(t *testing.T) {
 }
 
 // M13 (D163): an issue labelled flag-cleanup runs flag-cleanup, which is
-// default-build with the flag-cleanup role as the coder.
+// feature with the flag-cleanup role as the coder.
 func TestFlagCleanupWorkflow(t *testing.T) {
 	if ForLabels(nil) != "" || ForLabels([]string{"bug", "task"}) != "" {
 		t.Error("labels that name no built-in workflow selected one")
@@ -167,17 +167,17 @@ func TestFlagCleanupWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// M20.1 (D265): flag-cleanup mirrors default-build, preview gate dropped in
-	// version 3 as default-build dropped it in version 4.
+	// M20.1 (D265): flag-cleanup mirrors feature, preview gate dropped in
+	// version 3 as feature dropped it in version 4.
 	if fc.Version != 3 {
 		t.Errorf("flag-cleanup version = %d, want 3", fc.Version)
 	}
 	if len(fc.Steps) != len(def.Steps) {
-		t.Fatalf("flag-cleanup has %d steps, default-build %d", len(fc.Steps), len(def.Steps))
+		t.Fatalf("flag-cleanup has %d steps, feature %d", len(fc.Steps), len(def.Steps))
 	}
 	for i, s := range fc.Steps {
 		if d := def.Steps[i]; s.ID != d.ID || s.Kind() != d.Kind() {
-			t.Errorf("step %d is %s (%v), default-build has %s (%v)", i, s.ID, s.Kind(), d.ID, d.Kind())
+			t.Errorf("step %d is %s (%v), feature has %s (%v)", i, s.ID, s.Kind(), d.ID, d.Kind())
 		}
 	}
 	if fc.Steps[0].Agent == nil || fc.Steps[0].Agent.Role != "flag-cleanup" {
@@ -221,7 +221,7 @@ func TestConfigChange(t *testing.T) {
 // checks select its suites of the run phase instead of listing lint and test
 // (bug-fix too, D244, see TestBugFixIsTheDefaultForBugs).
 func TestBuiltInChecksSelectSuites(t *testing.T) {
-	for _, name := range []string{"default-build", "build-e2e", "config-change", "flag-cleanup", "bug-fix", "verify-map", "verify-maintain"} {
+	for _, name := range []string{"feature", "build-e2e", "config-change", "flag-cleanup", "bug-fix", "verify-map", "verify-maintain"} {
 		t.Run(name, func(t *testing.T) {
 			w, err := Get(name)
 			if err != nil {
@@ -276,5 +276,170 @@ func TestVerifyMapWorkflows(t *testing.T) {
 		if byID["merge"].Action != config.ActionEnqueue {
 			t.Errorf("%s merge = %+v", name, byID["merge"])
 		}
+	}
+}
+
+// M21 (D269): default-build is feature's old name.
+func TestAliasesResolveToTheirWorkflow(t *testing.T) {
+	if Default != "feature" || Canonical("default-build") != "feature" || Canonical("bug-fix") != "bug-fix" || Canonical("nope") != "nope" {
+		t.Errorf("Default %q, Canonical(default-build) %q", Default, Canonical("default-build"))
+	}
+	old, err := Get("default-build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := Get("feature"); old.Name != "feature" || old.Version != now.Version {
+		t.Errorf("Get(default-build) = %s@%d, want feature@%d", old.Name, old.Version, now.Version)
+	}
+	if _, err := Raw("default-build"); err != nil {
+		t.Errorf("Raw(default-build): %v", err)
+	}
+	for alias, to := range Aliases {
+		if _, err := Get(to); err != nil {
+			t.Errorf("alias %s names %s, which does not exist: %v", alias, to, err)
+		}
+		if slices.Contains(Names(), alias) {
+			t.Errorf("alias %s is also a built-in file", alias)
+		}
+	}
+}
+
+// M21 (D269, D271, D272, D274): feature, bug-fix, refactor, investigate, perf and delegate
+// are selectable, with the description triage reads; the others are not.
+func TestSelectableBuiltIns(t *testing.T) {
+	for _, name := range Names() {
+		w, err := Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := slices.Contains([]string{"feature", "bug-fix", "refactor", "investigate", "perf", "delegate"}, name)
+		if w.Selectable != want {
+			t.Errorf("%s selectable = %v, want %v", name, w.Selectable, want)
+		}
+		if w.Selectable && w.Description == "" {
+			t.Errorf("%s is selectable without a description", name)
+		}
+	}
+}
+
+// M21 (D274): delegate is a read-only lead step returning the breakdown, then
+// the action that proposes it; nothing opens a change request.
+func TestDelegateShape(t *testing.T) {
+	w, err := Get("delegate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Steps) != 2 || w.Steps[0].Agent == nil || w.Steps[0].Agent.RoleName() != "planner" || w.Steps[1].Action != config.ActionPlanPropose {
+		t.Fatalf("steps = %+v", w.Steps)
+	}
+	rs, err := config.ResolveRoles(w, roles.Get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rs["planner"].OutputContract != config.ContractIssueBreakdown {
+		t.Errorf("planner contract = %q", rs["planner"].OutputContract)
+	}
+}
+
+// M21 (D269): the label that picks a workflow.
+func TestFromLabels(t *testing.T) {
+	for _, tc := range []struct {
+		labels []string
+		want   string
+	}{
+		{nil, ""},
+		{[]string{"factory", "task"}, ""},
+		{[]string{"workflow:refactor"}, "refactor"},
+		{[]string{"Workflow:Refactor"}, "refactor"},
+		{[]string{"bug", "workflow:bug-fix", "workflow:other"}, "bug-fix"},
+		{[]string{"workflow:"}, ""},
+		{[]string{"workflows:x"}, ""},
+	} {
+		if got := FromLabels(tc.labels); got != tc.want {
+			t.Errorf("FromLabels(%v) = %q, want %q", tc.labels, got, tc.want)
+		}
+	}
+}
+
+// M21 (D271): investigate answers on the issue and opens no change request; its
+// only agent step reads and returns a report, and the run ends with the comment.
+func TestInvestigateShape(t *testing.T) {
+	w, err := Get("investigate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Steps) != 2 || w.Steps[0].Agent == nil || w.Steps[0].Agent.RoleName() != "investigator" || w.Steps[1].Action != config.ActionIssueComment {
+		t.Fatalf("steps = %+v", w.Steps)
+	}
+	rs, err := config.ResolveRoles(w, roles.Get)
+	if err != nil || rs["investigator"].OutputContract != config.ContractInvestigationReport {
+		t.Fatalf("roles = %+v, %v", rs, err)
+	}
+	for _, s := range w.Steps {
+		if s.Action == config.ActionOpenChangeRequest || s.Action == config.ActionEnqueue || s.Gate != nil {
+			t.Errorf("step %s opens or merges a change, or gates one", s.ID)
+		}
+	}
+}
+
+// M21 (D271): refactor is feature's shape with a coder told to keep behavior,
+// and a tests-unchanged gate after the command gates that goes back to it.
+func TestRefactorShape(t *testing.T) {
+	w, err := Get("refactor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, s := range w.Steps {
+		ids = append(ids, s.ID)
+	}
+	if want := []string{"implement", "checks", "tests-unchanged", "review", "open-change-request", "merge"}; !slices.Equal(ids, want) {
+		t.Fatalf("steps = %v, want %v", ids, want)
+	}
+	g := w.Steps[2].Gate
+	if g == nil || g.Type != domain.GateTestsUnchanged || g.OnFail == nil || g.OnFail.Goto != "implement" || g.Policy != domain.GateBlocking {
+		t.Errorf("tests-unchanged gate = %+v", g)
+	}
+	if w.Steps[0].Agent.RoleName() != "refactorer" {
+		t.Errorf("implement runs %s", w.Steps[0].Agent.RoleName())
+	}
+	r, err := roles.Get("refactorer")
+	if err != nil || !strings.Contains(r.SystemPrompt, "Keep behavior exactly as it is") {
+		t.Errorf("refactorer = %v, %v", r.SystemPrompt, err)
+	}
+}
+
+// M21 (D272): perf measures its change against the base before review.
+func TestPerfWorkflowM21(t *testing.T) {
+	w, err := Get("perf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, s := range w.Steps {
+		ids = append(ids, s.ID)
+	}
+	want := []string{"implement", "checks", "benchmark", "review", "open-change-request", "merge"}
+	if !slices.Equal(ids, want) {
+		t.Fatalf("steps = %v, want %v", ids, want)
+	}
+	g := w.Steps[2].Gate
+	if g.Type != domain.GateBenchmark || g.Suite != "bench" || g.Runs != 6 || g.Better != domain.BetterLower || g.MinGain != 2 ||
+		g.OnFail == nil || g.OnFail.Goto != "implement" {
+		t.Errorf("benchmark gate = %+v", g)
+	}
+	rs, err := config.ResolveRoles(w, roles.Get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rs["perf-coder"].SystemPrompt, "Measure first") {
+		t.Errorf("the perf coder's prompt does not say to measure first:\n%s", rs["perf-coder"].SystemPrompt)
+	}
+	// It needs the project's bench suite; without one the run says so.
+	if err := w.CheckSuites([]config.Suite{{Name: "lint", Run: []string{"x"}}}); err == nil || !strings.Contains(err.Error(), `"bench"`) {
+		t.Errorf("CheckSuites without a bench suite = %v", err)
+	}
+	if err := w.CheckSuites([]config.Suite{{Name: "lint", Run: []string{"x"}}, {Name: "bench", Run: []string{"y"}}}); err != nil {
+		t.Errorf("CheckSuites with a bench suite = %v", err)
 	}
 }

@@ -12,6 +12,13 @@ CREATE TABLE projects (
   next_issue_number integer     NOT NULL DEFAULT 1 CHECK (next_issue_number >= 1),
   -- specApproval from the repo's .factory/config.yaml, synced by intake (D64).
   spec_approval     boolean     NOT NULL DEFAULT false,
+  -- planApproval from the repo's .factory/config.yaml, synced by intake: whether
+  -- a planner's breakdown waits for a person or is written at once (D273).
+  plan_approval     text        NOT NULL DEFAULT 'required' CHECK (plan_approval IN ('required', 'auto')),
+  -- triage from the repo's .factory/config.yaml, synced by intake: whether a
+  -- triage step picks each issue's workflow, and whether a person confirms it
+  -- (D220, D270).
+  triage_mode       text        NOT NULL DEFAULT 'off' CHECK (triage_mode IN ('off', 'auto', 'confirm')),
   -- flags.enabled from the repo's .factory/config.yaml, synced by intake (D159).
   flags_enabled     boolean     NOT NULL DEFAULT false,
   -- Days a flag stays at 100% before its cleanup issue opens (D154); a member
@@ -35,7 +42,7 @@ CREATE TABLE issues (
   acceptance_criteria text[]      NOT NULL DEFAULT '{}',
   status              text        NOT NULL DEFAULT 'draft' CHECK (status IN (
                         'draft', 'refining', 'ready', 'running', 'awaiting_human',
-                        'queued', 'merged', 'released', 'failed', 'canceled')),
+                        'queued', 'merged', 'released', 'done', 'failed', 'canceled')),
   priority            integer     NOT NULL DEFAULT 0,
   source_ref          text,
   labels              text[]      NOT NULL DEFAULT '{}',
@@ -60,6 +67,13 @@ CREATE TABLE issues (
   -- The planner's breakdown of an epic (a domain.PlanProposal) while it waits
   -- for a person, is written to the git host, or was sent back (D178).
   plan_proposal       jsonb,
+  -- Written by a planner's breakdown or split (D178, D273): a parent whose
+  -- sub-issues all were completes by itself when they are finished.
+  planned             boolean     NOT NULL DEFAULT false,
+  -- Which workflow the issue runs and why (a domain.TriageDecision, D220,
+  -- D270): triage's pick, a person's confirmation or override, or the failure
+  -- that left the issue on the workflow it would have run without triage.
+  triage              jsonb,
   -- The feature flag the issue's change ships behind (D159): the first
   -- `Flag: <key>` line of the provider issue's text, or the refiner's flag.
   -- Empty for a bug and for an issue without one.
@@ -280,7 +294,7 @@ CREATE TABLE change_requests (
 CREATE TABLE gate_results (
   id          uuid        PRIMARY KEY,
   step_run_id uuid        NOT NULL REFERENCES step_runs (id),
-  gate_type   text        NOT NULL CHECK (gate_type IN ('command', 'agent-verdict', 'human', 'provider-checks', 'preserve', 'preview')),
+  gate_type   text        NOT NULL CHECK (gate_type IN ('command', 'agent-verdict', 'human', 'provider-checks', 'preserve', 'preview', 'tests-unchanged', 'benchmark')),
   policy      text        NOT NULL CHECK (policy IN ('blocking', 'advisory')),
   verdict     text        NOT NULL CHECK (verdict IN ('pass', 'fail', 'escalated')),
   details     jsonb       NOT NULL DEFAULT '{}',

@@ -4,6 +4,7 @@ import { canDecideGate, emptyInbox, flagGateKey, gateTitle, inboxCounts, inboxIt
 import type { PlanInbox } from "./plan";
 import type { Question } from "./questions";
 import type { Spec } from "./specs";
+import type { TriageInbox } from "./triage";
 
 const gate = (o: Partial<Approval>): Approval => ({
   step_run_id: "g1", run_id: "r1", step: "approve", issue_key: "vfy-6", project: "vfy", issue_title: "Lint", reason: "Protected paths changed: .golangci.yml",
@@ -24,13 +25,15 @@ test("the inbox lists questions, then gates oldest first, then specs, then plans
     [gate({ step_run_id: "g2", created_at: "2026-11-28T11:30:00Z" }), gate({})],
     [spec({})],
     [{ key: "vfy-9", state: "proposed", items: [], written: [] } as unknown as PlanInbox],
+    [{ key: "vfy-11", triage: { state: "awaiting", candidates: [] } } as unknown as TriageInbox],
   );
-  expect(items.map((i) => `${i.kind}:${i.id}`)).toEqual(["question:q1", "question:q2", "gate:g1", "gate:g2", "spec:vfy-5", "plan:vfy-9"]);
-  expect(inboxCounts(items)).toEqual({ all: 6, gate: 2, question: 2, spec: 1, plan: 1 });
+  expect(items.map((i) => `${i.kind}:${i.id}`)).toEqual(["question:q1", "question:q2", "gate:g1", "gate:g2", "spec:vfy-5", "plan:vfy-9", "triage:vfy-11"]);
+  expect(inboxCounts(items)).toEqual({ all: 7, gate: 2, question: 2, spec: 1, plan: 1, triage: 1 });
+  expect(ofKind(items, "triage").map((i) => i.id)).toEqual(["vfy-11"]);
   expect(ofKind(items, "gate").map((i) => i.id)).toEqual(["g1", "g2"]);
   expect(ofKind(items, "plan").map((i) => i.id)).toEqual(["vfy-9"]);
-  expect(ofKind(items, undefined)).toHaveLength(6);
-  expect(inboxCounts([])).toEqual({ all: 0, gate: 0, question: 0, spec: 0, plan: 0 });
+  expect(ofKind(items, undefined)).toHaveLength(7);
+  expect(inboxCounts([])).toEqual({ all: 0, gate: 0, question: 0, spec: 0, plan: 0, triage: 0 });
   // Plans are optional, as for a control plane that has none.
   expect(inboxItems([], [], [spec({})])).toHaveLength(1);
 });

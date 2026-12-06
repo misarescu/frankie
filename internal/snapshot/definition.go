@@ -23,8 +23,14 @@ type Definition struct {
 // content is ErrInvalid; a failed read is not.
 func (rd *reader) definition(name string) (Definition, error) {
 	var d Definition
-	defPath := path.Join(WorkflowsDir, name+".yaml")
+	// The repo's file under the requested name wins, then its file under the
+	// name the request is an alias of, then the built-in (D269).
+	name, defPath := name, path.Join(WorkflowsDir, name+".yaml")
 	raw, found, err := rd.read(defPath)
+	if canonical := workflows.Canonical(name); err == nil && !found && canonical != name {
+		name, defPath = canonical, path.Join(WorkflowsDir, canonical+".yaml")
+		raw, found, err = rd.read(defPath)
+	}
 	switch {
 	case err != nil:
 		return Definition{}, fmt.Errorf("snapshot: %w", err)

@@ -259,6 +259,9 @@ type issueDetailJSON struct {
 	// runs (D178).
 	Plan     *planJSON `json:"plan,omitempty"`
 	Planning bool      `json:"planning,omitempty"`
+	// Triage is which workflow the issue runs and why, once triage looked at
+	// it (D220, D270); absent before, and in a project without triage.
+	Triage *domain.TriageDecision `json:"triage,omitempty"`
 }
 
 // getIssue returns one issue with its relations, runs and usage: GET /api/issues/{key}.
@@ -290,7 +293,7 @@ func (s *Server) issueDetail(ctx context.Context, is domain.Issue) (issueDetailJ
 		StartRequestedAt: is.StartRequestedAt, StartRequestedBy: is.StartRequestedBy,
 		SpecApprovedAt: is.SpecApprovedAt, SpecApprovedBy: is.SpecApprovedBy, SpecFeedback: is.SpecFeedback,
 		SpecRejectedAt: is.SpecRejectedAt, SpecProposal: is.SpecProposal, Plan: planOf(is.PlanProposal), ClosedAt: is.ClosedAt, ClosedBy: is.ClosedBy, CloseReason: is.CloseReason,
-		StoppedAt: is.StoppedAt, StoppedBy: is.StoppedBy}
+		StoppedAt: is.StoppedAt, StoppedBy: is.StoppedBy, Triage: is.Triage}
 	p, err := s.Store.GetProject(ctx, is.ProjectID)
 	if err != nil {
 		return out, err

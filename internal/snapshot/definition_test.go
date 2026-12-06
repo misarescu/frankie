@@ -22,7 +22,7 @@ func TestResolveDefinition(t *testing.T) {
 		t.Errorf("fast = %+v", d)
 	}
 	built, err := ResolveDefinition(t.Context(), r, "acme/app", baseSHA, "default-build")
-	if err != nil || built.Source != "built-in" || built.Roles["coder"].Version != 7 {
+	if err != nil || built.Source != "built-in" || built.Workflow.Name != "feature" || built.Roles["coder"].Version != 7 {
 		t.Errorf("default-build = %+v, %v; want the built-in workflow with the repo's coder", built, err)
 	}
 	for _, ref := range r.reads {

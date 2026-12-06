@@ -51,6 +51,16 @@ type Project struct {
 	// before it runs, or "off" (the default, also when empty) (D64). Issue labels
 	// override it per issue: LabelNeedsSpecApproval and LabelNoSpecApproval.
 	SpecApproval string `json:"specApproval,omitempty"`
+	// PlanApproval is "required" (the default) when the planner's breakdown of
+	// an issue waits for a person's approval in the inbox, or "auto" when it is
+	// written to the tracker at once (D273).
+	PlanApproval string `json:"planApproval,omitempty"`
+	// Triage is "off" (the default, also when empty), "auto" when a read-only
+	// triage step picks the workflow each issue runs among the project's
+	// selectable ones and the run proceeds with the pick, or "confirm" when a
+	// person confirms or overrides the pick first (D220, D270). A
+	// `workflow:<name>` label on an issue skips it.
+	Triage string `json:"triage,omitempty"`
 	// Merge says how the merge queue lands the project's change requests (D88).
 	Merge Merge `json:"merge,omitempty"`
 	// MergeApproval is "required" when a person approves each change request
@@ -278,6 +288,31 @@ const (
 	LabelNoSpecApproval    = "no-spec-approval"
 )
 
+// Plan approval settings (D273).
+const (
+	PlanApprovalRequired = "required"
+	PlanApprovalAuto     = "auto"
+)
+
+// PlanApprovalMode is the setting with its default: PlanApprovalRequired
+// unless the config says auto.
+func (p Project) PlanApprovalMode() string {
+	if p.PlanApproval == PlanApprovalAuto {
+		return PlanApprovalAuto
+	}
+	return PlanApprovalRequired
+}
+
+// TriageMode is the triage setting with its default: domain.TriageOff unless
+// the config says auto or confirm (D270).
+func (p Project) TriageMode() string {
+	switch p.Triage {
+	case domain.TriageAuto, domain.TriageConfirm:
+		return p.Triage
+	}
+	return domain.TriageOff
+}
+
 // WorkflowFor names the definition issues of issueType run: the project's
 // for that type, else the project's, else "" (the platform's default).
 func (p Project) WorkflowFor(issueType string) string {
@@ -447,6 +482,23 @@ func ParseProject(raw []byte, maxServices int) (Project, error) {
 	}
 	if p.SpecApproval != "" && p.SpecApproval != SpecApprovalRequired && p.SpecApproval != SpecApprovalOff {
 		errs = append(errs, fmt.Errorf("specApproval: %q must be %q or %q", p.SpecApproval, SpecApprovalRequired, SpecApprovalOff))
+	}
+	// YAML reads an unquoted off as false; a plan that needs no approval is auto.
+	switch p.PlanApproval {
+	case "true":
+		p.PlanApproval = PlanApprovalRequired
+	case "false":
+		p.PlanApproval = PlanApprovalAuto
+	}
+	if p.PlanApproval != "" && p.PlanApproval != PlanApprovalRequired && p.PlanApproval != PlanApprovalAuto {
+		errs = append(errs, fmt.Errorf("planApproval: %q must be %q or %q", p.PlanApproval, PlanApprovalRequired, PlanApprovalAuto))
+	}
+	// YAML reads an unquoted off as false.
+	if p.Triage == "false" {
+		p.Triage = domain.TriageOff
+	}
+	if p.Triage != "" && p.Triage != domain.TriageOff && p.Triage != domain.TriageAuto && p.Triage != domain.TriageConfirm {
+		errs = append(errs, fmt.Errorf("triage: %q must be %q, %q or %q", p.Triage, domain.TriageOff, domain.TriageAuto, domain.TriageConfirm))
 	}
 	switch p.MergeApproval {
 	case "true":

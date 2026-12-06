@@ -13,6 +13,7 @@ import { formatWhen } from "@/format";
 import { specDecidable, type IssueDetail, type IssueRef } from "@/issues";
 import { latestRun, watch, type LiveRunRef } from "@/live";
 import { paths } from "@/paths";
+import { triageSummary } from "@/triage";
 import { entryHref, previewForChangeRequest, removeReason, statusLabel, statusTone, type Preview } from "@/previews";
 
 // useWatched is the runs the Overview follows (M5.1): an issue that does the
@@ -183,6 +184,15 @@ export function IssueOverview({ issue }: { issue: IssueDetail }) {
               <>
                 <dt>Labels</dt>
                 <dd className="mono text-xs font-medium">{issue.labels.join(", ")}</dd>
+              </>
+            )}
+            {issue.triage && triageSummary(issue.triage) && (
+              <>
+                <dt>Workflow</dt>
+                <dd className="[overflow-wrap:anywhere]">
+                  {triageSummary(issue.triage)}
+                  {issue.triage.run_id && <> <AppLink href={paths.run(issue.triage.run_id)} className="link">triage run</AppLink></>}
+                </dd>
               </>
             )}
             <dt>Created</dt><dd>{formatWhen(issue.created_at)}{issue.created_by && <span className="text-muted-fg"> by {issue.created_by}</span>}</dd>

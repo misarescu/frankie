@@ -53,6 +53,24 @@ func (q *Queries) AppendEvent(ctx context.Context, arg AppendEventParams) (Event
 	return i, err
 }
 
+const hasStepRunEvent = `-- name: HasStepRunEvent :one
+SELECT EXISTS (SELECT 1 FROM events WHERE step_run_id = $1 AND type = $2)::boolean AS found
+`
+
+type HasStepRunEventParams struct {
+	StepRunID *uuid.UUID
+	Type      string
+}
+
+// Whether a step run has an event of a type (M21, D271): a step that must act
+// once on a retry looks for the event that records its act.
+func (q *Queries) HasStepRunEvent(ctx context.Context, arg HasStepRunEventParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasStepRunEvent, arg.StepRunID, arg.Type)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
+}
+
 const listRunEvents = `-- name: ListRunEvents :many
 SELECT id, seq, run_id, step_run_id, session_id, ts, type, payload, created_at FROM events
 WHERE run_id = $1 AND seq > $2

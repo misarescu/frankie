@@ -61,7 +61,7 @@ func TestResolveBuiltIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Source != "built-in" || s.Workflow.Name != "default-build" || s.BaseSHA != baseSHA || s.Version() != "default-build@4" {
+	if s.Source != "built-in" || s.Workflow.Name != "feature" || s.BaseSHA != baseSHA || s.Version() != "feature@5" {
 		t.Errorf("snapshot = %+v", s)
 	}
 	if s.Roles["coder"].SystemPrompt == "" || s.Roles["code-reviewer"].OutputContract == "" || len(s.Roles) != 2 {
@@ -121,16 +121,102 @@ func TestResolveDefaultsToTheBuiltInWorkflow(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if s.Source != "built-in" || s.Workflow.Name != "default-build" || len(s.Roles) != 2 || !slices.Equal(s.ProtectedPaths, config.DefaultProtectedPaths) {
+			if s.Source != "built-in" || s.Workflow.Name != "feature" || len(s.Roles) != 2 || !slices.Equal(s.ProtectedPaths, config.DefaultProtectedPaths) {
 				t.Errorf("snapshot = %+v", s)
 			}
 		})
 	}
 	// A repo may still replace the default definition with its own of that name.
 	s, err := Resolve(t.Context(), &repo{files: map[string]string{
-		".factory/workflows/default-build.yaml": strings.Replace(loopWorkflow, "name: fast", "name: default-build", 1)}}, "acme/app", "main")
-	if err != nil || s.Source != ".factory/workflows/default-build.yaml" {
-		t.Errorf("repo default-build: %+v, %v", s, err)
+		".factory/workflows/feature.yaml": strings.Replace(loopWorkflow, "name: fast", "name: feature", 1)}}, "acme/app", "main")
+	if err != nil || s.Source != ".factory/workflows/feature.yaml" {
+		t.Errorf("repo feature: %+v, %v", s, err)
+	}
+}
+
+// M21 (D269): default-build is an alias of feature. A repo's own file under the
+// old name still wins when the project names it, and is not read otherwise.
+func TestResolveDefaultBuildAlias(t *testing.T) {
+	own := map[string]string{".factory/workflows/default-build.yaml": strings.Replace(loopWorkflow, "name: fast", "name: default-build", 1)}
+	s, err := Resolve(t.Context(), &repo{files: map[string]string{".factory/config.yaml": "workflow: default-build\n"}}, "acme/app", "main")
+	if err != nil || s.Workflow.Name != "feature" || s.Source != "built-in" {
+		t.Errorf("workflow: default-build with no repo file: %q from %q, %v; want the built-in feature", s.Workflow.Name, s.Source, err)
+	}
+	own[".factory/config.yaml"] = "workflow: default-build\n"
+	if s, err = Resolve(t.Context(), &repo{files: own}, "acme/app", "main"); err != nil || s.Source != ".factory/workflows/default-build.yaml" {
+		t.Errorf("repo default-build named by the project: %q from %q, %v; want the repo's file", s.Workflow.Name, s.Source, err)
+	}
+	// The repo's feature.yaml answers a request for the old name too.
+	feat := map[string]string{".factory/config.yaml": "workflow: default-build\n", ".factory/workflows/feature.yaml": strings.Replace(loopWorkflow, "name: fast", "name: feature", 1)}
+	if s, err = Resolve(t.Context(), &repo{files: feat}, "acme/app", "main"); err != nil || s.Source != ".factory/workflows/feature.yaml" {
+		t.Errorf("repo feature requested as default-build: %q from %q, %v", s.Workflow.Name, s.Source, err)
+	}
+	delete(own, ".factory/config.yaml")
+	if s, err = Resolve(t.Context(), &repo{files: own}, "acme/app", "main"); err != nil || s.Workflow.Name != "feature" || s.Source != "built-in" {
+		t.Errorf("an unnamed default ignores the repo's default-build.yaml: %q from %q, %v", s.Workflow.Name, s.Source, err)
+	}
+}
+
+// M21 (D269): a workflow:<name> label picks the workflow over every other
+// selection; an unknown name fails the run visibly as ErrInvalid.
+func TestResolveForLabelsWorkflowLabel(t *testing.T) {
+	files := map[string]string{
+		".factory/config.yaml":         "workflow: fast\nworkflows: {task: fast}\n",
+		".factory/workflows/fast.yaml": loopWorkflow,
+	}
+	resolve := func(typ string, labels ...string) (Snapshot, error) {
+		return ResolveForLabels(t.Context(), &repo{files: files}, "acme/app", "main", typ, labels, nil)
+	}
+	for _, tc := range []struct {
+		name   string
+		typ    string
+		labels []string
+		want   string
+	}{
+		{"over the project's setting", "task", []string{"workflow:bug-fix"}, "bug-fix"},
+		{"case-insensitive", "task", []string{"Workflow:Bug-Fix"}, "bug-fix"},
+		{"over a built-in label", "task", []string{"flag-cleanup", "workflow:bug-fix"}, "bug-fix"},
+		{"the old name", "task", []string{"workflow:default-build"}, "feature"},
+		{"a repo's own", "bug", []string{"workflow:fast"}, "fast"},
+		{"no label: the project's", "task", []string{"factory"}, "fast"},
+	} {
+		if s, err := resolve(tc.typ, tc.labels...); err != nil || s.Workflow.Name != tc.want {
+			t.Errorf("%s: workflow %q, %v; want %s", tc.name, s.Workflow.Name, err, tc.want)
+		}
+	}
+	if _, err := resolve("task", "workflow:nope"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("an unknown workflow label: %v, want ErrInvalid", err)
+	}
+}
+
+// M21 (D270): the workflow triage picked wins over the project's setting and
+// the platform's default for the type, but not over a label.
+func TestResolveForRepositoryTriagePick(t *testing.T) {
+	files := map[string]string{
+		".factory/config.yaml":         "workflow: fast\nworkflows: {task: fast}\n",
+		".factory/workflows/fast.yaml": loopWorkflow,
+	}
+	resolve := func(typ, picked string, labels ...string) (Snapshot, error) {
+		return ResolveForRepository(t.Context(), &repo{files: files}, "acme/app", "main", "", "", typ, labels, picked, nil)
+	}
+	for _, tc := range []struct {
+		name        string
+		typ, picked string
+		labels      []string
+		want        string
+	}{
+		{"over the project's setting", "task", "bug-fix", nil, "bug-fix"},
+		{"over the default for a bug", "bug", "feature", nil, "feature"},
+		{"a label first", "task", "feature", []string{"workflow:bug-fix"}, "bug-fix"},
+		{"a built-in label first", "task", "feature", []string{"flag-cleanup"}, "flag-cleanup"},
+		{"nothing picked: the project's", "task", "", nil, "fast"},
+	} {
+		if s, err := resolve(tc.typ, tc.picked, tc.labels...); err != nil || s.Workflow.Name != tc.want {
+			t.Errorf("%s: workflow %q, %v; want %s", tc.name, s.Workflow.Name, err, tc.want)
+		}
+	}
+	if _, err := resolve("task", "nope"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("an unknown pick: %v, want ErrInvalid", err)
 	}
 }
 
@@ -154,7 +240,7 @@ func TestResolveForIssueType(t *testing.T) {
 	if err != nil || s.Workflow.Name != "bug-fix" || s.Roles["bug-investigator"].OutputContract != config.ContractBugFindings {
 		t.Errorf("a bug without a project setting: %q, %v", s.Workflow.Name, err)
 	}
-	if s, err := ResolveFor(t.Context(), &repo{files: map[string]string{}}, "acme/app", "main", "task", nil); err != nil || s.Workflow.Name != "default-build" {
+	if s, err := ResolveFor(t.Context(), &repo{files: map[string]string{}}, "acme/app", "main", "task", nil); err != nil || s.Workflow.Name != "feature" {
 		t.Errorf("a task without a project setting: %q, %v", s.Workflow.Name, err)
 	}
 }
@@ -175,8 +261,8 @@ func TestResolveForLabelsSelectsFlagCleanup(t *testing.T) {
 	if s, err = ResolveForLabels(t.Context(), &repo{files: files}, "acme/app", "main", "task", []string{"factory", "task"}, nil); err != nil || s.Workflow.Name != "fast" {
 		t.Errorf("an issue without the label: workflow %q, %v; want the project's fast", s.Workflow.Name, err)
 	}
-	if s, err = ResolveForLabels(t.Context(), &repo{files: map[string]string{}}, "acme/app", "main", "task", nil, nil); err != nil || s.Workflow.Name != "default-build" {
-		t.Errorf("an issue with no labels: workflow %q, %v; want default-build", s.Workflow.Name, err)
+	if s, err = ResolveForLabels(t.Context(), &repo{files: map[string]string{}}, "acme/app", "main", "task", nil, nil); err != nil || s.Workflow.Name != "feature" {
+		t.Errorf("an issue with no labels: workflow %q, %v; want feature", s.Workflow.Name, err)
 	}
 	files[".factory/workflows/flag-cleanup.yaml"] = strings.Replace(loopWorkflow, "name: fast", "name: flag-cleanup", 1)
 	if s, err = ResolveForLabels(t.Context(), &repo{files: files}, "acme/app", "main", "task", labels, nil); err != nil || s.Source != ".factory/workflows/flag-cleanup.yaml" {
@@ -285,7 +371,7 @@ func TestFrankiesOwnConfigResolves(t *testing.T) {
 		t.Fatalf("with one service per pod: %v", err)
 	}
 	for _, f := range []string{"deploy/helm/frankie/templates/agents.yaml", "internal/runner/server.go", "proto/frankie/runner/v1/runner.proto",
-		"roles/prompts/coder.md", "workflows/default-build.yaml", "internal/config/protected.go", ".factory/protected-paths.yaml", "mise.toml"} {
+		"roles/prompts/coder.md", "workflows/feature.yaml", "internal/config/protected.go", ".factory/protected-paths.yaml", "mise.toml"} {
 		if _, ok := config.MatchProtected(s.ProtectedPaths, f); !ok {
 			t.Errorf("%s is not protected", f)
 		}
@@ -435,11 +521,11 @@ func TestResolvePreviewStage(t *testing.T) {
 func TestResolveMemberHasNoPreviewStage(t *testing.T) {
 	r := &repo{files: map[string]string{".factory/config.yaml": "workflow: checked\n" + previewStages, ".factory/workflows/checked.yaml": previewWorkflow}}
 	ds := previewDrivers(t)
-	s, err := ResolveForRepository(t.Context(), r, "acme/lib", "main", "acme/app", "main", "task", nil, ds)
+	s, err := ResolveForRepository(t.Context(), r, "acme/lib", "main", "acme/app", "main", "task", nil, "", ds)
 	if err != nil || s.PreviewStage != nil {
 		t.Errorf("member: preview stage = %+v, %v", s.PreviewStage, err)
 	}
-	s, err = ResolveForRepository(t.Context(), r, "acme/app", "main", "acme/app", "main", "task", nil, ds)
+	s, err = ResolveForRepository(t.Context(), r, "acme/app", "main", "acme/app", "main", "task", nil, "", ds)
 	if err != nil || s.PreviewStage == nil {
 		t.Errorf("primary: preview stage = %+v, %v", s.PreviewStage, err)
 	}
@@ -598,7 +684,7 @@ func TestResolveSuitesM20(t *testing.T) {
 			"acme/app":    {sha: baseSHA, files: map[string]string{config.ProjectConfigPath: "checks:\n  unit: {run: go test ./...}\n"}},
 			"acme/mobile": {sha: "2222222222222222222222222222222222222222", files: map[string]string{config.ProjectConfigPath: "checks:\n  other: {run: make}\n"}},
 		}
-		s, err := ResolveForRepository(t.Context(), repos, "acme/mobile", "main", "acme/app", "main", "", nil, nil)
+		s, err := ResolveForRepository(t.Context(), repos, "acme/mobile", "main", "acme/app", "main", "", nil, "", nil)
 		if err != nil || !slices.Equal(names(s), []string{"unit"}) {
 			t.Errorf("suites = %v, %v", names(s), err)
 		}

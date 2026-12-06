@@ -23,6 +23,8 @@ export type GateOutline = {
   run: string[];
   // M20 (D243): what a gate that runs the project's suites selects, in words.
   suites?: string;
+  // M21 (D272): what a benchmark gate measures and keeps, in words.
+  benchmark?: string;
   require?: string;
   step?: string;
   expect?: string;
@@ -54,7 +56,8 @@ export type StepOutline = {
   branches?: StepOutline[];
 };
 
-export type Outline = { name: string; version: number; steps: StepOutline[] };
+// M21 (D269): `selectable` lets triage pick the workflow; its `description` is what triage reads.
+export type Outline = { name: string; version: number; selectable?: boolean; description?: string; steps: StepOutline[] };
 
 export type OutlineResult = { outline: Outline; error?: undefined } | { outline?: undefined; error: string; line?: number };
 
@@ -74,6 +77,14 @@ export function suitesOf(v: unknown): string | undefined {
   return undefined;
 }
 
+// benchmarkOf says in words what a benchmark gate runs and what it keeps.
+function benchmarkOf(raw: Plain): string | undefined {
+  if (raw.type !== "benchmark") return undefined;
+  const gain = String(raw.minGain ?? 0).replace(/%$/, "");
+  const metric = str(raw.metric);
+  return `suite ${str(raw.suite) ?? "?"}${metric ? `, ${metric}` : ""}, ${num(raw.runs) ?? 6} runs on each side, keeps a change at least ${gain}% better (${str(raw.better) ?? "lower"} is better) and past noise`;
+}
+
 function gateOf(raw: Plain): GateOutline {
   const onFail = (raw.onFail ?? raw.sendBack) as Plain | undefined;
   return {
@@ -81,6 +92,7 @@ function gateOf(raw: Plain): GateOutline {
     policy: str(raw.policy),
     run: Array.isArray(raw.run) ? raw.run.map(String) : [],
     suites: suitesOf(raw.suites),
+    benchmark: benchmarkOf(raw),
     require: str(raw.require),
     step: str(raw.step),
     expect: str(raw.expect),
@@ -157,7 +169,7 @@ export function outlineOf(text: string): OutlineResult {
     out.push(step);
   });
   const js = doc.toJS() as Plain;
-  return { outline: { name: str(js.name) ?? "", version: num(js.version) ?? 0, steps: out } };
+  return { outline: { name: str(js.name) ?? "", version: num(js.version) ?? 0, selectable: js.selectable === true ? true : undefined, description: str(js.description), steps: out } };
 }
 
 // findStep looks up a step or a branch by what selects it.

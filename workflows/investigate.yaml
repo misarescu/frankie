@@ -1,0 +1,17 @@
+# The platform's workflow for questions about the code (M21, D271): one agent
+# reads the code and answers on the issue itself. Nothing is changed, so there
+# is no change request, no gate and no merge; the run ends with the report on
+# the tracker issue and the issue done.
+name: investigate
+version: 1
+selectable: true
+description: "Answer a question about the code: investigate it read-only and post the findings on the issue. Changes nothing, opens no change request."
+steps:
+  # Reads the code and returns the answer, its evidence and what to do next
+  # (investigation-report).
+  - id: investigate
+    agent: { role: investigator }
+  # Posts the report as a comment on the issue's tracker issue. The run then
+  # ends with no change request, which leaves the issue done.
+  - id: report
+    action: issue.comment

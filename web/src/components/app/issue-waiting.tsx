@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLinkIcon, FileTextIcon, ListTreeIcon, MessageCircleQuestionIcon, ShieldAlertIcon } from "lucide-react";
+import { ExternalLinkIcon, FileTextIcon, ListTreeIcon, MessageCircleQuestionIcon, RouteIcon, ShieldAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { approvalsQuery, questionsQuery } from "@/api/queries";
 import { AppLink } from "@/components/app/AppLink";
-import { GateDecision, QuestionAnswer, SpecDecision } from "@/components/app/decisions";
+import { GateDecision, QuestionAnswer, SpecDecision, TriageChoice } from "@/components/app/decisions";
 import { InboxAlert } from "@/components/app/states";
 import { SpecEditable } from "@/components/app/spec-editor";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { planCounts, planWaits } from "@/plan";
 import type { IssueDetail } from "@/issues";
 import { editedNote } from "@/spec-edit";
 import { paths, type ApprovalKind } from "@/paths";
+import { triageWaits } from "@/triage";
 
 function Banner({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
   return (
@@ -51,7 +52,12 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
   const planning = issue.planning === true;
   const planRun = issue.runs.find((r) => r.workflow.startsWith("plan@"));
   const planBanner = planning || planWaits(plan) || plan?.state === "rejected";
-  if (gates.length === 0 && questions.length === 0 && !proposal && !planBanner) return alert;
+  // Triage's pick of the workflow (D270): while it works and, with
+  // `triage: confirm`, while it waits for a person to confirm or change it.
+  const triage = issue.triage;
+  const triageRunning = triage?.state === "running";
+  const triageBanner = triageRunning || triageWaits(triage);
+  if (gates.length === 0 && questions.length === 0 && !proposal && !planBanner && !triageBanner) return alert;
   return (
     <div className="space-y-3">
       {alert}
@@ -79,6 +85,21 @@ export function IssueWaiting({ issue }: { issue: IssueDetail }) {
           <div className="pt-1"><QuestionAnswer question={q}>{openInbox("question")}</QuestionAnswer></div>
         </Banner>
       ))}
+      {triage && triageRunning && (
+        <Banner icon={<RouteIcon className="size-4" />} title="Triage is picking this issue's workflow">
+          <p className="text-[13px] text-muted-fg">The issue runs once triage has picked one of the project's workflows.
+            {triage.run_id && <> <AppLink href={paths.run(triage.run_id)} className="link">Watch the run</AppLink>.</>}
+          </p>
+        </Banner>
+      )}
+      {triage && triageWaits(triage) && (
+        <Banner icon={<RouteIcon className="size-4" />} title="A workflow pick waits for confirmation">
+          <p className="text-[13px] text-muted-fg [overflow-wrap:anywhere]">
+            <span className="font-medium text-fg">Triage picked {triage.picked}: </span>{triage.reason}
+          </p>
+          <div className="pt-1"><TriageChoice issueKey={issue.key} triage={triage}>{openInbox("triage")}</TriageChoice></div>
+        </Banner>
+      )}
       {planning && (
         <Banner icon={<ListTreeIcon className="size-4" />} title={!plan ? "The planner is working on this issue" : split ? "The planner is splitting this issue across repositories" : "The planner is breaking this issue down"}>
           <p className="text-[13px] text-muted-fg">

@@ -5,10 +5,16 @@ import { EmptyState } from "@/components/app/states";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatWhen, shortID } from "@/format";
-import type { IssueDetail } from "@/issues";
+import { delegatedLabel, type IssueDetail } from "@/issues";
 import { duration } from "@/live";
 import { paths } from "@/paths";
 import { usd } from "@/steps";
+
+// Delegated says what a delegate run came to: its sub-issues (M21, D274).
+function Delegated({ issue, run }: { issue: IssueDetail; run: IssueDetail["runs"][number] }) {
+  const label = delegatedLabel(issue, run);
+  return label ? <span className="block text-xs text-muted-fg">{label}</span> : null;
+}
 
 // IssueRuns is the Runs tab: the issue's own runs, newest first, each
 // linking to its run page.
@@ -31,6 +37,7 @@ export function IssueRuns({ issue }: { issue: IssueDetail }) {
             <div className="min-w-0 space-y-1">
               <AppLink href={paths.run(r.id)} className="mono link inline-block min-h-6 py-0.5" title={r.id}>{shortID(r.id)}</AppLink>
               <span className="mono ml-2 text-xs text-muted-fg [overflow-wrap:anywhere]">{r.workflow}</span>
+              <Delegated issue={issue} run={r} />
               <p className="text-xs text-muted-fg">{formatWhen(r.started_at ?? r.created_at)}</p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
@@ -56,7 +63,7 @@ export function IssueRuns({ issue }: { issue: IssueDetail }) {
             {runs.map((r) => (
               <TableRow key={r.id}>
                 <TableCell><AppLink href={paths.run(r.id)} className="mono link inline-block min-h-6 py-0.5" title={r.id}>{shortID(r.id)}</AppLink></TableCell>
-                <TableCell className="mono text-xs">{r.workflow}</TableCell>
+                <TableCell className="mono text-xs">{r.workflow}<Delegated issue={issue} run={r} /></TableCell>
                 <TableCell><StatusBadge status={r.status} /></TableCell>
                 <TableCell className="text-xs whitespace-nowrap text-muted-fg">{formatWhen(r.started_at ?? r.created_at)}</TableCell>
                 <TableCell className="tnum text-xs">{r.finished_at || r.status === "running" ? duration(r.started_at ?? r.created_at, r.finished_at) : "-"}</TableCell>

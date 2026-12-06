@@ -83,6 +83,8 @@ export function label(e: RunEvent): string {
     case "image_build": return "Image build";
     case "build_log": return "Build log";
     case "findings": return "Findings";
+    case "report": return "Report";
+    case "issue_comment": return "Comment on the issue";
     case "open_issue": return "Follow-up issue requested";
     case "issue_opened": return p.error ? "Follow-up issue refused" : "Follow-up issue";
     case "factory_call": return `Factory: ${str(p.tool)}`;
@@ -114,7 +116,9 @@ function gateSummary(p: Record<string, unknown>): string {
     reviews?: { role?: string; step?: string; verdict?: string; summary?: string; error?: string }[];
     checks?: { name: string; state: string; summary?: string; url?: string; log?: string }[]; state?: string;
     expect_fail?: boolean; step?: string; files?: string[]; changed?: { file: string; status: string; lines?: string[] }[];
-    changeRequest?: number; sha?: string; url?: string; summary?: string; failures?: { test: string; message?: string }[]; removeError?: string };
+    changeRequest?: number; sha?: string; url?: string; summary?: string; failures?: { test: string; message?: string }[]; removeError?: string;
+    suite?: string; metric?: string; unit?: string; better?: string; minGain?: number; runs?: number; base?: number[]; head?: number[];
+    baseMedian?: number; headMedian?: number; gain?: number; p?: number; reason?: string; logTail?: string };
   const lines: string[] = [];
   if (d.error) lines.push(d.error);
   // D95: a gate that expects its commands to fail, and one that keeps what a
@@ -126,6 +130,24 @@ function gateSummary(p: Record<string, unknown>): string {
       lines.push(`${c.file}: ${c.status} after ${d.step ?? "the step"} wrote it`);
       for (const l of c.lines ?? []) lines.push(`  no longer there: ${l}`);
     }
+  }
+  // M21, D271: the existing test files a refactoring touched.
+  if (p.type === "tests-unchanged") {
+    if ((d.changed ?? []).length === 0 && !d.error) lines.push("no existing test file changed");
+    for (const c of d.changed ?? []) lines.push(`${c.file}: ${c.status}`);
+  }
+  // M21 (D272): a benchmark gate compares the suite's metric on the base and on the change.
+  if (p.type === "benchmark") {
+    const unit = d.unit ? ` ${d.unit}` : "";
+    const list = (xs?: number[]) => `[${(xs ?? []).join(", ")}]${unit}`;
+    lines.push(`${d.suite ?? "the suite"}${d.metric ? `, ${d.metric}` : ""} (${d.better ?? "lower"} is better), ${d.runs ?? 0} runs on each side`);
+    if (!d.error) {
+      lines.push(`base: median ${d.baseMedian ?? 0}${unit}, samples ${list(d.base)}`);
+      lines.push(`change: median ${d.headMedian ?? 0}${unit}, samples ${list(d.head)}`);
+      lines.push(`gain ${(d.gain ?? 0).toFixed(2)}% (at least ${d.minGain ?? 0}% wanted), one-sided Mann-Whitney p = ${(d.p ?? 1).toFixed(4)}`);
+      if (d.reason) lines.push(d.reason);
+    }
+    if (d.logTail) lines.push(d.logTail);
   }
   // D126: the change request's head checked in a preview of it.
   if (p.type === "preview") {
@@ -194,6 +216,10 @@ export function summary(e: RunEvent): string {
       const f = (p.findings ?? {}) as { root_cause?: string; confidence?: string; testable?: boolean };
       return `root cause (${f.confidence ?? "?"} confidence): ${f.root_cause ?? ""}\n${f.testable ? "a test can show it" : "no test can show it"}`;
     }
+    // M21, D271: an investigation's report as the comment it becomes, and the
+    // run posting it on the tracker issue.
+    case "report": return p.error ? `no valid report: ${str(p.error)}` : str(p.markdown);
+    case "issue_comment": return p.posted ? `posted the report on ${str(p.ref)}` : str(p.note) || "nothing was posted";
     case "intervention": {
       const verb = p.action === "abort" ? "aborted" : p.action === "answer" ? "answered" : "steered";
       const missed = p.action === "answer" ? " (the agent no longer waited for it)" : " (the session had already ended)";

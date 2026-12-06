@@ -36,6 +36,11 @@ SELECT * FROM projects WHERE id = @id;
 UPDATE projects SET spec_approval = @spec_approval, updated_at = now()
 WHERE id = @id AND spec_approval IS DISTINCT FROM @spec_approval;
 
+-- planApproval of the repo's config, synced by intake (D273).
+-- name: SetProjectPlanApproval :exec
+UPDATE projects SET plan_approval = @plan_approval, updated_at = now()
+WHERE id = @id AND plan_approval IS DISTINCT FROM @plan_approval;
+
 -- flags.enabled of the repo's config, synced by intake (D159).
 -- name: SetProjectFlagsEnabled :exec
 UPDATE projects SET flags_enabled = @flags_enabled, updated_at = now()
@@ -56,3 +61,8 @@ RETURNING *;
 -- name: ListProjectSettingChanges :many
 SELECT * FROM project_setting_changes WHERE project_id = @project_id
 ORDER BY created_at DESC, id DESC LIMIT @max_changes;
+
+-- triage of the repo's config, synced by intake (D220, D270).
+-- name: SetProjectTriageMode :exec
+UPDATE projects SET triage_mode = @triage_mode, updated_at = now()
+WHERE id = @id AND triage_mode IS DISTINCT FROM @triage_mode;

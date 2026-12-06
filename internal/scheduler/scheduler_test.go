@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -25,6 +26,32 @@ type fakeStarter struct {
 	inputs  []activities.IssueRunInput
 	fail    map[string]bool
 	refined []activities.IssueRunInput
+	// triaged are the inputs of the triages started; candidates are what the
+	// fake offers triage to choose among, and a single one means there is
+	// nothing to pick (M21, D270).
+	triaged    []activities.IssueRunInput
+	candidates []domain.TriageCandidate
+}
+
+// StartTriage creates the triage's run and records the decision as running,
+// like the Triage workflow's first Activity, unless there are fewer than two
+// candidates.
+func (f *fakeStarter) StartTriage(ctx context.Context, in activities.IssueRunInput) (bool, error) {
+	if len(f.candidates) < 2 {
+		return false, nil
+	}
+	f.triaged = append(f.triaged, in)
+	id := uuid.MustParse(in.IssueID)
+	run, err := f.s.CreateRun(ctx, store.NewRun{IssueID: id, WorkflowSnapshot: json.RawMessage(`{}`), WorkflowVersion: "triage@1",
+		TemporalWorkflowID: "triage-" + in.IssueKey})
+	if err != nil {
+		return false, err
+	}
+	if _, err := f.s.TransitionRun(ctx, run.ID, domain.ExecPending, domain.ExecRunning); err != nil {
+		return false, err
+	}
+	_, err = f.s.BeginTriage(ctx, id, run.ID, f.candidates)
+	return err == nil, err
 }
 
 // StartRefinement creates the refinement's run and moves the issue to refining,
@@ -145,6 +172,178 @@ func TestSchedulerRunsAnEpic(t *testing.T) {
 	in := starter.inputs[0]
 	if in.IssueID != a.ID.String() || in.Repo != "o/r" || in.BaseBranch != "main" || in.SourceURL != a.SourceRef || in.Title != a.Title {
 		t.Errorf("run input = %+v", in)
+	}
+}
+
+// triageFixture is a project with triage on, one requested ready issue and a
+// scheduler whose fake starter offers three workflows.
+func triageFixture(t *testing.T, mode string, labels ...string) (*store.Store, *Scheduler, *fakeStarter, domain.Issue) {
+	t.Helper()
+	s := storetest.New(t)
+	ctx := t.Context()
+	p, err := s.CreateProject(ctx, "o/r", "or")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetProjectTriageMode(ctx, p.ID, mode); err != nil {
+		t.Fatal(err)
+	}
+	is, err := s.CreateIssue(ctx, store.NewIssue{ProjectID: p.ID, Type: domain.IssueTask, Title: "t", Status: domain.IssueReady, CreatedBy: "t", Labels: labels})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RequestIssueStart(ctx, []uuid.UUID{is.ID}, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	starter := &fakeStarter{s: s, candidates: []domain.TriageCandidate{{Name: "feature", Description: "Build."}, {Name: "refactor", Description: "Restructure."}, {Name: "bug-fix", Description: "Fix."}}}
+	sch := &Scheduler{Store: s, Starter: starter, Projects: map[uuid.UUID]Project{p.ID: {Repo: "o/r", BaseBranch: "main"}},
+		Limit: 2, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	return s, sch, starter, is
+}
+
+// M21 (D270): with `triage: auto` the issue is triaged first and its run
+// starts with the workflow triage picked.
+func TestSchedulerTriageAutoRunsThePick(t *testing.T) {
+	s, sch, starter, is := triageFixture(t, domain.TriageAuto)
+	ctx := t.Context()
+	if err := sch.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(starter.started) != 0 || len(starter.triaged) != 1 || starter.triaged[0].IssueKey != is.Key {
+		t.Fatalf("first pass: started %v, triaged %d; want a triage and no run", starter.started, len(starter.triaged))
+	}
+	if err := sch.Pass(ctx); err != nil || len(starter.triaged) != 1 || len(starter.started) != 0 {
+		t.Fatalf("while triage runs: err %v, started %v, triaged %d", err, starter.started, len(starter.triaged))
+	}
+	run, _ := s.GetActiveRunForIssue(ctx, is.ID)
+	if _, err := s.RecordTriagePick(ctx, is.ID, run.ID, domain.TriagePick{Workflow: "refactor", Reason: "restructures"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := sch.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(starter.started) != 1 || starter.inputs[0].Workflow != "refactor" || len(starter.triaged) != 1 {
+		t.Fatalf("after the pick: started %v with workflow %q, triaged %d", starter.started, starter.inputs[0].Workflow, len(starter.triaged))
+	}
+}
+
+// M21 (D270): with `triage: confirm` the issue waits for a person, and the run
+// uses what they chose.
+func TestSchedulerTriageConfirmWaitsForAPerson(t *testing.T) {
+	for name, choice := range map[string]string{"confirmed": "refactor", "overridden": "bug-fix"} {
+		t.Run(name, func(t *testing.T) {
+			s, sch, starter, is := triageFixture(t, domain.TriageConfirm)
+			ctx := t.Context()
+			if err := sch.Pass(ctx); err != nil {
+				t.Fatal(err)
+			}
+			run, _ := s.GetActiveRunForIssue(ctx, is.ID)
+			if _, err := s.RecordTriagePick(ctx, is.ID, run.ID, domain.TriagePick{Workflow: "refactor", Reason: "restructures"}, true); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := sch.Pass(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(starter.started) != 0 {
+				t.Fatalf("started %v while the pick awaits a person", starter.started)
+			}
+			if _, err := s.DecideTriage(ctx, is.ID, choice, "ana", time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if err := sch.Pass(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if len(starter.started) != 1 || starter.inputs[0].Workflow != choice {
+				t.Fatalf("started %v with workflow %q, want %q", starter.started, starter.inputs[0].Workflow, choice)
+			}
+			got, _ := s.GetIssue(ctx, is.ID)
+			if got.Triage.State != domain.TriageState(name) {
+				t.Errorf("state = %s", got.Triage.State)
+			}
+		})
+	}
+}
+
+// M21 (D270): no triage when the project has it off, a label names the
+// workflow or the repository offers nothing to pick between; the run starts
+// at once, and a `workflow:` label reaches the run as the labels it carries.
+func TestSchedulerSkipsTriage(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mode       string
+		labels     []string
+		candidates int
+	}{
+		"off":                    {mode: domain.TriageOff, candidates: 3},
+		"a workflow label":       {mode: domain.TriageConfirm, labels: []string{"factory", "workflow:refactor"}, candidates: 3},
+		"a built-in label":       {mode: domain.TriageAuto, labels: []string{"flag-cleanup"}, candidates: 3},
+		"one candidate":          {mode: domain.TriageAuto, candidates: 1},
+		"none to choose between": {mode: domain.TriageConfirm, candidates: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, sch, starter, is := triageFixture(t, tc.mode, tc.labels...)
+			starter.candidates = starter.candidates[:tc.candidates]
+			if err := sch.Pass(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if len(starter.started) != 1 || len(starter.triaged) != 0 || starter.inputs[0].Workflow != "" {
+				t.Fatalf("started %v, triaged %d, workflow %q; want the run at once with no pick", starter.started, len(starter.triaged), starter.inputs[0].Workflow)
+			}
+			if got, _ := s.GetIssue(t.Context(), is.ID); got.Triage != nil {
+				t.Errorf("triage = %+v, want none", got.Triage)
+			}
+			if len(tc.labels) > 0 && !slices.Equal(starter.inputs[0].Labels, tc.labels) {
+				t.Errorf("run labels = %v, want %v", starter.inputs[0].Labels, tc.labels)
+			}
+		})
+	}
+}
+
+// M21 (D270): a failed triage never holds the issue: it runs the workflow
+// triage recorded as its fallback; a retried issue reuses the decision and is
+// not triaged again.
+func TestSchedulerFailedTriageAndRetryReuseTheDecision(t *testing.T) {
+	s, sch, starter, is := triageFixture(t, domain.TriageAuto)
+	ctx := t.Context()
+	if err := sch.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	run, _ := s.GetActiveRunForIssue(ctx, is.ID)
+	if _, err := s.FailTriage(ctx, is.ID, run.ID, "feature", "the session failed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sch.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(starter.started) != 1 || starter.inputs[0].Workflow != "feature" {
+		t.Fatalf("started %v with workflow %q, want the fallback", starter.started, starter.inputs[0].Workflow)
+	}
+
+	// The run fails and a person retries: the same decision, no new triage.
+	finishRun := func(to domain.ExecStatus) {
+		r, err := s.GetActiveRunForIssue(ctx, is.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range [][2]domain.ExecStatus{{domain.ExecPending, domain.ExecRunning}, {domain.ExecRunning, to}} {
+			if _, err := s.TransitionRun(ctx, r.ID, step[0], step[1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	finishRun(domain.ExecFailed)
+	if _, err := s.TransitionIssue(ctx, is.ID, domain.IssueRunning, domain.IssueFailed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RetryIssue(ctx, is.ID, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sch.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(starter.started) != 2 || starter.inputs[1].Workflow != "feature" || len(starter.triaged) != 1 {
+		t.Fatalf("retry: started %v, workflow %q, triaged %d; want the same decision reused", starter.started, starter.inputs[1].Workflow, len(starter.triaged))
 	}
 }
 

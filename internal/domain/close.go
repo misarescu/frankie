@@ -15,9 +15,9 @@ var ErrCannotClose = errors.New("cannot close issue")
 const maxCloseReason = 2000
 
 // Finished reports whether an issue is done with: on the base branch, released,
-// or dropped.
+// done without a change (D271), or dropped.
 func (s IssueStatus) Finished() bool {
-	return s == IssueMerged || s == IssueReleased || s == IssueCanceled
+	return s == IssueMerged || s == IssueReleased || s == IssueDone || s == IssueCanceled
 }
 
 // CheckComplete says whether a person may complete a parent (D70): it is a
@@ -67,6 +67,31 @@ func IsSplitShaped(children []Issue) bool {
 		seen[*c.RepositoryID] = true
 	}
 	return true
+}
+
+// IsPlanWritten says whether an issue's sub-issues are the ones a planner's
+// breakdown wrote (D273): every sub-issue that was not canceled came from a
+// plan, and there is one. A person who added a sub-issue by hand keeps the
+// completing to themselves (D70), as for any hierarchy built by hand.
+func IsPlanWritten(children []Issue) bool {
+	live := 0
+	for _, c := range children {
+		if c.Status == IssueCanceled {
+			continue
+		}
+		if !c.Planned {
+			return false
+		}
+		live++
+	}
+	return live > 0
+}
+
+// IsDelegated says whether a parent completes by itself once its sub-issues
+// are finished (D203, D273): they are the ones Frankie wrote for a split
+// across repositories, or the ones a planner's breakdown wrote.
+func IsDelegated(children []Issue) bool {
+	return IsSplitShaped(children) || IsPlanWritten(children)
 }
 
 // CheckCancel says whether a person may cancel an issue (D70): it is not

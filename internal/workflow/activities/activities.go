@@ -69,6 +69,13 @@ type IssueRunInput struct {
 	// Labels are the issue's labels as the run started; some override the
 	// project's settings (D92).
 	Labels []string `json:",omitempty"`
+	// Workflow is the workflow triage picked for the issue (D220, D269). It
+	// sits in the selection between the labels and the project's setting;
+	// nothing sets it before triage exists.
+	Workflow string `json:",omitempty"`
+	// TriageCandidates are the workflows triage chooses among, with the
+	// descriptions it reads (D270); only triage passes them.
+	TriageCandidates []domain.TriageCandidate `json:",omitempty"`
 	// Type is the issue's type (epic, story, task or bug); it picks the
 	// workflow when the project names one per type (D94).
 	Type string `json:",omitempty"`
@@ -327,6 +334,10 @@ type GateRequest struct {
 	// call for marked skipped. They replace Commands: the gate runs the commands
 	// of the suites that are not skipped, each command tagged with its suite.
 	Suites []SuiteRun `json:",omitempty"`
+	// BaseSHA, for a benchmark gate (M21, D272), is the commit the pod also
+	// checks out, beside CommitSHA, to measure the base. Commands then hold the
+	// benchmark's script, and Suites only name the services it needs.
+	BaseSHA string `json:",omitempty"`
 }
 
 // GateRepo is one repository a command gate checks.
@@ -382,6 +393,13 @@ type FinishInput struct {
 	// Merged means the merge queue merged the run's change request (D88): the
 	// issue becomes merged rather than waiting for a person.
 	Merged bool `json:",omitempty"`
+	// Delegated means the run proposed a plan for the issue's sub-issues
+	// (plan.propose, D274) and ends there: the issue goes back to ready, a parent
+	// waiting for its children rather than an issue awaiting a person.
+	Delegated bool `json:",omitempty"`
+	// Done means the run ended with its report posted on the issue's tracker
+	// issue and no change request (M21, D271): the issue becomes done.
+	Done bool `json:",omitempty"`
 }
 
 // AgentConfig describes how agent steps run.
@@ -560,6 +578,9 @@ type Activities struct {
 	// IssueWriter writes the follow-up issues agents open (D177); nil refuses
 	// them, and the agent is told so.
 	IssueWriter IssueWriter
+	// PlanWriter writes a planner's breakdown at once when the project's
+	// planApproval is auto (D273); nil leaves every plan to a person.
+	PlanWriter PlanWriter
 	// FactoryDriver answers the calls agents make to the factory-driver MCP
 	// server (M17, D211); nil refuses them, and the agent is told so.
 	FactoryDriver FactoryDriver

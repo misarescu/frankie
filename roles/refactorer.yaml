@@ -1,0 +1,4 @@
+name: refactorer
+version: 1
+system_prompt_file: prompts/refactorer.md
+open_issue: true

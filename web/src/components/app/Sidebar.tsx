@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { SearchIcon } from "lucide-react";
-import { approvalsQuery, plansQuery, questionsQuery, specsQuery } from "@/api/queries";
+import { approvalsQuery, plansQuery, questionsQuery, specsQuery, triageQuery } from "@/api/queries";
 import { AccountMenu, ThemeButton } from "@/components/app/AccountMenu";
 import { AppLink } from "@/components/app/AppLink";
 import { activeNav, navItems, phoneTab, type PhoneTab } from "@/components/app/nav";
@@ -10,13 +10,14 @@ import { ProjectSwitcher } from "@/components/app/ProjectSwitcher";
 import { StarMark } from "@/components/app/StarMark";
 import { cn } from "@/lib/utils";
 
-// useWaiting counts what waits for a person: human gates, questions, specs and plans.
+// useWaiting counts what waits for a person: human gates, questions, specs, plans and triage picks.
 export function useWaiting(): number {
   const gates = useQuery(approvalsQuery()).data?.length ?? 0;
   const questions = useQuery(questionsQuery()).data?.length ?? 0;
   const specs = useQuery(specsQuery()).data?.length ?? 0;
   const plans = useQuery(plansQuery()).data?.length ?? 0;
-  return gates + questions + specs + plans;
+  const triage = useQuery(triageQuery()).data?.length ?? 0;
+  return gates + questions + specs + plans + triage;
 }
 
 // WaitingCount is the approvals count.

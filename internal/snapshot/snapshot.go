@@ -124,10 +124,10 @@ func ResolveFor(ctx context.Context, r FileReader, repo, baseBranch, issueType s
 }
 
 // ResolveForLabels is ResolveFor for an issue with labels: a label that
-// selects a built-in definition (workflows.ForLabels, D163) wins over what the
-// project names, since the issue is a particular kind of work.
+// names or selects a built-in definition (`workflow:<name>`, D269; workflows.ForLabels,
+// D163) wins over what the project names, since the issue is a particular kind of work.
 func ResolveForLabels(ctx context.Context, r FileReader, repo, baseBranch, issueType string, labels []string, ds config.StageDrivers) (Snapshot, error) {
-	return ResolveForRepository(ctx, r, repo, baseBranch, "", "", issueType, labels, ds)
+	return ResolveForRepository(ctx, r, repo, baseBranch, "", "", issueType, labels, "", ds)
 }
 
 // ResolveForRepository is ResolveForLabels for an issue made in repo, which
@@ -139,7 +139,10 @@ func ResolveForLabels(ctx context.Context, r FileReader, repo, baseBranch, issue
 // stage and end-to-end suite. An empty primary, or the same repository, reads
 // everything from repo. The preview stage deploys the primary (D192), so an
 // issue made in a member has none and its preview gate is skipped (D200).
-func ResolveForRepository(ctx context.Context, r FileReader, repo, baseBranch, primary, primaryBranch, issueType string, labels []string, ds config.StageDrivers) (Snapshot, error) {
+//
+// picked is the workflow triage picked for the issue (D220, D270), or "": it
+// wins over what the project names, but not over a label.
+func ResolveForRepository(ctx context.Context, r FileReader, repo, baseBranch, primary, primaryBranch, issueType string, labels []string, picked string, ds config.StageDrivers) (Snapshot, error) {
 	rd, err := open(ctx, r, repo, baseBranch)
 	if err != nil {
 		return Snapshot{}, err
@@ -148,7 +151,7 @@ func ResolveForRepository(ctx context.Context, r FileReader, repo, baseBranch, p
 	if err != nil {
 		return Snapshot{}, err
 	}
-	project.Workflow = cmp.Or(workflows.ForLabels(labels), project.WorkflowFor(issueType), workflows.DefaultFor(issueType))
+	project.Workflow = cmp.Or(workflows.FromLabels(labels), workflows.ForLabels(labels), picked, project.WorkflowFor(issueType), workflows.DefaultFor(issueType))
 
 	// policy is the project-level configuration: the primary's when the issue
 	// is made elsewhere.

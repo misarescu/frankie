@@ -110,7 +110,7 @@ func (s *Service) open(ctx context.Context, projectID uuid.UUID, kind Kind) (*do
 			continue
 		}
 		switch is.Status {
-		case domain.IssueMerged, domain.IssueReleased, domain.IssueFailed, domain.IssueCanceled:
+		case domain.IssueMerged, domain.IssueReleased, domain.IssueDone, domain.IssueFailed, domain.IssueCanceled:
 		default:
 			i := is.Issue
 			return &i, nil

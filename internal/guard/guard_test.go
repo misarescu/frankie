@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -98,5 +99,38 @@ func TestIsTestFile(t *testing.T) {
 		if got := IsTestFile(p); got != want {
 			t.Errorf("IsTestFile(%q) = %v", p, got)
 		}
+	}
+}
+
+// M21 (D271): a refactoring keeps its tests. Existing test files may not be
+// deleted, renamed away or rewritten; new test files and new tests appended to
+// an existing file are fine.
+func TestChangedExistingTests(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files []File
+		want  []string // "<status> <file>"
+	}{
+		{"nothing", nil, nil},
+		{"source only", []File{{Path: "a.go", Status: Modified, Patch: "-x\n+y"}}, nil},
+		{"new test file", []File{{Path: "a_test.go", Status: Added, Patch: "+func TestA(t *testing.T) {"}}, nil},
+		{"test appended to an existing file", []File{{Path: "a_test.go", Status: Modified, Patch: "@@ -10,0 +11,3 @@\n+func TestB(t *testing.T) {\n+}"}}, nil},
+		{"existing test rewritten", []File{{Path: "a_test.go", Status: Modified, Patch: "@@ -3 +3 @@\n-\tgot := 1\n+\tgot := 2"}}, []string{"modified a_test.go"}},
+		{"a line removed", []File{{Path: "web/a.test.ts", Status: Modified, Patch: "@@ -3 +2,0 @@\n-expect(1).toBe(1)"}}, []string{"modified web/a.test.ts"}},
+		{"deleted", []File{{Path: "a_test.go", Status: Removed, Patch: "-x"}}, []string{"removed a_test.go"}},
+		{"renamed away", []File{{Path: "b_test.go", PreviousPath: "a_test.go", Status: Renamed}}, []string{"renamed a_test.go"}},
+		{"a test file renamed from a source file", []File{{Path: "b_test.go", PreviousPath: "a.go", Status: Renamed}}, nil},
+		{"diff left out", []File{{Path: "a_test.go", Status: Modified, PatchMissing: true}}, []string{"modified a_test.go"}},
+		{"a file header is not a removed line", []File{{Path: "a_test.go", Status: Modified, Patch: "--- a/a_test.go\n+++ b/a_test.go\n@@ -1 +1,2 @@\n+x"}}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for _, c := range ChangedExistingTests(tc.files) {
+				got = append(got, c.Status+" "+c.File)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

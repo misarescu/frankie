@@ -20,7 +20,37 @@ import (
 var files embed.FS
 
 // Default is the definition a project runs when it names none.
-const Default = "default-build"
+const Default = "feature"
+
+// Aliases are names workflows went by before they were renamed, to the name
+// they have now (D269). A project config or a `workflow:` label naming the old
+// one runs the new; a repo's own file under the old name still wins.
+var Aliases = map[string]string{"default-build": "feature"}
+
+// Canonical is the name a workflow is built in under: name itself unless it is
+// an alias.
+func Canonical(name string) string {
+	if to, ok := Aliases[name]; ok {
+		return to
+	}
+	return name
+}
+
+// LabelPrefix starts a label that picks the workflow an issue runs (D269):
+// `workflow:refactor`.
+const LabelPrefix = "workflow:"
+
+// FromLabels is the workflow a `workflow:<name>` label names (case-insensitive),
+// or "" when no label does. The name is not checked here: an unknown one fails
+// the run when its definition is read.
+func FromLabels(labels []string) string {
+	for _, l := range labels {
+		if len(l) > len(LabelPrefix) && strings.EqualFold(l[:len(LabelPrefix)], LabelPrefix) {
+			return strings.ToLower(strings.TrimSpace(l[len(LabelPrefix):]))
+		}
+	}
+	return ""
+}
 
 // defaultsByType are the built-in definitions issues of a type run when their
 // project names none for it (D94).
@@ -68,6 +98,7 @@ func Names() []string {
 // Raw is the built-in definition called name as written, for the editor that
 // starts a project's own copy from it (D169).
 func Raw(name string) ([]byte, error) {
+	name = Canonical(name)
 	raw, err := files.ReadFile(name + ".yaml")
 	if err != nil {
 		return nil, fmt.Errorf("workflows: %q: %w", name, ErrNotFound)
@@ -75,8 +106,10 @@ func Raw(name string) ([]byte, error) {
 	return raw, nil
 }
 
-// Get parses and validates the built-in definition called name.
+// Get parses and validates the built-in definition called name, or the one an
+// alias names.
 func Get(name string) (config.Workflow, error) {
+	name = Canonical(name)
 	raw, err := files.ReadFile(name + ".yaml")
 	if err != nil {
 		return config.Workflow{}, fmt.Errorf("workflows: %q: %w", name, ErrNotFound)

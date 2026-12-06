@@ -252,7 +252,7 @@ func (t temporalStarter) StartRefinement(ctx context.Context, in activities.Issu
 // tries again on its next poll. IssueRun is no longer started; it stays
 // registered until its runs drain.
 func chooseWorkflow(ctx context.Context, files snapshot.FileReader, models Models, egressAllowed bool, ds config.StageDrivers, in activities.IssueRunInput) (any, any, error) {
-	snap, err := snapshot.ResolveForRepository(ctx, files, in.Repo, in.BaseBranch, in.PrimaryRepo, in.PrimaryBaseBranch, in.Type, in.Labels, ds)
+	snap, err := snapshot.ResolveForRepository(ctx, files, in.Repo, in.BaseBranch, in.PrimaryRepo, in.PrimaryBaseBranch, in.Type, in.Labels, in.Workflow, ds)
 	if err == nil && len(in.Repos) > 1 {
 		// Each repository's base commit, protected paths and egress hosts
 		// are fixed now too (M15, D175); the definition is the primary's.
@@ -378,6 +378,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	w.RegisterWorkflow(workflow.Interpret)
 	w.RegisterWorkflow(workflow.Refine)
 	w.RegisterWorkflow(workflow.Plan)
+	w.RegisterWorkflow(workflow.Triage)
 	w.RegisterWorkflow(workflow.RevertIssue)
 	w.RegisterWorkflow(workflow.MergeQueue)
 	w.RegisterWorkflow(workflow.ChangeSets)
@@ -392,9 +393,10 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 			return nil, nil, fmt.Errorf("controlplane: egress key: %w", err)
 		}
 	}
+	planIssueWriter := &issuewrite.Writer{Trackers: trackers, Store: st, Label: cfg.IntakeLabel}
 	acts := &activities.Activities{Store: st, Kube: cfg.Kube, Gateway: gw, Signer: signer, GitHub: prov, Trackers: trackers, Toolchain: toolchain, Agent: cfg.Agent, Gate: cfg.Gate, Services: cfg.Services, Providers: cfg.Models.Providers,
 		Egress: egressSigner, Queue: c, Rollouts: flagRolloutStarter{c: c}, TaskQueue: workflow.TaskQueue, IntakeLabel: cfg.IntakeLabel,
-		IssueWriter: &issuewrite.Writer{Trackers: trackers, Store: st, Label: cfg.IntakeLabel}, FactoryDriver: &factorydriver.Driver{Store: st}, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
+		IssueWriter: planIssueWriter, PlanWriter: planIssueWriter, FactoryDriver: &factorydriver.Driver{Store: st}, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
 	// Stages that verify with e2e-suite run the project's suite in a gate pod (D116).
 	acts.Verifier = activities.SuiteVerifier{A: acts}
 	// A release that passed a stage starts the Verify runs of its afterRelease

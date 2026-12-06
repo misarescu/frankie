@@ -5,7 +5,7 @@ export type Tone = "neutral" | "outline" | "primary" | "warn" | "ok" | "bad";
 
 const tones: Record<string, Tone> = {
   draft: "neutral", refining: "primary", ready: "outline", running: "primary", queued: "primary", building_image: "primary",
-  in_progress: "primary", awaiting_human: "warn", merged: "ok", succeeded: "ok", released: "ok", failed: "bad",
+  in_progress: "primary", awaiting_human: "warn", merged: "ok", done: "ok", succeeded: "ok", released: "ok", failed: "bad",
   rolled_back: "bad", canceled: "neutral", pending: "outline", skipped: "outline", "not started": "outline", open: "primary",
   closed: "neutral", inconclusive: "warn", expired: "bad", aborted: "bad", passed: "ok", error: "bad",
 };
@@ -25,7 +25,7 @@ export const isActive = (s: string): boolean => s === "running" || s === "refini
 // goes on, green when all of it finished, red when some failed, still otherwise.
 export type RailState = "running" | "done" | "failed" | "idle";
 
-const finishedForRail = new Set(["merged", "released", "succeeded", "skipped", "canceled"]);
+const finishedForRail = new Set(["merged", "released", "done", "succeeded", "skipped", "canceled"]);
 const failedForRail = new Set(["failed", "rolled_back", "aborted", "expired"]);
 
 // rail reads a progress rail from the statuses of the parts of a whole (an

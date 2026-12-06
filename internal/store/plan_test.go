@@ -38,6 +38,25 @@ func planOf(t *testing.T, s *Store, epic domain.Issue) *domain.PlanProposal {
 	return got.PlanProposal
 }
 
+// M21 (D274): a delegating run records its proposal inside its own run, which
+// goes on running; recording it again for the same run is harmless.
+func TestRecordProposalLeavesTheRunRunning(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	epic, r := planningEpic(t, s)
+	for range 2 {
+		if err := s.RecordProposal(ctx, epic.ID, r.ID, domain.PlanBreakdown, planBreakdown); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p := planOf(t, s, epic); p == nil || p.State != domain.PlanProposed || len(p.Items) != 3 || p.RunID != r.ID.String() {
+		t.Fatalf("plan = %+v", p)
+	}
+	if run, _ := s.GetRun(ctx, r.ID); run.Status != domain.ExecRunning {
+		t.Errorf("run = %s, want running", run.Status)
+	}
+}
+
 // D178: the planner's breakdown waits on the epic, which keeps its status; a
 // retried Activity records it again.
 func TestRecordPlan(t *testing.T) {
@@ -333,6 +352,9 @@ func TestPlanTagsWrittenIssues(t *testing.T) {
 	is, created, err := s.RecordWrittenIssue(ctx, write("https://github.com/o/r/issues/9"))
 	if err != nil || !created {
 		t.Fatalf("RecordWrittenIssue = %+v, %v, %v", is, created, err)
+	}
+	if got, _ := s.GetIssue(ctx, is.ID); !got.Planned { // M21 (D273): a parent of planned issues completes by itself
+		t.Errorf("%s was written for a plan but is not marked planned", is.Key)
 	}
 	// The same ref again (a retry, or a sync first) returns the issue and does not tag twice.
 	if again, created, err := s.RecordWrittenIssue(ctx, write("https://github.com/o/r/issues/9")); err != nil || created || again.ID != is.ID {

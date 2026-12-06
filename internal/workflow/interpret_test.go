@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -106,9 +107,22 @@ type interpretFixture struct {
 	// set, answers per investigation (from 1).
 	findings    string
 	findingsFor func(n int) string
+	// report is what an investigating session of a role returning an
+	// investigation report answers (nil: a valid one); comments records what
+	// issue.comment posted and commentErr fails it (M21, D271).
+	report     *string
+	comments   []activities.CommentRequest
+	commentErr error
+	// testsChecked records the tests-unchanged gate's requests; testsChanged
+	// decides them (nil passes).
+	testsChecked []activities.TestsUnchangedRequest
+	testsChanged func(req activities.TestsUnchangedRequest) activities.GateOutcome
 	// preserved records preserve gate requests; preserve decides them (nil passes).
 	preserved []activities.PreserveRequest
 	preserve  func(req activities.PreserveRequest) activities.GateOutcome
+	// benchmarked records benchmark gate requests (M21, D272); benchmark decides them (nil passes).
+	benchmarked []activities.BenchmarkRequest
+	benchmark   func(req activities.BenchmarkRequest) activities.GateOutcome
 	// mu guards what Activities record: a group of writers runs them at
 	// the same time (D122).
 	mu sync.Mutex
@@ -156,6 +170,14 @@ type interpretFixture struct {
 	// for (M20, D243); filter decides them (nil: every suite runs).
 	suiteFilters []activities.SuiteFilterRequest
 	filter       func(req activities.SuiteFilterRequest) []activities.SuiteRun
+	// A delegating run (M21, D274): refusal is what CheckDelegation answers
+	// (empty: the issue may be delegated), breakdown what the lead session
+	// returns, proposeReason what ProposePlan answers; proposed records what it
+	// was asked to record.
+	refusal       string
+	breakdown     string
+	proposeReason string
+	proposed      []activities.ProposeRequest
 }
 
 func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpretFixture {
@@ -210,6 +232,16 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 		}
 		f.mainSessions++
 		n := f.mainSessions
+		if run.Step.Contract == config.ContractIssueBreakdown && f.breakdown != "" { // a lead reads and pushes nothing
+			return activities.SessionResult{Status: "succeeded", Branch: run.Branch, Result: f.breakdown}, nil
+		}
+		if run.Step.Contract == config.ContractInvestigationReport { // an investigator reads and pushes nothing
+			result := testReport
+			if f.report != nil {
+				result = *f.report
+			}
+			return activities.SessionResult{Status: "succeeded", Branch: run.Branch, Result: result}, nil
+		}
 		if run.Step.Contract == config.ContractBugFindings { // an investigator reads and pushes nothing
 			result := f.findings
 			if f.findingsFor != nil {
@@ -424,10 +456,45 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 		}
 		return activities.FindingsResult{Findings: found}, nil
 	})
+	f.env.OnActivity(a.CheckDelegation, mock.Anything, in).Return(func(context.Context, activities.IssueRunInput) (string, error) {
+		return f.refusal, nil
+	})
+	f.env.OnActivity(a.ProposePlan, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.ProposeRequest) (string, error) {
+		f.proposed = append(f.proposed, req)
+		return f.proposeReason, nil
+	})
+	f.env.OnActivity(a.RecordReport, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.ReportRequest) (activities.ReportResult, error) {
+		r, err := domain.ParseInvestigationReport([]byte(req.Result))
+		if err != nil {
+			return activities.ReportResult{Error: err.Error()}, nil
+		}
+		return activities.ReportResult{Markdown: r.Markdown()}, nil
+	})
+	f.env.OnActivity(a.CommentOnIssue, mock.Anything, in, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, req activities.CommentRequest) error {
+		f.comments = append(f.comments, req)
+		if f.commentErr != nil {
+			return temporal.NewNonRetryableApplicationError(f.commentErr.Error(), "test", nil)
+		}
+		return nil
+	})
+	f.env.OnActivity(a.CheckTestsUnchanged, mock.Anything, in, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, req activities.TestsUnchangedRequest) (activities.GateOutcome, error) {
+		f.testsChecked = append(f.testsChecked, req)
+		if f.testsChanged != nil {
+			return f.testsChanged(req), nil
+		}
+		return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true, Summary: "no existing test file changed"}, nil
+	})
 	f.env.OnActivity(a.CheckPreserved, mock.Anything, in, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, req activities.PreserveRequest) (activities.GateOutcome, error) {
 		f.preserved = append(f.preserved, req)
 		if f.preserve != nil {
 			return f.preserve(req), nil
+		}
+		return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true}, nil
+	})
+	f.env.OnActivity(a.RunBenchmarkGate, mock.Anything, in, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, req activities.BenchmarkRequest) (activities.GateOutcome, error) {
+		f.benchmarked = append(f.benchmarked, req)
+		if f.benchmark != nil {
+			return f.benchmark(req), nil
 		}
 		return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true}, nil
 	})
@@ -690,6 +757,10 @@ var interpretHistories = []struct{ file, what string }{
 	{"testdata/interpret_queue_suites.json", "M20: queue-suites version, the gate's suites recorded with where they passed (web skipped for its paths) and handed to the merge queue, which merges"},
 	{"testdata/interpret_verify_map.json", "M20: verify-prove version, a map written by the mapper is proved by a Verify run as a child workflow on the branch, approved as a protected change and merged"},
 	{"testdata/interpret_verify_map_loop.json", "M20: verify-prove version, the first proof finds no journey that passed, the map goes back to the mapper and the second proof passes"},
+	{"testdata/interpret_delegate.json", "M21: plan-propose version, the delegate workflow's lead returns a breakdown, plan.propose records it and the run ends delegated"},
+	{"testdata/interpret_investigate_report.json", "M21: investigation-report and issue-comment versions, an investigator reports, the report is posted on the issue and the run ends with no change request"},
+	{"testdata/interpret_refactor_tests_unchanged.json", "M21: tests-unchanged version, a refactoring that rewrote an existing test goes back to the coder, then passes and merges"},
+	{"testdata/interpret_benchmark_gate.json", "M21: benchmark-gate version, the first commit shows no gain over the base and goes back to the coder, the second is kept"},
 }
 
 func TestInterpretReplaysRecordedHistories(t *testing.T) {
@@ -706,7 +777,13 @@ func TestInterpretReplaysRecordedHistories(t *testing.T) {
 
 func defaultBuildSnapshot(t *testing.T) snapshot.Snapshot {
 	t.Helper()
-	w, err := workflows.Get(workflows.Default)
+	return builtInSnapshot(t, workflows.Default)
+}
+
+// builtInSnapshot is the snapshot of a run of a built-in workflow.
+func builtInSnapshot(t *testing.T, name string) snapshot.Snapshot {
+	t.Helper()
+	w, err := workflows.Get(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1399,5 +1476,143 @@ func TestInterpretBuiltInBugFixSelectsSuites(t *testing.T) {
 	}
 	if got := queueSuiteSummary(f.enqueued[0].Gates[0]); got != "e2e:api@"+testInput.Repo+"= lint@"+testInput.Repo+"=sha3 test@"+testInput.Repo+"=sha3" {
 		t.Errorf("queue suites = %s", got)
+	}
+}
+
+// testReport is a valid investigation report.
+const testReport = `{"summary":"Search ranks by average rating.","findings":"- ` + "`internal/search/rank.go:40`" + ` sorts by rating","recommendation":"Nothing to change."}`
+
+// M21 (D271): investigate reads the code, posts its report on the issue and
+// ends with no change request, no gate and no merge; the issue is done.
+func TestInterpretInvestigateAnswersOnTheIssue(t *testing.T) {
+	f := newInterpretFixture(t)
+	out := f.run(t, builtInSnapshot(t, "investigate"))
+	if !out.Succeeded || out.ChangeRequestURL != "" || out.Merged {
+		t.Fatalf("result = %+v", out)
+	}
+	if got := f.stepIDs(); got != "investigate/1 report/1" {
+		t.Errorf("steps = %s", got)
+	}
+	if f.finished == nil || !f.finished.Done || f.finished.Merged {
+		t.Errorf("FinishRun = %+v, want the issue done", f.finished)
+	}
+	if inv := f.sessions[0].Step; inv.Contract != config.ContractInvestigationReport || inv.Role != "investigator" || slices.Contains(inv.AllowedTools, "edit") {
+		t.Errorf("investigator step = %+v", inv)
+	}
+	if len(f.comments) != 1 || f.comments[0].StepRunID != "sr-report-1" || !strings.Contains(f.comments[0].Body, "Search ranks by average rating.") ||
+		!strings.Contains(f.comments[0].Body, "**Recommendation**") {
+		t.Errorf("comments = %+v", f.comments)
+	}
+	if len(f.gates)+len(f.guarded)+len(f.enqueued)+len(f.opens) != 0 {
+		t.Errorf("an investigation changes nothing: gates %d, guarded %d, enqueued %d, opened %d", len(f.gates), len(f.guarded), len(f.enqueued), len(f.opens))
+	}
+	if !f.ended["sr-investigate-1"] || !f.ended["sr-report-1"] {
+		t.Errorf("ended = %v", f.ended)
+	}
+}
+
+// A message that is not a valid report fails the run before anything is
+// posted, and a comment the tracker refuses fails it too: neither leaves the
+// issue done.
+func TestInterpretInvestigateFailures(t *testing.T) {
+	notAReport, partial := "I am not sure.", `{"summary":"x"}`
+	for _, tc := range []struct {
+		name       string
+		report     *string
+		commentErr error
+		reason     string
+		comments   int
+	}{
+		{"no report", &notAReport, nil, "step investigate: the investigation returned no valid report", 0},
+		{"a partial report", &partial, nil, "step investigate: the investigation returned no valid report", 0},
+		{"the tracker refuses the comment", nil, errors.New("403 resource not accessible"), "step report: commenting on the issue failed", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newInterpretFixture(t, func(f *interpretFixture) { f.report, f.commentErr = tc.report, tc.commentErr })
+			out := f.run(t, builtInSnapshot(t, "investigate"))
+			if out.Succeeded || !strings.Contains(out.Reason, tc.reason) || len(f.comments) != tc.comments || (f.finished != nil && f.finished.Done) {
+				t.Fatalf("result = %+v, comments %d, finished %+v", out, len(f.comments), f.finished)
+			}
+		})
+	}
+}
+
+// M21 (D271): a workflow that comments and also opens a change request ends with
+// the change request deciding the issue's status, not done.
+func TestInterpretCommentWithAChangeRequestIsNotDone(t *testing.T) {
+	w, err := config.ParseWorkflow([]byte(`
+name: both
+version: 1
+steps:
+  - id: investigate
+    agent: {role: investigator}
+  - id: implement
+    agent: {role: coder}
+  - id: report
+    action: issue.comment
+  - id: open
+    action: change-request.open
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := snapshot.Snapshot{Workflow: w, BaseSHA: "base", Roles: map[string]config.Role{
+		"investigator": {Name: "investigator", Version: 1, SystemPrompt: "find out", OutputContract: config.ContractInvestigationReport},
+		"coder":        {Name: "coder", Version: 1, SystemPrompt: "code"},
+	}}
+	f := newInterpretFixture(t)
+	out := f.run(t, snap)
+	if !out.Succeeded || out.ChangeRequestURL == "" || f.finished.Done || len(f.comments) != 1 {
+		t.Fatalf("result = %+v, finished %+v, comments %d", out, f.finished, len(f.comments))
+	}
+}
+
+// M21 (D271): refactor goes back to the coder when the change rewrote an
+// existing test, with the paths as feedback, and merges once the tests are as
+// the base had them.
+func TestInterpretRefactorLoopsWhenTestsChange(t *testing.T) {
+	f := newInterpretFixture(t, func(f *interpretFixture) {
+		f.testsChanged = func(req activities.TestsUnchangedRequest) activities.GateOutcome {
+			if len(f.testsChecked) > 1 {
+				return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true, Summary: "no existing test file changed"}
+			}
+			return activities.GateOutcome{StepRunID: req.StepRunID, Summary: "changed existing test files: internal/search/rank_test.go (modified)",
+				Feedback: "Your change modified test files that already existed: internal/search/rank_test.go (modified)."}
+		}
+	})
+	out := f.run(t, builtInSnapshot(t, "refactor"))
+	if !out.Succeeded || !out.Merged || f.finished.Done {
+		t.Fatalf("result = %+v, finished %+v", out, f.finished)
+	}
+	want := "implement/1 checks/1 tests-unchanged/1 implement/2 checks/2 tests-unchanged/2 code-reviewer/1 review/1 open-change-request/1 merge/1"
+	if got := f.stepIDs(); got != want {
+		t.Errorf("steps = %s, want %s", got, want)
+	}
+	if len(f.testsChecked) != 2 || f.testsChecked[0].BaseSHA != "base" || f.testsChecked[0].HeadSHA != "sha1" || f.testsChecked[1].HeadSHA != "sha2" {
+		t.Errorf("tests-unchanged requests = %+v", f.testsChecked)
+	}
+	if coder := f.sessions[0].Step; coder.Role != "refactorer" || coder.Feedback != "" {
+		t.Errorf("first coder step = %+v", coder)
+	}
+	if again := f.sessions[1].Step; again.Role != "refactorer" || !strings.Contains(again.Feedback, "The `tests-unchanged` check failed on your last commit") ||
+		!strings.Contains(again.Feedback, "internal/search/rank_test.go (modified)") {
+		t.Errorf("the coder sent back got feedback %q", again.Feedback)
+	}
+	if !slices.Contains(f.loops, "tests-unchanged=1") {
+		t.Errorf("loops = %v", f.loops)
+	}
+}
+
+// A gate that cannot read the provider's diff stops the run rather than letting
+// a rewritten test through.
+func TestInterpretRefactorTestsGateInconclusive(t *testing.T) {
+	f := newInterpretFixture(t, func(f *interpretFixture) {
+		f.testsChanged = func(req activities.TestsUnchangedRequest) activities.GateOutcome {
+			return activities.GateOutcome{StepRunID: req.StepRunID, Inconclusive: true, Summary: "The change has more files than the provider lists"}
+		}
+	})
+	out := f.run(t, builtInSnapshot(t, "refactor"))
+	if out.Succeeded || !strings.Contains(out.Reason, "step tests-unchanged: gate inconclusive") || len(f.enqueued) != 0 {
+		t.Fatalf("result = %+v", out)
 	}
 }

@@ -13,6 +13,12 @@ type Project struct {
 	KeyPrefix string // immutable; see ValidKeyPrefix
 	// SpecApproval: issues need an approved spec unless a label says otherwise (D64).
 	SpecApproval bool
+	// AutoPlans: a planner's breakdown is written at once, with no person's
+	// approval (planApproval: auto, D273).
+	AutoPlans bool
+	// TriageMode is triage of the repo's config (D220, D270): TriageOff,
+	// TriageAuto or TriageConfirm.
+	TriageMode string
 	// FlagsEnabled is flags.enabled of the repo's config (D159); FlagCleanupDays
 	// is how many days a flag stays at full before its cleanup issue opens (D154).
 	FlagsEnabled    bool
@@ -64,6 +70,7 @@ const (
 	IssueAwaitingHuman IssueStatus = "awaiting_human"
 	IssueQueued        IssueStatus = "queued"
 	IssueMerged        IssueStatus = "merged"
+	IssueDone          IssueStatus = "done"
 	IssueReleased      IssueStatus = "released"
 	IssueFailed        IssueStatus = "failed"
 	IssueCanceled      IssueStatus = "canceled"
@@ -82,17 +89,21 @@ func (s IssueStatus) Valid() bool {
 // refining -> draft is a rejected or failed refinement (D66). failed -> canceled
 // is a person giving up on an issue (D70). running and awaiting_human -> ready
 // is a person stopping the run (D226): the issue waits to be started again.
+// running -> ready is also a run that delegated the issue to sub-issues (D274).
+// running -> done is a run that ended with its report on the tracker issue
+// and no change request (D271); done is terminal, like released.
 // Completing a parent (draft or ready
 // -> merged) is not in this table: only CheckComplete allows it, for parents.
 var issueTransitions = map[IssueStatus][]IssueStatus{
 	IssueDraft:         {IssueRefining, IssueReady, IssueFailed, IssueCanceled},
 	IssueRefining:      {IssueReady, IssueDraft, IssueFailed, IssueCanceled},
 	IssueReady:         {IssueRunning, IssueFailed, IssueCanceled},
-	IssueRunning:       {IssueAwaitingHuman, IssueQueued, IssueReady, IssueFailed, IssueCanceled},
+	IssueRunning:       {IssueAwaitingHuman, IssueQueued, IssueDone, IssueReady, IssueFailed, IssueCanceled},
 	IssueAwaitingHuman: {IssueRunning, IssueMerged, IssueReady, IssueFailed, IssueCanceled},
 	IssueQueued:        {IssueRunning, IssueMerged, IssueFailed, IssueCanceled},
 	IssueMerged:        {IssueReleased},
 	IssueReleased:      {},
+	IssueDone:          {},
 	IssueFailed:        {IssueReady, IssueCanceled},
 	IssueCanceled:      {},
 }
@@ -144,6 +155,11 @@ type Issue struct {
 	// one its text names with a `Repo: <owner/name>` line. Nil is the project's
 	// primary, or every repository of the project (D175).
 	RepositoryID *uuid.UUID
+	// Planned says a planner's breakdown or split wrote the issue (D178, D273).
+	Planned bool
+	// Triage is which workflow the issue runs and why, once triage looked at
+	// it (D220, D270); nil before, and always nil in a project without triage.
+	Triage *TriageDecision
 	// SpecProposal is the refiner's result waiting for approval while the issue
 	// is refining (D66); approving applies it.
 	SpecProposal *RefinedSpec

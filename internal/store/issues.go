@@ -225,7 +225,7 @@ func (s *Store) resolveMissedIssueTransition(ctx context.Context, id uuid.UUID, 
 }
 
 func projectFromRow(r db.Project) domain.Project {
-	return domain.Project{ID: r.ID, Name: r.Name, KeyPrefix: r.KeyPrefix, SpecApproval: r.SpecApproval,
+	return domain.Project{ID: r.ID, Name: r.Name, KeyPrefix: r.KeyPrefix, SpecApproval: r.SpecApproval, AutoPlans: r.PlanApproval == "auto", TriageMode: r.TriageMode,
 		FlagsEnabled: r.FlagsEnabled, FlagCleanupDays: int(r.FlagCleanupDays), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
@@ -255,6 +255,8 @@ func issueFromRow(r db.Issue) domain.Issue {
 		SpecFeedback:       r.SpecFeedback,
 		FlagName:           r.FlagName,
 		RepositoryID:       r.RepositoryID,
+		Planned:            r.Planned,
+		Triage:             triageFromRow(r.Triage),
 		SpecProposal:       proposalFromRow(r.SpecProposal),
 		PlanProposal:       planFromRow(r.PlanProposal),
 		ClosedAt:           r.ClosedAt,

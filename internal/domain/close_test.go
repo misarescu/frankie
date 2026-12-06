@@ -10,7 +10,7 @@ import (
 
 func TestFinished(t *testing.T) {
 	for s := range issueTransitions {
-		want := s == IssueMerged || s == IssueReleased || s == IssueCanceled
+		want := s == IssueMerged || s == IssueReleased || s == IssueDone || s == IssueCanceled
 		if s.Finished() != want {
 			t.Errorf("%s.Finished() = %v", s, !want)
 		}
@@ -22,7 +22,7 @@ func TestFinished(t *testing.T) {
 // unfinished children is refused, naming why.
 func TestCheckComplete(t *testing.T) {
 	is := func(key string, s IssueStatus) Issue { return Issue{Key: key, Status: s} }
-	done := []Issue{is("gc-2", IssueMerged), is("gc-3", IssueCanceled), is("gc-4", IssueReleased)}
+	done := []Issue{is("gc-2", IssueMerged), is("gc-3", IssueCanceled), is("gc-4", IssueReleased), is("gc-7", IssueDone)}
 	for _, c := range []struct {
 		name     string
 		parent   Issue
@@ -109,6 +109,30 @@ func TestIsSplitShaped(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := IsSplitShaped(tt.children); got != tt.want {
 				t.Errorf("IsSplitShaped = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// M21 (D273): a parent whose live sub-issues all came from a plan completes by
+// itself; one a person added to, or whose sub-issues are all canceled, does not.
+func TestIsPlanWritten(t *testing.T) {
+	planned := Issue{Status: IssueMerged, Planned: true}
+	tests := []struct {
+		name     string
+		children []Issue
+		want     bool
+	}{
+		{"none", nil, false},
+		{"all planned", []Issue{planned, planned}, true},
+		{"a hand-written one", []Issue{planned, {Status: IssueMerged}}, false},
+		{"a hand-written one canceled", []Issue{planned, {Status: IssueCanceled}}, true},
+		{"only canceled", []Issue{{Status: IssueCanceled, Planned: true}}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := IsPlanWritten(tt.children); got != tt.want {
+				t.Errorf("IsPlanWritten = %v, want %v", got, tt.want)
 			}
 		})
 	}

@@ -110,6 +110,7 @@ func StepPrompt(in IssueRunInput, branch string, continuing bool, s AgentStep, a
 		b.WriteString("\n")
 	}
 	writePlanContext(&b, in)
+	writeTriageCandidates(&b, in)
 	if has("findings") && strings.TrimSpace(s.Findings) != "" {
 		b.WriteString("\nWhat the investigation of this bug found:\n\n")
 		b.WriteString(strings.TrimRight(s.Findings, "\n"))
@@ -126,6 +127,20 @@ func StepPrompt(in IssueRunInput, branch string, continuing bool, s AgentStep, a
 		b.WriteString("\nWhen you are done, summarize what you did and how you verified it.")
 	}
 	return b.String()
+}
+
+// writeTriageCandidates lists the workflows triage picks from, each with its
+// description (D270). The instructions are here, not only in the triage role's
+// prompt, so a project's own triage role carries them too.
+func writeTriageCandidates(b *strings.Builder, in IssueRunInput) {
+	if len(in.TriageCandidates) == 0 {
+		return
+	}
+	b.WriteString("\nPick the workflow this issue runs, from these candidates (name: what it suits):\n")
+	for _, c := range in.TriageCandidates {
+		fmt.Fprintf(b, "- %s: %s\n", c.Name, strings.Join(strings.Fields(c.Description), " "))
+	}
+	b.WriteString("Answer with the name of exactly one of them and the reason you chose it.\n")
 }
 
 // writePlanContext tells the planner what the issue already has and what a

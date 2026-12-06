@@ -108,18 +108,18 @@ func TestSavedRoleModelIsUsedByTheNextIssueOnly(t *testing.T) {
 
 // M14 done-when: a workflow edited in the editor is the one the next issue runs.
 func TestSavedWorkflowIsUsedByTheNextIssue(t *testing.T) {
-	repo := newRepo(map[string]string{".factory/config.yaml": "workflow: default-build\n"})
+	repo := newRepo(map[string]string{".factory/config.yaml": "workflow: feature\n"})
 	e := newEditor(repo, &fakeIssues{})
-	raw, err := workflows.Raw("default-build")
+	raw, err := workflows.Raw("feature")
 	if err != nil {
 		t.Fatal(err)
 	}
 	def := string(raw)
 	edited := strings.Replace(def, "maxLoops: 3", "maxLoops: 5", 1)
 	if edited == def {
-		t.Fatal("default-build changed; update this test")
+		t.Fatal("feature changed; update this test")
 	}
-	if _, err := e.Save(t.Context(), target, "ana", SaveRequest{Files: []File{{Path: ".factory/workflows/default-build.yaml", Content: edited}}}); err != nil {
+	if _, err := e.Save(t.Context(), target, "ana", SaveRequest{Files: []File{{Path: ".factory/workflows/feature.yaml", Content: edited}}}); err != nil {
 		t.Fatal(err)
 	}
 	repo.merge()
@@ -127,7 +127,7 @@ func TestSavedWorkflowIsUsedByTheNextIssue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if next.Source != ".factory/workflows/default-build.yaml" || next.Workflow.Steps[1].Gate.OnFail.MaxLoops != 5 {
+	if next.Source != ".factory/workflows/feature.yaml" || next.Workflow.Steps[1].Gate.OnFail.MaxLoops != 5 {
 		t.Errorf("the next issue runs %s with maxLoops %d", next.Source, next.Workflow.Steps[1].Gate.OnFail.MaxLoops)
 	}
 }

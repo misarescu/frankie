@@ -91,6 +91,20 @@ What the sizing rests on (measured 2026-11-16, Kata 4.3.1 `qemu-runtime-rs`, Kub
 - Frankie's own previews (M7.1) run here; projects' previews and long-lived stages do not. Goodreads-Clone's staging, production and previews run on the homelab (D124), which Frankie changes only through their GitOps repository and reaches over Tailscale (D108, D118); the Tailscale operator's egress proxies forward pods' traffic into the tailnet, which tailscaled's firewall drops when it comes from `100.64.0.0/10` (D119).
 - DEV1 instances were too slow for the factory (gates about 4 times the homelab's) and, on their older hosts, Kata VMs failed to boot.
 
+## Measured usage and startup (M21, D275)
+
+Sizes were set by hand from `kubectl top` samples (`docs/notes/m7.1-sizing.md`). Every agent step now records, on its `step_runs` row, what its pod used and how the pod came up, which per-role sizes (D221 (2)) and the density changes (D221 (3)) are judged by.
+
+| Recorded | Source | Notes |
+|---|---|---|
+| `peak_memory_bytes` | the runner's cgroup v2, `memory.peak` or the highest 5-second `memory.current` sample | what the kernel charges the container, page cache included; counted from the cgroup's creation |
+| `cpu_seconds`, `peak_cpu_millicores` | `cpu.stat` `usage_usec`, from `Start` to `done`; the peak is the busiest window between two samples | a window shorter than a second is not a rate |
+| `pod_created_at`, `pod_scheduled_at`, `pod_ready_at` | the pod's `creationTimestamp` and the transition times of its `PodScheduled` and `Ready` conditions | whole seconds; scale-up, image pull and Kata boot are inside created-to-ready and are not separated |
+| `first_output_at` | the stamp of the session's first event | after the clone and the harness start |
+| `role` | the step's role, set when its pod is ready | `verifier` for a Verify session, `release-agent` for the release agent |
+
+What the memory figure means under Kata: it is the container's cgroup as the guest kernel sees it. It does not include the guest kernel, the VM or the page cache the host holds for virtiofsd, which the Kapsule sizing table above (guest headroom 512Mi, Kata overhead 1Gi) and the host-side measurements under it account for. Read it against the container's limit (a step at 90% of 4Gi is near an OOM kill in the guest), not against the node: a size taken from it keeps the headroom and overhead on top. Steps recorded before M21, command, merge and build pods, which run no runner, and a pod whose cgroup the runner could not read have no values and are left out of statistics. The run page shows each step's figures; the run's steps API (`resources`, `startup`) carries them.
+
 ## Previews of the factory (M7.1, D131)
 
 `values-preview.yaml` is an overlay for a preview of the factory, applied over the profile of the cluster it runs on (`values-concrete.yaml` on Kapsule). A preview is a whole factory that lives for one check:

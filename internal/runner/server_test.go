@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -1168,5 +1169,38 @@ func TestVerifySessionBrowserStartFailure(t *testing.T) {
 	wantCode(t, err, codes.Internal)
 	if !strings.Contains(err.Error(), "chromium missing") || len(h.sessions) != 0 {
 		t.Errorf("err = %v, sessions = %d", err, len(h.sessions))
+	}
+}
+
+// M21 (D275): the done event carries what the pod used from Start to the end
+// of the session, and a runner that cannot read its cgroup still ends the
+// session cleanly.
+func TestRunnerReportsUsageOnDone_M21(t *testing.T) {
+	run := func(t *testing.T, cgroup string, readable bool) Done {
+		t.Helper()
+		h := &fakeHarness{}
+		srv := NewServer("/workspace", map[runnerv1.Harness]Harness{runnerv1.Harness_HARNESS_CLAUDE_CODE: h})
+		srv.tick, srv.cgroupDir, srv.sampleEvery = 10*time.Millisecond, cgroup, 5*time.Millisecond
+		c := newTestClient(t, srv)
+		if _, err := c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+		if readable {
+			cgroupFiles(t, cgroup, "8192", "16384", 2_000_000)
+		}
+		h.sessions[0].finish(DoneSucceeded, "")
+		return donePayload(t, readAll(t, c, 0))
+	}
+
+	dir := t.TempDir()
+	cgroupFiles(t, dir, "4096", "", 0)
+	d := run(t, dir, true)
+	if d.Usage == nil || d.Usage.PeakMemoryBytes != 16384 || d.Usage.CPUSeconds != 2 {
+		t.Errorf("done usage = %+v, want 16384 bytes and 2 s", d.Usage)
+	}
+
+	if d := run(t, filepath.Join(t.TempDir(), "gone"), false); d.Status != DoneSucceeded || d.Usage != nil {
+		t.Errorf("without cgroup files: done = %+v, want a clean end and no usage", d)
 	}
 }

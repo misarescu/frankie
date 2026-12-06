@@ -17,6 +17,7 @@ import (
 
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/sandbox"
+	"github.com/misarescu/frankie/internal/store"
 )
 
 // podName is stable per step run, so a retried launch finds its pod.
@@ -122,13 +123,13 @@ func (a *Activities) LaunchAgentPod(ctx context.Context, in IssueRunInput, run S
 	if _, err := pods.Create(ctx, spec, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
 		return AgentPod{}, fmt.Errorf("create agent pod: %w", err)
 	}
-	return a.awaitAgentPod(ctx, spec.Name, run.StepRunID)
+	return a.awaitAgentPod(ctx, spec.Name, run.StepRunID, stepRole(run))
 }
 
 // awaitAgentPod waits until the pod name is ready for its session. When the
 // activity is canceled or times out first, it deletes the pod: the workflow
 // never learns its name, so nothing else would.
-func (a *Activities) awaitAgentPod(ctx context.Context, name, stepRunID string) (AgentPod, error) {
+func (a *Activities) awaitAgentPod(ctx context.Context, name, stepRunID, role string) (AgentPod, error) {
 	pods := a.Kube.CoreV1().Pods(a.Agent.Namespace)
 	for {
 		p, err := pods.Get(ctx, name, metav1.GetOptions{})
@@ -142,6 +143,13 @@ func (a *Activities) awaitAgentPod(ctx context.Context, name, stepRunID string) 
 			stepID, _ := uuid.Parse(stepRunID)
 			if _, err := a.Store.SetStepRunPod(ctx, stepID, p.Name); err != nil {
 				return AgentPod{}, err
+			}
+			// What sizes pods and what startup costs (M21, D275): the role, and the
+			// pod's own times. A measurement never fails the step.
+			created, scheduled, ready := podStartupTimes(p)
+			if _, err := a.Store.SetStepRunStartup(ctx, stepID, store.StepStartupRecord{Role: role,
+				PodCreatedAt: created, PodScheduledAt: scheduled, PodReadyAt: ready}); err != nil {
+				a.Log.Warn("record the pod's startup", "step_run", stepRunID, "error", err)
 			}
 			if _, err := a.Store.TransitionStepRun(ctx, stepID, domain.ExecPending, domain.ExecRunning); err != nil {
 				return AgentPod{}, err
@@ -174,6 +182,44 @@ func (a *Activities) deleteAbandonedPod(ctx context.Context, name string) error 
 		return errors.Join(ctx.Err(), fmt.Errorf("delete abandoned agent pod %s: %w", name, err))
 	}
 	return ctx.Err()
+}
+
+// stepRole is the role the step's session runs: the definition's step, a
+// Verify run's verifier or the release agent. Empty for the M2 implement step,
+// which has none.
+func stepRole(run StartRunResult) string {
+	switch {
+	case run.Step != nil:
+		return run.Step.Role
+	case run.VerifyRunID != "":
+		return verifierRoleName
+	case run.ReleaseID != "":
+		return releaseAgentRole
+	}
+	return ""
+}
+
+// podStartupTimes reads when the pod was created, scheduled to a node and
+// became ready, from its metadata and conditions. The API keeps whole seconds.
+// A time the pod does not show is nil.
+func podStartupTimes(p *corev1.Pod) (created, scheduled, ready *time.Time) {
+	if !p.CreationTimestamp.IsZero() {
+		t := p.CreationTimestamp.Time
+		created = &t
+	}
+	for _, c := range p.Status.Conditions {
+		if c.Status != corev1.ConditionTrue || c.LastTransitionTime.IsZero() {
+			continue
+		}
+		t := c.LastTransitionTime.Time
+		switch c.Type {
+		case corev1.PodScheduled:
+			scheduled = &t
+		case corev1.PodReady:
+			ready = &t
+		}
+	}
+	return created, scheduled, ready
 }
 
 func podReady(p *corev1.Pod) bool {

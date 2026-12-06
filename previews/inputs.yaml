@@ -16,3 +16,10 @@ spec:
     sha: aa9494b9e018aec1af54c59b035f7e92cdcff07e
     slot: "1"
     tag: sha-aa9494b
+  - changeRequest: "350"
+    hosts:
+      app: frk-350.xmischu.org
+    key: frk-350
+    sha: b8ae96523a628af4ae21f14bef7e526ac636114e
+    slot: "0"
+    tag: sha-b8ae965

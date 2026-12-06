@@ -8,6 +8,7 @@ import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PageHeader } from "@/components/app/PageHeader";
 import { ProjectMembers } from "@/components/app/project-members";
 import { ProjectTrackerCard } from "@/components/app/project-tracker";
+import { RoleSizesCard } from "@/components/app/role-sizes";
 import { VerifyCredentialsCard } from "@/components/app/verify-credentials";
 import { useProject } from "@/components/app/project";
 import { ErrorState, LoadingState, WriteError } from "@/components/app/states";
@@ -88,6 +89,8 @@ export function ProjectSettingsPage() {
               </form>
             </CardContent>
           </Card>
+
+          <RoleSizesCard project={project.key_prefix} writable={writable} />
 
           {writable && <VerifyCredentialsCard project={project.key_prefix} />}
         </div>

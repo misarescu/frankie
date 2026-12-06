@@ -532,6 +532,9 @@ func (it *interpreter) agentSessionOn(ctx workflow.Context, s config.Step, branc
 	step := &activities.AgentStep{StepID: s.ID, Role: role.Name, RoleVersion: role.Version, SystemPrompt: role.SystemPrompt,
 		Model: config.GatewayModel(cmp.Or(s.Agent.Model, role.DefaultModel)), Harness: s.Agent.Harness, BudgetUSD: s.BudgetUSD, IssueBudgetUSD: it.in.Snapshot.IssueBudgetUSD, Timeout: time.Duration(s.Timeout),
 		Inputs: s.Inputs, AllowedTools: role.AllowedTools, Contract: role.OutputContract, Alongside: alongside}
+	if sz, ok := it.in.Snapshot.RoleSizes[role.Name]; ok {
+		step.Size = &sz
+	}
 	if slices.Contains(s.Inputs, "feedback") && step.Contract != config.ContractReviewVerdict {
 		step.Feedback = it.feedback
 	}

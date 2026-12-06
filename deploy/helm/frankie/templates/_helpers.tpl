@@ -143,6 +143,9 @@ sha-{{ trunc 7 $commit }}
     "model" $a.model "budgetUSD" $a.budgetUSD "issueBudgetUSD" $a.issueBudgetUSD
     "sessionTimeout" $a.sessionTimeout "idleTimeout" $a.idleTimeout
     "authorName" $a.authorName "authorEmail" $a.authorEmail)
+  "podMax" (dict
+    "cpu" (toString (dig "max" "cpu" $coder.cpu .Values.podResources))
+    "memory" (toString (dig "max" "memory" $coder.memory .Values.podResources)))
   "gate" (dict
     "commands" $gate.commands "deadline" $gate.deadline "workspaceSize" $gate.workspaceSize
     "cpu" (toString $gateLimits.cpu) "memory" (toString $gateLimits.memory)

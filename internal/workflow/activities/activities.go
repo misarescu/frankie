@@ -23,6 +23,7 @@ import (
 	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/images"
 	"github.com/misarescu/frankie/internal/objectstore"
+	"github.com/misarescu/frankie/internal/sizing"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/tracker"
 )
@@ -221,6 +222,9 @@ type AgentStep struct {
 	// Findings is what an earlier investigating step found, rendered, when
 	// the step takes the findings input (D94).
 	Findings string `json:",omitempty"`
+	// Size is the pod size the project set for the step's role, from the run's
+	// snapshot (M21, D276); nil means the chart's size for the pod type.
+	Size *sizing.Size `json:",omitempty"`
 	// Alongside are the roles of the other writers of the step's group,
 	// which work on the issue at the same time on their own branches (D122).
 	Alongside []string `json:",omitempty"`

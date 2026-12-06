@@ -339,6 +339,16 @@ type ProjectRepository struct {
 	Position     int32
 }
 
+type ProjectRoleSize struct {
+	ProjectID  uuid.UUID
+	Role       string
+	CpuRequest string
+	CpuLimit   string
+	Memory     string
+	UpdatedBy  string
+	UpdatedAt  time.Time
+}
+
 type ProjectSettingChange struct {
 	ID        uuid.UUID
 	ProjectID uuid.UUID

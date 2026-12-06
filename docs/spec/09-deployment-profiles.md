@@ -105,6 +105,12 @@ Sizes were set by hand from `kubectl top` samples (`docs/notes/m7.1-sizing.md`).
 
 What the memory figure means under Kata: it is the container's cgroup as the guest kernel sees it. It does not include the guest kernel, the VM or the page cache the host holds for virtiofsd, which the Kapsule sizing table above (guest headroom 512Mi, Kata overhead 1Gi) and the host-side measurements under it account for. Read it against the container's limit (a step at 90% of 4Gi is near an OOM kill in the guest), not against the node: a size taken from it keeps the headroom and overhead on top. Steps recorded before M21, command, merge and build pods, which run no runner, and a pod whose cgroup the runner could not read have no values and are left out of statistics. The run page shows each step's figures; the run's steps API (`resources`, `startup`) carries them.
 
+## Pod sizes per role (M21, D276)
+
+The chart sizes a pod by its kind: coder, reviewer, verifier (`podResources`). A project sizes the pods of its agent steps per role in its settings (Project settings > Sizes by role, `GET`/`PUT`/`DELETE /api/projects/{project}/sizes`), in Postgres, not in `.factory/config.yaml` (D276 amends D221 (2)). A size is a CPU request, a CPU limit and a memory limit, within `podResources.max {cpu, memory}`, which defaults to the coder's limits and is the most a project may ask for; the cap is checked at save and again when a run starts. A role with no size keeps the chart's size for its pod type.
+
+The card suggests a size per role from its last 30 finished agent steps within 30 days (at least 5 with every D275 reading): memory is the p95 peak times 1.25, rounded up to 256Mi (at least 512Mi); the CPU request is the median average cores (CPU seconds over duration) rounded up to 100m; the CPU limit is the p95 peak cores rounded up to 500m. A person applies a suggestion with one click, or resets a role to the chart's size. The memory figure is the container's, so the guest headroom and Kata overhead above come on top of what a size requests. Runs take the sizes as they start; a run in flight keeps the ones it started with.
+
 ## Previews of the factory (M7.1, D131)
 
 `values-preview.yaml` is an overlay for a preview of the factory, applied over the profile of the cluster it runs on (`values-concrete.yaml` on Kapsule). A preview is a whole factory that lives for one check:

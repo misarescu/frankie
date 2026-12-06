@@ -304,7 +304,7 @@ func TestAliasesResolveToTheirWorkflow(t *testing.T) {
 	}
 }
 
-// M21 (D269): feature and bug-fix are selectable, with the description triage
+// M21 (D269, D272): feature, bug-fix and perf are selectable, with the description triage
 // reads; the others are not.
 func TestSelectableBuiltIns(t *testing.T) {
 	for _, name := range Names() {
@@ -312,7 +312,7 @@ func TestSelectableBuiltIns(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := name == "feature" || name == "bug-fix"
+		want := name == "feature" || name == "bug-fix" || name == "perf"
 		if w.Selectable != want {
 			t.Errorf("%s selectable = %v, want %v", name, w.Selectable, want)
 		}
@@ -339,5 +339,40 @@ func TestFromLabels(t *testing.T) {
 		if got := FromLabels(tc.labels); got != tc.want {
 			t.Errorf("FromLabels(%v) = %q, want %q", tc.labels, got, tc.want)
 		}
+	}
+}
+
+// M21 (D272): perf measures its change against the base before review.
+func TestPerfWorkflowM21(t *testing.T) {
+	w, err := Get("perf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, s := range w.Steps {
+		ids = append(ids, s.ID)
+	}
+	want := []string{"implement", "checks", "benchmark", "review", "open-change-request", "merge"}
+	if !slices.Equal(ids, want) {
+		t.Fatalf("steps = %v, want %v", ids, want)
+	}
+	g := w.Steps[2].Gate
+	if g.Type != domain.GateBenchmark || g.Suite != "bench" || g.Runs != 6 || g.Better != domain.BetterLower || g.MinGain != 2 ||
+		g.OnFail == nil || g.OnFail.Goto != "implement" {
+		t.Errorf("benchmark gate = %+v", g)
+	}
+	rs, err := config.ResolveRoles(w, roles.Get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rs["perf-coder"].SystemPrompt, "Measure first") {
+		t.Errorf("the perf coder's prompt does not say to measure first:\n%s", rs["perf-coder"].SystemPrompt)
+	}
+	// It needs the project's bench suite; without one the run says so.
+	if err := w.CheckSuites([]config.Suite{{Name: "lint", Run: []string{"x"}}}); err == nil || !strings.Contains(err.Error(), `"bench"`) {
+		t.Errorf("CheckSuites without a bench suite = %v", err)
+	}
+	if err := w.CheckSuites([]config.Suite{{Name: "lint", Run: []string{"x"}}, {Name: "bench", Run: []string{"y"}}}); err != nil {
+		t.Errorf("CheckSuites with a bench suite = %v", err)
 	}
 }

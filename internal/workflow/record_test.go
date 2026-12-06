@@ -76,6 +76,16 @@ type stubActivities struct {
 	// failProofs is how many proof runs of verify.prove find no journey that
 	// passed before one does (M20, D251).
 	failProofs, proofs int
+	// failBenchmark decides whether a benchmark gate finds no gain (M21, D272).
+	failBenchmark func(req activities.BenchmarkRequest) bool
+}
+
+func (s *stubActivities) RunBenchmarkGate(_ context.Context, _ activities.IssueRunInput, req activities.BenchmarkRequest) (activities.GateOutcome, error) {
+	if s.failBenchmark != nil && s.failBenchmark(req) {
+		return activities.GateOutcome{StepRunID: req.StepRunID, Summary: "bench: gain 0.50% is below the minimum 3.00% (base median 100 ms, change median 99.5 ms over 8 runs each)",
+			Feedback: "The suite `bench` measured `latency` (lower is better) 8 times on the base commit and 8 times on yours, taking turns, and your change was not kept.\n"}, nil
+	}
+	return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true, Summary: "bench: gain 9.00% is past noise (p = 0.0011)"}, nil
 }
 
 func (s *stubActivities) StartVerifyProof(_ context.Context, _ activities.IssueRunInput, branch string) (activities.VerifyRunInput, error) {
@@ -540,6 +550,9 @@ func TestRecordInterpretHistories(t *testing.T) {
 		// verify-prove version (M20, D251): the map is proved by a Verify run on the
 		// branch, a protected change is approved and the queue merges it; in the second
 		// the first proof fails and the map goes back to its writer.
+		// benchmark-gate version (M21, D272): the first commit shows no gain over the base
+		// and goes back to the coder; the second is kept.
+		{"interpret_benchmark_gate.json", perfSnapshot(t), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
 		{"interpret_verify_map.json", verifyMapSnapshot(t, "verify-map"), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
 		{"interpret_verify_map_loop.json", verifyMapSnapshot(t, "verify-map"), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
 	}
@@ -562,6 +575,9 @@ func TestRecordInterpretHistories(t *testing.T) {
 		},
 		"interpret_joint_change_set.json": func(s *stubActivities) { s.parts = make(chan activities.JointPartRequest, 2) },
 		"interpret_verify_map_loop.json":  func(s *stubActivities) { s.failProofs = 1 },
+		"interpret_benchmark_gate.json": func(s *stubActivities) {
+			s.failBenchmark = func(req activities.BenchmarkRequest) bool { return req.CommitSHA == fmt.Sprintf("%040d", 1) }
+		},
 	}
 	for i, sc := range scenarios {
 		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != sc.file {

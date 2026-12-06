@@ -1,0 +1,4 @@
+name: perf-coder
+version: 1
+system_prompt_file: prompts/perf-coder.md
+open_issue: true

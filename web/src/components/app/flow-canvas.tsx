@@ -10,7 +10,7 @@ function meta(s: StepOutline, labels: (s: StepOutline) => string): string {
   if (s.kind === "agent") return ["agent", labels(s)].filter(Boolean).join(" · ");
   if (s.kind === "action") return ["action", s.action].filter(Boolean).join(" · ");
   if (s.kind === "gate" && g) {
-    return ["gate", g.type === "command" ? g.run.join(", ") || "command" : g.type === "human" ? "a person decides" : g.step ? `${g.type}, keeps ${g.step}` : g.type].join(" · ");
+    return ["gate", g.type === "command" ? g.run.join(", ") || "command" : g.type === "human" ? "a person decides" : g.type === "benchmark" ? "benchmark, keeps a measured gain" : g.step ? `${g.type}, keeps ${g.step}` : g.type].join(" · ");
   }
   if (s.kind === "parallel") return ["in parallel", g?.require ? (g.require === "all" ? "all must approve" : g.require === "any" ? "any one may approve" : "a majority approves") : ""].filter(Boolean).join(" · ");
   return s.kind;

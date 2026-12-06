@@ -509,6 +509,8 @@ func (it *interpreter) gate(ctx workflow.Context, pc int, s config.Step) (int, s
 		return it.preserveGate(ctx, pc, s)
 	case domain.GatePreview:
 		return it.previewGate(ctx, pc, s)
+	case domain.GateBenchmark:
+		return it.benchmarkGate(ctx, pc, s)
 	case domain.GateCommand:
 	default:
 		return 0, fmt.Sprintf("%s gates are not supported here", g.Type)

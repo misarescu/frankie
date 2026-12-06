@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -162,6 +165,44 @@ type Gate struct {
 	// SendBack lets a person send the change back to an earlier step from a
 	// human gate, with their comment as that step's feedback (D95).
 	SendBack *OnFail `json:"sendBack,omitempty"`
+	// Suite is the project's suite a benchmark gate runs, on the change and on
+	// its base (M21, D272). The suite prints `METRIC <name> <value> [unit]`
+	// lines.
+	Suite string `json:"suite,omitempty"`
+	// Runs is how many times a benchmark gate runs the suite on each side
+	// (default DefaultBenchmarkRuns).
+	Runs int `json:"runs,omitempty"`
+	// Metric is the metric a benchmark gate compares: the first the suite
+	// prints when empty.
+	Metric string `json:"metric,omitempty"`
+	// Better is the direction of improvement of the metric: lower (the
+	// default) or higher.
+	Better domain.Better `json:"better,omitempty"`
+	// MinGain is the smallest improvement of the median, in percent of the
+	// base's, a benchmark gate keeps.
+	MinGain Percent `json:"minGain,omitempty"`
+}
+
+// Percent is a number of percent, written `2` or `2%`.
+type Percent float64
+
+// UnmarshalJSON accepts a number or a string with an optional trailing %.
+func (p *Percent) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		var f float64
+		if err := json.Unmarshal(b, &f); err != nil {
+			return errors.New(`percent must be a number like 2 or a string like "2%"`)
+		}
+		*p = Percent(f)
+		return nil
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "%")), 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return fmt.Errorf("percent %q must be a number like 2 or 2%%", s)
+	}
+	*p = Percent(f)
+	return nil
 }
 
 // Expect is what a command gate's commands must do for the gate to pass.
@@ -266,8 +307,15 @@ func (d Duration) MarshalJSON() ([]byte, error) {
 
 // Defaults filled in by ParseWorkflow.
 const (
-	DefaultHarness        = "claude-code"
-	DefaultHumanTimeout   = Duration(72 * time.Hour)
+	DefaultHarness      = "claude-code"
+	DefaultHumanTimeout = Duration(72 * time.Hour)
+	// Bounds of a benchmark gate's runs per side (M21, D272). Fewer than four
+	// cannot be significant: three against three separated completely give a
+	// one-sided p of 0.05, which is not below the level.
+	MinBenchmarkRuns      = 4
+	DefaultBenchmarkRuns  = 6
+	MaxBenchmarkRuns      = 20
+	maxBenchmarkMinGain   = 1000
 	MaxLoopsLimit         = 10
 	defaultCommandLint    = "mise run lint"
 	defaultCommandTest    = "mise run test"
@@ -388,6 +436,13 @@ func (s *Step) applyDefaults() {
 	case domain.GateAgentVerdict:
 		if g.Require == "" {
 			g.Require = RequireAll
+		}
+	case domain.GateBenchmark:
+		if g.Runs == 0 {
+			g.Runs = DefaultBenchmarkRuns
+		}
+		if g.Better == "" {
+			g.Better = domain.BetterLower
 		}
 	case domain.GateHuman:
 		if g.Timeout == 0 {
@@ -634,6 +689,16 @@ func (v *validator) gate(path string, g Gate, trailing bool) {
 	} else if g.Repos != "" && g.Repos != GateReposChanged && g.Repos != GateReposPrimary {
 		v.errf(path+".repos", "%q must be changed or primary", g.Repos)
 	}
+	if g.Type != domain.GateBenchmark {
+		for _, f := range []struct {
+			name string
+			set  bool
+		}{{"suite", g.Suite != ""}, {"runs", g.Runs != 0}, {"metric", g.Metric != ""}, {"better", g.Better != ""}, {"minGain", g.MinGain != 0}} {
+			if f.set {
+				v.errf(path+"."+f.name, "applies to benchmark gates only")
+			}
+		}
+	}
 	if g.Type != domain.GatePreserve && g.Step != "" {
 		v.errf(path+".step", "applies to preserve gates only")
 	}
@@ -676,6 +741,8 @@ func (v *validator) gate(path string, g Gate, trailing bool) {
 				v.errf(fmt.Sprintf("%s.run[%d]", path, i), "is empty")
 			}
 		}
+	case domain.GateBenchmark:
+		v.benchmark(path, g, trailing)
 	case domain.GateAgentVerdict:
 		if !trailing {
 			v.errf(path, "an agent-verdict gate judges its parallel group's reviewers; put it on a parallel step")
@@ -717,6 +784,35 @@ func (v *validator) gate(path string, g Gate, trailing bool) {
 		return
 	}
 	v.onFail(path+".onFail", o)
+}
+
+// metricNameRE is a metric name a suite prints: no whitespace, which separates
+// the fields of a METRIC line.
+var metricNameRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$`)
+
+// benchmark checks a benchmark gate's fields (M21, D272).
+func (v *validator) benchmark(path string, g Gate, trailing bool) {
+	if trailing {
+		v.errf(path, "a benchmark gate measures the last commit, not a parallel group: make it a step of its own")
+	}
+	if !slices.Contains(slices.Collect(maps.Values(v.seen)), StepAgent) {
+		v.errf(path, "a benchmark gate measures what an agent step pushed: put it after one")
+	}
+	if !suiteNameRE.MatchString(g.Suite) {
+		v.errf(path+".suite", "%q is not a suite name; name the suite of the project's checks that prints the metric", g.Suite)
+	}
+	if g.Runs < MinBenchmarkRuns || g.Runs > MaxBenchmarkRuns {
+		v.errf(path+".runs", "%d must be between %d and %d", g.Runs, MinBenchmarkRuns, MaxBenchmarkRuns)
+	}
+	if g.Metric != "" && !metricNameRE.MatchString(g.Metric) {
+		v.errf(path+".metric", "%q is not a metric name (letters, digits and _ . : / -, up to 64)", g.Metric)
+	}
+	if !g.Better.Valid() {
+		v.errf(path+".better", "%q must be lower or higher", g.Better)
+	}
+	if g.MinGain < 0 || float64(g.MinGain) > maxBenchmarkMinGain {
+		v.errf(path+".minGain", "%v must be between 0 and %d percent", float64(g.MinGain), maxBenchmarkMinGain)
+	}
 }
 
 // onFail checks a gate's or the merge queue's onFail: fail, escalate, or a

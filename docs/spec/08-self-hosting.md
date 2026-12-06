@@ -36,7 +36,19 @@ Since 2026-12-03 this check is off (D204): Frankie's `.factory/config.yaml` list
 
 The preview gate was first exercised on Frankie's own change requests on 2026-11-27. The preview Helm release installing as the namespaced ServiceAccount `frankie-preview` was checked live on 2026-11-27.
 
-The preview is a second instance and never production (FR-SH-1). Frankie's only stage is this preview, so its releases deploy nothing, and production still moves only when a person merges a bump in `misarescu/frankie-cd` (FR-SH-2).
+The preview is a second instance and never production (FR-SH-1).
+
+## Frankie staging (M20, D218, D253)
+
+Frankie's releases deploy to a persistent second factory on the homelab, never to the instance doing the work (FR-SH-1):
+
+1. **Where it lives.** Namespaces `frankie-stg`, `frankie-stg-agents` and `frankie-stg-build` on the homelab k3s, next to Goodreads-Clone's stages and untouched by them. The homelab's Flux reads a second GitRepository, `misarescu/frankie-staging-cd` (a read-only deploy key, declared in `misarescu/Goodreads-CD`'s cluster directory), whose `apps/frankie-staging` holds a GitRepository of Frankie's chart pinned to a commit and a HelmRelease with the concrete profile's values.
+2. **How a release reaches it.** Frankie's `.factory/config.yaml` has one stage, `staging`, on the `flux` driver. It commits the release's full commit as the `newTag` of the `ghcr.io/misarescu/frankie-controlplane` image in `apps/frankie-staging/kustomization.yaml`; a kustomize `images` transformer applied to a ConfigMap, and a `replacements` entry, carry that commit into the GitRepository's `spec.ref.commit`, so the chart and the images (whose tags the chart derives from its commit) move together. The driver needs no change. CI publishes a commit's images about 8 minutes after it merges, so the stage waits up to 25 minutes for staging's `/version` and the HelmRelease retries an upgrade that timed out on missing images. The stage does not roll back: a staging factory that does not come up is looked at, not reverted.
+3. **What it holds** (D131 (4)). A GitHub token for `misarescu/frankie-dummy` alone (a fine-grained token), its own OpenRouter key capped by OpenRouter and serving DeepSeek V4.1 Flash only, its own credentials key and bootstrap administrator. These Secrets are made by hand in `frankie-stg`, never committed (`misarescu/frankie-staging-cd`'s README lists them). It works on project `stgdum`, base branch `e2e/staging` of frankie-dummy, intake label `e2e-staging`.
+4. **How it is reached.** Over the tailnet only (D118): Tailscale Services `frankie-stg` (web) and `frankie-stg-api` (control plane) on the homelab, and their egress Services in Kapsule's `stages` namespace. Kapsule's Verify pods reach them through `agents.verify.stageEgress`.
+5. **How it is checked.** A Verify run (D217) of target `staging` every night at 02:30 UTC, with Frankie's own verifier role (`.factory/roles/verifier.yaml`: opencode and DeepSeek V4.1 Flash, 1 USD a run) and the hand-written map in `.factory/verify/`: write an issue from the board, see it on GitHub, cancel it and see it closed there, and every project page at desktop and phone width. It signs in with the verify credentials `STAGING_USER` and `STAGING_PASSWORD`, and reads frankie-dummy's issues with `DUMMY_GITHUB_TOKEN` (issues read-only).
+
+Production still moves only when a person merges a bump in `misarescu/frankie-cd` (FR-SH-2); Frankie never writes to that repository.
 
 ## Frankie's light preview (M20.1, D266)
 

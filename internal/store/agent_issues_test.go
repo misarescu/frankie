@@ -3,6 +3,8 @@ package store
 import (
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/misarescu/frankie/internal/domain"
 )
 
@@ -71,5 +73,41 @@ func TestAgentIssueAfterSyncAndAgain(t *testing.T) {
 	}
 	if got, ok, err := s.AgentIssue(ctx, step.ID, "r1"); err != nil || !ok || got.ID != existing.ID {
 		t.Errorf("AgentIssue = %+v, %v, %v", got, ok, err)
+	}
+}
+
+// D268: an open agent-proposed issue is found by its folded title in its
+// project; a plain issue of that title, a canceled proposal and another
+// project's proposal are not.
+func TestOpenAgentProposal(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	_, from, _ := runningAgentStep(t, s)
+	mk := func(title string, labels []string) domain.Issue {
+		t.Helper()
+		is, _, err := s.RecordWrittenIssue(ctx, WrittenIssue{NewIssue: NewIssue{ProjectID: from.ProjectID, Type: domain.IssueTask, Title: title,
+			SourceRef: ghIssues + title, Labels: labels, CreatedBy: "coder"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is
+	}
+	mk("Plain title", []string{"factory"})
+	if _, ok, err := s.OpenAgentProposal(ctx, from.ProjectID, "plain title"); err != nil || ok {
+		t.Errorf("a human's issue matched: %v, %v", ok, err)
+	}
+	p := mk("Show  the Count.", []string{"factory", domain.AgentProposedLabel})
+	got, ok, err := s.OpenAgentProposal(ctx, from.ProjectID, "show the count!")
+	if err != nil || !ok || got.ID != p.ID {
+		t.Fatalf("OpenAgentProposal = %+v, %v, %v", got, ok, err)
+	}
+	if _, ok, _ := s.OpenAgentProposal(ctx, uuid.New(), "show the count"); ok {
+		t.Error("another project matched")
+	}
+	if _, err := s.CancelIssue(ctx, p.ID, "test", "no"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.OpenAgentProposal(ctx, from.ProjectID, "show the count"); ok {
+		t.Error("a canceled proposal matched")
 	}
 }

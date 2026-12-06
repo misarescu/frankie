@@ -331,3 +331,51 @@ func TestOpenIssueIgnoresAnUnusableEvent(t *testing.T) {
 		t.Errorf("an unusable event was answered %d times, wrote %d issues", f.answer.count(), len(f.host.written()))
 	}
 }
+
+// D268: a second proposal with the same title (other case, spacing or trailing
+// punctuation), from another step of the run, writes nothing and answers with
+// the first issue; a different title still writes.
+func TestOpenIssueDoesNotProposeTheSameTitleTwice(t *testing.T) {
+	f := newOpenIssueFixture(t)
+	f.request(t, "r1", "task", "Show the review count on the mobile home screen")
+	first := f.answer.last(t)
+	if first.GetError() != "" || first.GetKey() == "" {
+		t.Fatalf("first answer = %+v", first)
+	}
+	f.request(t, "r2", "task", "  show the review count  on the Mobile home screen. ")
+	if n := len(f.host.written()); n != 1 {
+		t.Fatalf("the host got %d issues, want 1", n)
+	}
+	dup := f.answer.last(t)
+	if dup.GetKey() != first.GetKey() || dup.GetUrl() != first.GetUrl() ||
+		!strings.Contains(dup.GetError(), "already proposed as "+first.GetKey()) || !strings.Contains(dup.GetError(), first.GetUrl()) {
+		t.Errorf("duplicate answer = %+v, first = %+v", dup, first)
+	}
+	if n, err := f.a.Store.CountAgentIssues(t.Context(), f.step); err != nil || n != 1 {
+		t.Errorf("count = %d, %v; a duplicate does not count against the step", n, err)
+	}
+	f.request(t, "r3", "task", "Show the rating count on the mobile home screen")
+	if n := len(f.host.written()); n != 2 || f.answer.last(t).GetError() != "" {
+		t.Errorf("a different title: host got %d issues, answer %+v", n, f.answer.last(t))
+	}
+}
+
+// D268: a canceled earlier proposal does not block the same title again.
+func TestOpenIssueCanceledProposalDoesNotBlock(t *testing.T) {
+	f := newOpenIssueFixture(t)
+	f.request(t, "r1", "task", "Add retry")
+	first, err := f.a.Store.GetIssueByKey(t.Context(), f.answer.last(t).GetKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.a.Store.CancelIssue(t.Context(), first.ID, "test", "not wanted"); err != nil {
+		t.Fatal(err)
+	}
+	f.request(t, "r2", "task", "Add retry")
+	if n := len(f.host.written()); n != 2 {
+		t.Errorf("the host got %d issues, want 2", n)
+	}
+	if again := f.answer.last(t); again.GetError() != "" || again.GetKey() == first.Key {
+		t.Errorf("answer = %+v", again)
+	}
+}

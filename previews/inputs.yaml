@@ -9,13 +9,6 @@ metadata:
   namespace: frankie-previews
 spec:
   inputs:
-  - changeRequest: "350"
-    hosts:
-      app: frk-350.xmischu.org
-    key: frk-350
-    sha: bc06ebb3a5f4846d7744bfc1dc839692b53089d9
-    slot: "0"
-    tag: sha-bc06ebb
   - changeRequest: "351"
     hosts:
       app: frk-351.xmischu.org

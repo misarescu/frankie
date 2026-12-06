@@ -13,9 +13,9 @@ spec:
     hosts:
       app: frk-348.xmischu.org
     key: frk-348
-    sha: 56cd4db94b15e4c6b9cc28b442a1c79fe2aee54c
+    sha: 1f4fe9e1e403122d62739dd39f74864e91205aae
     slot: "1"
-    tag: sha-56cd4db
+    tag: sha-1f4fe9e
   - changeRequest: "350"
     hosts:
       app: frk-350.xmischu.org

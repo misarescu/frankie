@@ -304,15 +304,15 @@ func TestAliasesResolveToTheirWorkflow(t *testing.T) {
 	}
 }
 
-// M21 (D269): feature and bug-fix are selectable, with the description triage
-// reads; the others are not.
+// M21 (D269, D271): feature, bug-fix, refactor and investigate are selectable,
+// with the description triage reads; the others are not.
 func TestSelectableBuiltIns(t *testing.T) {
 	for _, name := range Names() {
 		w, err := Get(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := name == "feature" || name == "bug-fix"
+		want := slices.Contains([]string{"feature", "bug-fix", "refactor", "investigate"}, name)
 		if w.Selectable != want {
 			t.Errorf("%s selectable = %v, want %v", name, w.Selectable, want)
 		}
@@ -339,5 +339,53 @@ func TestFromLabels(t *testing.T) {
 		if got := FromLabels(tc.labels); got != tc.want {
 			t.Errorf("FromLabels(%v) = %q, want %q", tc.labels, got, tc.want)
 		}
+	}
+}
+
+// M21 (D271): investigate answers on the issue and opens no change request; its
+// only agent step reads and returns a report, and the run ends with the comment.
+func TestInvestigateShape(t *testing.T) {
+	w, err := Get("investigate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Steps) != 2 || w.Steps[0].Agent == nil || w.Steps[0].Agent.RoleName() != "investigator" || w.Steps[1].Action != config.ActionIssueComment {
+		t.Fatalf("steps = %+v", w.Steps)
+	}
+	rs, err := config.ResolveRoles(w, roles.Get)
+	if err != nil || rs["investigator"].OutputContract != config.ContractInvestigationReport {
+		t.Fatalf("roles = %+v, %v", rs, err)
+	}
+	for _, s := range w.Steps {
+		if s.Action == config.ActionOpenChangeRequest || s.Action == config.ActionEnqueue || s.Gate != nil {
+			t.Errorf("step %s opens or merges a change, or gates one", s.ID)
+		}
+	}
+}
+
+// M21 (D271): refactor is feature's shape with a coder told to keep behavior,
+// and a tests-unchanged gate after the command gates that goes back to it.
+func TestRefactorShape(t *testing.T) {
+	w, err := Get("refactor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, s := range w.Steps {
+		ids = append(ids, s.ID)
+	}
+	if want := []string{"implement", "checks", "tests-unchanged", "review", "open-change-request", "merge"}; !slices.Equal(ids, want) {
+		t.Fatalf("steps = %v, want %v", ids, want)
+	}
+	g := w.Steps[2].Gate
+	if g == nil || g.Type != domain.GateTestsUnchanged || g.OnFail == nil || g.OnFail.Goto != "implement" || g.Policy != domain.GateBlocking {
+		t.Errorf("tests-unchanged gate = %+v", g)
+	}
+	if w.Steps[0].Agent.RoleName() != "refactorer" {
+		t.Errorf("implement runs %s", w.Steps[0].Agent.RoleName())
+	}
+	r, err := roles.Get("refactorer")
+	if err != nil || !strings.Contains(r.SystemPrompt, "Keep behavior exactly as it is") {
+		t.Errorf("refactorer = %v, %v", r.SystemPrompt, err)
 	}
 }

@@ -442,3 +442,32 @@ func TestWorkflowJSONOmitsUnsetSelectable(t *testing.T) {
 		t.Errorf("json = %s", b)
 	}
 }
+
+// M21 (D271): issue.comment posts what an earlier agent step returned, and a
+// tests-unchanged gate is a step of its own.
+func TestParseWorkflowInvestigateAndRefactorSteps(t *testing.T) {
+	const head = "name: w\nversion: 1\nsteps:\n"
+	const impl = "  - id: implement\n    agent: {role: coder}\n"
+	tests := []struct {
+		name, yaml, want string
+	}{
+		{"comment after an agent step", head + impl + "  - id: report\n    action: issue.comment\n", ""},
+		{"comment with no agent step before it", head + "  - id: report\n    action: issue.comment\n", "add an agent step before it"},
+		{"comment before the agent step", head + "  - id: report\n    action: issue.comment\n" + impl, "add an agent step before it"},
+		{"tests-unchanged after the checks", head + impl + "  - id: checks\n    gate: {type: command}\n  - id: keeps-tests\n    gate: {type: tests-unchanged, onFail: {goto: implement, maxLoops: 2}}\n", ""},
+		{"tests-unchanged on a parallel group", head + impl + "  - id: checks\n    gate: {type: command}\n  - id: p\n    parallel: [{agent: {role: code-reviewer}}]\n    gate: {type: tests-unchanged}\n", "make it a step of its own"},
+		{"tests-unchanged with commands", head + impl + "  - id: g\n    gate: {type: tests-unchanged, run: [make]}\n", "run: applies to command gates only"},
+		{"tests-unchanged loops to an unknown step", head + impl + "  - id: g\n    gate: {type: tests-unchanged, onFail: {goto: nowhere, maxLoops: 2}}\n", "nowhere"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := ParseWorkflow([]byte(tt.yaml))
+			switch {
+			case tt.want == "" && err != nil:
+				t.Fatal(err)
+			case tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)):
+				t.Fatalf("err = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}

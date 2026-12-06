@@ -25,11 +25,15 @@ const (
 	// (D126): the head's provider checks, the project's preview stage running
 	// it, and the stage's verification against it.
 	GatePreview GateType = "preview"
+	// GateTestsUnchanged fails a change that modifies or deletes a test file
+	// the base already had (M21, D271): a refactoring keeps behavior, so its
+	// tests stay as they are. Test files it adds are fine.
+	GateTestsUnchanged GateType = "tests-unchanged"
 )
 
 // Valid reports whether t is a known gate type.
 func (t GateType) Valid() bool {
-	return t == GateCommand || t == GateAgentVerdict || t == GateHuman || t == GateProviderChecks || t == GatePreserve || t == GatePreview
+	return t == GateCommand || t == GateAgentVerdict || t == GateHuman || t == GateProviderChecks || t == GatePreserve || t == GatePreview || t == GateTestsUnchanged
 }
 
 // PreserveDetails is the Details of a preserve gate result (D95): the files
@@ -55,6 +59,22 @@ type ChangedAgain struct {
 
 // Passed reports whether everything the step wrote is still there.
 func (d PreserveDetails) Passed() bool { return d.Error == "" && len(d.Changed) == 0 }
+
+// TestsUnchangedDetails is the Details of a tests-unchanged gate result (D271):
+// the existing test files the change modified, deleted or renamed.
+type TestsUnchangedDetails struct {
+	Changed []ChangedTest `json:"changed,omitempty"`
+	Error   string        `json:"error,omitempty"` // why the gate could not tell
+}
+
+// ChangedTest is an existing test file a change touched.
+type ChangedTest struct {
+	File   string `json:"file"`
+	Status string `json:"status"` // modified, removed or renamed
+}
+
+// Passed reports whether the change left every existing test file as it was.
+func (d TestsUnchangedDetails) Passed() bool { return d.Error == "" && len(d.Changed) == 0 }
 
 // PreviewDetails is the Details of a preview gate result (D126): the change
 // request's head deployed to the project's preview stage and verified there.

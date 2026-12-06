@@ -36,7 +36,7 @@ const (
 func CheckSupported(w config.Workflow) error {
 	var errs []error
 	for i, s := range w.Steps {
-		if s.Kind() == config.StepAction && s.Action != actionOpenChangeRequest && s.Action != actionEnqueue && s.Action != config.ActionAdoptBranch && s.Action != config.ActionVerifyProve {
+		if s.Kind() == config.StepAction && s.Action != actionOpenChangeRequest && s.Action != actionEnqueue && s.Action != config.ActionAdoptBranch && s.Action != config.ActionVerifyProve && s.Action != config.ActionIssueComment {
 			errs = append(errs, fmt.Errorf("steps[%d]: action %q is not supported yet", i, s.Action))
 		}
 	}
@@ -63,6 +63,7 @@ func Interpret(ctx workflow.Context, in InterpretInput) (IssueRunResult, error) 
 		return IssueRunResult{}, err
 	}
 	out := IssueRunResult{RunID: run.RunID}
+	done := false // ended with its report on the issue and no change request (D271)
 	if in.Snapshot.Error != "" {
 		out.Reason = in.Snapshot.Error
 	} else {
@@ -75,12 +76,13 @@ func Interpret(ctx workflow.Context, in InterpretInput) (IssueRunResult, error) 
 			out.ChangeRequestURL, out.ChangeRequestURLs = it.reviewURL(), it.changeRequestURLs()
 		}
 		out.Merged = it.merged
+		done = it.commented && out.ChangeRequestURL == "" && len(out.ChangeRequestURLs) == 0
 	}
 
 	cleanup, _ := workflow.NewDisconnectedContext(ctx)
 	cleanup = workflow.WithActivityOptions(cleanup, shortOptions)
 	finish := activities.FinishInput{IssueID: in.Issue.IssueID, RunID: run.RunID, Succeeded: out.Succeeded, Reason: out.Reason,
-		Merged: out.Merged && out.Succeeded}
+		Merged: out.Merged && out.Succeeded, Done: done && out.Succeeded}
 	if err := workflow.ExecuteActivity(cleanup, a.FinishRun, finish).Get(cleanup, nil); err != nil {
 		return out, err
 	}
@@ -131,6 +133,10 @@ type interpreter struct {
 	lastPush string
 	// checked is where the run's command gates passed each suite (M20, D244).
 	checked activities.CheckedSuites
+	// report is the last investigating step's report as Markdown (D271), which
+	// the issue.comment action posts; commented is set once it has.
+	report    string
+	commented bool
 }
 
 // execute runs the steps and returns why the run failed, or "" on success.
@@ -147,12 +153,15 @@ func (it *interpreter) execute(ctx workflow.Context) string {
 		}
 		switch s.Kind() {
 		case config.StepAgent:
-			if it.in.Snapshot.Roles[s.Agent.RoleName()].OutputContract == config.ContractBugFindings {
+			switch it.in.Snapshot.Roles[s.Agent.RoleName()].OutputContract {
+			case config.ContractBugFindings:
 				reason = it.investigate(ctx, s)
-				break
-			}
-			if reason = it.agent(ctx, s); reason == "" && it.dispute != nil {
-				next, reason = it.escalateDispute(ctx)
+			case config.ContractInvestigationReport:
+				reason = it.investigateReport(ctx, s)
+			default:
+				if reason = it.agent(ctx, s); reason == "" && it.dispute != nil {
+					next, reason = it.escalateDispute(ctx)
+				}
 			}
 		case config.StepGate:
 			next, reason = it.gate(ctx, pc, s)
@@ -322,6 +331,91 @@ func (it *interpreter) investigate(ctx workflow.Context, s config.Step) string {
 	it.run.Findings = res.Findings.Markdown()
 	it.feedback = ""
 	return ""
+}
+
+// investigateReport runs one execution of an investigating step that answers
+// with a report (M21, D271): the agent reads the code without changing it and
+// its final message must be a valid investigation report, which the
+// issue.comment action posts on the issue.
+func (it *interpreter) investigateReport(ctx workflow.Context, s config.Step) string {
+	if workflow.GetVersion(ctx, "investigation-report", workflow.DefaultVersion, 1) < 1 {
+		return "this run cannot investigate"
+	}
+	session, stepRunID, reason := it.agentSession(ctx, s)
+	if stepRunID == "" {
+		return reason
+	}
+	if reason != "" {
+		it.finishStep(ctx, stepRunID, false)
+		return reason
+	}
+	var res activities.ReportResult
+	err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), it.a.RecordReport, activities.ReportRequest{
+		RunID: it.run.RunID, StepRunID: stepRunID, Result: session.Result,
+	}).Get(ctx, &res)
+	it.finishStep(ctx, stepRunID, err == nil && res.Error == "")
+	switch {
+	case err != nil:
+		return "recording the report failed: " + err.Error()
+	case res.Error != "":
+		return "the investigation returned no valid report: " + res.Error
+	}
+	it.report = res.Markdown
+	it.feedback = ""
+	return ""
+}
+
+// comment posts the run's report on the issue's tracker issue (the issue.comment
+// action, D271): an investigation's report, else what a bug investigation found.
+// A run that ends after it with no change request leaves the issue done.
+func (it *interpreter) comment(ctx workflow.Context, s config.Step) string {
+	if workflow.GetVersion(ctx, "issue-comment", workflow.DefaultVersion, 1) < 1 {
+		return "this run cannot comment on an issue"
+	}
+	body := cmp.Or(it.report, it.run.Findings)
+	if body == "" {
+		return "no step has returned a report to post"
+	}
+	stepRunID, err := it.startStep(ctx, s.ID, domain.StepAction)
+	if err != nil {
+		return err.Error()
+	}
+	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), it.a.CommentOnIssue, it.in.Issue,
+		activities.CommentRequest{RunID: it.run.RunID, StepRunID: stepRunID, Body: body}).Get(ctx, nil)
+	it.finishStep(ctx, stepRunID, err == nil)
+	if err != nil {
+		return "commenting on the issue failed: " + err.Error()
+	}
+	it.commented = true
+	return ""
+}
+
+// testsUnchangedGate fails the change when it modified, renamed or deleted a
+// test file the base already had (M21, D271); a failure applies the gate's
+// onFail like any gate, with the paths as the coder's feedback.
+func (it *interpreter) testsUnchangedGate(ctx workflow.Context, pc int, s config.Step) (int, string) {
+	if workflow.GetVersion(ctx, "tests-unchanged", workflow.DefaultVersion, 1) < 1 {
+		return 0, "this run cannot check a tests-unchanged gate"
+	}
+	if it.session.CommitSHA == "" || (it.multi() && !it.anyPending()) {
+		return 0, "no agent step has pushed a commit to check"
+	}
+	stepRunID, err := it.startStep(ctx, s.ID, domain.StepGate)
+	if err != nil {
+		return 0, err.Error()
+	}
+	req := activities.TestsUnchangedRequest{RunID: it.run.RunID, StepRunID: stepRunID,
+		BaseSHA: cmp.Or(it.in.Snapshot.BaseSHA, it.in.Issue.BaseBranch), HeadSHA: it.session.CommitSHA}
+	if it.multi() {
+		req = activities.TestsUnchangedRequest{RunID: it.run.RunID, StepRunID: stepRunID, Repos: it.guardRepos()}
+	}
+	var outcome activities.GateOutcome
+	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), it.a.CheckTestsUnchanged, it.in.Issue, req).Get(ctx, &outcome)
+	if err != nil {
+		it.finishStep(ctx, stepRunID, false)
+		return 0, "gate could not run: " + err.Error()
+	}
+	return it.judge(ctx, pc, s, outcome)
 }
 
 // holds reports whether a step's condition is met by what the step it reads
@@ -509,6 +603,8 @@ func (it *interpreter) gate(ctx workflow.Context, pc int, s config.Step) (int, s
 		return it.preserveGate(ctx, pc, s)
 	case domain.GatePreview:
 		return it.previewGate(ctx, pc, s)
+	case domain.GateTestsUnchanged:
+		return it.testsUnchangedGate(ctx, pc, s)
 	case domain.GateCommand:
 	default:
 		return 0, fmt.Sprintf("%s gates are not supported here", g.Type)
@@ -628,6 +724,8 @@ func (it *interpreter) action(ctx workflow.Context, s config.Step) string {
 	case actionOpenChangeRequest:
 	case config.ActionAdoptBranch:
 		return it.adopt(ctx, s)
+	case config.ActionIssueComment:
+		return it.comment(ctx, s)
 	default:
 		return fmt.Sprintf("action %q is not supported yet", s.Action)
 	}

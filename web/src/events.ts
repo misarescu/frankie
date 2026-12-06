@@ -83,6 +83,8 @@ export function label(e: RunEvent): string {
     case "image_build": return "Image build";
     case "build_log": return "Build log";
     case "findings": return "Findings";
+    case "report": return "Report";
+    case "issue_comment": return "Comment on the issue";
     case "open_issue": return "Follow-up issue requested";
     case "issue_opened": return p.error ? "Follow-up issue refused" : "Follow-up issue";
     case "factory_call": return `Factory: ${str(p.tool)}`;
@@ -126,6 +128,11 @@ function gateSummary(p: Record<string, unknown>): string {
       lines.push(`${c.file}: ${c.status} after ${d.step ?? "the step"} wrote it`);
       for (const l of c.lines ?? []) lines.push(`  no longer there: ${l}`);
     }
+  }
+  // M21, D271: the existing test files a refactoring touched.
+  if (p.type === "tests-unchanged") {
+    if ((d.changed ?? []).length === 0 && !d.error) lines.push("no existing test file changed");
+    for (const c of d.changed ?? []) lines.push(`${c.file}: ${c.status}`);
   }
   // D126: the change request's head checked in a preview of it.
   if (p.type === "preview") {
@@ -194,6 +201,10 @@ export function summary(e: RunEvent): string {
       const f = (p.findings ?? {}) as { root_cause?: string; confidence?: string; testable?: boolean };
       return `root cause (${f.confidence ?? "?"} confidence): ${f.root_cause ?? ""}\n${f.testable ? "a test can show it" : "no test can show it"}`;
     }
+    // M21, D271: an investigation's report as the comment it becomes, and the
+    // run posting it on the tracker issue.
+    case "report": return p.error ? `no valid report: ${str(p.error)}` : str(p.markdown);
+    case "issue_comment": return p.posted ? `posted the report on ${str(p.ref)}` : str(p.note) || "nothing was posted";
     case "intervention": {
       const verb = p.action === "abort" ? "aborted" : p.action === "answer" ? "answered" : "steered";
       const missed = p.action === "answer" ? " (the agent no longer waited for it)" : " (the session had already ended)";

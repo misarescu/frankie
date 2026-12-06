@@ -24,13 +24,14 @@ var ErrNotFound = errors.New("no built-in role with that name")
 
 // contractSchemas maps each output contract to its JSON Schema file.
 var contractSchemas = map[string]string{
-	config.ContractReviewVerdict:   "schemas/review-verdict.json",
-	config.ContractRefinedSpec:     "schemas/refined-spec.json",
-	config.ContractBugFindings:     "schemas/bug-findings.json",
-	config.ContractIssueBreakdown:  "schemas/issue-breakdown.json",
-	config.ContractReleaseNotes:    "schemas/release-notes.json",
-	config.ContractReleaseAnalysis: "schemas/release-analysis.json",
-	config.ContractVerifyReport:    "schemas/verify-report.json",
+	config.ContractReviewVerdict:       "schemas/review-verdict.json",
+	config.ContractRefinedSpec:         "schemas/refined-spec.json",
+	config.ContractBugFindings:         "schemas/bug-findings.json",
+	config.ContractIssueBreakdown:      "schemas/issue-breakdown.json",
+	config.ContractReleaseNotes:        "schemas/release-notes.json",
+	config.ContractReleaseAnalysis:     "schemas/release-analysis.json",
+	config.ContractVerifyReport:        "schemas/verify-report.json",
+	config.ContractInvestigationReport: "schemas/investigation-report.json",
 }
 
 // Names lists the built-in roles, sorted.

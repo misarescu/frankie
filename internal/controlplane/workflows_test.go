@@ -45,7 +45,7 @@ func TestChooseWorkflow(t *testing.T) {
 		files     map[string]string
 		wantError string // the snapshot error the run will fail with
 	}{
-		{"no workflow selected runs default-build", map[string]string{".factory/config.yaml": "services: [postgres:17]\n"}, ""},
+		{"no workflow selected runs feature", map[string]string{".factory/config.yaml": "services: [postgres:17]\n"}, ""},
 		{"a runnable workflow runs on Interpret", map[string]string{".factory/config.yaml": "workflow: fast\n", ".factory/workflows/fast.yaml": runnableDefinition}, ""},
 		{"an invalid selection fails on the run", map[string]string{".factory/config.yaml": "workflow: nope\n"}, "neither in .factory/workflows nor built in"},
 		{"a definition with an action that does not exist yet fails on the run", map[string]string{".factory/config.yaml": "workflow: shipping\n",
@@ -197,7 +197,7 @@ func TestChooseWorkflowMergeApproval(t *testing.T) {
 // as the run input's labels say.
 func TestChooseWorkflowForFlagCleanup(t *testing.T) {
 	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.StaticProviders{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
-	for labels, want := range map[string]string{"factory": "default-build", "factory flag-cleanup": "flag-cleanup", "factory no-flag verify-map": "verify-map", "factory no-flag verify-maintain": "verify-maintain"} {
+	for labels, want := range map[string]string{"factory": "feature", "factory flag-cleanup": "flag-cleanup", "factory no-flag verify-map": "verify-map", "factory no-flag verify-maintain": "verify-maintain"} {
 		in := activities.IssueRunInput{IssueKey: "gc-31", Repo: "acme/app", BaseBranch: "main", Type: "task", Labels: strings.Fields(labels)}
 		_, arg, err := chooseWorkflow(t.Context(), repoFiles{files: map[string]string{}}, models, false, nil, in)
 		if err != nil {
@@ -212,7 +212,7 @@ func TestChooseWorkflowForFlagCleanup(t *testing.T) {
 // M6 (D96): a bug runs bug-fix without any project setting; a task does not.
 func TestChooseWorkflowForBugs(t *testing.T) {
 	models := Models{Default: "anthropic/claude-sonnet-5-5", Providers: config.StaticProviders{{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-sonnet-5-5"}}}}
-	for typ, want := range map[string]string{"bug": "bug-fix", "task": "default-build"} {
+	for typ, want := range map[string]string{"bug": "bug-fix", "task": "feature"} {
 		in := activities.IssueRunInput{IssueKey: "gc-79", Repo: "acme/app", BaseBranch: "main", Type: typ}
 		_, arg, err := chooseWorkflow(t.Context(), repoFiles{files: map[string]string{}}, models, false, nil, in)
 		if err != nil {

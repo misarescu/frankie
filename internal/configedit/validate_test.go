@@ -66,10 +66,10 @@ func TestValidate(t *testing.T) {
 	})
 	t.Run("a role that breaks the built-in workflow using it", func(t *testing.T) {
 		// code-reviewer without its verdict contract no longer fits the
-		// agent-verdict group of default-build.
+		// agent-verdict group of feature.
 		res := validate(t, projectFiles(), File{Path: ".factory/roles/code-reviewer.yaml", Content: "name: code-reviewer\nversion: 2\nsystem_prompt_file: prompts/code-reviewer.md\n"},
 			File{Path: ".factory/roles/prompts/code-reviewer.md", Content: "Review it.\n"})
-		if res.OK || !strings.Contains(problemAt(res, ".factory/workflows/default-build.yaml"), "does not return a review verdict") {
+		if res.OK || !strings.Contains(problemAt(res, ".factory/workflows/feature.yaml"), "does not return a review verdict") {
 			t.Fatalf("result = %+v", res)
 		}
 	})
@@ -139,8 +139,8 @@ func TestValidate(t *testing.T) {
 	})
 	t.Run("removing a repo workflow and a repo role", func(t *testing.T) {
 		files := projectFiles()
-		files[".factory/workflows/default-build.yaml"] = strings.Replace(fastWorkflow, "fast", "default-build", 1)
-		res := validate(t, files, File{Path: ".factory/workflows/default-build.yaml", Delete: true})
+		files[".factory/workflows/feature.yaml"] = strings.Replace(fastWorkflow, "fast", "feature", 1)
+		res := validate(t, files, File{Path: ".factory/workflows/feature.yaml", Delete: true})
 		if !res.OK || len(res.Changes) != 1 || res.Changes[0].Action != "delete" {
 			t.Errorf("deleting an override: %+v", res)
 		}

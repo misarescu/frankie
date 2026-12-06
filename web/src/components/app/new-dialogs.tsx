@@ -10,7 +10,7 @@ import type { Harness, ModelCatalog } from "@/workflows";
 
 // The platform's workflows a new one may start from, with what each does.
 const STARTS: { name: string; what: string }[] = [
-  { name: "default-build", what: "implement, checks, review, change request, merge" },
+  { name: "feature", what: "implement, checks, review, change request, merge" },
   { name: "bug-fix", what: "investigate, reproduce, fix, with a must-fail test" },
   { name: "build-e2e", what: "coder and e2e test writer side by side" },
 ];
@@ -32,7 +32,7 @@ export function NewWorkflowDialog({ close, entries, onCreate }: {
 }) {
   const id = useId();
   const [name, setName] = useState("");
-  const [from, setFrom] = useState("default-build");
+  const [from, setFrom] = useState("feature");
   const taken = takenNames(entries, "workflow");
   const error = checkName(name, taken, "workflow");
   const ready = name !== "" && !error;

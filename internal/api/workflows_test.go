@@ -110,7 +110,7 @@ func TestGetWorkflows(t *testing.T) {
 	for _, w := range got.Workflows {
 		names = append(names, w.Name)
 	}
-	if !slices.Contains(names, "default-build") || !slices.Contains(names, "bug-fix") {
+	if !slices.Contains(names, "feature") || !slices.Contains(names, "bug-fix") {
 		t.Errorf("workflows = %v", names)
 	}
 	var coder *configedit.Role

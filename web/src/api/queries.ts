@@ -16,6 +16,7 @@ import type { ProjectMembers } from "@/members";
 import type { RolesCatalogue } from "@/roles";
 import { detailWithTotal, summaryWithTotal, type IssueDetail, type IssueSummary, type Project } from "@/issues";
 import type { PlanInbox } from "@/plan";
+import type { TriageInbox } from "@/triage";
 import { getProjectDeletion } from "@/projects-admin";
 import type { Question } from "@/questions";
 import type { MergeQueue } from "@/mergequeue";
@@ -58,6 +59,7 @@ export const keys = {
   questions: ["questions"] as const,
   specs: ["specs"] as const,
   plans: ["plans"] as const,
+  triage: ["triage"] as const,
   mergeQueue: (project: string) => ["merge-queue", project] as const,
   previews: (project: string) => ["previews", project] as const,
   flags: (project: string) => ["flags", project] as const,
@@ -291,6 +293,13 @@ export const specsQuery = () => queryOptions({
 export const plansQuery = () => queryOptions({
   queryKey: keys.plans,
   queryFn: () => getJSON<PlanInbox[]>("/api/plans"),
+  refetchInterval: 5_000,
+});
+
+// The workflows triage picked that wait for a person to confirm (D270).
+export const triageQuery = () => queryOptions({
+  queryKey: keys.triage,
+  queryFn: () => getJSON<TriageInbox[]>("/api/triage"),
   refetchInterval: 5_000,
 });
 

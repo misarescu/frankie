@@ -16,6 +16,9 @@ type Project struct {
 	// AutoPlans: a planner's breakdown is written at once, with no person's
 	// approval (planApproval: auto, D273).
 	AutoPlans bool
+	// TriageMode is triage of the repo's config (D220, D270): TriageOff,
+	// TriageAuto or TriageConfirm.
+	TriageMode string
 	// FlagsEnabled is flags.enabled of the repo's config (D159); FlagCleanupDays
 	// is how many days a flag stays at full before its cleanup issue opens (D154).
 	FlagsEnabled    bool
@@ -149,6 +152,9 @@ type Issue struct {
 	RepositoryID *uuid.UUID
 	// Planned says a planner's breakdown or split wrote the issue (D178, D273).
 	Planned bool
+	// Triage is which workflow the issue runs and why, once triage looked at
+	// it (D220, D270); nil before, and always nil in a project without triage.
+	Triage *TriageDecision
 	// SpecProposal is the refiner's result waiting for approval while the issue
 	// is refining (D66); approving applies it.
 	SpecProposal *RefinedSpec

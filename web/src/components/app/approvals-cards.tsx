@@ -2,7 +2,7 @@ import { ChevronDownIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { AdviceNote } from "@/components/app/advice-note";
 import { AppLink } from "@/components/app/AppLink";
-import { GateDecision, QuestionAnswer, SpecDecision } from "@/components/app/decisions";
+import { GateDecision, QuestionAnswer, SpecDecision, TriageChoice } from "@/components/app/decisions";
 import { IssueLink } from "@/components/app/IssueLink";
 import { StatusBadge } from "@/components/app/StatusBadge";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +14,7 @@ import { flagGateKey, gateTitle, isProtected, previewGateNumber, releaseGateSHA 
 import { paths } from "@/paths";
 import type { Question } from "@/questions";
 import type { Spec } from "@/specs";
+import type { TriageInbox } from "@/triage";
 import { editedNote } from "@/spec-edit";
 import { statusTone } from "@/status";
 import { gateVerifyText, verifyWords } from "@/verify";
@@ -193,6 +194,41 @@ export function SpecCard({ spec: s }: { spec: Spec }) {
           </CollapsibleContent>
         </Collapsible>
       </div>
+    </InboxCard>
+  );
+}
+
+// TriageCard is the workflow triage picked for an issue, waiting for a person
+// to confirm it or choose another (`triage: confirm`, D220, D270): the pick
+// with its reason, and every candidate with what it is for.
+export function TriageCard({ triage: t }: { triage: TriageInbox }) {
+  const d = t.triage;
+  return (
+    <InboxCard
+      label={t.key}
+      kind="triage"
+      meta={[t.key, `${t.type} in ${t.project}`, ...(t.requested_by ? [`requested by ${t.requested_by}`] : [])]}
+      title={t.title}
+      links={
+        <>
+          <IssueLink issueKey={t.key} title={t.title} />
+          {d.run_id && <AppLink href={paths.run(d.run_id)} className={link}>Triage run</AppLink>}
+          {t.source_ref && <a href={t.source_ref} target="_blank" rel="noreferrer" className={link}>Source issue</a>}
+        </>
+      }
+      footer={
+        <TriageChoice issueKey={t.key} triage={d}>
+          <Button asChild variant="outline"><AppLink href={paths.issue(t.key)}>Open {t.key}</AppLink></Button>
+        </TriageChoice>
+      }
+    >
+      <p className="mt-1 text-[13px]"><span className="text-muted-fg">Triage picked </span><span className="mono font-medium">{d.picked}</span></p>
+      {d.reason && <Reason>{d.reason}</Reason>}
+      <ul className="mt-3 space-y-1 text-[13px]">
+        {d.candidates.map((c) => (
+          <li key={c.name} className="[overflow-wrap:anywhere]"><span className="mono font-medium">{c.name}</span>{c.description && <span className="text-muted-fg">: {c.description}</span>}</li>
+        ))}
+      </ul>
     </InboxCard>
   );
 }

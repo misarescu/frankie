@@ -31,6 +31,7 @@ var contractSchemas = map[string]string{
 	config.ContractReleaseNotes:    "schemas/release-notes.json",
 	config.ContractReleaseAnalysis: "schemas/release-analysis.json",
 	config.ContractVerifyReport:    "schemas/verify-report.json",
+	config.ContractTriagePick:      "schemas/triage-pick.json",
 }
 
 // Names lists the built-in roles, sorted.

@@ -1,0 +1,9 @@
+name: triage
+version: 1
+system_prompt_file: prompts/triage.md
+allowed_tools: [read, grep, glob, bash:readonly]
+default_harness: antigravity
+default_model: gemini/gemini-4-neon
+default_budget_usd: 0.5
+output_contract:
+  schema: triage-pick

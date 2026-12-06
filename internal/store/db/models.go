@@ -218,6 +218,7 @@ type Issue struct {
 	StoppedBy          *string
 	SourceStartedAt    *time.Time
 	Planned            bool
+	Triage             []byte
 }
 
 type IssueDependency struct {
@@ -318,6 +319,7 @@ type Project struct {
 	TrackerFilter       string
 	TrackerStatuses     []byte
 	PlanApproval        string
+	TriageMode          string
 }
 
 type ProjectMember struct {

@@ -72,6 +72,9 @@ type IssueRunInput struct {
 	// sits in the selection between the labels and the project's setting;
 	// nothing sets it before triage exists.
 	Workflow string `json:",omitempty"`
+	// TriageCandidates are the workflows triage chooses among, with the
+	// descriptions it reads (D270); only triage passes them.
+	TriageCandidates []domain.TriageCandidate `json:",omitempty"`
 	// Type is the issue's type (epic, story, task or bug); it picks the
 	// workflow when the project names one per type (D94).
 	Type string `json:",omitempty"`

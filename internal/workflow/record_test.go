@@ -224,6 +224,10 @@ func (s *stubActivities) RunAgentSession(_ context.Context, _ activities.IssueRu
 		return activities.SessionResult{Status: "succeeded", Branch: run.Branch,
 			Result: `{"summary":"search in two steps","items":[{"id":"s1","type":"story","title":"Search","body":"Find books."},{"id":"t1","type":"task","title":"Index titles","body":"Index.","parent":"s1"}]}`}, nil
 	}
+	if run.Step.Contract == config.ContractTriagePick { // triage reads the base branch
+		return activities.SessionResult{Status: "succeeded", Branch: run.Branch,
+			Result: `{"workflow":"refactor","reason":"the issue restructures code and asks for behavior to stay as it is"}`}, nil
+	}
 	if run.Step.Contract == config.ContractRefinedSpec { // the refiner reads the base branch
 		return activities.SessionResult{Status: "succeeded", Branch: run.Branch,
 			Result: `{"spec":"Add a search box above the book list.","acceptance_criteria":["typing filters the list by title"]}`}, nil
@@ -327,6 +331,55 @@ func (s *stubActivities) StartPlan(context.Context, activities.IssueRunInput, sn
 
 func (s *stubActivities) FinishPlan(context.Context, activities.PlanOutcome) (string, error) {
 	return "", nil
+}
+
+func (s *stubActivities) StartTriage(context.Context, activities.IssueRunInput, snapshot.Snapshot) (activities.StartRunResult, error) {
+	return activities.StartRunResult{RunID: testRun.RunID, Branch: testRun.Branch}, nil
+}
+
+func (s *stubActivities) FinishTriage(context.Context, activities.TriageOutcome) (string, error) {
+	return "", nil
+}
+
+// TestRecordTriageHistories records Triage (M21, D270), like TestRecordRefineHistories:
+//
+//	FRANKIE_RECORD_TEMPORAL=localhost:7266 mise exec -- go test -tags record ./internal/workflow -run TestRecordTriageHistories
+func TestRecordTriageHistories(t *testing.T) {
+	addr := os.Getenv("FRANKIE_RECORD_TEMPORAL")
+	if addr == "" {
+		t.Skip("FRANKIE_RECORD_TEMPORAL is not set")
+	}
+	c, err := client.Dial(client.Options{HostPort: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	// The triage role picks one of the candidates, which the issue then runs.
+	const file = "triage_pick_recorded.json"
+	if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != file {
+		t.Skip("not selected")
+	}
+	in := testInput
+	in.TriageCandidates = []domain.TriageCandidate{{Name: "feature", Description: "Build a change."}, {Name: "refactor", Description: "Restructure."}}
+	queue := fmt.Sprintf("record-triage-%d", time.Now().UnixNano())
+	w := worker.New(c, queue, worker.Options{})
+	w.RegisterWorkflow(Triage)
+	w.RegisterActivity(&stubActivities{opened: make(chan string, 1)})
+	if err := w.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer w.Stop()
+	run, err := c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{ID: "triage-gc-1-" + queue, TaskQueue: queue},
+		Triage, TriageInput{Issue: in, Snapshot: triageSnapshot(t), Fallback: "feature"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out TriageResult
+	if err := run.Get(t.Context(), &out); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("result: %+v", out)
+	writeHistory(t, c, run, file)
 }
 
 // TestRecordPlanHistories records Plan (D178), like TestRecordRefineHistories:

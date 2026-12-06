@@ -191,6 +191,9 @@ func (in *Intake) syncConfig(ctx context.Context, p Project) {
 	if err := in.Store.SetProjectPlanApproval(ctx, p.ID, pc.PlanApprovalMode()); err != nil {
 		in.Log.Warn("store project plan approval", "project", p.Repo, "error", err)
 	}
+	if err := in.Store.SetProjectTriageMode(ctx, p.ID, pc.TriageMode()); err != nil {
+		in.Log.Warn("store project triage mode", "project", p.Repo, "error", err)
+	}
 	if err := in.Store.SetProjectFlagsEnabled(ctx, p.ID, pc.Flags.Enabled); err != nil {
 		in.Log.Warn("store project flags", "project", p.Repo, "error", err)
 	}

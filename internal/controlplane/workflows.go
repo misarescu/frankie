@@ -211,7 +211,7 @@ func (t temporalStarter) StartRefinement(ctx context.Context, in activities.Issu
 // tries again on its next poll. IssueRun is no longer started; it stays
 // registered until its runs drain.
 func chooseWorkflow(ctx context.Context, files snapshot.FileReader, models Models, egressAllowed bool, ds config.StageDrivers, in activities.IssueRunInput) (any, any, error) {
-	snap, err := snapshot.ResolveForRepository(ctx, files, in.Repo, in.BaseBranch, in.PrimaryRepo, in.PrimaryBaseBranch, in.Type, in.Labels, ds)
+	snap, err := snapshot.ResolveForRepository(ctx, files, in.Repo, in.BaseBranch, in.PrimaryRepo, in.PrimaryBaseBranch, in.Type, in.Labels, in.Workflow, ds)
 	if err == nil && len(in.Repos) > 1 {
 		// Each repository's base commit, protected paths and egress hosts
 		// are fixed now too (M15, D175); the definition is the primary's.
@@ -337,6 +337,7 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	w.RegisterWorkflow(workflow.Interpret)
 	w.RegisterWorkflow(workflow.Refine)
 	w.RegisterWorkflow(workflow.Plan)
+	w.RegisterWorkflow(workflow.Triage)
 	w.RegisterWorkflow(workflow.RevertIssue)
 	w.RegisterWorkflow(workflow.MergeQueue)
 	w.RegisterWorkflow(workflow.ChangeSets)

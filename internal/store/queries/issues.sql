@@ -181,7 +181,14 @@ SELECT i.id, i.key, i.type, i.parent_id, i.status, i.priority, i.number,
        (i.spec_rejected_at IS NOT NULL)::boolean AS spec_rejected,
        (i.spec_proposal IS NOT NULL)::boolean AS has_proposal,
        (i.release_not_needed_at IS NOT NULL)::boolean AS release_not_needed,
-       (i.stopped_at IS NOT NULL)::boolean AS stopped
+       (i.stopped_at IS NOT NULL)::boolean AS stopped,
+       i.labels,
+       p.triage_mode,
+       -- A triage that says it runs while no run of the issue does lost its
+       -- workflow: it counts as none, so the scheduler starts it again (D270).
+       (CASE WHEN i.triage->>'state' = 'running'
+                  AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.issue_id = i.id AND r.status IN ('pending', 'running'))
+             THEN '' ELSE coalesce(i.triage->>'state', '') END)::text AS triage_state
 FROM issues i JOIN projects p ON p.id = i.project_id;
 
 -- name: ListAllDependencies :many

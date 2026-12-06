@@ -18,12 +18,25 @@ import (
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
 
-// Starter starts an issue's run, or its refinement (D66); starting one that is
-// already under way is a no-op.
+// Starter starts an issue's run, its refinement (D66) or its triage (D270);
+// starting one that is already under way is a no-op.
 type Starter interface {
 	StartIssueRun(ctx context.Context, in activities.IssueRunInput) error
 	StartRefinement(ctx context.Context, in activities.IssueRunInput) error
+	// StartTriage starts the triage that picks the workflow the issue runs and
+	// reports whether it did: it does not when the issue's repository offers
+	// fewer than two workflows to pick between, and the run starts at once.
+	StartTriage(ctx context.Context, in activities.IssueRunInput) (bool, error)
 }
+
+// startKind is what start starts for an issue.
+type startKind int
+
+const (
+	startRun startKind = iota
+	startRefine
+	startTriage
+)
 
 // Project is where a project's runs work: its repo and base branch.
 type Project struct {
@@ -88,13 +101,21 @@ func (s *Scheduler) Pass(ctx context.Context) error {
 		if notReady[c.ID] {
 			continue
 		}
-		if err := s.start(ctx, c.ID, false); err != nil {
+		if err := s.start(ctx, c.ID, startRun); err != nil {
 			errs = append(errs, fmt.Errorf("start %s: %w", c.Key, err))
 		}
 	}
 	for _, c := range plan.Refine {
-		if err := s.start(ctx, c.ID, true); err != nil {
+		if err := s.start(ctx, c.ID, startRefine); err != nil {
 			errs = append(errs, fmt.Errorf("refine %s: %w", c.Key, err))
+		}
+	}
+	for _, c := range plan.Triage {
+		if notReady[c.ID] {
+			continue
+		}
+		if err := s.start(ctx, c.ID, startTriage); err != nil {
+			errs = append(errs, fmt.Errorf("triage %s: %w", c.Key, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -123,8 +144,9 @@ func (s *Scheduler) warnOverlaps(ctx context.Context, starting []domain.SchedIss
 	}
 }
 
-// start starts the issue's run, or its refinement.
-func (s *Scheduler) start(ctx context.Context, id uuid.UUID, refine bool) error {
+// start starts the issue's run, its refinement or its triage.
+func (s *Scheduler) start(ctx context.Context, id uuid.UUID, kind startKind) error {
+	refine := kind == startRefine
 	is, err := s.Store.GetIssue(ctx, id)
 	if err != nil {
 		return err
@@ -146,6 +168,10 @@ func (s *Scheduler) start(ctx context.Context, id uuid.UUID, refine bool) error 
 		IssueID: is.ID.String(), IssueKey: is.Key, Title: is.Title, Spec: is.Spec,
 		AcceptanceCriteria: is.AcceptanceCriteria, SourceURL: is.SourceRef,
 		Repo: p.Repo, BaseBranch: p.BaseBranch, Labels: is.Labels, Type: string(is.Type), Flag: is.FlagName,
+	}
+	// What triage decided: a retry of the issue reuses it (D270).
+	if is.Triage != nil && is.Triage.State.Decided() {
+		in.Workflow = is.Triage.Workflow
 	}
 	// Refinement reads the primary alone: the spec is written there.
 	switch {
@@ -175,7 +201,19 @@ func (s *Scheduler) start(ctx context.Context, id uuid.UUID, refine bool) error 
 	case len(p.Repos) > 1:
 		in.Repos = p.Repos
 	}
-	if !refine {
+	if kind == startTriage {
+		// Triage picks the workflow, so the issue starts again once it has
+		// (D270); with nothing to pick between it starts at once.
+		started, err := s.Starter.StartTriage(ctx, in)
+		if err != nil {
+			return err
+		}
+		if !started {
+			kind = startRun
+		}
+	}
+	triaging := kind == startTriage
+	if kind == startRun {
 		if reason, err := s.dependencyModes(ctx, is, &in); err != nil {
 			return err
 		} else if reason != "" {
@@ -186,15 +224,17 @@ func (s *Scheduler) start(ctx context.Context, id uuid.UUID, refine bool) error 
 			return nil
 		}
 	}
-	startFn := s.Starter.StartIssueRun
-	if refine {
-		in.SpecFeedback, startFn = is.SpecFeedback, s.Starter.StartRefinement
-		if in.Dependencies, err = s.dependencies(ctx, is); err != nil {
+	if !triaging {
+		startFn := s.Starter.StartIssueRun
+		if refine {
+			in.SpecFeedback, startFn = is.SpecFeedback, s.Starter.StartRefinement
+			if in.Dependencies, err = s.dependencies(ctx, is); err != nil {
+				return err
+			}
+		}
+		if err := startFn(ctx, in); err != nil {
 			return err
 		}
-	}
-	if err := startFn(ctx, in); err != nil {
-		return err
 	}
 	// Recorded only once the run is on its way, so a failed start holds no slot.
 	if err := s.Store.MarkIssueScheduled(ctx, is.ID); err != nil {
@@ -206,7 +246,7 @@ func (s *Scheduler) start(ctx context.Context, id uuid.UUID, refine bool) error 
 	if err != nil {
 		s.Log.Warn("find who requested a start", "issue", is.Key, "error", err)
 	}
-	attrs := []any{"issue", is.Key, "refinement", refine, "requested_by", by}
+	attrs := []any{"issue", is.Key, "refinement", refine, "triage", triaging, "requested_by", by}
 	if via != "" && via != is.Key {
 		attrs = append(attrs, "requested_via", via)
 	}

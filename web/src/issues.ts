@@ -7,6 +7,7 @@ import type { LiveRunRef } from "./live";
 import type { ProjectRepo } from "./project-repos";
 import type { SpecEditLog, SpecEditState } from "./spec-edit";
 import type { Plan } from "./plan";
+import type { TriageDecision } from "./triage";
 
 export type Project = {
   id: string;
@@ -108,6 +109,8 @@ export type IssueDetail = {
   // The planner's breakdown of an epic while it waits, is written or was sent
   // back; planning is true while the planner runs (D178).
   plan?: Plan;
+  // The workflow triage picked for the issue and why (D270).
+  triage?: TriageDecision;
   planning?: boolean;
   // The provider issue's updated_at the spec was read at: an edit of a draft
   // carries it back (D153). spec_edit is how the spec may be edited now and

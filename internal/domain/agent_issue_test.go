@@ -40,3 +40,18 @@ func TestAgentIssueRequest(t *testing.T) {
 		})
 	}
 }
+
+// D268: titles that differ in case, spacing or trailing punctuation fold alike.
+func TestFoldTitle(t *testing.T) {
+	for _, tc := range []struct{ a, b string }{
+		{"Show the review count", "  show the  REVIEW\tcount. "},
+		{"Show the review count", "Show the review count!?"},
+	} {
+		if FoldTitle(tc.a) != FoldTitle(tc.b) {
+			t.Errorf("%q and %q fold apart: %q, %q", tc.a, tc.b, FoldTitle(tc.a), FoldTitle(tc.b))
+		}
+	}
+	if FoldTitle("Show the review count") == FoldTitle("Show the rating count") {
+		t.Error("different titles fold alike")
+	}
+}

@@ -78,13 +78,6 @@ checks:
     timeout: 15m
     tags: [lint]
 
-# Frankie's own previews are off (D204): no preview stage, so default-build's
-# preview gate is skipped and open change requests get no frankie/preview
-# check. Each preview started a whole factory on Kapsule for about 20 minutes
-# per change request and caught little that CI and review did not. To turn them
-# back on, restore the preview stage removed in D204 (see git history of this
-# file and docs/spec/08-self-hosting.md).
-
 # Frankie staging (D218, as built in M20): a whole factory on the homelab,
 # deployed from each release by committing the release's commit to
 # misarescu/frankie-staging-cd (apps/frankie-staging/kustomization.yaml pins
@@ -94,6 +87,26 @@ checks:
 # CI publishes a commit's images in about 8 minutes, hence the long wait. No
 # rollback: a staging factory that fails to come up is looked at, not reverted.
 stages:
+  # Each open Frankie change request gets a light preview (D219 (5), D266): the
+  # web UI and the control plane at its head, with Postgres and seed data, no
+  # Temporal or agents, in namespace frankie-pr-<n> on Kapsule's platform pool.
+  # The flux-preview driver writes the entry to previews/inputs.yaml on the
+  # frankie-previews branch of this repository, which Kapsule's Flux applies as
+  # restricted accounts (frankie-cd apps/kapsule/frankie-previews). People open
+  # it at https://frk-<n>.xmischu.org, signed in to Frankie (D263).
+  - name: preview
+    driver: flux-preview
+    url: http://frankie-web.frankie-pr-{changeRequest}.svc.cluster.local:3000
+    readyTimeout: 10m
+    config:
+      repo: misarescu/frankie
+      branch: frankie-previews
+      path: previews/inputs.yaml
+      versionURL: http://frankie-web.frankie-pr-{changeRequest}.svc.cluster.local:3000/api/version
+      maxPreviews: 2
+    preview:
+      ttl: 20m # M20.1 acceptance: proves the TTL; back to 72h after
+      maxPreviews: 2
   - name: staging
     driver: flux
     url: http://frankie-stg.stages.svc.cluster.local

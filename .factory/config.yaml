@@ -105,7 +105,7 @@ stages:
       versionURL: http://frankie-web.frankie-pr-{changeRequest}.svc.cluster.local:3000/api/version
       maxPreviews: 2
     preview:
-      ttl: 72h
+      ttl: 20m # M20.1 acceptance: proves the TTL; back to 72h after
       maxPreviews: 2
   - name: staging
     driver: flux

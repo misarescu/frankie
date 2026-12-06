@@ -48,7 +48,7 @@ export const runSearch = (s: Raw): RunSearch => ({
 });
 
 export type ApprovalsSearch = { kind?: ApprovalKind };
-export const approvalsSearch = (s: Raw): ApprovalsSearch => ({ kind: oneOf(s.kind, ["gate", "question", "spec", "plan"] as const) });
+export const approvalsSearch = (s: Raw): ApprovalsSearch => ({ kind: oneOf(s.kind, ["gate", "question", "spec", "plan", "triage"] as const) });
 
 export type LoginSearch = { next?: string; error?: string };
 export const loginSearch = (s: Raw): LoginSearch => ({

@@ -1,7 +1,7 @@
 // The approvals inbox (M9): what waits for a person across every project, as
-// one list of items of four kinds. An agent is paused until its question is
+// one list of items of five kinds. An agent is paused until its question is
 // answered, so questions come first; then human gates, oldest first; then
-// refined specs and the planner's breakdowns (D178). A gate before a release
+// refined specs, the planner's breakdowns (D178) and triage picks (D270). A gate before a release
 // stage (D139) belongs to a release, not an issue: the API names it
 // release-<sha7>.
 
@@ -13,28 +13,31 @@ import type { PlanInbox } from "./plan";
 import type { Question } from "./questions";
 import type { ReleaseSummary } from "./releases";
 import type { Spec } from "./specs";
+import type { TriageInbox } from "./triage";
 
 export type InboxItem =
   | { kind: "question"; id: string; question: Question }
   | { kind: "gate"; id: string; approval: Approval }
   | { kind: "spec"; id: string; spec: Spec }
-  | { kind: "plan"; id: string; plan: PlanInbox };
+  | { kind: "plan"; id: string; plan: PlanInbox }
+  | { kind: "triage"; id: string; triage: TriageInbox };
 
 const byCreated = <T extends { created_at: string }>(a: T, b: T) => a.created_at.localeCompare(b.created_at);
 
-export function inboxItems(questions: Question[], gates: Approval[], specs: Spec[], plans: PlanInbox[] = []): InboxItem[] {
+export function inboxItems(questions: Question[], gates: Approval[], specs: Spec[], plans: PlanInbox[] = [], triage: TriageInbox[] = []): InboxItem[] {
   return [
     ...[...questions].sort(byCreated).map((q): InboxItem => ({ kind: "question", id: q.id, question: q })),
     ...[...gates].sort(byCreated).map((a): InboxItem => ({ kind: "gate", id: a.step_run_id, approval: a })),
     ...specs.map((s): InboxItem => ({ kind: "spec", id: s.key, spec: s })),
     ...plans.map((p): InboxItem => ({ kind: "plan", id: p.key, plan: p })),
+    ...triage.map((t): InboxItem => ({ kind: "triage", id: t.key, triage: t })),
   ];
 }
 
 export type InboxCounts = Record<ApprovalKind | "all", number>;
 
 export function inboxCounts(items: InboxItem[]): InboxCounts {
-  const c: InboxCounts = { all: items.length, gate: 0, question: 0, spec: 0, plan: 0 };
+  const c: InboxCounts = { all: items.length, gate: 0, question: 0, spec: 0, plan: 0, triage: 0 };
   for (const i of items) c[i.kind]++;
   return c;
 }
@@ -120,6 +123,7 @@ const emptyText: Record<ApprovalKind | "all", { title: string; body: string }> =
   question: { title: "No agent waits for an answer", body: "An agent that asks with the ask-human tool pauses until someone answers here." },
   spec: { title: "No refined spec waits for approval", body: "With spec approval required, the refiner's spec of an issue waits here before the issue runs." },
   plan: { title: "No plan waits for approval", body: "Plan an epic, or plan from an idea on the board: the planner's breakdown into stories and tasks waits here, to edit, approve or send back, before any issue is written." },
+  triage: { title: "No workflow pick waits for confirmation", body: "With `triage: confirm` in .factory/config.yaml, the workflow triage picks for an issue waits here to be confirmed or changed before the issue runs." },
 };
 
 // emptyInbox is what an empty inbox (or one kind of it) says.

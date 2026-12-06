@@ -15,6 +15,10 @@ CREATE TABLE projects (
   -- planApproval from the repo's .factory/config.yaml, synced by intake: whether
   -- a planner's breakdown waits for a person or is written at once (D273).
   plan_approval     text        NOT NULL DEFAULT 'required' CHECK (plan_approval IN ('required', 'auto')),
+  -- triage from the repo's .factory/config.yaml, synced by intake: whether a
+  -- triage step picks each issue's workflow, and whether a person confirms it
+  -- (D220, D270).
+  triage_mode       text        NOT NULL DEFAULT 'off' CHECK (triage_mode IN ('off', 'auto', 'confirm')),
   -- flags.enabled from the repo's .factory/config.yaml, synced by intake (D159).
   flags_enabled     boolean     NOT NULL DEFAULT false,
   -- Days a flag stays at 100% before its cleanup issue opens (D154); a member
@@ -66,6 +70,10 @@ CREATE TABLE issues (
   -- Written by a planner's breakdown or split (D178, D273): a parent whose
   -- sub-issues all were completes by itself when they are finished.
   planned             boolean     NOT NULL DEFAULT false,
+  -- Which workflow the issue runs and why (a domain.TriageDecision, D220,
+  -- D270): triage's pick, a person's confirmation or override, or the failure
+  -- that left the issue on the workflow it would have run without triage.
+  triage              jsonb,
   -- The feature flag the issue's change ships behind (D159): the first
   -- `Flag: <key>` line of the provider issue's text, or the refiner's flag.
   -- Empty for a bug and for an issue without one.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store/db"
+	"github.com/misarescu/frankie/workflows"
 )
 
 // SchedulingState returns every issue and dependency as the scheduler plans with
@@ -24,7 +25,9 @@ func (s *Store) SchedulingState(ctx context.Context) ([]domain.SchedIssue, []dom
 		issues[i] = domain.SchedIssue{ID: r.ID, Key: r.Key, Type: domain.IssueType(r.Type), ParentID: r.ParentID,
 			Status: domain.IssueStatus(r.Status), Priority: int(r.Priority), Number: int(r.Number), Requested: r.Requested, Busy: r.Busy,
 			NeedsApproval: r.NeedsApproval, SpecRejected: r.SpecRejected, HasProposal: r.HasProposal, ReleaseNotNeeded: r.ReleaseNotNeeded,
-			Stopped: r.Stopped}
+			Stopped: r.Stopped, TriageMode: r.TriageMode, TriageState: domain.TriageState(r.TriageState),
+			// A label that names the workflow skips triage (D270).
+			TriageLabelled: workflows.FromLabels(r.Labels) != "" || workflows.ForLabels(r.Labels) != ""}
 	}
 	depRows, err := s.q.ListAllDependencies(ctx)
 	if err != nil {

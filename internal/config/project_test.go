@@ -210,6 +210,24 @@ func TestParseProjectPlanApproval(t *testing.T) {
 	}
 }
 
+// M21 (D270): triage is off unless the project says auto or confirm; YAML's
+// unquoted off reads as false.
+func TestParseProjectTriage(t *testing.T) {
+	for raw, want := range map[string]string{
+		"": "off", "triage: off\n": "off", "triage: false\n": "off", "triage: auto\n": "auto", "triage: confirm\n": "confirm",
+	} {
+		p, err := ParseProject([]byte(raw), 2)
+		if err != nil || p.TriageMode() != want {
+			t.Errorf("%q: mode = %q, %v; want %q", raw, p.TriageMode(), err, want)
+		}
+	}
+	for _, raw := range []string{"triage: always\n", "triage: true\n"} {
+		if _, err := ParseProject([]byte(raw), 2); err == nil || !strings.Contains(err.Error(), "triage") {
+			t.Errorf("%q: err = %v", raw, err)
+		}
+	}
+}
+
 // M5.2 (D80): a project adds plain hostnames to the platform's egress list.
 // M6 (D88): a project picks how the merge queue merges; squash by default.
 func TestParseProjectMerge(t *testing.T) {

@@ -1,4 +1,4 @@
-# M20 acceptance (2026-12-05)
+# M20 acceptance (2026-12-05 and 2026-12-06)
 
 These are the checks behind M20's "Done when" (`docs/spec/10-roadmap.md`):
 
@@ -92,4 +92,16 @@ The two runs before it did not pass:
 - **On the way.**
   - The first staging releases rolled back. Goodreads' e2e suite asserted that its version footer flag was off by default, but the release did not ship that flag. gc-111 and D257 (#328) now assert a flag's state only when the release ships it.
   - frk-8 duplicated frk-9 and was closed (frankie#327).
-- **The nightly run.** TODO: nightly run of 2026-12-06 02:30 UTC.
+- **The nightly run.** Run `01a24931` of target `staging` started on schedule (`30 2 * * *`) at 02:32 UTC on 2026-12-06 and passed at 02:39 UTC. It cost 0.02 USD of its 1 USD budget. The setup:
+  - Kapsule ran `d648df4`, bumped at 00:15 UTC for M20.1;
+  - Frankie staging ran `3605b13`;
+  - the map was `f9a7827`;
+  - the verifier was opencode with DeepSeek V4.1 Flash.
+
+  Every journey passed, with no findings and nothing uncovered:
+  - **The API.** Signed out, `/api/projects` answered 401. Signed in, it read `me`, `version`, `projects` and issues.
+  - **Write, then cancel.** It wrote an issue from the board, `stgdum-6`, which opened as frankie-dummy#204 at 02:36:45 UTC. It cancelled the issue, and GitHub closed #204 as not planned at 02:37:26 UTC.
+  - **Find again.** It found `stgdum-6` again from search.
+  - **Pages.** It walked the Board, Backlog, Merge queue, Releases, Verify, Approvals and Account pages.
+  - **Phone width.** It checked the board at 390x844 for horizontal scroll and the bar at the foot.
+- **Cost.** The on-demand run `01a24633` cost 0.18 USD for the same journeys on the same model. The nightly cost under a seventh of that (measured). Why is not established: the report holds the same journeys and the dummy issue it wrote is on GitHub, so it is not a skipped walk.

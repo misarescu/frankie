@@ -189,6 +189,37 @@ func TestResolveForLabelsWorkflowLabel(t *testing.T) {
 	}
 }
 
+// M21 (D270): the workflow triage picked wins over the project's setting and
+// the platform's default for the type, but not over a label.
+func TestResolveForRepositoryTriagePick(t *testing.T) {
+	files := map[string]string{
+		".factory/config.yaml":         "workflow: fast\nworkflows: {task: fast}\n",
+		".factory/workflows/fast.yaml": loopWorkflow,
+	}
+	resolve := func(typ, picked string, labels ...string) (Snapshot, error) {
+		return ResolveForRepository(t.Context(), &repo{files: files}, "acme/app", "main", "", "", typ, labels, picked, nil)
+	}
+	for _, tc := range []struct {
+		name        string
+		typ, picked string
+		labels      []string
+		want        string
+	}{
+		{"over the project's setting", "task", "bug-fix", nil, "bug-fix"},
+		{"over the default for a bug", "bug", "feature", nil, "feature"},
+		{"a label first", "task", "feature", []string{"workflow:bug-fix"}, "bug-fix"},
+		{"a built-in label first", "task", "feature", []string{"flag-cleanup"}, "flag-cleanup"},
+		{"nothing picked: the project's", "task", "", nil, "fast"},
+	} {
+		if s, err := resolve(tc.typ, tc.picked, tc.labels...); err != nil || s.Workflow.Name != tc.want {
+			t.Errorf("%s: workflow %q, %v; want %s", tc.name, s.Workflow.Name, err, tc.want)
+		}
+	}
+	if _, err := resolve("task", "nope"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("an unknown pick: %v, want ErrInvalid", err)
+	}
+}
+
 // M6 (D94): an issue's type picks the project's definition for that type,
 // else the project's, else the platform's.
 func TestResolveForIssueType(t *testing.T) {
@@ -490,11 +521,11 @@ func TestResolvePreviewStage(t *testing.T) {
 func TestResolveMemberHasNoPreviewStage(t *testing.T) {
 	r := &repo{files: map[string]string{".factory/config.yaml": "workflow: checked\n" + previewStages, ".factory/workflows/checked.yaml": previewWorkflow}}
 	ds := previewDrivers(t)
-	s, err := ResolveForRepository(t.Context(), r, "acme/lib", "main", "acme/app", "main", "task", nil, ds)
+	s, err := ResolveForRepository(t.Context(), r, "acme/lib", "main", "acme/app", "main", "task", nil, "", ds)
 	if err != nil || s.PreviewStage != nil {
 		t.Errorf("member: preview stage = %+v, %v", s.PreviewStage, err)
 	}
-	s, err = ResolveForRepository(t.Context(), r, "acme/app", "main", "acme/app", "main", "task", nil, ds)
+	s, err = ResolveForRepository(t.Context(), r, "acme/app", "main", "acme/app", "main", "task", nil, "", ds)
 	if err != nil || s.PreviewStage == nil {
 		t.Errorf("primary: preview stage = %+v, %v", s.PreviewStage, err)
 	}
@@ -653,7 +684,7 @@ func TestResolveSuitesM20(t *testing.T) {
 			"acme/app":    {sha: baseSHA, files: map[string]string{config.ProjectConfigPath: "checks:\n  unit: {run: go test ./...}\n"}},
 			"acme/mobile": {sha: "2222222222222222222222222222222222222222", files: map[string]string{config.ProjectConfigPath: "checks:\n  other: {run: make}\n"}},
 		}
-		s, err := ResolveForRepository(t.Context(), repos, "acme/mobile", "main", "acme/app", "main", "", nil, nil)
+		s, err := ResolveForRepository(t.Context(), repos, "acme/mobile", "main", "acme/app", "main", "", nil, "", nil)
 		if err != nil || !slices.Equal(names(s), []string{"unit"}) {
 			t.Errorf("suites = %v, %v", names(s), err)
 		}

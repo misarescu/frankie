@@ -42,6 +42,12 @@ func resolveOwn(ctx context.Context, r FileReader, repo, baseBranch, definition 
 	if err != nil {
 		return Snapshot{}, err
 	}
+	return rd.ownSnapshot(project, definition, resolveRoles)
+}
+
+// ownSnapshot is resolveOwn for a repo already opened and its config read.
+func (rd *reader) ownSnapshot(project config.Project, definition string,
+	resolveRoles func(config.Workflow, config.RoleLookup) (map[string]config.Role, error)) (Snapshot, error) {
 	w, err := config.ParseWorkflow([]byte(definition))
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("snapshot: built-in definition: %w", err) // a platform bug, not the repo's

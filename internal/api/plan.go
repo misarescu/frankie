@@ -209,7 +209,7 @@ func (s *Server) startPlan(w http.ResponseWriter, r *http.Request) {
 	case epic.PlanProposal != nil && epic.PlanProposal.State == domain.PlanRejected && epic.PlanProposal.Kind == domain.PlanSplit:
 		http.Error(w, "a split of the issue was sent back; split it again instead", http.StatusConflict)
 		return
-	case epic.Status == domain.IssueMerged || epic.Status == domain.IssueReleased || epic.Status == domain.IssueCanceled || epic.Status == domain.IssueFailed:
+	case epic.Status == domain.IssueMerged || epic.Status == domain.IssueReleased || epic.Status == domain.IssueDone || epic.Status == domain.IssueCanceled || epic.Status == domain.IssueFailed:
 		http.Error(w, fmt.Sprintf("the issue is %s", epic.Status), http.StatusConflict)
 		return
 	case epic.SourceRef == "":

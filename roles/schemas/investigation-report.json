@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://frankie.dev/schemas/investigation-report.json",
+  "title": "Investigation report",
+  "description": "What an investigation of a question about the code returns: the answer, the evidence behind it, and what to do next. The run posts it as a comment on the issue.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "findings", "recommendation"],
+  "properties": {
+    "summary": { "type": "string", "minLength": 1, "maxLength": 1500, "description": "The answer, in a few sentences." },
+    "findings": { "type": "string", "minLength": 1, "maxLength": 20000, "description": "The evidence, in Markdown: the places in the code (path:line) and what each shows, and what was checked and ruled out." },
+    "recommendation": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "What to do next, in Markdown, or that nothing is needed." }
+  }
+}

@@ -40,6 +40,21 @@ type SchedIssue struct {
 	// change declares no stage for its repository (D199): a dependent that waits
 	// for its release (D191) takes its merge as its release.
 	ReleaseNotNeeded bool
+	// TriageMode is the project's triage setting (D220, D270): "", off, auto or
+	// confirm. TriageLabelled is set when a label of the issue picks its
+	// workflow, which skips triage. TriageState is the state of the issue's
+	// triage decision, empty when it has none.
+	TriageMode     string
+	TriageLabelled bool
+	TriageState    TriageState
+}
+
+// NeedsTriage reports whether triage must pick the issue's workflow before it
+// runs (D270): the project turned it on, no label names the workflow and no
+// decision exists yet. Whether the project has two workflows to pick between
+// is for whoever starts the triage to check.
+func (is SchedIssue) NeedsTriage() bool {
+	return (is.TriageMode == TriageAuto || is.TriageMode == TriageConfirm) && !is.TriageLabelled && is.TriageState == ""
 }
 
 // Waiting says why a requested issue does not start now.
@@ -60,6 +75,9 @@ type SchedulePlan struct {
 	Refine []SchedIssue
 	// AwaitingApproval are refining issues whose refined spec waits for a person (D66).
 	AwaitingApproval []SchedIssue
+	// Triage are issues that would start but need their workflow picked first
+	// (D220, D270): triage runs on each, taking a slot like a start.
+	Triage []SchedIssue
 }
 
 // Runnable reports whether an issue runs a workflow itself: a leaf, whatever its
@@ -68,14 +86,18 @@ func Runnable(_ SchedIssue, hasChildren bool) bool {
 	return !hasChildren
 }
 
-// mergedDone is what a `blocks` dependency waits for of a leaf (D62): merged.
-func mergedDone(is SchedIssue) bool { return is.Status == IssueMerged || is.Status == IssueReleased }
+// mergedDone is what a `blocks` dependency waits for of a leaf (D62): merged, or
+// done without a change (D271).
+func mergedDone(is SchedIssue) bool {
+	return is.Status == IssueMerged || is.Status == IssueReleased || is.Status == IssueDone
+}
 
 // releasedDone is what a `released` dependency waits for of a leaf (D191, D199):
 // a release that carried it succeeded, which moves it to released, or none will,
-// because its repository declares no stage, and it is merged.
+// because its repository declares no stage, and it is merged. An issue done
+// without a change (D271) has nothing to release.
 func releasedDone(is SchedIssue) bool {
-	return is.Status == IssueReleased || (is.Status == IssueMerged && is.ReleaseNotNeeded)
+	return is.Status == IssueReleased || is.Status == IssueDone || (is.Status == IssueMerged && is.ReleaseNotNeeded)
 }
 
 // issueDone reports whether an issue is finished for its dependents (D62): a leaf
@@ -139,6 +161,7 @@ func PlanSchedule(issues []SchedIssue, deps []Dependency, limit int) SchedulePla
 	type candidate struct {
 		SchedIssue
 		refine bool
+		triage bool
 	}
 	var candidates []candidate
 	var plan SchedulePlan
@@ -152,9 +175,13 @@ func PlanSchedule(issues []SchedIssue, deps []Dependency, limit int) SchedulePla
 		}
 		reason := ""
 		switch {
+		case is.Status == IssueReady && is.TriageState == TriageRunning:
+			reason = "waits for triage to pick its workflow"
+		case is.Status == IssueReady && is.TriageState == TriageAwaiting:
+			reason = "waits for a person to confirm the workflow triage picked"
 		case is.Busy || is.Status == IssueRunning || is.Status == IssueAwaitingHuman || is.Status == IssueQueued:
 			continue // already under way
-		case is.Status == IssueMerged || is.Status == IssueReleased || is.Status == IssueCanceled:
+		case is.Status.Finished():
 			continue // finished
 		case is.Stopped:
 			reason = "stopped; start it to run again"
@@ -204,7 +231,7 @@ func PlanSchedule(issues []SchedIssue, deps []Dependency, limit int) SchedulePla
 			plan.Waiting = append(plan.Waiting, Waiting{Key: is.Key, Reason: reason})
 			continue
 		}
-		candidates = append(candidates, candidate{SchedIssue: is})
+		candidates = append(candidates, candidate{SchedIssue: is, triage: is.NeedsTriage()})
 	}
 	slices.SortFunc(candidates, func(a, b candidate) int {
 		return cmp.Or(cmp.Compare(b.Priority, a.Priority), cmp.Compare(a.Number, b.Number))
@@ -214,9 +241,12 @@ func PlanSchedule(issues []SchedIssue, deps []Dependency, limit int) SchedulePla
 			plan.Waiting = append(plan.Waiting, Waiting{Key: c.Key, Reason: fmt.Sprintf("no free slot (%d of %d busy)", busy, limit)})
 			continue
 		}
-		if c.refine {
+		switch {
+		case c.refine:
 			plan.Refine = append(plan.Refine, c.SchedIssue)
-		} else {
+		case c.triage:
+			plan.Triage = append(plan.Triage, c.SchedIssue)
+		default:
 			plan.Start = append(plan.Start, c.SchedIssue)
 		}
 		busy++

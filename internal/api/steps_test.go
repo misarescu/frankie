@@ -95,6 +95,51 @@ func TestListSteps(t *testing.T) {
 	}
 }
 
+// M21 (D275): the steps API carries what an agent step's pod used and how it
+// came up; a step with neither (a gate) has no such objects.
+func TestListStepsShowsUsageAndStartup_M21(t *testing.T) {
+	st, srv, run, _ := testServer(t)
+	impl := stepIn(t, st, run, "implement", domain.StepAgent, domain.ExecSucceeded)
+	created := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	scheduled, ready, first := created.Add(2*time.Second), created.Add(41*time.Second), created.Add(52*time.Second)
+	if _, err := st.SetStepRunStartup(t.Context(), impl.ID, store.StepStartupRecord{Role: "coder", PodCreatedAt: &created, PodScheduledAt: &scheduled, PodReadyAt: &ready}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetStepRunFirstOutput(t.Context(), impl.ID, first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetStepRunResources(t.Context(), impl.ID, domain.StepResources{PeakMemoryBytes: 1 << 30, CPUSeconds: 93.5, PeakCPUMillicores: 1750}); err != nil {
+		t.Fatal(err)
+	}
+	stepIn(t, st, run, "checks", domain.StepGate, domain.ExecSucceeded)
+
+	var raw []map[string]any
+	getJSON(t, srv.URL+"/api/runs/"+run.ID.String()+"/steps", &raw)
+	if len(raw) != 2 {
+		t.Fatalf("steps = %v", raw)
+	}
+	if raw[0]["role"] != "coder" {
+		t.Errorf("role = %v, want the one the step recorded", raw[0]["role"])
+	}
+	wantRes := map[string]any{"peak_memory_bytes": float64(1 << 30), "cpu_seconds": 93.5, "peak_cpu_millicores": float64(1750)}
+	if !maps.Equal(raw[0]["resources"].(map[string]any), wantRes) {
+		t.Errorf("resources = %v, want %v", raw[0]["resources"], wantRes)
+	}
+	// The database returns its own zone; the instants are what count.
+	for key, want := range map[string]time.Time{"pod_created_at": created, "pod_scheduled_at": scheduled, "pod_ready_at": ready, "first_output_at": first} {
+		text, _ := raw[0]["startup"].(map[string]any)[key].(string)
+		if got, err := time.Parse(time.RFC3339, text); err != nil || !got.Equal(want) {
+			t.Errorf("startup.%s = %q, want %s", key, text, want)
+		}
+	}
+	if _, ok := raw[1]["resources"]; ok {
+		t.Errorf("a gate has resources: %v", raw[1])
+	}
+	if _, ok := raw[1]["startup"]; ok {
+		t.Errorf("a gate has startup: %v", raw[1])
+	}
+}
+
 // M5.1: the steps API says what is behind each step, from the run's snapshot.
 func TestStepDetails(t *testing.T) {
 	w, err := config.ParseWorkflow([]byte(`

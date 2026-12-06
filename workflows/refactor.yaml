@@ -1,0 +1,37 @@
+# The platform's workflow for refactorings (M21, D271): the shape of `feature`
+# for a change that must not change behavior. The coder is told to keep it, and
+# once the checks pass a gate fails the change if it modified or deleted a test
+# file the base already had, which would be changing the tests to fit the code.
+name: refactor
+version: 1
+selectable: true
+description: "Restructure code without changing what it does: the existing tests stay as they are and keep passing."
+steps:
+  - id: implement
+    agent: { role: refactorer }
+  - id: checks
+    gate:
+      type: command
+      suites: { phase: run }
+      onFail: { goto: implement, maxLoops: 3 }
+  # Added test files and tests appended to an existing file are fine; an
+  # existing test that is rewritten, renamed or deleted goes back to the coder
+  # with the paths.
+  - id: tests-unchanged
+    gate:
+      type: tests-unchanged
+      onFail: { goto: implement, maxLoops: 2 }
+  - id: review
+    parallel:
+      - agent: { role: code-reviewer }
+    gate:
+      type: agent-verdict
+      require: all
+      onFail: { goto: implement, maxLoops: 2 }
+  - id: open-change-request
+    action: change-request.open
+  - id: merge
+    action: merge-queue.enqueue
+    # A conflict or a failed check after updating with main goes back to the
+    # coder; the change is then checked and reviewed again (D89).
+    onFail: { goto: implement, maxLoops: 2 }

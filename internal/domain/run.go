@@ -116,6 +116,35 @@ type StepRun struct {
 	FinishedAt *time.Time
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	// Role is an agent step's role name, set when its pod is ready (M21, D275).
+	Role string
+	// Resources is what an agent step's pod used, nil when nothing was measured.
+	Resources *StepResources
+	// Startup is how the step's pod came up.
+	Startup StepStartup
+}
+
+// StepResources is what an agent step's pod used between the start of its
+// session and its end, as the runner measured in its own cgroup (M21, D275).
+// A value of zero is a value the runner could not read.
+type StepResources struct {
+	PeakMemoryBytes   int64
+	CPUSeconds        float64
+	PeakCPUMillicores int
+}
+
+// IsZero reports whether nothing was measured.
+func (r StepResources) IsZero() bool { return r == StepResources{} }
+
+// StepStartup is the times an agent step's pod came up, in order: the pod
+// created, scheduled to a node, ready (its container started), then the
+// session's first event (M21, D275). The pod's times are the Kubernetes API's,
+// in whole seconds; a time that was not observed is nil.
+type StepStartup struct {
+	PodCreatedAt   *time.Time
+	PodScheduledAt *time.Time
+	PodReadyAt     *time.Time
+	FirstOutputAt  *time.Time
 }
 
 // Usage is model usage: cost as the LLM gateway recorded it, tokens as the

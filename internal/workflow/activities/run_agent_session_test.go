@@ -559,3 +559,55 @@ func TestPodEndedCause(t *testing.T) {
 		t.Errorf("lost runner = %+v", r)
 	}
 }
+
+// M21 (D275): the session's first event is the step's first output, and the
+// usage on its done event is stored on the step; a done event without usage
+// leaves the step with none.
+func TestRunAgentSessionRecordsUsageAndFirstOutput_M21(t *testing.T) {
+	first := time.Date(2026, 12, 6, 10, 0, 41, 0, time.UTC)
+	for name, tt := range map[string]struct {
+		done string
+		want *domain.StepResources
+	}{
+		"with usage": {`{"status":"succeeded","usage":{"peakMemoryBytes":1073741824,"cpuSeconds":93.5,"peakCPUMillicores":1750}}`,
+			&domain.StepResources{PeakMemoryBytes: 1 << 30, CPUSeconds: 93.5, PeakCPUMillicores: 1750}},
+		"without":       {`{"status":"succeeded"}`, nil},
+		"unread cgroup": {`{"status":"succeeded","usage":{"peakMemoryBytes":0,"cpuSeconds":0,"peakCPUMillicores":0}}`, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newOpenIssueFixture(t)
+			runner := &eventRunner{events: []*runnerv1.Event{
+				{Seq: 1, Time: timestamppb.New(first), Type: runnerv1.EventType_EVENT_TYPE_ASSISTANT_MESSAGE, Payload: []byte(`{"text":"hello"}`)},
+				{Seq: 2, Time: timestamppb.New(first.Add(time.Minute)), Type: runnerv1.EventType_EVENT_TYPE_DONE, Payload: []byte(tt.done)},
+			}}
+			lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := grpc.NewServer()
+			runnerv1.RegisterRunnerServiceServer(srv, runner)
+			go func() { _ = srv.Serve(lis) }()
+			t.Cleanup(srv.Stop)
+			f.a.RunnerAddr = func(AgentPod) string { return lis.Addr().String() }
+			f.a.Agent = AgentConfig{Model: "claude-sonnet-5-5", SessionTimeout: time.Hour}
+			env := activityEnv(f.a)
+			env.SetHeartbeatDetails(sessionProgress{Started: true})
+			if _, err := env.ExecuteActivity(f.a.RunAgentSession, f.in, f.run, AgentPod{Name: "p", IP: "127.0.0.1"}); err != nil {
+				t.Fatal(err)
+			}
+			step, err := f.a.Store.GetStepRun(t.Context(), f.step)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if step.Startup.FirstOutputAt == nil || !step.Startup.FirstOutputAt.Equal(first) {
+				t.Errorf("first output = %v, want %v", step.Startup.FirstOutputAt, first)
+			}
+			switch {
+			case tt.want == nil && step.Resources != nil:
+				t.Errorf("resources = %+v, want none", step.Resources)
+			case tt.want != nil && (step.Resources == nil || *step.Resources != *tt.want):
+				t.Errorf("resources = %+v, want %+v", step.Resources, tt.want)
+			}
+		})
+	}
+}

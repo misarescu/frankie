@@ -20,7 +20,7 @@ func (s *Server) splitBlocker(ctx context.Context, story domain.Issue) (reason s
 	switch {
 	case story.Type == domain.IssueBug:
 		return "a bug is not split across repositories", http.StatusUnprocessableEntity, nil
-	case story.Status == domain.IssueMerged || story.Status == domain.IssueReleased || story.Status == domain.IssueCanceled || story.Status == domain.IssueFailed:
+	case story.Status == domain.IssueMerged || story.Status == domain.IssueReleased || story.Status == domain.IssueDone || story.Status == domain.IssueCanceled || story.Status == domain.IssueFailed:
 		return fmt.Sprintf("the issue is %s", story.Status), http.StatusConflict, nil
 	case story.SourceRef == "":
 		return "the issue is not on its tracker, so there is nothing to hang the sub-issues under", http.StatusConflict, nil

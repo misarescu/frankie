@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/misarescu/frankie/internal/config"
+	"github.com/misarescu/frankie/internal/domain"
 )
 
 // FileStatus is how a change touched a file.
@@ -130,6 +131,47 @@ func Check(files []File, patterns []string, incomplete string) Report {
 		r.Tests = append(r.Tests, fmt.Sprintf("%d fewer tests (%d removed, %d added)", removedTests-addedTests, removedTests, addedTests))
 	}
 	return r
+}
+
+// ChangedExistingTests lists the test files a change touched that the base
+// already had (M21, D271): deleted, renamed away, or modified in a way that
+// removes or rewrites a line. A test file the change adds is not listed, and
+// neither is one that only gains lines (a new test in an existing file leaves
+// the old ones as they were). A modified test file whose diff the provider left
+// out cannot be told apart, so it is listed.
+func ChangedExistingTests(files []File) []domain.ChangedTest {
+	var out []domain.ChangedTest
+	for _, f := range files {
+		switch f.Status {
+		case Removed:
+			if IsTestFile(f.Path) {
+				out = append(out, domain.ChangedTest{File: f.Path, Status: string(Removed)})
+			}
+		case Renamed:
+			// The old name is the existing file, whatever it is called now.
+			if IsTestFile(f.PreviousPath) {
+				out = append(out, domain.ChangedTest{File: f.PreviousPath, Status: string(Renamed)})
+			}
+		case Modified:
+			if !IsTestFile(f.Path) {
+				continue
+			}
+			if f.PatchMissing || removesLines(f.Patch) {
+				out = append(out, domain.ChangedTest{File: f.Path, Status: string(Modified)})
+			}
+		}
+	}
+	return out
+}
+
+// removesLines reports whether a unified diff removes or rewrites a line.
+func removesLines(patch string) bool {
+	for line := range strings.SplitSeq(patch, "\n") {
+		if strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---") {
+			return true
+		}
+	}
+	return false
 }
 
 var testFileRE = regexp.MustCompile(`(^|/)(` +

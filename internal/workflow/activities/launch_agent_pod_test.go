@@ -12,6 +12,10 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/google/uuid"
+
+	"github.com/misarescu/frankie/internal/domain"
 )
 
 var (
@@ -248,10 +252,84 @@ func TestAwaitAgentPodDeletesThePodWhenCanceled(t *testing.T) {
 	a := &Activities{Kube: kube, Agent: AgentConfig{Namespace: "frankie-agents"}}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := a.awaitAgentPod(ctx, "advice", testRun.StepRunID); !errors.Is(err, context.Canceled) {
+	if _, err := a.awaitAgentPod(ctx, "advice", testRun.StepRunID, "release-agent"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 	if _, err := kube.CoreV1().Pods("frankie-agents").Get(t.Context(), "advice", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("pod still there after cancel: %v", err)
+	}
+}
+
+// M21 (D275): when the agent pod is ready, its step records its role and the
+// pod's own times: created, scheduled and ready.
+func TestAwaitAgentPodRecordsRoleAndStartupTimes_M21(t *testing.T) {
+	st, in := readyIssue(t)
+	a := &Activities{Store: st, Log: quietLog(), Agent: AgentConfig{Namespace: "frankie-agents"}}
+	run := startedRun(t, a, in)
+	val, err := activityEnv(a).ExecuteActivity(a.StartStep, StepStart{RunID: run.RunID, StepID: "implement", Attempt: 1, Kind: domain.StepAgent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stepID string
+	if err := val.Get(&stepID); err != nil {
+		t.Fatal(err)
+	}
+
+	created := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	at := func(s int) metav1.Time { return metav1.NewTime(created.Add(time.Duration(s) * time.Second)) }
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "gc-1-implement-aaaaaaaa", Namespace: "frankie-agents", CreationTimestamp: at(0)},
+		Status: corev1.PodStatus{
+			Phase: corev1.PodRunning, PodIP: "10.0.0.7",
+			ContainerStatuses: []corev1.ContainerStatus{{Name: "agent", Ready: true}},
+			Conditions: []corev1.PodCondition{
+				{Type: corev1.PodScheduled, Status: corev1.ConditionTrue, LastTransitionTime: at(3)},
+				{Type: corev1.PodInitialized, Status: corev1.ConditionTrue, LastTransitionTime: at(5)},
+				{Type: corev1.PodReady, Status: corev1.ConditionTrue, LastTransitionTime: at(44)},
+			},
+		},
+	}
+	a.Kube = fake.NewClientset(pod)
+
+	got, err := a.awaitAgentPod(t.Context(), pod.Name, stepID, "coder")
+	if err != nil || got.IP != "10.0.0.7" {
+		t.Fatalf("awaitAgentPod = %+v, %v", got, err)
+	}
+	step, err := st.GetStepRun(t.Context(), uuid.MustParse(stepID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if step.Role != "coder" || step.PodName != pod.Name || step.Status != domain.ExecRunning {
+		t.Errorf("role %q pod %q status %s", step.Role, step.PodName, step.Status)
+	}
+	s := step.Startup
+	if s.PodCreatedAt == nil || !s.PodCreatedAt.Equal(created) || s.PodScheduledAt == nil || !s.PodScheduledAt.Equal(created.Add(3*time.Second)) ||
+		s.PodReadyAt == nil || !s.PodReadyAt.Equal(created.Add(44*time.Second)) || s.FirstOutputAt != nil {
+		t.Errorf("startup = %+v", s)
+	}
+}
+
+// A pod that shows no conditions (a fake, or one read before the kubelet
+// reported) leaves those times unrecorded without failing the step.
+func TestPodStartupTimesWithoutConditions_M21(t *testing.T) {
+	created, scheduled, ready := podStartupTimes(&corev1.Pod{})
+	if created != nil || scheduled != nil || ready != nil {
+		t.Errorf("times = %v %v %v, want none", created, scheduled, ready)
+	}
+}
+
+func TestStepRole_M21(t *testing.T) {
+	for name, tt := range map[string]struct {
+		run  StartRunResult
+		want string
+	}{
+		"definition step": {StartRunResult{Step: &AgentStep{Role: "reviewer"}}, "reviewer"},
+		"verify run":      {StartRunResult{VerifyRunID: "v"}, "verifier"},
+		"release agent":   {StartRunResult{ReleaseID: "r"}, "release-agent"},
+		"the M2 step":     {StartRunResult{}, ""},
+	} {
+		if got := stepRole(tt.run); got != tt.want {
+			t.Errorf("%s: role = %q, want %q", name, got, tt.want)
+		}
 	}
 }

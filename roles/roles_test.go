@@ -639,3 +639,96 @@ func TestVerifyMapperRole(t *testing.T) {
 		}
 	}
 }
+
+// M21 (D270): the triage role is read-only, speaks the Gemini API through the
+// Antigravity harness by default, returns a triage pick and is told the format.
+func TestTriageReturnsATriagePick(t *testing.T) {
+	r, err := Get("triage")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.OutputContract != config.ContractTriagePick || r.DefaultHarness != "antigravity" || r.DefaultModel != "gemini/gemini-4-neon" || r.DefaultBudgetUSD != 0.5 {
+		t.Errorf("triage = %+v", r)
+	}
+	if slices.ContainsFunc(r.AllowedTools, func(t string) bool { return t == "edit" || t == "write" || t == "bash" }) {
+		t.Errorf("triage must not change the workspace: tools = %v", r.AllowedTools)
+	}
+	schema, _ := ContractSchema(config.ContractTriagePick)
+	if !strings.HasSuffix(r.SystemPrompt, string(schema)) {
+		t.Error("the platform's contract instructions are not appended")
+	}
+}
+
+// M21 (D270): the JSON Schema shown to triage and the Go parser must agree.
+func TestTriagePickSchemaMatchesParser(t *testing.T) {
+	raw, err := ContractSchema(config.ContractTriagePick)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Required   []string `json:"required"`
+		Properties struct {
+			Reason struct {
+				MaxLength int `json:"maxLength"`
+			} `json:"reason"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(s.Required, []string{"workflow", "reason"}) || s.Properties.Reason.MaxLength != domain.MaxTriageReason {
+		t.Errorf("schema = %+v, parser max reason %d", s, domain.MaxTriageReason)
+	}
+	if _, err := domain.ParseTriagePick([]byte(`{"workflow":"feature","reason":"` + strings.Repeat("x", s.Properties.Reason.MaxLength+1) + `"}`)); err == nil {
+		t.Error("the parser accepts a reason longer than the schema's maxLength")
+	}
+}
+
+// M21 (D271): the investigator only reads and returns an investigation report.
+func TestInvestigatorRole(t *testing.T) {
+	r, err := Get("investigator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.OutputContract != config.ContractInvestigationReport || slices.ContainsFunc(r.AllowedTools, func(t string) bool { return t == "edit" || t == "write" || t == "bash" }) {
+		t.Errorf("investigator = %+v", r)
+	}
+	schema, _ := ContractSchema(config.ContractInvestigationReport)
+	if !strings.HasSuffix(r.SystemPrompt, string(schema)) || !strings.Contains(r.SystemPrompt, "do not change code") {
+		t.Errorf("the report schema is not appended to the investigator's prompt, or the prompt allows changes:\n%s", r.SystemPrompt)
+	}
+}
+
+// The report schema shown to the investigator and the parser the run uses agree.
+func TestInvestigationReportSchemaMatchesParser(t *testing.T) {
+	raw, err := ContractSchema(config.ContractInvestigationReport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Required   []string `json:"required"`
+		Properties map[string]struct {
+			MaxLength int `json:"maxLength"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"summary", "findings", "recommendation"}; !slices.Equal(s.Required, want) {
+		t.Errorf("required = %v, want %v", s.Required, want)
+	}
+	doc := func(field string, n int) []byte {
+		m := map[string]string{"summary": "s", "findings": "f", "recommendation": "r"}
+		m[field] = strings.Repeat("a", n)
+		b, _ := json.Marshal(m)
+		return b
+	}
+	for field, p := range s.Properties {
+		if _, err := domain.ParseInvestigationReport(doc(field, p.MaxLength)); err != nil {
+			t.Errorf("%s at the schema's limit of %d: %v", field, p.MaxLength, err)
+		}
+		if _, err := domain.ParseInvestigationReport(doc(field, p.MaxLength+1)); err == nil {
+			t.Errorf("%s over the schema's limit of %d parsed", field, p.MaxLength+1)
+		}
+	}
+}

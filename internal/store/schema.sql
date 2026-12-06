@@ -15,6 +15,10 @@ CREATE TABLE projects (
   -- planApproval from the repo's .factory/config.yaml, synced by intake: whether
   -- a planner's breakdown waits for a person or is written at once (D273).
   plan_approval     text        NOT NULL DEFAULT 'required' CHECK (plan_approval IN ('required', 'auto')),
+  -- triage from the repo's .factory/config.yaml, synced by intake: whether a
+  -- triage step picks each issue's workflow, and whether a person confirms it
+  -- (D220, D270).
+  triage_mode       text        NOT NULL DEFAULT 'off' CHECK (triage_mode IN ('off', 'auto', 'confirm')),
   -- flags.enabled from the repo's .factory/config.yaml, synced by intake (D159).
   flags_enabled     boolean     NOT NULL DEFAULT false,
   -- Days a flag stays at 100% before its cleanup issue opens (D154); a member
@@ -38,7 +42,7 @@ CREATE TABLE issues (
   acceptance_criteria text[]      NOT NULL DEFAULT '{}',
   status              text        NOT NULL DEFAULT 'draft' CHECK (status IN (
                         'draft', 'refining', 'ready', 'running', 'awaiting_human',
-                        'queued', 'merged', 'released', 'failed', 'canceled')),
+                        'queued', 'merged', 'released', 'done', 'failed', 'canceled')),
   priority            integer     NOT NULL DEFAULT 0,
   source_ref          text,
   labels              text[]      NOT NULL DEFAULT '{}',
@@ -66,6 +70,10 @@ CREATE TABLE issues (
   -- Written by a planner's breakdown or split (D178, D273): a parent whose
   -- sub-issues all were completes by itself when they are finished.
   planned             boolean     NOT NULL DEFAULT false,
+  -- Which workflow the issue runs and why (a domain.TriageDecision, D220,
+  -- D270): triage's pick, a person's confirmation or override, or the failure
+  -- that left the issue on the workflow it would have run without triage.
+  triage              jsonb,
   -- The feature flag the issue's change ships behind (D159): the first
   -- `Flag: <key>` line of the provider issue's text, or the refiner's flag.
   -- Empty for a bug and for an issue without one.
@@ -192,6 +200,20 @@ CREATE TABLE step_runs (
   output_tokens bigint           NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
   started_at  timestamptz,
   finished_at timestamptz,
+  -- What an agent step's pod used and how it started (M21, D275). All
+  -- nullable: gate pods, steps recorded before M21 and pods whose cgroup the
+  -- runner could not read have none. role is the step's role name, set when
+  -- its pod is ready; the three resource columns come from the runner's
+  -- done event; pod_* are the Kubernetes pod's own times (whole seconds);
+  -- first_output_at is the time of the session's first event.
+  role                text,
+  peak_memory_bytes   bigint           CHECK (peak_memory_bytes >= 0),
+  cpu_seconds         double precision CHECK (cpu_seconds >= 0),
+  peak_cpu_millicores integer          CHECK (peak_cpu_millicores >= 0),
+  pod_created_at      timestamptz,
+  pod_scheduled_at    timestamptz,
+  pod_ready_at        timestamptz,
+  first_output_at     timestamptz,
   created_at  timestamptz NOT NULL DEFAULT now(),
   updated_at  timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT step_runs_run_step_attempt_key UNIQUE (run_id, step_id, attempt)
@@ -272,7 +294,7 @@ CREATE TABLE change_requests (
 CREATE TABLE gate_results (
   id          uuid        PRIMARY KEY,
   step_run_id uuid        NOT NULL REFERENCES step_runs (id),
-  gate_type   text        NOT NULL CHECK (gate_type IN ('command', 'agent-verdict', 'human', 'provider-checks', 'preserve', 'preview')),
+  gate_type   text        NOT NULL CHECK (gate_type IN ('command', 'agent-verdict', 'human', 'provider-checks', 'preserve', 'preview', 'tests-unchanged', 'benchmark')),
   policy      text        NOT NULL CHECK (policy IN ('blocking', 'advisory')),
   verdict     text        NOT NULL CHECK (verdict IN ('pass', 'fail', 'escalated')),
   details     jsonb       NOT NULL DEFAULT '{}',

@@ -277,3 +277,45 @@ func TestFinishRunOfAStoppedRun(t *testing.T) {
 		})
 	}
 }
+
+// M21 (D271): a run that ended with its report on the issue and no change
+// request leaves the issue done, and a retry of the finish leaves it there. A
+// run that failed, or whose issue is waiting for a person, does not.
+func TestFinishRunDoneWithoutAChangeRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		succeeded bool
+		from      domain.IssueStatus
+		want      domain.IssueStatus
+	}{
+		{"succeeded", true, domain.IssueRunning, domain.IssueDone},
+		{"failed after the report", false, domain.IssueRunning, domain.IssueFailed},
+		{"waiting for a person", true, domain.IssueAwaitingHuman, domain.IssueAwaitingHuman},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, in := readyIssue(t)
+			a := &Activities{Store: st, Log: quietLog()}
+			env := activityEnv(a)
+			var run StartRunResult
+			v, err := env.ExecuteActivity(a.StartRun, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = v.Get(&run)
+			if tc.from == domain.IssueAwaitingHuman {
+				if _, err := st.TransitionIssue(t.Context(), uuid.MustParse(in.IssueID), domain.IssueRunning, tc.from); err != nil {
+					t.Fatal(err)
+				}
+			}
+			finish := FinishInput{IssueID: in.IssueID, RunID: run.RunID, Succeeded: tc.succeeded, Done: true, Reason: "x"}
+			for range 2 { // a retried finish
+				if _, err := env.ExecuteActivity(a.FinishRun, finish); err != nil {
+					t.Fatalf("FinishRun: %v", err)
+				}
+			}
+			if issue, _ := st.GetIssueByKey(t.Context(), in.IssueKey); issue.Status != tc.want {
+				t.Errorf("issue %s, want %s", issue.Status, tc.want)
+			}
+		})
+	}
+}

@@ -61,6 +61,12 @@ const ContractRefinedSpec = "refined-spec"
 // (D178). Only planning runs such a role, never a workflow definition.
 const ContractIssueBreakdown = "issue-breakdown"
 
+// ContractTriagePick is the output contract of the triage role: a
+// domain.TriagePick, the workflow it picked for an issue and why, described by
+// roles/schemas/triage-pick.json (D270). Only triage runs such a role, never a
+// workflow definition.
+const ContractTriagePick = "triage-pick"
+
 // ContractVerifyReport is the output contract of the verifier role: a Verify
 // run's report of journeys, findings and what it could not cover, described by
 // roles/schemas/verify-report.json (D246). Only a Verify run executes such a
@@ -92,12 +98,18 @@ type outputContract struct {
 // limited to commands that do not change the workspace.
 var roleTools = []string{"read", "grep", "glob", "edit", "write", "bash", "bash:readonly", "web-fetch"}
 
-var outputContracts = []string{ContractReviewVerdict, ContractRefinedSpec, ContractBugFindings, ContractIssueBreakdown, ContractVerifyReport}
+var outputContracts = []string{ContractReviewVerdict, ContractRefinedSpec, ContractBugFindings, ContractIssueBreakdown, ContractTriagePick, ContractVerifyReport, ContractInvestigationReport}
 
 // ContractBugFindings is the output contract of an investigating role: a
 // domain.BugFindings, described by roles/schemas/bug-findings.json (D94). Its
 // step reads the code without changing it, and later steps can depend on it.
 const ContractBugFindings = "bug-findings"
+
+// ContractInvestigationReport is the output contract of the `investigate`
+// playbook's role: a domain.InvestigationReport, described by
+// roles/schemas/investigation-report.json (D271). Its step reads the code
+// without changing it, and the issue.comment action posts the report.
+const ContractInvestigationReport = "investigation-report"
 
 // The release agent's output contracts (D129): a release's notes and the
 // analysis of a failed verification. Its sessions pick one per step; a role
@@ -240,9 +252,15 @@ func ResolvePlanRoles(w Workflow, lookup RoleLookup) (map[string]Role, error) {
 	return resolveRoles(w, lookup, ContractIssueBreakdown)
 }
 
+// ResolveTriageRoles is ResolveRoles for the triage definition (D270): its
+// agent step must use a role returning a triage pick.
+func ResolveTriageRoles(w Workflow, lookup RoleLookup) (map[string]Role, error) {
+	return resolveRoles(w, lookup, ContractTriagePick)
+}
+
 // ownContracts are the output contracts of roles that only one built-in run
 // executes, not a workflow definition: refinement (D65) and planning (D178).
-var ownContracts = map[string]string{ContractRefinedSpec: "refinement", ContractIssueBreakdown: "planning", ContractVerifyReport: "a Verify run"}
+var ownContracts = map[string]string{ContractRefinedSpec: "refinement", ContractIssueBreakdown: "planning", ContractTriagePick: "triage", ContractVerifyReport: "a Verify run"}
 
 // resolveRoles checks the roles of a workflow; own is the contract every role
 // must return when the definition is refinement's or planning's, and empty for
@@ -355,7 +373,7 @@ func checkLead(w Workflow, roles map[string]Role) []error {
 }
 
 // contractNouns say what an own contract returns, for messages.
-var contractNouns = map[string]string{ContractRefinedSpec: "a refined spec", ContractIssueBreakdown: "an issue breakdown", ContractVerifyReport: "a Verify report"}
+var contractNouns = map[string]string{ContractRefinedSpec: "a refined spec", ContractIssueBreakdown: "an issue breakdown", ContractTriagePick: "a triage pick", ContractVerifyReport: "a Verify report"}
 
 // checkConditions checks each `when` against the role of the step it reads:
 // that step returns a contract with the field, and the value has its kind (D94).

@@ -77,7 +77,7 @@ func (q *Queries) ListProjectMemberCounts(ctx context.Context) ([]ListProjectMem
 const projectDeleteBlockers = `-- name: ProjectDeleteBlockers :one
 SELECT
   (SELECT count(*) FROM issues i
-    WHERE i.project_id = $1 AND i.status NOT IN ('merged', 'released', 'failed', 'canceled'))::bigint AS open_issues,
+    WHERE i.project_id = $1 AND i.status NOT IN ('merged', 'released', 'done', 'failed', 'canceled'))::bigint AS open_issues,
   (SELECT count(*) FROM runs r
     WHERE r.status IN ('pending', 'running')
       AND (r.issue_id IN (SELECT pi.id FROM issues pi WHERE pi.project_id = $1)
@@ -266,7 +266,7 @@ func (q *Queries) PurgeProjectVerify(ctx context.Context, id uuid.UUID) error {
 }
 
 const renameProject = `-- name: RenameProject :one
-UPDATE projects SET name = $1, updated_at = now() WHERE id = $2 RETURNING id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses, plan_approval
+UPDATE projects SET name = $1, updated_at = now() WHERE id = $2 RETURNING id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses, plan_approval, triage_mode
 `
 
 type RenameProjectParams struct {
@@ -292,6 +292,7 @@ func (q *Queries) RenameProject(ctx context.Context, arg RenameProjectParams) (P
 		&i.TrackerFilter,
 		&i.TrackerStatuses,
 		&i.PlanApproval,
+		&i.TriageMode,
 	)
 	return i, err
 }

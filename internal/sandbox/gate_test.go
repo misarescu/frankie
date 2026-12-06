@@ -273,3 +273,32 @@ func TestGatePodVerifiesAPreview(t *testing.T) {
 		t.Error("a command gate pod checks out a non-agent branch")
 	}
 }
+
+// M21 (D272): a benchmark gate also checks out the commit it compares with.
+func TestGatePodBaseCommitM21(t *testing.T) {
+	spec := gateSpec()
+	spec.BaseSHA = "89abcdef0123456789abcdef0123456789abcdef"
+	pod, err := GatePod(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := pod.Spec.InitContainers[0]
+	if envValue(clone.Env, "GATE_BASE_SHA") != spec.BaseSHA {
+		t.Errorf("GATE_BASE_SHA = %q", envValue(clone.Env, "GATE_BASE_SHA"))
+	}
+	if !strings.Contains(clone.Command[2], `git worktree add -q --detach `+GateBaseDir+` "$GATE_BASE_SHA"`) {
+		t.Errorf("clone does not check out the base:\n%s", clone.Command[2])
+	}
+	// Without a base the variable is empty and the script adds no worktree.
+	plain, err := GatePod(gateSpec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := envValue(plain.Spec.InitContainers[0].Env, "GATE_BASE_SHA"); v != "" {
+		t.Errorf("GATE_BASE_SHA = %q without a base", v)
+	}
+	spec.BaseSHA = "main"
+	if _, err := GatePod(spec); err == nil || !strings.Contains(err.Error(), "base commit") {
+		t.Errorf("a base that is not a SHA: %v", err)
+	}
+}

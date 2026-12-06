@@ -341,3 +341,24 @@ func TestWorkflowCheckSuitesM20(t *testing.T) {
 		t.Errorf("a workflow without suite gates: %v", err)
 	}
 }
+
+// M21 (D272): a benchmark gate must name a suite of the project.
+func TestWorkflowCheckSuitesBenchmarkM21(t *testing.T) {
+	p, err := ParseProject([]byte(checksExample), 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf := func(suite string) Workflow {
+		w, err := ParseWorkflow([]byte("name: w\nversion: 1\nsteps:\n  - id: implement\n    agent: {role: coder}\n  - id: bench\n    gate: {type: benchmark, suite: " + suite + "}\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	if err := wf("frontend").CheckSuites(p.Suites()); err != nil {
+		t.Errorf("a declared suite: %v", err)
+	}
+	if err := wf("ghost").CheckSuites(p.Suites()); err == nil || !strings.Contains(err.Error(), `"ghost"`) {
+		t.Errorf("a missing suite: %v", err)
+	}
+}

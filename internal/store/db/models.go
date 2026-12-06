@@ -218,6 +218,7 @@ type Issue struct {
 	StoppedBy          *string
 	SourceStartedAt    *time.Time
 	Planned            bool
+	Triage             []byte
 }
 
 type IssueDependency struct {
@@ -318,6 +319,7 @@ type Project struct {
 	TrackerFilter       string
 	TrackerStatuses     []byte
 	PlanApproval        string
+	TriageMode          string
 }
 
 type ProjectMember struct {
@@ -489,21 +491,29 @@ type SettingsChange struct {
 }
 
 type StepRun struct {
-	ID           uuid.UUID
-	RunID        uuid.UUID
-	StepID       string
-	Attempt      int32
-	Kind         string
-	Status       string
-	PodName      *string
-	CommitSha    *string
-	StartedAt    *time.Time
-	FinishedAt   *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	CostUsd      float64
-	InputTokens  int64
-	OutputTokens int64
+	ID                uuid.UUID
+	RunID             uuid.UUID
+	StepID            string
+	Attempt           int32
+	Kind              string
+	Status            string
+	PodName           *string
+	CommitSha         *string
+	StartedAt         *time.Time
+	FinishedAt        *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	CostUsd           float64
+	InputTokens       int64
+	OutputTokens      int64
+	Role              *string
+	PeakMemoryBytes   *int64
+	CpuSeconds        *float64
+	PeakCpuMillicores *int32
+	PodCreatedAt      *time.Time
+	PodScheduledAt    *time.Time
+	PodReadyAt        *time.Time
+	FirstOutputAt     *time.Time
 }
 
 type ToolchainImage struct {

@@ -6,6 +6,7 @@ import type { IssueSummary, Project } from "./issues";
 import type { Question } from "./questions";
 import type { ReleaseSummary } from "./releases";
 import type { PlanInbox } from "./plan";
+import type { TriageInbox } from "./triage";
 import type { Spec } from "./specs";
 
 const issue = (key: string, over: Partial<IssueSummary> = {}): IssueSummary => ({
@@ -67,6 +68,15 @@ test("an epic with a plan waiting waits for plan approval, and the project's sum
     .toEqual([{ kind: "person", text: "plan approval", href: "/approvals?kind=plan" }]);
   expect(waitsFor(issue("gc-1", { type: "epic" }), byKey, inbox())).toEqual([]);
   expect(boardSummary(project, [], inbox({ plans }), { runs: [], releases: [] }).waiting).toBe(1);
+});
+
+// D270: an issue whose triage pick waits for confirmation waits for a person, and counts for its project.
+test("an issue with a triage pick waiting waits for a workflow choice, and the project's summary counts it", () => {
+  const triage = [{ key: "gc-4", project: "acme/shop" } as TriageInbox, { key: "oth-4", project: "acme/other" } as TriageInbox];
+  expect(waitsFor(issue("gc-4", { status: "ready" }), byKey, inbox({ triage })))
+    .toEqual([{ kind: "person", text: "a workflow choice", href: "/approvals?kind=triage" }]);
+  expect(waitsFor(issue("gc-4", { status: "ready" }), byKey, inbox())).toEqual([]);
+  expect(boardSummary(project, [], inbox({ triage }), { runs: [], releases: [] }).waiting).toBe(1);
 });
 
 test("waitsFor points an issue left to a person at its open change request", () => {
@@ -184,4 +194,12 @@ test("the list offers a checkbox on leaves that can be started or stopped only",
   expect(["ready", "draft", "failed", "running", "awaiting_human"].map((s) => ok("gc-2", s))).toEqual([true, true, true, true, true]);
   expect(["queued", "merged", "released", "canceled", "refining"].map((s) => ok("gc-2", s))).toEqual([false, false, false, false, false]);
   expect(ok("gc-1", "ready")).toBe(false);
+});
+
+// M21 (D271): an issue done without a change finishes on the board's last lane,
+// and counts with the merged in the summary and in a parent's progress.
+test("a done issue sits in the Merged lane and counts as merged", () => {
+  const all = [issue("gc-1", { status: "merged" }), issue("gc-2", { status: "done" }), issue("gc-3", { status: "ready" })];
+  expect(laneKeys(boardLanes(all))).toEqual({ ready: ["gc-3"], running: [], queue: [], merged: ["gc-2", "gc-1"] });
+  expect(boardSummary(project, all, undefined, undefined).merged).toBe(2);
 });

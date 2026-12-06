@@ -41,3 +41,12 @@ test("rail: still when nothing moves, nothing is there, or every part was droppe
   expect(rail([])).toEqual({ value: 0, state: "idle" });
   expect(rail(["canceled", "canceled"])).toEqual({ value: 100, state: "idle" });
 });
+
+// M21 (D271): an issue done without a change reads as finished, like merged.
+test("done is a finished status", () => {
+  expect(statusTone("done")).toBe("ok");
+  expect(statusLabel("done")).toBe("done");
+  expect(isActive("done")).toBe(false);
+  expect(rail(["done", "merged", "canceled"])).toEqual({ value: 100, state: "done" });
+  expect(rail(["done", "running"]).value).toBe(50);
+});

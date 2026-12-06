@@ -25,13 +25,13 @@ WHERE a.issue_id = @issue_id;
 -- An open issue of the project that an agent proposed with this folded title
 -- (D268): the oldest, so the answer stays the same. The fold is
 -- domain.FoldTitle: lower case, white space runs as one space, no trailing
--- spaces or punctuation. A canceled, merged or released proposal no longer
+-- spaces or punctuation. A canceled, merged, released or done proposal no longer
 -- blocks a new one.
 -- name: FindAgentProposedByTitle :one
 SELECT * FROM issues
 WHERE project_id = @project_id
   AND labels @> ARRAY['agent-proposed']::text[]
-  AND status NOT IN ('canceled', 'merged', 'released')
+  AND status NOT IN ('canceled', 'merged', 'released', 'done')
   AND regexp_replace(lower(regexp_replace(btrim(title), '\s+', ' ', 'g')), '[ .,;:!?''"`)-]+$', '') = @folded_title::text
 ORDER BY created_at, id
 LIMIT 1;

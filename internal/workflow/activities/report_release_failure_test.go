@@ -13,16 +13,21 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/misarescu/frankie/internal/connectors/github"
+	"github.com/misarescu/frankie/internal/store"
 	trk "github.com/misarescu/frankie/internal/tracker"
 	"github.com/misarescu/frankie/internal/tracker/trackertest"
 )
 
-// issueTracker is a GitHub that lists issues labeled bug and records the ones opened.
+// issueTracker is a GitHub that lists issues labeled bug, the ones it opened
+// among them, and records the issues opened and the comments made.
 type issueTracker struct {
-	mu      sync.Mutex
-	open    []map[string]any // issues listed under the bug label
-	created []map[string]any
+	mu       sync.Mutex
+	open     []map[string]any // issues listed under the bug label
+	created  []map[string]any
+	comments []issueComment
 }
+
+type issueComment struct{ ref, body string }
 
 func (it *issueTracker) client(t *testing.T) *github.Client {
 	t.Helper()
@@ -31,7 +36,12 @@ func (it *issueTracker) client(t *testing.T) *github.Client {
 		defer it.mu.Unlock()
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/"+relRepo+"/issues" && r.URL.Query().Get("labels") == "bug":
-			_ = json.NewEncoder(w).Encode(it.open)
+			list := slices.Clone(it.open)
+			for i, c := range it.created {
+				n := 131 + i
+				list = append(list, map[string]any{"number": n, "html_url": fmt.Sprintf("https://github.com/%s/issues/%d", relRepo, n), "body": c["body"], "state": "open"})
+			}
+			_ = json.NewEncoder(w).Encode(list)
 		case r.Method == http.MethodPost && r.URL.Path == "/repos/"+relRepo+"/issues":
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -39,6 +49,13 @@ func (it *issueTracker) client(t *testing.T) *github.Client {
 			n := 130 + len(it.created)
 			w.WriteHeader(http.StatusCreated)
 			_, _ = fmt.Fprintf(w, `{"number":%d,"state":"open","html_url":"https://github.com/%s/issues/%d","repository_url":"https://api.github.com/repos/%s"}`, n, relRepo, n, relRepo)
+		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/repos/"+relRepo+"/issues/") && strings.HasSuffix(r.URL.Path, "/comments"):
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			n := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/repos/"+relRepo+"/issues/"), "/comments")
+			it.comments = append(it.comments, issueComment{ref: "https://github.com/" + relRepo + "/issues/" + n, body: body["body"]})
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -178,6 +195,90 @@ func TestReportReleaseFailureFindsItsIssue(t *testing.T) {
 	}
 	if rel := f.release(t, plan.ReleaseID); rel.BugIssueRef != ref {
 		t.Errorf("release bug issue = %q", rel.BugIssueRef)
+	}
+}
+
+// D267: a release that fails a stage as an open bug issue of an earlier
+// release says (the same repository, stage and failing tests, or a failed
+// deployment) comments on that issue and records it, instead of opening a
+// duplicate; a failure that differs in any of those opens its own issue.
+func TestReportReleaseFailureCommentsOnTheSameFailure(t *testing.T) {
+	f := newReleaseFixture(t, stagesOK)
+	plan := f.prepare(t)
+	tracker := &issueTracker{}
+	f.useIssues(t, tracker)
+	failing := func(tests ...string) Verification {
+		v := Verification{Summary: fmt.Sprintf("%d tests failed", len(tests))}
+		for _, name := range tests {
+			v.Failures = append(v.Failures, TestFailure{Test: name, Message: "expected 200, got 500"})
+		}
+		return v
+	}
+	footer := "gc-106 Version footer flag is listed > gc-106 version-footer is a known flag, off by default"
+	first := f.report(t, ReleaseFailureReport{ReleaseID: plan.ReleaseID, Repo: relRepo, SHA: relSHA, Stage: "staging",
+		RolledBack: true, Verification: failing(footer, "Books/search")})
+
+	later := func(t *testing.T, sha string) string {
+		t.Helper()
+		rel, _, err := f.a.Store.CreateRelease(t.Context(), store.NewRelease{ProjectID: f.issue.ProjectID, Repo: relRepo, SHA: sha})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rel.ID.String()
+	}
+
+	// The same tests, in another order and one repeated, fail again.
+	againID := later(t, strings.Repeat("d", 40))
+	again := f.report(t, ReleaseFailureReport{ReleaseID: againID, Repo: relRepo, SHA: strings.Repeat("d", 40), Stage: "staging",
+		Verification: failing("Books/search", footer, "Books/search")})
+	if again != first || len(tracker.created) != 1 {
+		t.Fatalf("again = %q with %d issues, want a comment on %q", again, len(tracker.created), first)
+	}
+	if rel := f.release(t, againID); rel.BugIssueRef != first {
+		t.Errorf("release bug issue = %q, want %q", rel.BugIssueRef, first)
+	}
+	if len(tracker.comments) != 1 || tracker.comments[0].ref != first {
+		t.Fatalf("comments = %+v, want one on %s", tracker.comments, first)
+	}
+	for _, want := range []string{
+		"failed the same way again",
+		"Release `ddddddd` of " + relRepo + " failed verification on **staging** and was not rolled back",
+		"| Books/search |",
+		"Frankie release: `" + againID + "`",
+	} {
+		if !strings.Contains(tracker.comments[0].body, want) {
+			t.Errorf("comment lacks %q:\n%s", want, tracker.comments[0].body)
+		}
+	}
+	if strings.Contains(tracker.comments[0].body, "<!--") {
+		t.Errorf("comment carries a marker:\n%s", tracker.comments[0].body)
+	}
+
+	// A failure that differs opens its own issue.
+	for i, req := range []ReleaseFailureReport{
+		{Stage: "staging", Verification: failing(footer)},
+		{Stage: "production", Verification: failing(footer, "Books/search")},
+		{Stage: "staging", Deployment: "staging: the Application is Degraded"},
+	} {
+		sha := strings.Repeat(string(rune('e'+i)), 40)
+		req.ReleaseID, req.Repo, req.SHA = later(t, sha), relRepo, sha
+		if ref := f.report(t, req); ref == first {
+			t.Errorf("%+v commented on %s, want its own issue", req, first)
+		}
+	}
+	if len(tracker.created) != 4 || len(tracker.comments) != 1 {
+		t.Errorf("created %d issues and %d comments, want 4 and 1", len(tracker.created), len(tracker.comments))
+	}
+
+	// A second failed deployment of the stage comments on the first one's issue.
+	deployed := tracker.created[3]["body"]
+	sha := strings.Repeat("9", 40)
+	ref := f.report(t, ReleaseFailureReport{ReleaseID: later(t, sha), Repo: relRepo, SHA: sha, Stage: "staging", Deployment: "staging: timed out"})
+	if len(tracker.created) != 4 || len(tracker.comments) != 2 || !strings.Contains(tracker.comments[1].body, "failed to deploy on **staging**") {
+		t.Errorf("created %d issues, comments %+v; want a comment on the deployment's issue", len(tracker.created), tracker.comments)
+	}
+	if ref != "https://github.com/"+relRepo+"/issues/134" || deployed == nil {
+		t.Errorf("ref = %q, want the deployment's issue 134", ref)
 	}
 }
 

@@ -95,14 +95,12 @@ func run() error {
 	if *seedDir != "" {
 		cfg.SeedDir = *seedDir
 	}
-	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
-		rc, err := rest.InClusterConfig()
-		if err != nil {
-			return fmt.Errorf("kubernetes config: %w", err)
-		}
-		if cfg.Kube, err = kubernetes.NewForConfig(rc); err != nil {
-			return fmt.Errorf("kubernetes client: %w", err)
-		}
+	kube, err := kubeClient(&cfg)
+	if err != nil {
+		return err
+	}
+	if kube != nil {
+		cfg.Kube = kube
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -125,4 +123,22 @@ func run() error {
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	return controlplane.Run(ctx, cfg, lis, log)
+}
+
+// kubeClient returns the client the control plane runs pods and builds images
+// with: nil outside a cluster, and nil in a light preview (auth.previewUser,
+// D266), which runs no workflow and whose pod mounts no service account token.
+func kubeClient(cfg *controlplane.Config) (*kubernetes.Clientset, error) {
+	if os.Getenv("KUBERNETES_SERVICE_HOST") == "" || cfg.Auth.PreviewUser {
+		return nil, nil
+	}
+	rc, err := rest.InClusterConfig()
+	if err != nil {
+		return nil, fmt.Errorf("kubernetes config: %w", err)
+	}
+	kube, err := kubernetes.NewForConfig(rc)
+	if err != nil {
+		return nil, fmt.Errorf("kubernetes client: %w", err)
+	}
+	return kube, nil
 }

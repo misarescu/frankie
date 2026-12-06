@@ -16,3 +16,10 @@ spec:
     sha: bc06ebb3a5f4846d7744bfc1dc839692b53089d9
     slot: "0"
     tag: sha-bc06ebb
+  - changeRequest: "351"
+    hosts:
+      app: frk-351.xmischu.org
+    key: frk-351
+    sha: 0f5236b2e559708d602b106ea853eba32544cfe4
+    slot: "1"
+    tag: sha-0f5236b

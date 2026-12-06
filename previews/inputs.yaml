@@ -20,6 +20,6 @@ spec:
     hosts:
       app: frk-350.xmischu.org
     key: frk-350
-    sha: b8ae96523a628af4ae21f14bef7e526ac636114e
+    sha: 4d6b62a4e7cbf569276f3752939ce9bdf37d742d
     slot: "0"
-    tag: sha-b8ae965
+    tag: sha-4d6b62a

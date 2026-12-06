@@ -1421,6 +1421,88 @@ func TestRecordPreviewCheckHistories(t *testing.T) {
 	}
 }
 
+// previewEnvStub answers for PreviewEnvironment's Activities in a recording
+// (M20.1, D262).
+type previewEnvStub struct {
+	// noRoom makes the stage have no room; seedFails makes the seed suite fail.
+	noRoom, seedFails bool
+}
+
+func (s *previewEnvStub) DeployPreviewEnvironment(context.Context, activities.PreviewEnvironmentInput) (activities.PreviewEnvironmentDeployed, error) {
+	if s.noRoom {
+		return activities.PreviewEnvironmentDeployed{NoRoom: "no room for a preview on preview: 2 of 2 slots are taken"}, nil
+	}
+	return activities.PreviewEnvironmentDeployed{
+		Heads: []domain.PreviewHead{{Repo: "acme/web", Number: 7, SHA: "a1", Role: domain.PreviewRoleEntry, Branch: "feature/7"}},
+		State: []byte(`{"commit":"c1"}`)}, nil
+}
+
+func (s *previewEnvStub) AwaitPreviewEnvironment(context.Context, activities.PreviewEnvironmentCall) (activities.StageStatus, error) {
+	return activities.StageStatus{Ready: true}, nil
+}
+
+func (s *previewEnvStub) RunPreviewEnvironmentSuite(_ context.Context, req activities.PreviewSuiteRequest) (activities.Verification, error) {
+	if req.Kind == activities.PreviewSuiteSeed && s.seedFails {
+		return activities.Verification{Summary: "1 of 3 tests failed"}, nil
+	}
+	return activities.Verification{Passed: true, Summary: "12 tests passed"}, nil
+}
+
+func (s *previewEnvStub) FinishPreviewEnvironment(context.Context, activities.PreviewEnvironmentResult) error {
+	return nil
+}
+
+func (s *previewEnvStub) RemovePreviewEnvironment(context.Context, activities.PreviewEnvironmentInput) error {
+	return nil
+}
+
+// TestRecordPreviewEnvironmentHistories records PreviewEnvironment (D262): a
+// deployment that seeds and verifies and is ready, one the stage has no room
+// for, one whose seed fails, and a removal.
+//
+//	FRANKIE_RECORD_TEMPORAL=localhost:7266 mise exec -- go test -tags record ./internal/workflow -run TestRecordPreviewEnvironmentHistories
+func TestRecordPreviewEnvironmentHistories(t *testing.T) {
+	addr := os.Getenv("FRANKIE_RECORD_TEMPORAL")
+	if addr == "" {
+		t.Skip("FRANKIE_RECORD_TEMPORAL is not set")
+	}
+	c, err := client.Dial(client.Options{HostPort: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	for _, rec := range []struct {
+		file string
+		op   string
+		stub *previewEnvStub
+	}{
+		{"preview_environment_ready.json", activities.PreviewOpDeploy, &previewEnvStub{}},
+		{"preview_environment_queued.json", activities.PreviewOpDeploy, &previewEnvStub{noRoom: true}},
+		{"preview_environment_failed.json", activities.PreviewOpDeploy, &previewEnvStub{seedFails: true}},
+		{"preview_environment_remove.json", activities.PreviewOpRemove, &previewEnvStub{}},
+	} {
+		if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != rec.file {
+			continue
+		}
+		queue := fmt.Sprintf("record-pe-%d", time.Now().UnixNano())
+		w := worker.New(c, queue, worker.Options{})
+		w.RegisterWorkflow(PreviewEnvironment)
+		w.RegisterActivity(rec.stub)
+		if err := w.Start(); err != nil {
+			t.Fatal(err)
+		}
+		run, err := c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{ID: "record-" + queue, TaskQueue: queue}, PreviewEnvironment, previewEnvironmentInput(rec.op, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := run.Get(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		writeHistory(t, c, run, rec.file)
+		w.Stop()
+	}
+}
+
 // recordedIssue is the issue a scenario runs: one repository's, but for the
 // multi-repository recording.
 func recordedIssue(file string) activities.IssueRunInput {

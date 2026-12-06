@@ -40,7 +40,7 @@ import (
 	"github.com/misarescu/frankie/internal/issuewrite"
 	"github.com/misarescu/frankie/internal/mergequeue"
 	"github.com/misarescu/frankie/internal/objectstore"
-	"github.com/misarescu/frankie/internal/previewcheck"
+	"github.com/misarescu/frankie/internal/previewenv"
 	"github.com/misarescu/frankie/internal/scheduler"
 	"github.com/misarescu/frankie/internal/secrets"
 	"github.com/misarescu/frankie/internal/snapshot"
@@ -121,36 +121,46 @@ func closedSourceNumber(in activities.IssueRunInput) int {
 	return n
 }
 
-// previewCheckStarter runs the PreviewCheck workflow of one head of a change
-// request no run opened (D158). The ID names the head, so a newer head is
-// another workflow and an old one is canceled, not reused.
-type previewCheckStarter struct{ c client.Client }
+// previewEnvStarter runs the PreviewEnvironment workflow of a preview (M20.1,
+// D262). A workflow running under the ID is left as it is; one that finished
+// is started again.
+type previewEnvStarter struct{ c client.Client }
 
-func (s previewCheckStarter) StartPreviewCheck(ctx context.Context, in activities.PreviewCheckInput) error {
+func (s previewEnvStarter) StartPreviewEnvironment(ctx context.Context, workflowID string, in activities.PreviewEnvironmentInput) error {
 	_, err := s.c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
-		ID:                       activities.PreviewCheckWorkflowID(in.Repo, in.Number, in.HeadSHA),
+		ID:                       workflowID,
 		TaskQueue:                workflow.TaskQueue,
-		WorkflowIDConflictPolicy: enumspb.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING,
-		WorkflowIDReusePolicy:    enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
-	}, workflow.PreviewCheck, in)
+		WorkflowIDConflictPolicy: enumspb.WORKFLOW_ID_CONFLICT_POLICY_FAIL,
+		WorkflowIDReusePolicy:    enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE,
+	}, workflow.PreviewEnvironment, in)
 	var started *serviceerror.WorkflowExecutionAlreadyStarted
 	if errors.As(err, &started) {
-		return nil // this head was checked before
+		return nil
 	}
 	return err
 }
 
-func (s previewCheckStarter) CancelPreviewCheck(ctx context.Context, workflowID string) error {
+// CancelPreviewEnvironment asks a deployment to stop and says whether the
+// workflow is still open: it finishes the Activity it is in first, and a
+// removal must not start before it closed.
+func (s previewEnvStarter) CancelPreviewEnvironment(ctx context.Context, workflowID string) (bool, error) {
 	err := s.c.CancelWorkflow(ctx, workflowID, "")
 	var notFound *serviceerror.NotFound
 	var already *serviceerror.CancellationAlreadyRequested
 	switch {
 	case errors.As(err, &notFound):
-		return previewcheck.ErrNotRunning
-	case errors.As(err, &already):
-		return nil
+		return false, nil
+	case err != nil && !errors.As(err, &already):
+		return false, err
 	}
-	return err
+	desc, err := s.c.DescribeWorkflow(ctx, workflowID, "")
+	if errors.As(err, &notFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return desc.RawResponse.GetWorkflowExecutionInfo().GetStatus() == enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING, nil
 }
 
 // flagRolloutStarter starts the FlagRollout workflow of a flag (D161). The ID
@@ -331,7 +341,8 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	w.RegisterWorkflow(workflow.MergeQueue)
 	w.RegisterWorkflow(workflow.ChangeSets)
 	w.RegisterWorkflow(workflow.Release)
-	w.RegisterWorkflow(workflow.PreviewCheck)
+	w.RegisterWorkflow(workflow.PreviewCheck) // kept for the histories of checks that ran before D262
+	w.RegisterWorkflow(workflow.PreviewEnvironment)
 	w.RegisterWorkflow(workflow.FlagRollout)
 	w.RegisterWorkflow(workflow.VerifyRun)
 	var egressSigner *egress.Signer
@@ -380,17 +391,11 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 	mw := &mergequeue.Watcher{Store: st, Source: prov, Interval: max(cfg.PollInterval, 10*time.Second), Hints: hintBus,
 		OnMerged: acts.RequestReleaseAfterHandMerge, Log: log.With("component", "mergequeue")}
 	go mw.Run(ctx)
-	// Open change requests no run opened are checked in a preview (D151, D158).
-	pc := &previewcheck.Poller{Store: st, Source: prov, Files: prov, Drivers: acts.Drivers, Starter: previewCheckStarter{c: c}, Statuses: prov,
-		Interval: max(cfg.PollInterval, 30*time.Second), Log: log.With("component", "previewcheck"),
-		ListRepos: func(ctx context.Context) ([]previewcheck.Repo, error) {
-			linked, err := st.ListLinkedProjectRepos(ctx)
-			if err != nil {
-				return nil, err
-			}
-			return previewRepos(linked), nil
-		}}
-	go pc.Run(ctx)
+	// Each open change request, or the change requests of one run, has a preview
+	// environment that follows its head, CI and ttl (M20.1, D219, D262).
+	pe := &previewenv.Reconciler{Store: st, Source: prov, Files: prov, Drivers: acts.Drivers, Starter: previewEnvStarter{c: c}, Statuses: prov,
+		Hints: hintBus, Domain: cfg.PreviewsDomain, Interval: max(cfg.PollInterval, 30*time.Second), Log: log.With("component", "previewenv")}
+	go pe.Run(ctx)
 	closer := &intake.Closer{Store: st, Trackers: trackers, Interval: max(cfg.PollInterval, 10*time.Second),
 		Log: log.With("component", "closer")}
 	go closer.Run(ctx)

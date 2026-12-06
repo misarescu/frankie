@@ -108,6 +108,10 @@ type PreviewHead struct {
 	// Base: the repository is deployed at its base branch's head, because the
 	// change does not touch it.
 	Base bool `json:"base,omitempty"`
+	// Branch is the branch that holds SHA: the change request's source branch,
+	// or the base branch when Base. The preview's suites check the commit out
+	// from it (M20.1, D262).
+	Branch string `json:"branch,omitempty"`
 }
 
 // PreviewEntry is one entry point of a preview: where people open it and the

@@ -118,6 +118,29 @@ func TestSuiteVerifierPreview(t *testing.T) {
 	}
 }
 
+// M20.1, D262: a preview environment's seed and verification suites get the
+// environment the caller names, PREVIEW_URL among it, in every command's pod
+// container; the suite's own E2E_BASE_URL is not replaced by it.
+func TestSuiteVerifierRequestEnv(t *testing.T) {
+	f, req := newSuiteFixture(t, code(0), code(0))
+	req.Branch, req.RunID, req.IssueKey = "feature/7", uuid.NewString(), "preview-ac-7"
+	req.Env = map[string]string{"PREVIEW_URL": "http://web.example/pr-7", "E2E_BASE_URL": "https://wrong.example"}
+	if v, err := (SuiteVerifier{A: f.a}).Verify(t.Context(), req); err != nil || !v.Passed {
+		t.Fatalf("Verify = %+v, %v", v, err)
+	}
+	for _, c := range f.created[0].Spec.InitContainers {
+		if c.Name != sandbox.GateCommandContainer(0) {
+			continue
+		}
+		if got := containerEnv(c.Env, "PREVIEW_URL"); got != "http://web.example/pr-7" {
+			t.Errorf("PREVIEW_URL = %q", got)
+		}
+		if got, want := containerEnv(c.Env, "E2E_BASE_URL"), strings.TrimSuffix(req.URL, "/"); got != want {
+			t.Errorf("E2E_BASE_URL = %q, want %q", got, want)
+		}
+	}
+}
+
 // A suite that exits non-zero without writing results cannot judge the release.
 func TestSuiteVerifierWithoutResults(t *testing.T) {
 	f, req := newSuiteFixture(t, code(0), code(1))

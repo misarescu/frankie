@@ -13,6 +13,6 @@ spec:
     hosts:
       app: frk-342.xmischu.org
     key: frk-342
-    sha: a494e738989173b5c7e5e1182fa6c874c3b554a0
+    sha: 1efa051dd3c5ec1976ab5a28d8e56593e8a04879
     slot: "0"
-    tag: sha-a494e73
+    tag: sha-1efa051

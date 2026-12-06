@@ -42,10 +42,11 @@ func (s *Store) CompleteIssue(ctx context.Context, id uuid.UUID, by string) (dom
 }
 
 // CompleteSplitStories completes, as by, the project's parents that Frankie
-// split across repositories and whose sub-issues are all finished (D203). A
-// parent counts as split when its sub-issues are issues in one repository each
-// (domain.IsSplitShaped) and no plan is waiting on it, whatever its type
-// (D214); domain.CheckComplete still decides, so a parent with an unfinished or
+// delegated and whose sub-issues are all finished (D203, D273). A parent counts
+// as delegated when its sub-issues are issues in one repository each (a split,
+// domain.IsSplitShaped) or all were written by a planner's breakdown
+// (domain.IsPlanWritten), and no plan is waiting on it, whatever its type
+// (D214); a hierarchy built by hand stays manual (D70). domain.CheckComplete still decides, so a parent with an unfinished or
 // only canceled sub-issue stays. It is idempotent: a completed parent is no
 // longer a candidate.
 func (s *Store) CompleteSplitStories(ctx context.Context, projectID uuid.UUID, by string) ([]domain.Issue, error) {
@@ -69,7 +70,7 @@ func (s *Store) CompleteSplitStories(ctx context.Context, projectID uuid.UUID, b
 				return err
 			}
 			story := issueFromRow(row)
-			if !domain.IsSplitShaped(children) || domain.CheckComplete(story, children) != nil {
+			if !domain.IsDelegated(children) || domain.CheckComplete(story, children) != nil {
 				continue
 			}
 			done, err := closeIssue(ctx, q, story, domain.IssueMerged, by, "")

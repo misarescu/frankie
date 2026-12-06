@@ -30,13 +30,19 @@ SET parent_id = sqlc.narg('parent_id'), updated_at = now()
 WHERE id = @id
 RETURNING *;
 
+-- An issue a planner's breakdown wrote (D273).
+-- name: SetIssuePlanned :exec
+UPDATE issues SET planned = true WHERE id = @id AND NOT planned;
+
 -- name: ListIssueChildren :many
 SELECT * FROM issues WHERE parent_id = @parent_id
 ORDER BY priority DESC, number;
 
 -- The parents that may complete by themselves once their sub-issues are
 -- finished (D203, D214): not closed, with no plan waiting or being written,
--- children all merged, released or canceled. Whatever the parent's type.
+-- children all finished (merged, released or canceled; D273: a status that
+-- counts as finished joins this list and domain.IssueStatus.Finished).
+-- Whatever the parent's type.
 -- name: ListFinishedParentsWithoutPlan :many
 SELECT s.* FROM issues s
 WHERE s.project_id = @project_id AND s.status IN ('draft', 'ready')

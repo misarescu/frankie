@@ -242,6 +242,38 @@ func TestPollSyncsProjectConfig(t *testing.T) {
 	}
 }
 
+// M21 (D273): intake copies planApproval into the project; the default, and a
+// config it cannot parse, keep plans waiting for a person.
+func TestPollSyncsPlanApproval(t *testing.T) {
+	s := storetest.New(t)
+	p, _ := s.CreateProject(t.Context(), "o/r", "or")
+	cfg := &fakeConfig{raw: "planApproval: auto\n", found: true}
+	in := &Intake{Store: s, Trackers: (&fakeSource{}).resolver(), Config: cfg, Label: "factory", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Projects: []Project{{ID: p.ID, Repo: "o/r", BaseBranch: "trunk"}}}
+	auto := func() bool {
+		t.Helper()
+		if err := in.Poll(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.GetProject(t.Context(), p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.AutoPlans
+	}
+	if !auto() {
+		t.Fatal("planApproval: auto not synced")
+	}
+	in.Config = &fakeConfig{raw: "planApproval: sometimes\n", found: true}
+	if !auto() {
+		t.Error("an invalid config changed the setting")
+	}
+	in.Config = &fakeConfig{found: false}
+	if auto() {
+		t.Error("a repo without config writes plans without approval")
+	}
+}
+
 // repoSource serves each repo's labeled issues; a test changes them while Run polls.
 type repoSource struct {
 	mu     sync.Mutex

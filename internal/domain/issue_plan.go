@@ -97,8 +97,10 @@ type PlanProposal struct {
 	WriteError string `json:"write_error,omitempty"`
 }
 
-// ApprovalLease is how long a claimed approval keeps other approvals out.
-const ApprovalLease = 2 * time.Minute
+// ApprovalLease is how long a claimed approval keeps other approvals out. It
+// outlasts the 4-minute write budget of an approval (D178), so a retry never
+// overlaps a live one.
+const ApprovalLease = 5 * time.Minute
 
 // Limits keep a breakdown reviewable and small enough to store.
 const (

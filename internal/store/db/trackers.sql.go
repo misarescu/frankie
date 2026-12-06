@@ -236,7 +236,7 @@ func (q *Queries) GetTrackerOAuthApp(ctx context.Context, kind string) (TrackerO
 }
 
 const listOtherProjectsUsingTrackerScope = `-- name: ListOtherProjectsUsingTrackerScope :many
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses FROM projects
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses, plan_approval FROM projects
 WHERE tracker_connection_id = $1 AND tracker_scope = $2 AND id <> $3
 ORDER BY name
 `
@@ -271,6 +271,7 @@ func (q *Queries) ListOtherProjectsUsingTrackerScope(ctx context.Context, arg Li
 			&i.TrackerScope,
 			&i.TrackerFilter,
 			&i.TrackerStatuses,
+			&i.PlanApproval,
 		); err != nil {
 			return nil, err
 		}
@@ -283,7 +284,7 @@ func (q *Queries) ListOtherProjectsUsingTrackerScope(ctx context.Context, arg Li
 }
 
 const listProjectsOfTrackerConnection = `-- name: ListProjectsOfTrackerConnection :many
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses FROM projects WHERE tracker_connection_id = $1 ORDER BY name
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses, plan_approval FROM projects WHERE tracker_connection_id = $1 ORDER BY name
 `
 
 // The projects that use a connection.
@@ -310,6 +311,7 @@ func (q *Queries) ListProjectsOfTrackerConnection(ctx context.Context, id *uuid.
 			&i.TrackerScope,
 			&i.TrackerFilter,
 			&i.TrackerStatuses,
+			&i.PlanApproval,
 		); err != nil {
 			return nil, err
 		}

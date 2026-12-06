@@ -186,6 +186,20 @@ CREATE TABLE step_runs (
   output_tokens bigint           NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
   started_at  timestamptz,
   finished_at timestamptz,
+  -- What an agent step's pod used and how it started (M21, D275). All
+  -- nullable: gate pods, steps recorded before M21 and pods whose cgroup the
+  -- runner could not read have none. role is the step's role name, set when
+  -- its pod is ready; the three resource columns come from the runner's
+  -- done event; pod_* are the Kubernetes pod's own times (whole seconds);
+  -- first_output_at is the time of the session's first event.
+  role                text,
+  peak_memory_bytes   bigint           CHECK (peak_memory_bytes >= 0),
+  cpu_seconds         double precision CHECK (cpu_seconds >= 0),
+  peak_cpu_millicores integer          CHECK (peak_cpu_millicores >= 0),
+  pod_created_at      timestamptz,
+  pod_scheduled_at    timestamptz,
+  pod_ready_at        timestamptz,
+  first_output_at     timestamptz,
   created_at  timestamptz NOT NULL DEFAULT now(),
   updated_at  timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT step_runs_run_step_attempt_key UNIQUE (run_id, step_id, attempt)

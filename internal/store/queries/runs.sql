@@ -60,6 +60,36 @@ RETURNING *;
 -- name: SetStepRunPod :one
 UPDATE step_runs SET pod_name = @pod_name, updated_at = now() WHERE id = @id RETURNING *;
 
+-- An agent step's role and its pod's own times, as the pod was when it became
+-- ready (M21, D275). A null time keeps what is there.
+-- name: SetStepRunStartup :one
+UPDATE step_runs
+SET role             = coalesce(sqlc.narg('role'), role),
+    pod_created_at   = coalesce(sqlc.narg('pod_created_at'), pod_created_at),
+    pod_scheduled_at = coalesce(sqlc.narg('pod_scheduled_at'), pod_scheduled_at),
+    pod_ready_at     = coalesce(sqlc.narg('pod_ready_at'), pod_ready_at),
+    updated_at       = now()
+WHERE id = @id
+RETURNING *;
+
+-- The time of the session's first event; the first one recorded stays (M21, D275).
+-- name: SetStepRunFirstOutput :one
+UPDATE step_runs
+SET first_output_at = coalesce(first_output_at, @first_output_at::timestamptz), updated_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- What the step's pod used, as its runner measured (M21, D275). A session ends
+-- once, so this replaces.
+-- name: SetStepRunResources :one
+UPDATE step_runs
+SET peak_memory_bytes   = sqlc.narg('peak_memory_bytes'),
+    cpu_seconds         = sqlc.narg('cpu_seconds'),
+    peak_cpu_millicores = sqlc.narg('peak_cpu_millicores'),
+    updated_at          = now()
+WHERE id = @id
+RETURNING *;
+
 -- name: SetStepRunCommit :one
 UPDATE step_runs SET commit_sha = @commit_sha, updated_at = now() WHERE id = @id RETURNING *;
 

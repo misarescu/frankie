@@ -548,3 +548,59 @@ func TestReleaseRunCreatedOnce(t *testing.T) {
 		t.Errorf("unknown release: %v; want ErrNotFound", err)
 	}
 }
+
+// M21 (D275): an agent step records its role, its pod's times and what its
+// pod used; steps without a measurement read back with none.
+func TestStepRunRecordsStartupAndResources(t *testing.T) {
+	s := newTestStore(t)
+	is := mustIssue(t, s, mustProject(t, s).ID, domain.IssueRunning)
+	r := mustRun(t, s, is.ID)
+	ctx := t.Context()
+	sr, err := s.CreateStepRun(ctx, NewStepRun{RunID: r.ID, StepID: "implement", Attempt: 1, Kind: domain.StepAgent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sr.Role != "" || sr.Resources != nil || sr.Startup != (domain.StepStartup{}) {
+		t.Fatalf("new step = %+v, want nothing recorded", sr)
+	}
+
+	created := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	scheduled, ready := created.Add(2*time.Second), created.Add(41*time.Second)
+	got, err := s.SetStepRunStartup(ctx, sr.ID, StepStartupRecord{Role: "coder", PodCreatedAt: &created, PodScheduledAt: &scheduled, PodReadyAt: &ready})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Role != "coder" || !got.Startup.PodCreatedAt.Equal(created) || !got.Startup.PodScheduledAt.Equal(scheduled) || !got.Startup.PodReadyAt.Equal(ready) {
+		t.Fatalf("startup = %+v role %q", got.Startup, got.Role)
+	}
+	// A repeat with nothing new keeps what is there.
+	if got, err = s.SetStepRunStartup(ctx, sr.ID, StepStartupRecord{}); err != nil || got.Role != "coder" || got.Startup.PodReadyAt == nil {
+		t.Fatalf("empty record changed the step: %+v, %v", got, err)
+	}
+
+	first := ready.Add(9 * time.Second)
+	if got, err = s.SetStepRunFirstOutput(ctx, sr.ID, first); err != nil || !got.Startup.FirstOutputAt.Equal(first) {
+		t.Fatalf("first output = %+v, %v", got.Startup, err)
+	}
+	// The first one stays.
+	if got, err = s.SetStepRunFirstOutput(ctx, sr.ID, first.Add(time.Minute)); err != nil || !got.Startup.FirstOutputAt.Equal(first) {
+		t.Fatalf("second first output moved it: %+v, %v", got.Startup, err)
+	}
+
+	want := domain.StepResources{PeakMemoryBytes: 2 << 30, CPUSeconds: 412.5, PeakCPUMillicores: 1830}
+	if got, err = s.SetStepRunResources(ctx, sr.ID, want); err != nil || got.Resources == nil || *got.Resources != want {
+		t.Fatalf("resources = %+v, %v", got.Resources, err)
+	}
+	// A measure the runner could not read is none.
+	if got, err = s.SetStepRunResources(ctx, sr.ID, domain.StepResources{CPUSeconds: 3}); err != nil || got.Resources == nil || got.Resources.PeakMemoryBytes != 0 || got.Resources.CPUSeconds != 3 {
+		t.Fatalf("partial resources = %+v, %v", got.Resources, err)
+	}
+	if got, err = s.SetStepRunResources(ctx, sr.ID, domain.StepResources{}); err != nil || got.Resources != nil {
+		t.Fatalf("empty resources = %+v, %v", got.Resources, err)
+	}
+
+	listed, err := s.ListStepRuns(ctx, r.ID)
+	if err != nil || len(listed) != 1 || listed[0].Role != "coder" || listed[0].Startup.FirstOutputAt == nil {
+		t.Fatalf("listed = %+v, %v", listed, err)
+	}
+}

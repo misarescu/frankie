@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
 import { paths } from "@/paths";
 import { releaseName } from "@/releases";
 import { previewCheckName } from "@/runs";
-import { runningAgentStep, shownStatus, stepName, timeline, totals, usd, type Step } from "@/steps";
+import { runningAgentStep, shownStatus, startupNote, stepName, timeline, totals, usageNote, usd, type Step } from "@/steps";
 import { connection, hasRun, releaseRunCrumbs, runCrumbs, selectedStepID, stepEvents, type Connection } from "@/transcript";
 
 const route = getRouteApi("/runs/$id");
@@ -231,6 +231,8 @@ function SelectedHead({ step, timeline, index, now }: { step?: Step; timeline: S
     );
   }
   const facts = stepFacts(step, now);
+  const usage = usageNote(step);
+  const startup = startupNote(step);
   const tokens = step.input_tokens + step.output_tokens > 0 ? `${step.input_tokens.toLocaleString()} in · ${step.output_tokens.toLocaleString()} out` : "";
   return (
     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -240,6 +242,9 @@ function SelectedHead({ step, timeline, index, now }: { step?: Step; timeline: S
           <span className="mono font-semibold text-fg">{stepName(step)}</span>
           {" · "}{[facts || step.kind, tokens, step.commit_sha ? `at ${shortSHA(step.commit_sha)}` : ""].filter(Boolean).join(" · ")}
         </p>
+        {(usage || startup) && (
+          <p className="mono mt-0.5 text-xs text-muted-fg [overflow-wrap:anywhere]">{[usage && `pod used ${usage}`, startup && `pod ${startup}`].filter(Boolean).join(" · ")}</p>
+        )}
         <StepNotes timeline={timeline} index={index} />
       </div>
       <StatusBadge status={shownStatus(step)} />

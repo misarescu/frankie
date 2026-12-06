@@ -59,7 +59,7 @@ Allowed transitions (enforced in `internal/domain`; anything not listed is rejec
 | `draft` | `refining`, `ready` (approved without refinement) |
 | `refining` | `ready`, `draft` (refined spec rejected, or refinement failed, D66) |
 | `ready` | `running` |
-| `running` | `awaiting_human`, `queued`, `ready` (a person stopped it, D226) |
+| `running` | `awaiting_human`, `queued`, `ready` (a person stopped it, D226; or the run delegated the issue to sub-issues, D274) |
 | `awaiting_human` | `running`, `merged` (a person merged the change request on the provider, D61), `ready` (a person stopped it, D226) |
 | `queued` | `merged`, `running` (merge queue sends a conflict back to the coder) |
 | `merged` | `released` |

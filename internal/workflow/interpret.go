@@ -36,7 +36,7 @@ const (
 func CheckSupported(w config.Workflow) error {
 	var errs []error
 	for i, s := range w.Steps {
-		if s.Kind() == config.StepAction && s.Action != actionOpenChangeRequest && s.Action != actionEnqueue && s.Action != config.ActionAdoptBranch && s.Action != config.ActionVerifyProve {
+		if s.Kind() == config.StepAction && s.Action != actionOpenChangeRequest && s.Action != actionEnqueue && s.Action != config.ActionAdoptBranch && s.Action != config.ActionVerifyProve && s.Action != config.ActionPlanPropose {
 			errs = append(errs, fmt.Errorf("steps[%d]: action %q is not supported yet", i, s.Action))
 		}
 	}
@@ -75,12 +75,13 @@ func Interpret(ctx workflow.Context, in InterpretInput) (IssueRunResult, error) 
 			out.ChangeRequestURL, out.ChangeRequestURLs = it.reviewURL(), it.changeRequestURLs()
 		}
 		out.Merged = it.merged
+		out.Delegated = it.delegated
 	}
 
 	cleanup, _ := workflow.NewDisconnectedContext(ctx)
 	cleanup = workflow.WithActivityOptions(cleanup, shortOptions)
 	finish := activities.FinishInput{IssueID: in.Issue.IssueID, RunID: run.RunID, Succeeded: out.Succeeded, Reason: out.Reason,
-		Merged: out.Merged && out.Succeeded}
+		Merged: out.Merged && out.Succeeded, Delegated: out.Delegated && out.Succeeded}
 	if err := workflow.ExecuteActivity(cleanup, a.FinishRun, finish).Get(cleanup, nil); err != nil {
 		return out, err
 	}
@@ -131,6 +132,10 @@ type interpreter struct {
 	lastPush string
 	// checked is where the run's command gates passed each suite (M20, D244).
 	checked activities.CheckedSuites
+	// breakdown is what a delegating run's lead step returned, for its
+	// plan.propose action (D274); delegated is set once that was recorded.
+	breakdown string
+	delegated bool
 }
 
 // execute runs the steps and returns why the run failed, or "" on success.
@@ -147,12 +152,15 @@ func (it *interpreter) execute(ctx workflow.Context) string {
 		}
 		switch s.Kind() {
 		case config.StepAgent:
-			if it.in.Snapshot.Roles[s.Agent.RoleName()].OutputContract == config.ContractBugFindings {
+			switch it.in.Snapshot.Roles[s.Agent.RoleName()].OutputContract {
+			case config.ContractBugFindings:
 				reason = it.investigate(ctx, s)
-				break
-			}
-			if reason = it.agent(ctx, s); reason == "" && it.dispute != nil {
-				next, reason = it.escalateDispute(ctx)
+			case config.ContractIssueBreakdown:
+				reason = it.lead(ctx, s)
+			default:
+				if reason = it.agent(ctx, s); reason == "" && it.dispute != nil {
+					next, reason = it.escalateDispute(ctx)
+				}
 			}
 		case config.StepGate:
 			next, reason = it.gate(ctx, pc, s)
@@ -179,6 +187,10 @@ func (it *interpreter) execute(ctx workflow.Context) string {
 			}
 			if s.Action == config.ActionVerifyProve {
 				next, reason = it.prove(ctx, pc, s)
+				break
+			}
+			if s.Action == config.ActionPlanPropose {
+				reason = it.propose(ctx, s)
 				break
 			}
 			reason = it.action(ctx, s)
@@ -321,6 +333,59 @@ func (it *interpreter) investigate(ctx workflow.Context, s config.Step) string {
 	it.findings[s.ID] = res.Findings
 	it.run.Findings = res.Findings.Markdown()
 	it.feedback = ""
+	return ""
+}
+
+// lead runs the lead step of a delegating workflow (D274): the agent reads the
+// code without changing it, as an investigating step does, and its final
+// message must be an issue breakdown, which the plan.propose step after it
+// records. The issue is checked first, so a bug or a project whose git host
+// keeps no relations is refused before the agent spends anything.
+func (it *interpreter) lead(ctx workflow.Context, s config.Step) string {
+	if workflow.GetVersion(ctx, "plan-propose", workflow.DefaultVersion, 1) < 1 {
+		return "this run cannot delegate"
+	}
+	var refusal string
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), it.a.CheckDelegation, it.in.Issue).Get(ctx, &refusal); err != nil {
+		return "checking that the issue can be delegated failed: " + err.Error()
+	}
+	if refusal != "" {
+		return refusal
+	}
+	session, stepRunID, reason := it.agentSession(ctx, s)
+	if stepRunID == "" {
+		return reason
+	}
+	it.finishStep(ctx, stepRunID, reason == "")
+	if reason == "" {
+		it.breakdown, it.feedback = session.Result, ""
+	}
+	return reason
+}
+
+// propose is the plan.propose action (D274): it records the lead's breakdown as
+// the issue's plan, written at once or waiting for a person as the project's
+// planApproval says, and the run ends with the issue delegated.
+func (it *interpreter) propose(ctx workflow.Context, s config.Step) string {
+	if workflow.GetVersion(ctx, "plan-propose", workflow.DefaultVersion, 1) < 1 {
+		return "this run cannot delegate"
+	}
+	stepRunID, err := it.startStep(ctx, s.ID, domain.StepAction)
+	if err != nil {
+		return err.Error()
+	}
+	var reason string
+	err = workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), it.a.ProposePlan, activities.ProposeRequest{
+		IssueID: it.in.Issue.IssueID, RunID: it.run.RunID, StepRunID: stepRunID, Result: it.breakdown,
+	}).Get(ctx, &reason)
+	it.finishStep(ctx, stepRunID, err == nil && reason == "")
+	switch {
+	case err != nil:
+		return "recording the plan failed: " + err.Error()
+	case reason != "":
+		return reason
+	}
+	it.delegated = true
 	return ""
 }
 

@@ -155,6 +155,14 @@ type interpretFixture struct {
 	// for (M20, D243); filter decides them (nil: every suite runs).
 	suiteFilters []activities.SuiteFilterRequest
 	filter       func(req activities.SuiteFilterRequest) []activities.SuiteRun
+	// A delegating run (M21, D274): refusal is what CheckDelegation answers
+	// (empty: the issue may be delegated), breakdown what the lead session
+	// returns, proposeReason what ProposePlan answers; proposed records what it
+	// was asked to record.
+	refusal       string
+	breakdown     string
+	proposeReason string
+	proposed      []activities.ProposeRequest
 }
 
 func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpretFixture {
@@ -209,6 +217,9 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 		}
 		f.mainSessions++
 		n := f.mainSessions
+		if run.Step.Contract == config.ContractIssueBreakdown && f.breakdown != "" { // a lead reads and pushes nothing
+			return activities.SessionResult{Status: "succeeded", Branch: run.Branch, Result: f.breakdown}, nil
+		}
 		if run.Step.Contract == config.ContractBugFindings { // an investigator reads and pushes nothing
 			result := f.findings
 			if f.findingsFor != nil {
@@ -422,6 +433,13 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 			return activities.FindingsResult{Error: err.Error()}, nil
 		}
 		return activities.FindingsResult{Findings: found}, nil
+	})
+	f.env.OnActivity(a.CheckDelegation, mock.Anything, in).Return(func(context.Context, activities.IssueRunInput) (string, error) {
+		return f.refusal, nil
+	})
+	f.env.OnActivity(a.ProposePlan, mock.Anything, mock.Anything).Return(func(_ context.Context, req activities.ProposeRequest) (string, error) {
+		f.proposed = append(f.proposed, req)
+		return f.proposeReason, nil
 	})
 	f.env.OnActivity(a.CheckPreserved, mock.Anything, in, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, req activities.PreserveRequest) (activities.GateOutcome, error) {
 		f.preserved = append(f.preserved, req)
@@ -689,6 +707,7 @@ var interpretHistories = []struct{ file, what string }{
 	{"testdata/interpret_queue_suites.json", "M20: queue-suites version, the gate's suites recorded with where they passed (web skipped for its paths) and handed to the merge queue, which merges"},
 	{"testdata/interpret_verify_map.json", "M20: verify-prove version, a map written by the mapper is proved by a Verify run as a child workflow on the branch, approved as a protected change and merged"},
 	{"testdata/interpret_verify_map_loop.json", "M20: verify-prove version, the first proof finds no journey that passed, the map goes back to the mapper and the second proof passes"},
+	{"testdata/interpret_delegate.json", "M21: plan-propose version, the delegate workflow's lead returns a breakdown, plan.propose records it and the run ends delegated"},
 }
 
 func TestInterpretReplaysRecordedHistories(t *testing.T) {

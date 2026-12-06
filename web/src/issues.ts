@@ -244,6 +244,18 @@ export function canComplete(is: Pick<IssueDetail, "status" | "children">): boole
     is.children.every((c) => isFinished(c.status)) && p.canceled < p.total;
 }
 
+// delegatedLabel says what a run of the delegate workflow came to (M21, D274): the
+// sub-issues its lead wrote, or the plan of them that waits in the inbox; nothing
+// for another workflow's run, or one that did not delegate.
+export function delegatedLabel(is: Pick<IssueDetail, "children" | "plan">, run: { workflow: string; status: string }): string | undefined {
+  if (!run.workflow.startsWith("delegate@") || run.status !== "succeeded") return undefined;
+  const kids = is.children.filter((c) => c.status !== "canceled").length;
+  if (kids > 0) return `delegated: ${kids} sub-issue${kids === 1 ? "" : "s"}`;
+  const planned = is.plan?.items.length ?? 0;
+  if (planned > 0) return `delegated: ${planned} sub-issue${planned === 1 ? "" : "s"}, waiting for approval`;
+  return "delegated: no sub-issues yet";
+}
+
 // IssueActions is what the issue page offers (M5.1): a button only where it
 // does something, otherwise a note saying what the issue waits for.
 export type IssueActions = {

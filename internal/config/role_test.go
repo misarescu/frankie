@@ -278,6 +278,41 @@ func TestResolvePlanRoles(t *testing.T) {
 	}
 }
 
+// M21 (D274): a workflow may run a role returning an issue breakdown only as
+// the one step before plan.propose, and plan.propose proposes only such a step.
+func TestResolveRolesDelegation(t *testing.T) {
+	const lead = "name: delegate\nversion: 1\nsteps:\n  - id: lead\n    agent: {role: planner}\n"
+	ok, err := ParseWorkflow([]byte(lead + "  - id: delegate\n    action: plan.propose\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ResolveRoles(ok, lookupIn(plannerRole)); err != nil || got["planner"].OutputContract != ContractIssueBreakdown {
+		t.Fatalf("delegating workflow: %+v, %v", got, err)
+	}
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"a planner with no proposal": {lead, "only planning runs it"},
+		"a planner not followed by the proposal": {lead + "  - id: code\n    agent: {role: coder}\n  - id: delegate\n    action: plan.propose\n",
+			"plan.propose must be the next step"},
+		"a proposal after a coder": {"name: w\nversion: 1\nsteps:\n  - id: code\n    agent: {role: coder}\n  - id: delegate\n    action: plan.propose\n",
+			"proposes the issue breakdown the step before returns"},
+		"a lead in a group": {"name: w\nversion: 1\nsteps:\n  - id: g\n    parallel:\n      - {id: a, agent: {role: planner}}\n      - {id: b, agent: {role: planner}}\n  - id: delegate\n    action: plan.propose\n",
+			"not in a parallel group"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, err := ParseWorkflow([]byte(tc.yaml))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ResolveRoles(w, lookupIn(plannerRole, coderRole)); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	if _, err := ParseWorkflow([]byte(lead + "  - id: delegate\n    action: plan.propose\n  - id: code\n    agent: {role: coder}\n")); err == nil || !strings.Contains(err.Error(), "plan.propose must be the last step") {
+		t.Errorf("a step after the proposal: err = %v", err)
+	}
+}
+
 var investigatorRole = Role{Name: "bug-investigator", Version: 1, SystemPrompt: "x", AllowedTools: []string{"read"}, OutputContract: ContractBugFindings}
 
 // M6 (D94): a step can be conditional on an investigation's findings; the

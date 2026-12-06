@@ -85,6 +85,7 @@ func (s IssueStatus) Valid() bool {
 // refining -> draft is a rejected or failed refinement (D66). failed -> canceled
 // is a person giving up on an issue (D70). running and awaiting_human -> ready
 // is a person stopping the run (D226): the issue waits to be started again.
+// running -> ready is also a run that delegated the issue to sub-issues (D274).
 // Completing a parent (draft or ready
 // -> merged) is not in this table: only CheckComplete allows it, for parents.
 var issueTransitions = map[IssueStatus][]IssueStatus{

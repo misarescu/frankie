@@ -329,6 +329,14 @@ func (s *stubActivities) FinishPlan(context.Context, activities.PlanOutcome) (st
 	return "", nil
 }
 
+func (s *stubActivities) CheckDelegation(context.Context, activities.IssueRunInput) (string, error) {
+	return "", nil
+}
+
+func (s *stubActivities) ProposePlan(context.Context, activities.ProposeRequest) (string, error) {
+	return "", nil
+}
+
 // TestRecordPlanHistories records Plan (D178), like TestRecordRefineHistories:
 //
 //	FRANKIE_RECORD_TEMPORAL=localhost:7266 mise exec -- go test -tags record ./internal/workflow -run TestRecordPlanHistories
@@ -542,6 +550,9 @@ func TestRecordInterpretHistories(t *testing.T) {
 		// the first proof fails and the map goes back to its writer.
 		{"interpret_verify_map.json", verifyMapSnapshot(t, "verify-map"), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
 		{"interpret_verify_map_loop.json", verifyMapSnapshot(t, "verify-map"), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
+		// plan-propose version (M21, D274): the delegate workflow's lead step returns a
+		// breakdown, plan.propose records it and the run ends with the issue delegated.
+		{"interpret_delegate.json", delegateSnapshot(t), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
 	}
 	// setup adjusts the stub Activities of the scenarios that need more.
 	setup := map[string]func(*stubActivities){

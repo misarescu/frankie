@@ -382,6 +382,10 @@ type FinishInput struct {
 	// Merged means the merge queue merged the run's change request (D88): the
 	// issue becomes merged rather than waiting for a person.
 	Merged bool `json:",omitempty"`
+	// Delegated means the run proposed a plan for the issue's sub-issues
+	// (plan.propose, D274) and ends there: the issue goes back to ready, a parent
+	// waiting for its children rather than an issue awaiting a person.
+	Delegated bool `json:",omitempty"`
 }
 
 // AgentConfig describes how agent steps run.

@@ -250,6 +250,9 @@ var ownContracts = map[string]string{ContractRefinedSpec: "refinement", Contract
 func resolveRoles(w Workflow, lookup RoleLookup, own string) (map[string]Role, error) {
 	out := map[string]Role{}
 	var errs []error
+	// A definition that proposes a plan (D274) is the one workflow whose lead
+	// step returns an issue breakdown.
+	delegates := slices.ContainsFunc(w.Steps, func(s Step) bool { return s.Action == ActionPlanPropose })
 	check := func(path string, s Step, verdictGroup bool) {
 		a := s.Agent
 		name := a.RoleName()
@@ -289,7 +292,9 @@ func resolveRoles(w Workflow, lookup RoleLookup, own string) (map[string]Role, e
 		switch reviewer := r.OutputContract == ContractReviewVerdict; {
 		case own != "" && r.OutputContract != own:
 			errs = append(errs, fmt.Errorf("%s.agent.role: %s does not return %s, so %s cannot use it", path, name, contractNouns[own], ownContracts[own]))
-		case own == "" && ownRun:
+		case own == "" && r.OutputContract == ContractIssueBreakdown && delegates && strings.Contains(path, ".parallel["):
+			errs = append(errs, fmt.Errorf("%s.agent.role: %s returns an issue breakdown; run it as its own step, not in a parallel group", path, name))
+		case own == "" && ownRun && (!delegates || r.OutputContract != ContractIssueBreakdown):
 			errs = append(errs, fmt.Errorf("%s.agent.role: %s returns %s; only %s runs it, not a workflow", path, name, contractNouns[r.OutputContract], used))
 		case verdictGroup && !reviewer:
 			errs = append(errs, fmt.Errorf("%s.agent.role: %s does not return a review verdict, so an agent-verdict gate cannot judge it", path, name))
@@ -323,11 +328,30 @@ func resolveRoles(w Workflow, lookup RoleLookup, own string) (map[string]Role, e
 	}
 	if own == "" {
 		errs = append(errs, checkConditions(w, out)...)
+		errs = append(errs, checkLead(w, out)...)
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("workflow %q: %w", w.Name, err)
 	}
 	return out, nil
+}
+
+// checkLead checks the two steps of a delegating workflow (D274): the action
+// proposes what the step before returned, so one agent step of a role that
+// returns an issue breakdown comes right before it, and nothing else returns one.
+func checkLead(w Workflow, roles map[string]Role) []error {
+	var errs []error
+	for i, s := range w.Steps {
+		returns := s.Kind() == StepAgent && roles[s.Agent.RoleName()].OutputContract == ContractIssueBreakdown
+		follows := i+1 < len(w.Steps) && w.Steps[i+1].Action == ActionPlanPropose
+		if returns && !follows {
+			errs = append(errs, fmt.Errorf("steps[%d]: %s returns an issue breakdown, so %s must be the next step", i, s.Agent.RoleName(), ActionPlanPropose))
+		}
+		if s.Action == ActionPlanPropose && (i == 0 || w.Steps[i-1].Kind() != StepAgent || roles[w.Steps[i-1].Agent.RoleName()].OutputContract != ContractIssueBreakdown) {
+			errs = append(errs, fmt.Errorf("steps[%d]: %s proposes the issue breakdown the step before returns; that step must be an agent step of a role that returns one", i, ActionPlanPropose))
+		}
+	}
+	return errs
 }
 
 // contractNouns say what an own contract returns, for messages.

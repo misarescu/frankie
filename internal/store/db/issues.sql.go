@@ -1697,7 +1697,10 @@ SELECT i.id, i.key, i.type, i.parent_id, i.status, i.priority, i.number,
        (i.spec_rejected_at IS NOT NULL)::boolean AS spec_rejected,
        (i.spec_proposal IS NOT NULL)::boolean AS has_proposal,
        (i.release_not_needed_at IS NOT NULL)::boolean AS release_not_needed,
-       (i.stopped_at IS NOT NULL)::boolean AS stopped
+       (i.stopped_at IS NOT NULL)::boolean AS stopped,
+       -- A plan waits for a decision, or is being written (D274): a delegated
+       -- issue is a parent waiting for its sub-issues, not one to run again.
+       (i.plan_proposal IS NOT NULL)::boolean AS plan_waiting
 FROM issues i JOIN projects p ON p.id = i.project_id
 `
 
@@ -1716,6 +1719,7 @@ type ListSchedIssuesRow struct {
 	HasProposal      bool
 	ReleaseNotNeeded bool
 	Stopped          bool
+	PlanWaiting      bool
 }
 
 // Every issue as the scheduler sees it (D62). busy: an active run, or started by
@@ -1750,6 +1754,7 @@ func (q *Queries) ListSchedIssues(ctx context.Context) ([]ListSchedIssuesRow, er
 			&i.HasProposal,
 			&i.ReleaseNotNeeded,
 			&i.Stopped,
+			&i.PlanWaiting,
 		); err != nil {
 			return nil, err
 		}

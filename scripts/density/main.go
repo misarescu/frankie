@@ -93,7 +93,7 @@ func fetch(ctx context.Context, base, token, project, since, until string) (Meas
 	if err != nil {
 		return Measurement{}, fmt.Errorf("fetch steps: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		return Measurement{}, fmt.Errorf("fetch steps: %s: %s", resp.Status, strings.TrimSpace(string(body)))
@@ -106,23 +106,23 @@ func fetch(ctx context.Context, base, token, project, since, until string) (Meas
 }
 
 func report(out io.Writer, m Measurement) {
-	fmt.Fprintf(out, "project %s, %d agent steps, %s to %s\n\n", m.Project, len(m.Steps), m.Since, orNow(m.Until))
-	fmt.Fprintf(out, "%-13s %5s %10s %10s\n", "phase", "n", "median s", "p90 s")
+	say(out, "project %s, %d agent steps, %s to %s\n\n", m.Project, len(m.Steps), m.Since, orNow(m.Until))
+	say(out, "%-13s %5s %10s %10s\n", "phase", "n", "median s", "p90 s")
 	for _, r := range Summary(m.Steps) {
-		fmt.Fprintf(out, "%-13s %5d %10.1f %10.1f\n", r.Phase, r.N, r.Median, r.P90)
+		say(out, "%-13s %5d %10.1f %10.1f\n", r.Phase, r.N, r.Median, r.P90)
 	}
 	peaks := PeakPerNode(m.Steps)
-	fmt.Fprintf(out, "\npeak concurrent agent steps per node\n")
+	say(out, "\npeak concurrent agent steps per node\n")
 	nodes := make([]string, 0, len(peaks))
 	for n := range peaks {
 		nodes = append(nodes, n)
 	}
 	sort.Strings(nodes)
 	for _, n := range nodes {
-		fmt.Fprintf(out, "%-40s %3d\n", n, peaks[n])
+		say(out, "%-40s %3d\n", n, peaks[n])
 	}
 	if len(nodes) == 0 {
-		fmt.Fprintln(out, "(no step with a node, a ready time and an end)")
+		say(out, "(no step with a node, a ready time and an end)\n")
 	}
 }
 
@@ -163,17 +163,22 @@ func compare(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "%-13s %9s %9s %8s %8s  %s\n", "phase", "before s", "after s", "gain %", "p", "verdict")
+	say(out, "%-13s %9s %9s %8s %8s  %s\n", "phase", "before s", "after s", "gain %", "p", "verdict")
 	for _, v := range ComparePhases(before.Steps, after.Steps) {
 		verdict := "not kept"
 		if v.Keep {
 			verdict = "keep"
 		}
-		fmt.Fprintf(out, "%-13s %9.1f %9.1f %8.1f %8.4f  %s (n %d vs %d): %s\n", v.Phase, v.BaseMedian, v.HeadMedian, v.Gain, v.P, verdict, v.Base, v.Head, v.Reason)
+		say(out, "%-13s %9.1f %9.1f %8.1f %8.4f  %s (n %d vs %d): %s\n", v.Phase, v.BaseMedian, v.HeadMedian, v.Gain, v.P, verdict, v.Base, v.Head, v.Reason)
 	}
 	bp, ap := PeakPerNode(before.Steps), PeakPerNode(after.Steps)
 	bn, bv := MaxPeak(bp)
 	an, av := MaxPeak(ap)
-	fmt.Fprintf(out, "\npeak concurrent agent steps on one node: before %d (%s), after %d (%s)\n", bv, bn, av, an)
+	say(out, "\npeak concurrent agent steps on one node: before %d (%s), after %d (%s)\n", bv, bn, av, an)
 	return nil
+}
+
+// say writes a report line; a failed write to the terminal is not worth a failure.
+func say(out io.Writer, format string, args ...any) {
+	_, _ = fmt.Fprintf(out, format, args...)
 }

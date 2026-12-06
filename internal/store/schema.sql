@@ -206,6 +206,8 @@ CREATE TABLE step_runs (
   pod_scheduled_at    timestamptz,
   pod_ready_at        timestamptz,
   first_output_at     timestamptz,
+  -- The node the step's pod ran on (spec.nodeName), for steps per node (M21, D277).
+  node_name           text,
   created_at  timestamptz NOT NULL DEFAULT now(),
   updated_at  timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT step_runs_run_step_attempt_key UNIQUE (run_id, step_id, attempt)

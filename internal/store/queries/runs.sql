@@ -68,6 +68,7 @@ SET role             = coalesce(sqlc.narg('role'), role),
     pod_created_at   = coalesce(sqlc.narg('pod_created_at'), pod_created_at),
     pod_scheduled_at = coalesce(sqlc.narg('pod_scheduled_at'), pod_scheduled_at),
     pod_ready_at     = coalesce(sqlc.narg('pod_ready_at'), pod_ready_at),
+    node_name        = coalesce(sqlc.narg('node_name'), node_name),
     updated_at       = now()
 WHERE id = @id
 RETURNING *;
@@ -210,3 +211,18 @@ SET stop_requested_at = coalesce(stop_requested_at, now()),
     updated_at = now()
 WHERE id = @id AND status IN ('pending', 'running')
 RETURNING *;
+
+-- The agent steps of a project's issues that started within a window, with their
+-- pod's times and node, for the density measurements (M21, D277).
+-- name: ListAgentStepMetrics :many
+SELECT sr.id, i.key AS issue_key, sr.role, sr.node_name, sr.created_at,
+       sr.pod_created_at, sr.pod_scheduled_at, sr.pod_ready_at, sr.first_output_at,
+       sr.finished_at, sr.peak_memory_bytes, sr.cpu_seconds
+FROM step_runs sr
+JOIN runs r ON r.id = sr.run_id
+JOIN issues i ON i.id = r.issue_id
+WHERE i.project_id = @project_id
+  AND sr.kind = 'agent'
+  AND sr.created_at >= @since
+  AND sr.created_at < @until
+ORDER BY sr.created_at, sr.id;

@@ -512,6 +512,7 @@ type StepRun struct {
 	PodScheduledAt    *time.Time
 	PodReadyAt        *time.Time
 	FirstOutputAt     *time.Time
+	NodeName          *string
 }
 
 type ToolchainImage struct {

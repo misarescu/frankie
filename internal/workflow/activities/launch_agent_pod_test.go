@@ -279,6 +279,7 @@ func TestAwaitAgentPodRecordsRoleAndStartupTimes_M21(t *testing.T) {
 	at := func(s int) metav1.Time { return metav1.NewTime(created.Add(time.Duration(s) * time.Second)) }
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: "gc-1-implement-aaaaaaaa", Namespace: "frankie-agents", CreationTimestamp: at(0)},
+		Spec:       corev1.PodSpec{NodeName: "agent-node-3"},
 		Status: corev1.PodStatus{
 			Phase: corev1.PodRunning, PodIP: "10.0.0.7",
 			ContainerStatuses: []corev1.ContainerStatus{{Name: "agent", Ready: true}},
@@ -306,6 +307,19 @@ func TestAwaitAgentPodRecordsRoleAndStartupTimes_M21(t *testing.T) {
 	if s.PodCreatedAt == nil || !s.PodCreatedAt.Equal(created) || s.PodScheduledAt == nil || !s.PodScheduledAt.Equal(created.Add(3*time.Second)) ||
 		s.PodReadyAt == nil || !s.PodReadyAt.Equal(created.Add(44*time.Second)) || s.FirstOutputAt != nil {
 		t.Errorf("startup = %+v", s)
+	}
+	// The node the pod landed on is recorded (D277).
+	dr, err := st.GetRun(t.Context(), step.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	is, err := st.GetIssue(t.Context(), dr.IssueID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := st.ListAgentStepMetrics(t.Context(), is.ProjectID, created.Add(-time.Hour), time.Now().Add(time.Hour))
+	if err != nil || len(ms) == 0 || ms[0].Node != "agent-node-3" {
+		t.Errorf("metrics = %+v, %v; want node agent-node-3", ms, err)
 	}
 }
 

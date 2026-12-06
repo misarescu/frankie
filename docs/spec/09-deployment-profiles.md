@@ -105,6 +105,12 @@ Sizes were set by hand from `kubectl top` samples (`docs/notes/m7.1-sizing.md`).
 
 What the memory figure means under Kata: it is the container's cgroup as the guest kernel sees it. It does not include the guest kernel, the VM or the page cache the host holds for virtiofsd, which the Kapsule sizing table above (guest headroom 512Mi, Kata overhead 1Gi) and the host-side measurements under it account for. Read it against the container's limit (a step at 90% of 4Gi is near an OOM kill in the guest), not against the node: a size taken from it keeps the headroom and overhead on top. Steps recorded before M21, command, merge and build pods, which run no runner, and a pod whose cgroup the runner could not read have no values and are left out of statistics. The run page shows each step's figures; the run's steps API (`resources`, `startup`) carries them.
 
+## Measuring density and pre-pulling images (M21, D277)
+
+Density changes (smaller requests, more steps per node, warm nodes) are kept only when a measurement shows they beat noise. `mise run density -- measure ...` reads `GET /api/metrics/steps` for a project and a time window and prints, per phase, the median and p90 in seconds: queue (pod created - step created), schedule (scheduled - pod created, the scale-up), boot (ready - scheduled, image pull plus Kata boot), first output (first output - ready) and total. It also prints the peak number of agent steps that held one node at once, from the overlap of each step's ready-to-finished span per node. Take one measurement before a change and one after, over comparable windows, then `compare --before A.json --after B.json` applies the benchmark gate's rule to each phase: lower is better, a median gain of at least 5% and a one-sided Mann-Whitney p below 0.05 keep the change. Compare windows with a like load.
+
+`agents.prePull.enabled` adds a runc DaemonSet to the agent pool whose init containers pull the runner image and `agents.prePull.images`, so a Kata pod on a freshly scaled node finds its layers there. It carries no RBAC or token, requests 10m and 16Mi, and sits below sandboxes (PriorityClass -10, no preemption). The images pulled change with each deploy, which rolls the DaemonSet. Listed images need `/bin/sh`. Leave it off until a measurement shows the boot phase dominated by pulls.
+
 ## Previews of the factory (M7.1, D131)
 
 `values-preview.yaml` is an overlay for a preview of the factory, applied over the profile of the cluster it runs on (`values-concrete.yaml` on Kapsule). A preview is a whole factory that lives for one check:

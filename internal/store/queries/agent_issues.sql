@@ -21,3 +21,17 @@ JOIN step_runs sr ON sr.id = a.step_run_id
 JOIN runs r ON r.id = a.run_id
 LEFT JOIN issues src ON src.id = r.issue_id
 WHERE a.issue_id = @issue_id;
+
+-- An open issue of the project that an agent proposed with this folded title
+-- (D268): the oldest, so the answer stays the same. The fold is
+-- domain.FoldTitle: lower case, white space runs as one space, no trailing
+-- spaces or punctuation. A canceled, merged or released proposal no longer
+-- blocks a new one.
+-- name: FindAgentProposedByTitle :one
+SELECT * FROM issues
+WHERE project_id = @project_id
+  AND labels @> ARRAY['agent-proposed']::text[]
+  AND status NOT IN ('canceled', 'merged', 'released')
+  AND regexp_replace(lower(regexp_replace(btrim(title), '\s+', ' ', 'g')), '[ .,;:!?''"`)-]+$', '') = @folded_title::text
+ORDER BY created_at, id
+LIMIT 1;

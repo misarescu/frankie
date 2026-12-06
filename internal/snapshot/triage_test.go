@@ -144,3 +144,44 @@ func TestResolveTriageRepoRole(t *testing.T) {
 		t.Fatalf("a triage role without the contract: err = %v", err)
 	}
 }
+
+const benchWorkflow = `
+name: perf
+version: 1
+selectable: true
+description: Make something faster, measured by the bench suite.
+steps:
+  - id: implement
+    agent: {role: coder}
+  - id: bench
+    gate:
+      type: command
+      suites: {names: [bench]}
+  - id: open
+    action: change-request.open
+`
+
+// M21 (D270): triage chooses only among workflows the project can run: one
+// whose command gates select a suite the project lacks, or whose role does not
+// resolve, is not a candidate; with the suite declared it is.
+func TestResolveTriageDropsWorkflowsTheProjectCannotRun(t *testing.T) {
+	files := map[string]string{
+		".factory/workflows/perf.yaml":  benchWorkflow,
+		".factory/workflows/ghost.yaml": strings.NewReplacer("name: perf", "name: ghost", "role: coder", "role: no-such-role").Replace(benchWorkflow),
+	}
+	resolve := func(project string) []string {
+		t.Helper()
+		files[".factory/config.yaml"] = project
+		tr, err := ResolveTriage(t.Context(), listingRepo{&repo{files: files}}, "acme/app", "main", "task")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return names(tr.Candidates)
+	}
+	if got := resolve(""); slices.Contains(got, "perf") || slices.Contains(got, "ghost") || !slices.Contains(got, "feature") {
+		t.Errorf("without a bench suite: candidates = %v", got)
+	}
+	if got := resolve("checks:\n  bench: {run: mise run bench}\n"); !slices.Contains(got, "perf") || slices.Contains(got, "ghost") || !slices.Contains(got, "feature") {
+		t.Errorf("with a bench suite: candidates = %v", got)
+	}
+}

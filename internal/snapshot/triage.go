@@ -3,6 +3,7 @@ package snapshot
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -64,7 +65,7 @@ func ResolveTriage(ctx context.Context, r FileReader, repo, baseBranch, issueTyp
 	if err != nil {
 		return Triage{}, err
 	}
-	candidates, err := rd.triageCandidates()
+	candidates, err := rd.triageCandidates(project)
 	if err != nil {
 		return Triage{}, err
 	}
@@ -72,8 +73,12 @@ func ResolveTriage(ctx context.Context, r FileReader, repo, baseBranch, issueTyp
 		Fallback: workflows.Canonical(cmp.Or(project.WorkflowFor(issueType), workflows.DefaultFor(issueType)))}, nil
 }
 
-// triageCandidates lists the selectable workflows at the reader's commit.
-func (rd *reader) triageCandidates() ([]domain.TriageCandidate, error) {
+// triageCandidates lists the selectable workflows at the reader's commit that
+// the project can run: one whose roles do not resolve, or whose command gates
+// select a test suite the project does not declare (a perf playbook's `bench`
+// suite, say), is left out, so triage never picks a workflow its run would
+// refuse (D270).
+func (rd *reader) triageCandidates(project config.Project) ([]domain.TriageCandidate, error) {
 	by := map[string]string{}
 	for _, name := range workflows.Names() {
 		w, err := workflows.Get(name)
@@ -113,7 +118,18 @@ func (rd *reader) triageCandidates() ([]domain.TriageCandidate, error) {
 		}
 	}
 	out := make([]domain.TriageCandidate, 0, len(by))
+	suites := project.Suites()
 	for name, d := range by {
+		def, err := rd.definition(name)
+		if errors.Is(err, ErrInvalid) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if def.Workflow.CheckSuites(suites) != nil {
+			continue
+		}
 		out = append(out, domain.TriageCandidate{Name: name, Description: d})
 	}
 	slices.SortFunc(out, func(a, b domain.TriageCandidate) int { return cmp.Compare(a.Name, b.Name) })

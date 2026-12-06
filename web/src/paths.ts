@@ -6,7 +6,7 @@ export type IssueTab = "overview" | "runs" | "issues" | "activity";
 // The board shows lanes by default (D225); the list and the graph are asked for.
 export type BoardView = "lanes" | "list" | "graph";
 export type RunsFilter = "active" | "failed";
-export type ApprovalKind = "gate" | "question" | "spec" | "plan";
+export type ApprovalKind = "gate" | "question" | "spec" | "plan" | "triage";
 
 const enc = encodeURIComponent;
 

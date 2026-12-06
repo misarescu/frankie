@@ -20,8 +20,10 @@ import type { ProjectTracker, TrackerConnection, TrackerKind, TrackerOAuthApp, T
 import type { DiscoverRequest, DiscoverResponse, LookupResponse, ProviderDelete, ProviderKind, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
 import { startVerifyMap, startVerifyRun } from "@/verify";
+import type { RoleSize, RoleSizes } from "@/sizes";
 import type { VerifyCredential, VerifyCredentialRequest } from "@/verify-credentials";
 import { decideSpec, type SpecDecision } from "@/specs";
+import { decideTriage } from "@/triage";
 import { editSpec } from "@/spec-edit";
 import { abort, steer } from "@/steps";
 import { saveChange, type ChangeFile } from "@/workflows";
@@ -29,7 +31,7 @@ import { extendPreview, removePreview } from "@/previews";
 import { revertIssue } from "@/mergequeue";
 import { keys } from "./queries";
 
-export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "role" | "project-repositories" | "project-admin" | "start-plan" | "start-split" | "edit-plan" | "decide-plan" | "plan-idea" | "stop" | "backlog" | "revert" | "preview";
+export type Write = "create-issue" | "start" | "retry" | "complete" | "cancel" | "decide-gate" | "answer" | "decide-spec" | "decide-triage" | "edit-spec" | "steer" | "abort" | "project-settings" | "resume-flag" | "save-workflows" | "project-member" | "role" | "project-repositories" | "project-admin" | "start-plan" | "start-split" | "edit-plan" | "decide-plan" | "plan-idea" | "stop" | "backlog" | "revert" | "preview";
 
 // staleAfter lists what each write changes, as query key prefixes.
 export function staleAfter(w: Write, key?: string): QueryKey[] {
@@ -55,6 +57,8 @@ export function staleAfter(w: Write, key?: string): QueryKey[] {
       return [keys.plans, ["issue"], ["issues"], keys.runs];
     case "decide-gate":
       return [keys.approvals, ["issue"], ["issues"], keys.runs, ["run"], ["release"], ["releases"]];
+    case "decide-triage":
+      return [keys.triage, ...issue, ["issues"], keys.runs];
     case "answer":
       return [keys.questions, ["issue"], ["run"]];
     case "edit-spec":
@@ -425,6 +429,15 @@ export function useDecideSpec() {
   });
 }
 
+// useDecideTriage confirms the workflow triage picked, or chooses another (D270).
+export function useDecideTriage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { key: string; workflow: string }) => decideTriage(apiFetch, v.key, v.workflow),
+    onSuccess: (_, v) => refresh(qc, staleAfter("decide-triage", v.key)),
+  });
+}
+
 // useEditSpec saves an issue's spec (D153, D157); a draft's save carries the
 // provider's updated_at the page read as base.
 export function useEditSpec() {
@@ -458,6 +471,20 @@ export function useSetFlagCleanupDays() {
   return useMutation({
     mutationFn: (v: { project: string; days: number }) => putProjectSettings(apiFetch, v.project, v.days),
     onSuccess: () => refresh(qc, staleAfter("project-settings")),
+  });
+}
+
+// useSetRoleSize sets the pod size of a role's steps in a project, which the
+// server checks against the platform's cap, or with a null size takes the role
+// back to the chart's (M21, D276); the project is its key prefix.
+export function useSetRoleSize() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; role: string; size: RoleSize | null }) => {
+      const url = `/api/projects/${encodeURIComponent(v.project)}/sizes/${encodeURIComponent(v.role)}`;
+      return v.size === null ? jsonRequest<RoleSizes>(apiFetch, url, "DELETE") : jsonRequest<RoleSizes>(apiFetch, url, "PUT", v.size);
+    },
+    onSuccess: (_s, v) => refresh(qc, [keys.roleSizes(v.project), ["project-settings"]]),
   });
 }
 

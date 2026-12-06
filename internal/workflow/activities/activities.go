@@ -23,6 +23,7 @@ import (
 	"github.com/misarescu/frankie/internal/hints"
 	"github.com/misarescu/frankie/internal/images"
 	"github.com/misarescu/frankie/internal/objectstore"
+	"github.com/misarescu/frankie/internal/sizing"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/tracker"
 )
@@ -72,6 +73,9 @@ type IssueRunInput struct {
 	// sits in the selection between the labels and the project's setting;
 	// nothing sets it before triage exists.
 	Workflow string `json:",omitempty"`
+	// TriageCandidates are the workflows triage chooses among, with the
+	// descriptions it reads (D270); only triage passes them.
+	TriageCandidates []domain.TriageCandidate `json:",omitempty"`
 	// Type is the issue's type (epic, story, task or bug); it picks the
 	// workflow when the project names one per type (D94).
 	Type string `json:",omitempty"`
@@ -218,6 +222,9 @@ type AgentStep struct {
 	// Findings is what an earlier investigating step found, rendered, when
 	// the step takes the findings input (D94).
 	Findings string `json:",omitempty"`
+	// Size is the pod size the project set for the step's role, from the run's
+	// snapshot (M21, D276); nil means the chart's size for the pod type.
+	Size *sizing.Size `json:",omitempty"`
 	// Alongside are the roles of the other writers of the step's group,
 	// which work on the issue at the same time on their own branches (D122).
 	Alongside []string `json:",omitempty"`
@@ -386,6 +393,13 @@ type FinishInput struct {
 	// Merged means the merge queue merged the run's change request (D88): the
 	// issue becomes merged rather than waiting for a person.
 	Merged bool `json:",omitempty"`
+	// Delegated means the run proposed a plan for the issue's sub-issues
+	// (plan.propose, D274) and ends there: the issue goes back to ready, a parent
+	// waiting for its children rather than an issue awaiting a person.
+	Delegated bool `json:",omitempty"`
+	// Done means the run ended with its report posted on the issue's tracker
+	// issue and no change request (M21, D271): the issue becomes done.
+	Done bool `json:",omitempty"`
 }
 
 // AgentConfig describes how agent steps run.

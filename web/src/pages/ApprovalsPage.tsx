@@ -1,8 +1,8 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { CheckCheckIcon } from "lucide-react";
-import { approvalsQuery, plansQuery, projectsQuery, questionsQuery, releasesQuery, runsQuery, specsQuery } from "@/api/queries";
-import { GateCard, QuestionCard, SpecCard } from "@/components/app/approvals-cards";
+import { approvalsQuery, plansQuery, projectsQuery, questionsQuery, releasesQuery, runsQuery, specsQuery, triageQuery } from "@/api/queries";
+import { GateCard, QuestionCard, SpecCard, TriageCard } from "@/components/app/approvals-cards";
 import { useCrumbs } from "@/components/app/Breadcrumbs";
 import { PlanCard } from "@/components/app/plan-card";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -35,11 +35,13 @@ export function ApprovalsPage() {
   const questions = useQuery(questionsQuery());
   const specs = useQuery(specsQuery());
   const plans = useQuery(plansQuery());
+  const triage = useQuery(triageQuery());
   const parts = [
     { q: questions, what: "the agents' questions" },
     { q: gates, what: "the gates" },
     { q: specs, what: "the specs" },
     { q: plans, what: "the plans" },
+    { q: triage, what: "the triage picks" },
   ];
 
   // A release gate links to its release: found by its run, else by commit.
@@ -52,7 +54,7 @@ export function ApprovalsPage() {
   const releases = releasesRead.flatMap((r) => r.data ?? []);
   const findingRelease = runsRead.isPending || projectsRead.isPending || releasesRead.some((r) => r.isPending);
 
-  const items = inboxItems(questions.data ?? [], gates.data ?? [], specs.data ?? [], plans.data ?? []);
+  const items = inboxItems(questions.data ?? [], gates.data ?? [], specs.data ?? [], plans.data ?? [], triage.data ?? []);
   const counts = inboxCounts(items);
   const shown = ofKind(items, kind);
   const filter: Filter = kind ?? "all";
@@ -60,13 +62,13 @@ export function ApprovalsPage() {
   const empty = emptyInbox(kind);
 
   const options: { value: Filter; label: string }[] = [
-    { value: "all", label: "All" }, { value: "gate", label: "Gates" }, { value: "question", label: "Questions" }, { value: "spec", label: "Specs" }, { value: "plan", label: "Plans" },
+    { value: "all", label: "All" }, { value: "gate", label: "Gates" }, { value: "question", label: "Questions" }, { value: "spec", label: "Specs" }, { value: "plan", label: "Plans" }, { value: "triage", label: "Triage" },
   ];
   const header = (
     <>
       <PageHeader
         title="Approvals"
-        sub={loaded && counts.all > 0 ? `${counts.all} waiting on you: gates, questions, specs and plans` : "everything that waits for a person, across all projects"}
+        sub={loaded && counts.all > 0 ? `${counts.all} waiting on you: gates, questions, specs, plans and triage picks` : "everything that waits for a person, across all projects"}
       />
       <Segmented<Filter>
         label="Show"
@@ -107,6 +109,8 @@ export function ApprovalsPage() {
             return <SpecCard key={i.id} spec={i.spec} />;
           case "plan":
             return <PlanCard key={i.id} plan={i.plan} />;
+          case "triage":
+            return <TriageCard key={i.id} triage={i.triage} />;
           case "gate": {
             const id = releaseOf(i.approval, runs, releases);
             const rel = releases.find((r) => r.id === id);

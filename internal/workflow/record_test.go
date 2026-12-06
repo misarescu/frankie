@@ -76,8 +76,36 @@ type stubActivities struct {
 	// failProofs is how many proof runs of verify.prove find no journey that
 	// passed before one does (M20, D251).
 	failProofs, proofs int
+	// failTests is how many tests-unchanged gate executions find a rewritten
+	// test before one does not (M21, D271).
+	failTests, tests int
 	// failBenchmark decides whether a benchmark gate finds no gain (M21, D272).
 	failBenchmark func(req activities.BenchmarkRequest) bool
+}
+
+// The investigation and refactoring playbooks' Activities (M21, D271).
+func (s *stubActivities) RecordReport(_ context.Context, req activities.ReportRequest) (activities.ReportResult, error) {
+	r, err := domain.ParseInvestigationReport([]byte(req.Result))
+	if err != nil {
+		return activities.ReportResult{Error: err.Error()}, nil
+	}
+	return activities.ReportResult{Markdown: r.Markdown()}, nil
+}
+
+func (s *stubActivities) CommentOnIssue(context.Context, activities.IssueRunInput, activities.CommentRequest) error {
+	return nil
+}
+
+func (s *stubActivities) CheckTestsUnchanged(_ context.Context, _ activities.IssueRunInput, req activities.TestsUnchangedRequest) (activities.GateOutcome, error) {
+	s.mu.Lock()
+	s.tests++
+	n := s.tests
+	s.mu.Unlock()
+	if n <= s.failTests {
+		return activities.GateOutcome{StepRunID: req.StepRunID, Summary: "changed existing test files: internal/server/version_test.go (modified)",
+			Feedback: "Your change modified test files that already existed: internal/server/version_test.go (modified).\n"}, nil
+	}
+	return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true, Summary: "no existing test file changed"}, nil
 }
 
 func (s *stubActivities) RunBenchmarkGate(_ context.Context, _ activities.IssueRunInput, req activities.BenchmarkRequest) (activities.GateOutcome, error) {
@@ -234,12 +262,19 @@ func (s *stubActivities) RunAgentSession(_ context.Context, _ activities.IssueRu
 		return activities.SessionResult{Status: "succeeded", Branch: run.Branch,
 			Result: `{"summary":"search in two steps","items":[{"id":"s1","type":"story","title":"Search","body":"Find books."},{"id":"t1","type":"task","title":"Index titles","body":"Index.","parent":"s1"}]}`}, nil
 	}
+	if run.Step.Contract == config.ContractTriagePick { // triage reads the base branch
+		return activities.SessionResult{Status: "succeeded", Branch: run.Branch,
+			Result: `{"workflow":"refactor","reason":"the issue restructures code and asks for behavior to stay as it is"}`}, nil
+	}
 	if run.Step.Contract == config.ContractRefinedSpec { // the refiner reads the base branch
 		return activities.SessionResult{Status: "succeeded", Branch: run.Branch,
 			Result: `{"spec":"Add a search box above the book list.","acceptance_criteria":["typing filters the list by title"]}`}, nil
 	}
 	if run.Step.Contract == config.ContractBugFindings { // an investigator reads and pushes nothing
 		return activities.SessionResult{Status: "succeeded", Branch: run.Branch, Result: fmt.Sprintf(testFindings, true)}, nil
+	}
+	if run.Step.Contract == config.ContractInvestigationReport { // so does an investigator that reports
+		return activities.SessionResult{Status: "succeeded", Branch: run.Branch, Result: testReport}, nil
 	}
 	if run.Step.Contract != "" { // a reviewer reads the head and pushes nothing
 		return activities.SessionResult{Status: "succeeded", Branch: run.Branch, CommitSHA: fmt.Sprintf("%040d", s.pushes),
@@ -337,6 +372,63 @@ func (s *stubActivities) StartPlan(context.Context, activities.IssueRunInput, sn
 
 func (s *stubActivities) FinishPlan(context.Context, activities.PlanOutcome) (string, error) {
 	return "", nil
+}
+
+func (s *stubActivities) CheckDelegation(context.Context, activities.IssueRunInput) (string, error) {
+	return "", nil
+}
+
+func (s *stubActivities) ProposePlan(context.Context, activities.ProposeRequest) (string, error) {
+	return "", nil
+}
+
+func (s *stubActivities) StartTriage(context.Context, activities.IssueRunInput, snapshot.Snapshot) (activities.StartRunResult, error) {
+	return activities.StartRunResult{RunID: testRun.RunID, Branch: testRun.Branch}, nil
+}
+
+func (s *stubActivities) FinishTriage(context.Context, activities.TriageOutcome) (string, error) {
+	return "", nil
+}
+
+// TestRecordTriageHistories records Triage (M21, D270), like TestRecordRefineHistories:
+//
+//	FRANKIE_RECORD_TEMPORAL=localhost:7266 mise exec -- go test -tags record ./internal/workflow -run TestRecordTriageHistories
+func TestRecordTriageHistories(t *testing.T) {
+	addr := os.Getenv("FRANKIE_RECORD_TEMPORAL")
+	if addr == "" {
+		t.Skip("FRANKIE_RECORD_TEMPORAL is not set")
+	}
+	c, err := client.Dial(client.Options{HostPort: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	// The triage role picks one of the candidates, which the issue then runs.
+	const file = "triage_pick_recorded.json"
+	if only := os.Getenv("FRANKIE_RECORD_ONLY"); only != "" && only != file {
+		t.Skip("not selected")
+	}
+	in := testInput
+	in.TriageCandidates = []domain.TriageCandidate{{Name: "feature", Description: "Build a change."}, {Name: "refactor", Description: "Restructure."}}
+	queue := fmt.Sprintf("record-triage-%d", time.Now().UnixNano())
+	w := worker.New(c, queue, worker.Options{})
+	w.RegisterWorkflow(Triage)
+	w.RegisterActivity(&stubActivities{opened: make(chan string, 1)})
+	if err := w.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer w.Stop()
+	run, err := c.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{ID: "triage-gc-1-" + queue, TaskQueue: queue},
+		Triage, TriageInput{Issue: in, Snapshot: triageSnapshot(t), Fallback: "feature"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out TriageResult
+	if err := run.Get(t.Context(), &out); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("result: %+v", out)
+	writeHistory(t, c, run, file)
 }
 
 // TestRecordPlanHistories records Plan (D178), like TestRecordRefineHistories:
@@ -555,6 +647,14 @@ func TestRecordInterpretHistories(t *testing.T) {
 		{"interpret_benchmark_gate.json", perfSnapshot(t), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
 		{"interpret_verify_map.json", verifyMapSnapshot(t, "verify-map"), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
 		{"interpret_verify_map_loop.json", verifyMapSnapshot(t, "verify-map"), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
+		// plan-propose version (M21, D274): the delegate workflow's lead step returns a
+		// breakdown, plan.propose records it and the run ends with the issue delegated.
+		{"interpret_delegate.json", delegateSnapshot(t), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
+		// M21 (D271): investigate answers on the issue and ends with no change request.
+		{"interpret_investigate_report.json", builtInSnapshot(t, "investigate"), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
+		// M21 (D271): refactor's first change rewrote an existing test, the tests-unchanged
+		// gate sends it back to the coder, the second passes and merges.
+		{"interpret_refactor_tests_unchanged.json", builtInSnapshot(t, "refactor"), func(activities.GateRequest) bool { return false }, nil, true, false, false, false, true, false, false},
 	}
 	// setup adjusts the stub Activities of the scenarios that need more.
 	setup := map[string]func(*stubActivities){
@@ -573,8 +673,9 @@ func TestRecordInterpretHistories(t *testing.T) {
 		"interpret_multi_repo_change_set_reverted.json": func(s *stubActivities) {
 			s.multi, s.submits, s.revertFirst = true, make(chan activities.SubmitSetRequest, 2), true
 		},
-		"interpret_joint_change_set.json": func(s *stubActivities) { s.parts = make(chan activities.JointPartRequest, 2) },
-		"interpret_verify_map_loop.json":  func(s *stubActivities) { s.failProofs = 1 },
+		"interpret_joint_change_set.json":         func(s *stubActivities) { s.parts = make(chan activities.JointPartRequest, 2) },
+		"interpret_verify_map_loop.json":          func(s *stubActivities) { s.failProofs = 1 },
+		"interpret_refactor_tests_unchanged.json": func(s *stubActivities) { s.failTests = 1 },
 		"interpret_benchmark_gate.json": func(s *stubActivities) {
 			s.failBenchmark = func(req activities.BenchmarkRequest) bool { return req.CommitSHA == fmt.Sprintf("%040d", 1) }
 		},

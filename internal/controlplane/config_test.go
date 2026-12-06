@@ -617,3 +617,34 @@ func TestLoadConfigFilePreviewUpstreams_M20_1(t *testing.T) {
 		}
 	}
 }
+
+// M21, D276: podMax caps the pod sizes a project sets; unset, it is the agent's
+// limits, and a bad quantity is refused when the file loads.
+func TestLoadConfigFilePodMax_M21(t *testing.T) {
+	load := func(body string) (Config, error) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "c.json")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var cfg Config
+		return cfg, LoadConfigFile(path, &cfg)
+	}
+	cfg, err := load(`{"agent": {"cpu": "2", "memory": "3Gi"}, "podMax": {"cpu": "4", "memory": "6Gi"}}`)
+	if err != nil || cfg.PodMax.CPU.String() != "4" || cfg.PodMax.Memory.String() != "6Gi" {
+		t.Fatalf("podMax = %s, %s, %v; want 4 and 6Gi", cfg.PodMax.CPU.String(), cfg.PodMax.Memory.String(), err)
+	}
+	cfg, err = load(`{"agent": {"cpu": "2", "memory": "3Gi"}, "podMax": {"memory": "6Gi"}}`)
+	if err != nil || cfg.PodMax.CPU.String() != "2" || cfg.PodMax.Memory.String() != "6Gi" {
+		t.Errorf("podMax with a memory only = %s, %s, %v; want the agent's cpu", cfg.PodMax.CPU.String(), cfg.PodMax.Memory.String(), err)
+	}
+	cfg, err = load(`{"agent": {"cpu": "2", "memory": "3Gi"}}`)
+	if err != nil || cfg.PodMax.CPU.String() != "2" || cfg.PodMax.Memory.String() != "3Gi" {
+		t.Errorf("unset podMax = %s, %s, %v; want the agent's limits", cfg.PodMax.CPU.String(), cfg.PodMax.Memory.String(), err)
+	}
+	for _, bad := range []string{`{"cpu": "many"}`, `{"memory": "0"}`, `{"memory": "-1Gi"}`} {
+		if _, err := load(`{"agent": {"cpu": "2", "memory": "3Gi"}, "podMax": ` + bad + `}`); err == nil {
+			t.Errorf("podMax %s was accepted", bad)
+		}
+	}
+}

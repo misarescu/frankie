@@ -23,6 +23,7 @@ import (
 	"github.com/misarescu/frankie/internal/objectstore"
 	"github.com/misarescu/frankie/internal/previewproxy"
 	"github.com/misarescu/frankie/internal/secrets"
+	"github.com/misarescu/frankie/internal/sizing"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/tracker"
 	"github.com/misarescu/frankie/internal/trackerconn"
@@ -89,6 +90,9 @@ type Server struct {
 	// MaxConcurrentIssues is the scheduler's limit, for the plans the start
 	// endpoint returns (D62).
 	MaxConcurrentIssues int
+	// PodMax is the platform's cap on the pod sizes a project sets per role
+	// (M21, D276); the zero Cap lets any.
+	PodMax sizing.Cap
 	// Router resolves git connections and repositories (M11).
 	Router *router.Router
 	// Trackers overrides the git host of each project's primary repository
@@ -281,6 +285,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/issues/{key}", s.requireRead(true, locateByIssueKey, s.getIssue))
 	mux.HandleFunc("GET /api/specs", s.requireAuth(s.listSpecs))
 	mux.HandleFunc("GET /api/plans", s.requireAuth(s.listPlans))
+	mux.HandleFunc("GET /api/triage", s.requireAuth(s.listTriage))
 	mux.HandleFunc("GET /api/projects/{project}/merge-queue", s.requireProject(domain.PermViewProject, locateByPrefix, s.getMergeQueue))
 	mux.HandleFunc("GET /api/projects/{project}/previews", s.requireProject(domain.PermViewProject, locateByPrefix, s.listPreviews))
 	mux.HandleFunc("POST /api/projects/{project}/previews/{key}/extend", s.requireProject(domain.PermRunIssues, locateByPrefix, s.extendPreview))
@@ -301,6 +306,9 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/steps/{id}/steer", s.requireProject(domain.PermInteractAgents, locateByStepRun, s.steerStep))
 	mux.HandleFunc("POST /api/steps/{id}/abort", s.requireProject(domain.PermInteractAgents, locateByStepRun, s.abortStep))
 	mux.HandleFunc("PUT /api/projects/{project}/settings", s.requireProject(domain.PermProjectSettings, locateByPrefix, s.putProjectSettings))
+	mux.HandleFunc("GET /api/projects/{project}/sizes", s.requireProject(domain.PermViewProject, locateByPrefix, s.getRoleSizes))
+	mux.HandleFunc("PUT /api/projects/{project}/sizes/{role}", s.requireProject(domain.PermProjectSettings, locateByPrefix, s.putRoleSize))
+	mux.HandleFunc("DELETE /api/projects/{project}/sizes/{role}", s.requireProject(domain.PermProjectSettings, locateByPrefix, s.deleteRoleSize))
 	mux.HandleFunc("POST /api/projects/{project}/workflows/validate", s.requireProject(domain.PermEditWorkflows, locateByPrefix, s.validateWorkflows))
 	mux.HandleFunc("POST /api/projects/{project}/workflows/save", s.requireProject(domain.PermEditWorkflows, locateByPrefix, s.saveWorkflows))
 	mux.HandleFunc("POST /api/projects/{project}/flags/{key}/rollout", s.requireProject(domain.PermDecideReleases, locateByPrefix, s.resumeFlagRollout))
@@ -324,6 +332,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/issues/{key}/complete", s.requireProject(domain.PermRunIssues, locateByIssueKey, s.completeIssue))
 	mux.HandleFunc("POST /api/issues/{key}/cancel", s.requireProject(domain.PermRunIssues, locateByIssueKey, s.cancelIssue))
 	mux.HandleFunc("POST /api/issues/{key}/spec", s.requireProject(domain.PermEditSpecs, locateByIssueKey, s.decideSpec))
+	mux.HandleFunc("POST /api/issues/{key}/triage", s.requireProject(domain.PermWriteIssues, locateByIssueKey, s.decideTriage))
 	mux.HandleFunc("PUT /api/issues/{key}/spec", s.requireProject(domain.PermEditSpecs, locateByIssueKey, s.editSpec))
 	mux.HandleFunc("POST /api/issues/{key}/revert", s.requireProject(domain.PermDecideChanges, locateByIssueKey, s.revertIssue))
 	mux.HandleFunc("POST /api/issues/{key}/plan", s.requireProject(domain.PermWriteIssues, locateByIssueKey, s.startPlan))

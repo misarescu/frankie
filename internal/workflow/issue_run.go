@@ -20,6 +20,9 @@ type IssueRunResult struct {
 	ChangeRequestURLs []string `json:",omitempty"`
 	// Merged is set when the merge queue merged the change request (D88).
 	Merged bool `json:",omitempty"`
+	// Delegated is set when the run proposed a plan of sub-issues for the issue
+	// and ended there (D274).
+	Delegated bool `json:",omitempty"`
 }
 
 // IssueRun is the M1/M2 workflow: one agent step that implements the issue in

@@ -247,7 +247,7 @@ func TestMemberSeesOnlyTheirProjects_M15_2(t *testing.T) {
 	if q := list(danTok, "/questions"); len(q) != 1 || q[0]["project"] != "gc" {
 		t.Errorf("dan's questions = %v, want gc's", q)
 	}
-	for _, path := range []string{"/specs", "/plans"} {
+	for _, path := range []string{"/specs", "/plans", "/triage"} {
 		if rows := list(danTok, path); len(rows) != 0 {
 			t.Errorf("GET %s = %v, want none", path, rows)
 		}

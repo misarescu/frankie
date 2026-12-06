@@ -133,6 +133,23 @@ test("M20 D243: a gate that runs suites lists each suite with its verdict and wh
     .toBe("command gate passed\nsuite web: skipped (no matching paths)");
 });
 
+// M21 (D271): an investigation's report, the comment that posts it, and the
+// refactoring gate that keeps the existing tests read in plain words.
+test("an investigation's report and its comment read as such", () => {
+  expect(label(ev("report", {}))).toBe("Report");
+  expect(summary(ev("report", { markdown: "**Summary**\n\nIt sorts by rating." }))).toBe("**Summary**\n\nIt sorts by rating.");
+  expect(summary(ev("report", { error: "the final message holds no JSON report" }))).toBe("no valid report: the final message holds no JSON report");
+  expect(label(ev("issue_comment", {}))).toBe("Comment on the issue");
+  expect(summary(ev("issue_comment", { posted: true, ref: "https://github.com/o/r/issues/4" }))).toBe("posted the report on https://github.com/o/r/issues/4");
+  expect(summary(ev("issue_comment", { posted: false, note: "the issue has no tracker issue; the report stays on the run" }))).toBe("the issue has no tracker issue; the report stays on the run");
+});
+
+test("a tests-unchanged gate names the existing tests a change touched", () => {
+  const gate = (verdict: string, changed: { file: string; status: string }[]) => summary(ev("gate_result", { type: "tests-unchanged", verdict, details: { changed } }));
+  expect(gate("pass", [])).toBe("tests-unchanged gate passed\nno existing test file changed");
+  expect(gate("fail", [{ file: "internal/search/rank_test.go", status: "modified" }])).toBe("tests-unchanged gate failed\ninternal/search/rank_test.go: modified");
+});
+
 test("M21 D272: a benchmark gate result shows both sides' samples, the medians, the gain and p", () => {
   expect(summary(ev("gate_result", { type: "benchmark", verdict: "fail", details: {
     suite: "bench", metric: "latency", unit: "ms", better: "lower", minGain: 5, runs: 3, base: [100, 101, 99], head: [97, 98, 96],

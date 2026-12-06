@@ -20,7 +20,7 @@ func (s *Server) splitBlocker(ctx context.Context, story domain.Issue) (reason s
 	switch {
 	case story.Type == domain.IssueBug:
 		return "a bug is not split across repositories", http.StatusUnprocessableEntity, nil
-	case story.Status == domain.IssueMerged || story.Status == domain.IssueReleased || story.Status == domain.IssueCanceled || story.Status == domain.IssueFailed:
+	case story.Status == domain.IssueMerged || story.Status == domain.IssueReleased || story.Status == domain.IssueDone || story.Status == domain.IssueCanceled || story.Status == domain.IssueFailed:
 		return fmt.Sprintf("the issue is %s", story.Status), http.StatusConflict, nil
 	case story.SourceRef == "":
 		return "the issue is not on its tracker, so there is nothing to hang the sub-issues under", http.StatusConflict, nil
@@ -60,8 +60,8 @@ func (s *Server) beginSplit(ctx context.Context, story domain.Issue) error {
 	if err != nil {
 		return fmt.Errorf("the project has no repository: %w", err)
 	}
-	if !relationsOK(repo.Provider) {
-		return errors.New(noRelationsMessage)
+	if !repo.Provider.KeepsRelations() {
+		return errors.New(domain.NoRelationsMessage)
 	}
 	return s.beginPlan(ctx, story, repo, story.PlanProposal, true)
 }
@@ -87,7 +87,7 @@ func (s *Server) startSplit(w http.ResponseWriter, r *http.Request) {
 	if err := s.beginSplit(ctx, story); err != nil {
 		s.Log.Warn("start split", "issue", story.Key, "error", err)
 		status := http.StatusBadGateway
-		if strings.Contains(err.Error(), noRelationsMessage) {
+		if strings.Contains(err.Error(), domain.NoRelationsMessage) {
 			status = http.StatusUnprocessableEntity
 		}
 		http.Error(w, "could not start the planner: "+err.Error(), status)

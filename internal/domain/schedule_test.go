@@ -294,6 +294,7 @@ func TestPlanScheduleWaitsForTheReleaseOfAReleasedDependency(t *testing.T) {
 		{"merged", IssueMerged, false, false},
 		{"merged, no release needed", IssueMerged, true, true},
 		{"released", IssueReleased, false, true},
+		{"done without a change (M21, D271)", IssueDone, false, true},
 		{"not merged, no release needed", IssueQueued, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -361,5 +362,115 @@ func TestPlanScheduleLeavesAStoppedIssue(t *testing.T) {
 	}
 	if r := waitReason(p, "a"); !strings.Contains(r, "stopped") {
 		t.Errorf("a waits because %q", r)
+	}
+}
+
+// M21 (D274): an issue whose plan waits for a decision is a parent waiting for
+// its sub-issues; it is not started again, though its start request stands.
+func TestPlanScheduleLeavesAnIssueWhosePlanWaits(t *testing.T) {
+	f := newSchedFixture()
+	f.deps = nil
+	f.byKey["a"].PlanWaiting = true
+	p := f.plan(5)
+	if got := startKeys(p); got != "b,c" {
+		t.Fatalf("start = %q, want b,c", got)
+	}
+	if r := waitReason(p, "a"); !strings.Contains(r, "plan waits") {
+		t.Errorf("a waits because %q", r)
+	}
+}
+
+func triageKeys(p SchedulePlan) string {
+	var keys []string
+	for _, is := range p.Triage {
+		keys = append(keys, is.Key)
+	}
+	return strings.Join(keys, ",")
+}
+
+// M21 (D270): an issue that would start and needs triage goes to the Triage
+// list instead, taking a slot; one with a decision, a label that names its
+// workflow or a project without triage starts as before.
+func TestPlanScheduleTriage(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		mode         string
+		labelled     bool
+		state        TriageState
+		start, tri   string
+		waits        string
+		slotsForSome int
+	}{
+		{name: "off", mode: TriageOff, start: "a", slotsForSome: 5},
+		{name: "mode never synced", mode: "", start: "a", slotsForSome: 5},
+		{name: "auto", mode: TriageAuto, tri: "a", slotsForSome: 5},
+		{name: "confirm", mode: TriageConfirm, tri: "a", slotsForSome: 5},
+		{name: "a label skips triage", mode: TriageConfirm, labelled: true, start: "a", slotsForSome: 5},
+		{name: "a picked workflow starts", mode: TriageAuto, state: TriagePicked, start: "a", slotsForSome: 5},
+		{name: "a confirmed one starts", mode: TriageConfirm, state: TriageConfirmed, start: "a", slotsForSome: 5},
+		{name: "an overridden one starts", mode: TriageConfirm, state: TriageOverridden, start: "a", slotsForSome: 5},
+		{name: "a failed triage starts the issue", mode: TriageAuto, state: TriageFailed, start: "a", slotsForSome: 5},
+		{name: "a decision stays when the mode is turned off", mode: TriageOff, state: TriagePicked, start: "a", slotsForSome: 5},
+		{name: "awaiting a person", mode: TriageConfirm, state: TriageAwaiting, waits: "confirm", slotsForSome: 5},
+		{name: "running", mode: TriageAuto, state: TriageRunning, waits: "triage", slotsForSome: 5},
+		{name: "no free slot", mode: TriageAuto, waits: "no free slot", slotsForSome: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSchedFixture()
+			f.deps = nil
+			a := f.byKey["a"]
+			a.TriageMode, a.TriageLabelled, a.TriageState = tc.mode, tc.labelled, tc.state
+			p := f.plan(tc.slotsForSome)
+			// b and c have no triage: they start whenever a slot is free.
+			wantStart := tc.start
+			if tc.slotsForSome > 0 {
+				wantStart = strings.TrimPrefix(wantStart+",b,c", ",")
+			} else {
+				wantStart = ""
+			}
+			if got := startKeys(p); got != wantStart {
+				t.Errorf("start = %q, want %q", got, wantStart)
+			}
+			if got := triageKeys(p); got != tc.tri {
+				t.Errorf("triage = %q, want %q", got, tc.tri)
+			}
+			if tc.waits != "" && !strings.Contains(waitReason(p, "a"), tc.waits) {
+				t.Errorf("a waits because %q, want it to mention %q", waitReason(p, "a"), tc.waits)
+			}
+		})
+	}
+}
+
+// M21 (D270): triage waits for the issue's dependencies like a start does, and
+// a running triage holds its slot.
+func TestPlanScheduleTriageWaitsForDependenciesAndHoldsASlot(t *testing.T) {
+	f := newSchedFixture()
+	f.byKey["b"].TriageMode = TriageAuto // b waits for a
+	p := f.plan(5)
+	if got := triageKeys(p); got != "" || waitReason(p, "b") != "waits for a" {
+		t.Errorf("triage = %q, b waits %q: a dependent is triaged once it can start", got, waitReason(p, "b"))
+	}
+	f = newSchedFixture()
+	f.deps = nil
+	f.byKey["a"].TriageMode, f.byKey["a"].TriageState, f.byKey["a"].Busy = TriageAuto, TriageRunning, true
+	p = f.plan(2)
+	if got := startKeys(p); got != "b" {
+		t.Errorf("start = %q: the running triage holds one of two slots", got)
+	}
+}
+
+// M21 (D271): an issue done without a change is finished for a `blocks`
+// dependency, and a finished issue is never started again.
+func TestPlanScheduleTreatsDoneAsFinished(t *testing.T) {
+	f := newSchedFixture()
+	f.byKey["a"].Status = IssueDone
+	if got := startKeys(f.plan(2)); got != "b,c" {
+		t.Fatalf("start after a is done = %q, want b,c", got)
+	}
+	f = newSchedFixture()
+	f.byKey["e"].Requested, f.byKey["o"].Requested = false, true
+	f.byKey["o"].Status = IssueDone
+	if p := f.plan(2); startKeys(p) != "" || waitReason(p, "o") != "" {
+		t.Fatalf("a done issue was planned: %+v", p)
 	}
 }

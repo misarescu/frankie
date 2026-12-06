@@ -61,3 +61,8 @@ RETURNING *;
 -- name: ListProjectSettingChanges :many
 SELECT * FROM project_setting_changes WHERE project_id = @project_id
 ORDER BY created_at DESC, id DESC LIMIT @max_changes;
+
+-- triage of the repo's config, synced by intake (D220, D270).
+-- name: SetProjectTriageMode :exec
+UPDATE projects SET triage_mode = @triage_mode, updated_at = now()
+WHERE id = @id AND triage_mode IS DISTINCT FROM @triage_mode;

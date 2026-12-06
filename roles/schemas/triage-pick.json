@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://frankie.dev/schemas/triage-pick.json",
+  "title": "Triage pick",
+  "description": "What the triage role returns: the workflow that suits the issue best, picked from the candidates it was given, with the reason.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["workflow", "reason"],
+  "properties": {
+    "workflow": { "type": "string", "minLength": 1, "description": "The name of one of the candidate workflows, exactly as listed." },
+    "reason": { "type": "string", "minLength": 1, "maxLength": 2000, "description": "Why this workflow suits the issue better than the others, in a few sentences a person reads on the issue page." }
+  }
+}

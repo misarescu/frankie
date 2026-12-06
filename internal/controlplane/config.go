@@ -20,6 +20,7 @@ import (
 	"github.com/misarescu/frankie/internal/previewproxy"
 	"github.com/misarescu/frankie/internal/providers"
 	"github.com/misarescu/frankie/internal/sandbox"
+	"github.com/misarescu/frankie/internal/sizing"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
 
@@ -82,6 +83,12 @@ type fileConfig struct {
 		AuthorName     string   `json:"authorName"`
 		AuthorEmail    string   `json:"authorEmail"`
 	} `json:"agent"`
+	// PodMax is podResources.max (M21, D276): the most CPU and memory a project
+	// may size an agent pod to; empty means the agent limits.
+	PodMax struct {
+		CPU    string `json:"cpu"`
+		Memory string `json:"memory"`
+	} `json:"podMax"`
 	// Gate configures command gates (docs/spec/03).
 	Gate struct {
 		Commands      []string `json:"commands"`
@@ -229,6 +236,26 @@ func (fc fileConfig) gate() (activities.GateConfig, error) {
 	var err error
 	if out.CPURequest, err = cpuRequest("gate", g.CPURequest, out.Limits); err != nil {
 		return out, err
+	}
+	return out, nil
+}
+
+// podMax parses the cap on a project's pod sizes (D276): podMax, else the agent
+// limits (the coder's), else none.
+func (fc fileConfig) podMax(limits corev1.ResourceList) (sizing.Cap, error) {
+	out := sizing.Cap{CPU: limits[corev1.ResourceCPU], Memory: limits[corev1.ResourceMemory]}
+	for _, f := range []struct {
+		name, raw string
+		dst       *resource.Quantity
+	}{{"cpu", fc.PodMax.CPU, &out.CPU}, {"memory", fc.PodMax.Memory, &out.Memory}} {
+		if f.raw == "" {
+			continue
+		}
+		q, err := resource.ParseQuantity(f.raw)
+		if err != nil || q.Sign() <= 0 {
+			return sizing.Cap{}, fmt.Errorf("controlplane: config: podMax %s %q invalid", f.name, f.raw)
+		}
+		*f.dst = q
 	}
 	return out, nil
 }
@@ -503,6 +530,9 @@ func LoadConfigFile(path string, cfg *Config) error {
 		agent.VerifierMemory = q
 	}
 	cfg.Agent = agent
+	if cfg.PodMax, err = fc.podMax(agent.Limits); err != nil {
+		return err
+	}
 	if cfg.Gate, err = fc.gate(); err != nil {
 		return err
 	}

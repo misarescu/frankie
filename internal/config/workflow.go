@@ -352,6 +352,15 @@ const (
 	// branch that holds it (M20, D251); its onFail may loop back like the
 	// queue's.
 	ActionVerifyProve = "verify.prove"
+	// ActionPlanPropose records the breakdown the lead step returned as the
+	// issue's plan, written at once or waiting in the inbox as the project's
+	// planApproval says, and ends the run (M21, D274).
+	ActionPlanPropose = "plan.propose"
+	// ActionIssueComment posts the run's report, an investigation's or an
+	// earlier step's findings, as a comment on the issue's tracker issue
+	// (M21, D271). A run that ends with it and no change request leaves the
+	// issue done.
+	ActionIssueComment = "issue.comment"
 )
 
 // Actions the control plane knows; the value says whether it is implemented yet.
@@ -360,8 +369,9 @@ var actions = map[string]bool{
 	"merge-queue.enqueue": true,  // M6, D88
 	"config-change.adopt": true,  // M14, D169
 	"verify.prove":        true,  // M20, D251
+	"plan.propose":        true,  // M21, D274
 	"release.create":      false, // M7
-	"issue.comment":       false,
+	"issue.comment":       true,  // M21, D271
 }
 
 // Step inputs an agent may be given. Until the native issue store (M5)
@@ -493,6 +503,10 @@ func (w Workflow) Validate() error {
 		if s.Action == ActionAdoptBranch && i != 0 {
 			v.errf(fmt.Sprintf("steps[%d].action", i), "%s must be the first step", ActionAdoptBranch)
 		}
+		if s.Action == ActionPlanPropose && i != len(w.Steps)-1 {
+			// The proposal ends the run: the issue waits for its sub-issues.
+			v.errf(fmt.Sprintf("steps[%d].action", i), "%s must be the last step", ActionPlanPropose)
+		}
 		v.step(fmt.Sprintf("steps[%d]", i), s, false)
 		if s.Action == ActionEnqueue {
 			// The queue merges the change request the run opened; nothing
@@ -580,6 +594,9 @@ func (v *validator) step(path string, s Step, branch bool) {
 		}
 		if s.Action == ActionOpenChangeRequest {
 			v.opened = true
+		}
+		if s.Action == ActionIssueComment && !slices.Contains(slices.Collect(maps.Values(v.seen)), StepAgent) {
+			v.errf(path+".action", "%s posts what an earlier agent step returned; add an agent step before it", ActionIssueComment)
 		}
 		if s.OnFail != nil && (s.Action == ActionEnqueue || s.Action == ActionVerifyProve) {
 			if s.OnFail.Action == OnFailEscalate {
@@ -759,6 +776,10 @@ func (v *validator) gate(path string, g Gate, trailing bool) {
 		}
 		if !v.opened {
 			v.errf(path, "a preview gate checks the run's change request: put it after a %s action", ActionOpenChangeRequest)
+		}
+	case domain.GateTestsUnchanged:
+		if trailing {
+			v.errf(path, "a tests-unchanged gate checks the change, not a parallel group: make it a step of its own")
 		}
 	case domain.GateHuman:
 		if g.Policy == domain.GateAdvisory {

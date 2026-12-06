@@ -32,6 +32,7 @@ import (
 	"github.com/misarescu/frankie/internal/previewproxy"
 	"github.com/misarescu/frankie/internal/providers"
 	"github.com/misarescu/frankie/internal/secrets"
+	"github.com/misarescu/frankie/internal/sizing"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/trackerconn"
 	"github.com/misarescu/frankie/internal/verifymap"
@@ -49,6 +50,8 @@ const webhookReconcileInterval = time.Hour
 // environment; the rest from a JSON file rendered by the chart (LoadConfigFile).
 type Config struct {
 	DatabaseURL string
+	// PodMax caps the agent pod sizes a project sets per role (M21, D276).
+	PodMax sizing.Cap
 	// GitProxyKey signs git proxy tokens (D21); at least 32 bytes.
 	GitProxyKey []byte
 	// CredentialsKey encrypts git connection credentials at rest in Postgres
@@ -306,7 +309,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 	mux := http.NewServeMux()
 	apiSrv := &api.Server{
 		Store: st, Objects: objects, Hub: hub, Log: log, Signaler: signaler, Canceler: canceler, Auth: authCfg,
-		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues,
+		Version: buildinfo.Commit(), MaxConcurrentIssues: cfg.MaxConcurrentIssues, PodMax: cfg.PodMax,
 		Router: connRouter, Trackers: trackers, IntakeLabel: cfg.IntakeLabel, Secrets: credBox, TrackerConns: trackerConns, Webhooks: registrar, TrackerWebhooks: trackerHooks, Queries: queries, Checks: connRouter, Rollouts: rollouts, Planner: planner, Reverter: reverter, Verifier: verifier,
 		Providers: provSvc, Catalog: catalog, DefaultModel: cfg.Models.Default,
 		// The workflow and role editor (D169) reads and writes through the

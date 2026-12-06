@@ -218,6 +218,7 @@ type Issue struct {
 	StoppedBy          *string
 	SourceStartedAt    *time.Time
 	Planned            bool
+	Triage             []byte
 }
 
 type IssueDependency struct {
@@ -318,6 +319,7 @@ type Project struct {
 	TrackerFilter       string
 	TrackerStatuses     []byte
 	PlanApproval        string
+	TriageMode          string
 }
 
 type ProjectMember struct {
@@ -335,6 +337,16 @@ type ProjectRepository struct {
 	IsPrimary    bool
 	CreatedAt    time.Time
 	Position     int32
+}
+
+type ProjectRoleSize struct {
+	ProjectID  uuid.UUID
+	Role       string
+	CpuRequest string
+	CpuLimit   string
+	Memory     string
+	UpdatedBy  string
+	UpdatedAt  time.Time
 }
 
 type ProjectSettingChange struct {

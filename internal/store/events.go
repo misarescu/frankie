@@ -76,6 +76,13 @@ func (s *Store) ListRunEvents(ctx context.Context, runID uuid.UUID, afterSeq int
 	return out, nil
 }
 
+// HasStepRunEvent reports whether a step run has an event of a type (M21, D271):
+// a step that acts once on a retry looks for the event that records its act.
+func (s *Store) HasStepRunEvent(ctx context.Context, stepRunID uuid.UUID, typ domain.EventType) (bool, error) {
+	found, err := s.q.HasStepRunEvent(ctx, db.HasStepRunEventParams{StepRunID: &stepRunID, Type: string(typ)})
+	return found, mapErr("has step run event", err)
+}
+
 func eventFromRow(r db.Event) domain.Event {
 	return domain.Event{
 		ID:        r.ID,

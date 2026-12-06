@@ -38,6 +38,25 @@ func planOf(t *testing.T, s *Store, epic domain.Issue) *domain.PlanProposal {
 	return got.PlanProposal
 }
 
+// M21 (D274): a delegating run records its proposal inside its own run, which
+// goes on running; recording it again for the same run is harmless.
+func TestRecordProposalLeavesTheRunRunning(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	epic, r := planningEpic(t, s)
+	for range 2 {
+		if err := s.RecordProposal(ctx, epic.ID, r.ID, domain.PlanBreakdown, planBreakdown); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p := planOf(t, s, epic); p == nil || p.State != domain.PlanProposed || len(p.Items) != 3 || p.RunID != r.ID.String() {
+		t.Fatalf("plan = %+v", p)
+	}
+	if run, _ := s.GetRun(ctx, r.ID); run.Status != domain.ExecRunning {
+		t.Errorf("run = %s, want running", run.Status)
+	}
+}
+
 // D178: the planner's breakdown waits on the epic, which keeps its status; a
 // retried Activity records it again.
 func TestRecordPlan(t *testing.T) {

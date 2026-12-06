@@ -97,7 +97,7 @@ func (o ProjectOverview) Open() int {
 
 func isClosedIssueStatus(s domain.IssueStatus) bool {
 	switch s {
-	case domain.IssueMerged, domain.IssueReleased, domain.IssueFailed, domain.IssueCanceled:
+	case domain.IssueMerged, domain.IssueReleased, domain.IssueDone, domain.IssueFailed, domain.IssueCanceled:
 		return true
 	}
 	return false

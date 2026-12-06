@@ -15,6 +15,7 @@ import (
 
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/sizing"
 	"github.com/misarescu/frankie/roles"
 	"github.com/misarescu/frankie/workflows"
 )
@@ -44,6 +45,10 @@ type Snapshot struct {
 	// EgressAllow are the hosts the project adds to the platform's egress
 	// list (D80), as the base branch declared them when the run started.
 	EgressAllow []string `json:"egressAllow,omitempty"`
+	// RoleSizes are the pod sizes the project sets per role (M21, D276), as
+	// they stood when the run started and held to the platform's cap; a role
+	// without one gets the chart's. Empty in snapshots taken before it.
+	RoleSizes map[string]sizing.Size `json:"roleSizes,omitempty"`
 	// MergeMethod is how the merge queue merges the run's change request
 	// (D88); empty in snapshots taken before it, which never enqueue.
 	MergeMethod domain.MergeMethod `json:"mergeMethod,omitempty"`
@@ -122,7 +127,7 @@ func ResolveFor(ctx context.Context, r FileReader, repo, baseBranch, issueType s
 // names or selects a built-in definition (`workflow:<name>`, D269; workflows.ForLabels,
 // D163) wins over what the project names, since the issue is a particular kind of work.
 func ResolveForLabels(ctx context.Context, r FileReader, repo, baseBranch, issueType string, labels []string, ds config.StageDrivers) (Snapshot, error) {
-	return ResolveForRepository(ctx, r, repo, baseBranch, "", "", issueType, labels, ds)
+	return ResolveForRepository(ctx, r, repo, baseBranch, "", "", issueType, labels, "", ds)
 }
 
 // ResolveForRepository is ResolveForLabels for an issue made in repo, which
@@ -134,7 +139,10 @@ func ResolveForLabels(ctx context.Context, r FileReader, repo, baseBranch, issue
 // stage and end-to-end suite. An empty primary, or the same repository, reads
 // everything from repo. The preview stage deploys the primary (D192), so an
 // issue made in a member has none and its preview gate is skipped (D200).
-func ResolveForRepository(ctx context.Context, r FileReader, repo, baseBranch, primary, primaryBranch, issueType string, labels []string, ds config.StageDrivers) (Snapshot, error) {
+//
+// picked is the workflow triage picked for the issue (D220, D270), or "": it
+// wins over what the project names, but not over a label.
+func ResolveForRepository(ctx context.Context, r FileReader, repo, baseBranch, primary, primaryBranch, issueType string, labels []string, picked string, ds config.StageDrivers) (Snapshot, error) {
 	rd, err := open(ctx, r, repo, baseBranch)
 	if err != nil {
 		return Snapshot{}, err
@@ -143,7 +151,7 @@ func ResolveForRepository(ctx context.Context, r FileReader, repo, baseBranch, p
 	if err != nil {
 		return Snapshot{}, err
 	}
-	project.Workflow = cmp.Or(workflows.FromLabels(labels), workflows.ForLabels(labels), project.WorkflowFor(issueType), workflows.DefaultFor(issueType))
+	project.Workflow = cmp.Or(workflows.FromLabels(labels), workflows.ForLabels(labels), picked, project.WorkflowFor(issueType), workflows.DefaultFor(issueType))
 
 	// policy is the project-level configuration: the primary's when the issue
 	// is made elsewhere.

@@ -17,6 +17,7 @@ import (
 
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/sandbox"
+	"github.com/misarescu/frankie/internal/sizing"
 	"github.com/misarescu/frankie/internal/store"
 )
 
@@ -82,6 +83,16 @@ func (a *Activities) agentPodSpec(in IssueRunInput, run StartRunResult, services
 		if !a.Agent.ReviewerMemory.IsZero() {
 			limits = limits.DeepCopy()
 			limits[corev1.ResourceMemory] = a.Agent.ReviewerMemory
+		}
+	}
+	if sz := stepSize(run); sz != nil {
+		// The project's size for the role (M21, D276), within the cap its
+		// snapshot was held to, replaces the chart's for the pod type.
+		if p, err := sz.Parse(sizing.Cap{}); err == nil {
+			cpuRequest = p.CPURequest
+			limits = limits.DeepCopy()
+			limits[corev1.ResourceCPU] = p.CPULimit
+			limits[corev1.ResourceMemory] = p.Memory
 		}
 	}
 	proxy, err := a.egressProxyURL(in, a.Agent.PodDeadline+10*time.Minute)
@@ -182,6 +193,14 @@ func (a *Activities) deleteAbandonedPod(ctx context.Context, name string) error 
 		return errors.Join(ctx.Err(), fmt.Errorf("delete abandoned agent pod %s: %w", name, err))
 	}
 	return ctx.Err()
+}
+
+// stepSize is the pod size the project set for the step's role, if any.
+func stepSize(run StartRunResult) *sizing.Size {
+	if run.Step == nil || run.VerifyRunID != "" {
+		return nil
+	}
+	return run.Step.Size
 }
 
 // stepRole is the role the step's session runs: the definition's step, a

@@ -40,15 +40,15 @@ ORDER BY priority DESC, number;
 
 -- The parents that may complete by themselves once their sub-issues are
 -- finished (D203, D214): not closed, with no plan waiting or being written,
--- children all finished (merged, released or canceled; D273: a status that
--- counts as finished joins this list and domain.IssueStatus.Finished).
+-- children all finished (merged, released, done or canceled; D273: a status
+-- that counts as finished joins this list and domain.IssueStatus.Finished).
 -- Whatever the parent's type.
 -- name: ListFinishedParentsWithoutPlan :many
 SELECT s.* FROM issues s
 WHERE s.project_id = @project_id AND s.status IN ('draft', 'ready')
   AND s.closed_at IS NULL AND s.plan_proposal IS NULL
   AND EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = s.id)
-  AND NOT EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = s.id AND c.status NOT IN ('merged', 'released', 'canceled'))
+  AND NOT EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = s.id AND c.status NOT IN ('merged', 'released', 'done', 'canceled'))
 ORDER BY s.number;
 
 -- The hierarchy of a project's issues, for cycle checks (D57).
@@ -181,7 +181,17 @@ SELECT i.id, i.key, i.type, i.parent_id, i.status, i.priority, i.number,
        (i.spec_rejected_at IS NOT NULL)::boolean AS spec_rejected,
        (i.spec_proposal IS NOT NULL)::boolean AS has_proposal,
        (i.release_not_needed_at IS NOT NULL)::boolean AS release_not_needed,
-       (i.stopped_at IS NOT NULL)::boolean AS stopped
+       (i.stopped_at IS NOT NULL)::boolean AS stopped,
+       -- A plan waits for a decision, or is being written (D274): a delegated
+       -- issue is a parent waiting for its sub-issues, not one to run again.
+       (i.plan_proposal IS NOT NULL)::boolean AS plan_waiting,
+       i.labels,
+       p.triage_mode,
+       -- A triage that says it runs while no run of the issue does lost its
+       -- workflow: it counts as none, so the scheduler starts it again (D270).
+       (CASE WHEN i.triage->>'state' = 'running'
+                  AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.issue_id = i.id AND r.status IN ('pending', 'running'))
+             THEN '' ELSE coalesce(i.triage->>'state', '') END)::text AS triage_state
 FROM issues i JOIN projects p ON p.id = i.project_id;
 
 -- name: ListAllDependencies :many
@@ -202,7 +212,7 @@ WHERE a.parent_id = @story_id AND b.parent_id = @story_id;
 -- name: HasReleasedDependentsWaiting :one
 SELECT EXISTS (
   SELECT 1 FROM issue_dependencies d JOIN issues i ON i.id = d.issue_id
-  WHERE d.depends_on_id = @issue_id AND d.mode = 'released' AND i.status NOT IN ('merged', 'released', 'canceled')
+  WHERE d.depends_on_id = @issue_id AND d.mode = 'released' AND i.status NOT IN ('merged', 'released', 'done', 'canceled')
 )::boolean AS waiting;
 
 -- Marks the project's merged issues whose merged change requests all are in the
@@ -233,7 +243,7 @@ UPDATE issues SET changed_paths = @changed_paths, updated_at = now() WHERE id = 
 -- Issues with the paths they touch, for overlap warnings (D63); finished ones are left out.
 -- name: ListPathsIssues :many
 SELECT id, key, project_id, status, file_hints, changed_paths FROM issues
-WHERE status NOT IN ('merged', 'released', 'canceled');
+WHERE status NOT IN ('merged', 'released', 'done', 'canceled');
 
 -- name: SetSpecApproved :one
 UPDATE issues
@@ -302,8 +312,10 @@ FROM sub JOIN runs r ON r.issue_id = sub.sub_id JOIN step_runs s ON s.run_id = r
 -- repository other than the project's primary, whose change request carries no
 -- "Closes #n" (D195, the number would be the primary's), and, in a project
 -- that takes its issues from a tracker connection, every one that merged or was
--- released: no change request closes a Jira or Linear issue (D233). The last
--- two kinds have no closed_at, so they are ordered by when they last changed.
+-- released: no change request closes a Jira or Linear issue (D233), and every
+-- one that is done without a change (D271), which has no change request to
+-- close it anywhere. The last two kinds have no closed_at, so they are ordered
+-- by when they last changed.
 -- name: ListIssuesToCloseAtSource :many
 SELECT * FROM issues
 WHERE source_ref IS NOT NULL AND source_ref <> '' AND source_closed_at IS NULL
@@ -312,7 +324,8 @@ WHERE source_ref IS NOT NULL AND source_ref <> '' AND source_closed_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM project_repositories pr
                         WHERE pr.project_id = issues.project_id AND pr.repository_id = issues.repository_id AND pr.is_primary))
     OR (status IN ('merged', 'released')
-        AND EXISTS (SELECT 1 FROM projects p WHERE p.id = issues.project_id AND p.tracker_connection_id IS NOT NULL)))
+        AND EXISTS (SELECT 1 FROM projects p WHERE p.id = issues.project_id AND p.tracker_connection_id IS NOT NULL))
+    OR status = 'done')
 ORDER BY coalesce(closed_at, updated_at), number
 LIMIT @max_issues;
 
@@ -404,7 +417,7 @@ RETURNING *;
 SELECT count(*) FROM issues
 WHERE repository_id = @repository_id
   AND (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id')::uuid)
-  AND (NOT @open_only::bool OR status NOT IN ('merged', 'released', 'canceled'));
+  AND (NOT @open_only::bool OR status NOT IN ('merged', 'released', 'done', 'canceled'));
 
 -- A person stopped the issue (D226): the scheduler leaves it until someone asks
 -- to start it again, so its own start request goes.

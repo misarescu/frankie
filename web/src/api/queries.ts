@@ -16,6 +16,7 @@ import type { ProjectMembers } from "@/members";
 import type { RolesCatalogue } from "@/roles";
 import { detailWithTotal, summaryWithTotal, type IssueDetail, type IssueSummary, type Project } from "@/issues";
 import type { PlanInbox } from "@/plan";
+import type { TriageInbox } from "@/triage";
 import { getProjectDeletion } from "@/projects-admin";
 import type { Question } from "@/questions";
 import type { MergeQueue } from "@/mergequeue";
@@ -23,6 +24,7 @@ import { isLive, type ReleaseDetail, type ReleaseSummary } from "@/releases";
 import { isActiveRun } from "@/runs";
 import type { Spec } from "@/specs";
 import { isActiveVerify, type VerifyOverview, type VerifyRun, type VerifyRunDetail } from "@/verify";
+import type { RoleSizes } from "@/sizes";
 import type { VerifyCredential } from "@/verify-credentials";
 import type { PlanStep, Step } from "@/steps";
 import { repoQuery, validateChange, type ChangeFile, type ModelCatalog, type WorkflowsView } from "@/workflows";
@@ -58,10 +60,12 @@ export const keys = {
   questions: ["questions"] as const,
   specs: ["specs"] as const,
   plans: ["plans"] as const,
+  triage: ["triage"] as const,
   mergeQueue: (project: string) => ["merge-queue", project] as const,
   previews: (project: string) => ["previews", project] as const,
   flags: (project: string) => ["flags", project] as const,
   projectSettings: (project: string) => ["project-settings", project] as const,
+  roleSizes: (project: string) => ["role-sizes", project] as const,
   projectMembers: (project: string) => ["project-members", project] as const,
   workflows: (project: string, repo?: string) => (repo ? (["workflows", project, repo] as const) : (["workflows", project] as const)),
   workflowCheck: (project: string, base: string, files: ChangeFile[], repo?: string) => (repo ? (["workflows", project, "check", base, files, repo] as const) : (["workflows", project, "check", base, files] as const)),
@@ -294,6 +298,13 @@ export const plansQuery = () => queryOptions({
   refetchInterval: 5_000,
 });
 
+// The workflows triage picked that wait for a person to confirm (D270).
+export const triageQuery = () => queryOptions({
+  queryKey: keys.triage,
+  queryFn: () => getJSON<TriageInbox[]>("/api/triage"),
+  refetchInterval: 5_000,
+});
+
 // The merge queue of a project, by its key prefix (D156); a queue moves
 // within seconds, so it refetches every 5.
 export const mergeQueueQuery = (project: string) => queryOptions({
@@ -351,6 +362,13 @@ export const verifyCredentialsQuery = (project: string) => queryOptions({
 export const projectSettingsQuery = (project: string) => queryOptions({
   queryKey: keys.projectSettings(project),
   queryFn: () => getJSON<ProjectSettings>(`/api/projects/${enc(project)}/settings`),
+});
+
+// The pod sizes a project sets per role, with what recent runs suggest and the
+// platform's cap (M21, D276).
+export const roleSizesQuery = (project: string) => queryOptions({
+  queryKey: keys.roleSizes(project),
+  queryFn: () => getJSON<RoleSizes>(`/api/projects/${enc(project)}/sizes`),
 });
 
 // The members of a project with their role there, and for a person who may

@@ -10,7 +10,7 @@ import (
 
 func TestFinished(t *testing.T) {
 	for s := range issueTransitions {
-		want := s == IssueMerged || s == IssueReleased || s == IssueCanceled
+		want := s == IssueMerged || s == IssueReleased || s == IssueDone || s == IssueCanceled
 		if s.Finished() != want {
 			t.Errorf("%s.Finished() = %v", s, !want)
 		}
@@ -22,7 +22,7 @@ func TestFinished(t *testing.T) {
 // unfinished children is refused, naming why.
 func TestCheckComplete(t *testing.T) {
 	is := func(key string, s IssueStatus) Issue { return Issue{Key: key, Status: s} }
-	done := []Issue{is("gc-2", IssueMerged), is("gc-3", IssueCanceled), is("gc-4", IssueReleased)}
+	done := []Issue{is("gc-2", IssueMerged), is("gc-3", IssueCanceled), is("gc-4", IssueReleased), is("gc-7", IssueDone)}
 	for _, c := range []struct {
 		name     string
 		parent   Issue

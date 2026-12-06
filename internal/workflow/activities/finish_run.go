@@ -14,7 +14,10 @@ import (
 // FinishRun records the outcome on the run and the issue, and on IssueRun's
 // single agent step (Interpret ends its steps itself and passes no StepRunID).
 // Without a merge queue (M6) a successful issue waits for a human on its PR.
-// A run a person stopped (D226) ends canceled, with its issue back at ready.
+// A run a person stopped (D226) ends canceled, with its issue back at ready, and
+// so does one that delegated the issue to sub-issues (D274). A run that ended
+// with its report on the tracker and no change request leaves its issue done
+// (D271).
 func (a *Activities) FinishRun(ctx context.Context, in FinishInput) error {
 	issueID, _ := uuid.Parse(in.IssueID)
 	runID, _ := uuid.Parse(in.RunID)
@@ -29,6 +32,9 @@ func (a *Activities) FinishRun(ctx context.Context, in FinishInput) error {
 	}
 	if in.AgentSucceeded {
 		stepStatus = domain.ExecSucceeded
+	}
+	if in.Succeeded && in.Delegated {
+		issueStatus = domain.IssueReady
 	}
 	r, err := a.Store.GetRun(ctx, runID)
 	if err != nil {
@@ -61,11 +67,14 @@ func (a *Activities) FinishRun(ctx context.Context, in FinishInput) error {
 	if is.Status == domain.IssueQueued || is.Status == domain.IssueAwaitingHuman {
 		from = is.Status
 	}
+	if in.Done && in.Succeeded && !in.Merged && is.Status == domain.IssueRunning {
+		issueStatus = domain.IssueDone
+	}
 	// The queue's merge already moved the issue to merged (D121), and its
 	// release may even have finished.
 	// A person may have merged the change request by hand while the run went on
 	// (D61, D199): the issue stays merged, whatever the run came to.
-	done := is.Status == issueStatus || is.Status == domain.IssueMerged || is.Status == domain.IssueReleased
+	done := is.Status == issueStatus || is.Status == domain.IssueMerged || is.Status == domain.IssueReleased || is.Status == domain.IssueDone
 	if !done { // a retry finds it there already
 		if _, err := a.Store.TransitionIssue(ctx, issueID, from, issueStatus); err != nil {
 			return err

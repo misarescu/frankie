@@ -10,6 +10,7 @@ import (
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/workflow"
 	"github.com/misarescu/frankie/internal/workflow/activities"
+	"github.com/misarescu/frankie/workflows"
 )
 
 // listedFiles is repoFiles that also lists its files, as the git router does.
@@ -80,10 +81,10 @@ func TestStartTriage(t *testing.T) {
 		}
 	})
 	t.Run("fewer than two candidates start nothing", func(t *testing.T) {
-		// The repo turns off the only built-in workflows triage may pick.
-		files := map[string]string{
-			".factory/workflows/feature.yaml": strings.Replace(notSelectable, "%s", "feature", 1),
-			".factory/workflows/bug-fix.yaml": strings.Replace(notSelectable, "%s", "bug-fix", 1),
+		// The repo turns off every built-in workflow triage may pick.
+		files := map[string]string{}
+		for _, name := range workflows.Names() {
+			files[".factory/workflows/"+name+".yaml"] = strings.Replace(notSelectable, "%s", name, 1)
 		}
 		ok, c, err := start(files, served)
 		if err != nil || ok || c.wf != nil {

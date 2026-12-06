@@ -47,6 +47,9 @@ func (t temporalStarter) StartTriage(ctx context.Context, in activities.IssueRun
 	in.Repos = nil
 	in.TriageCandidates = tr.Candidates
 	snap, in = withEgress(snap, in, t.egressAllowed)
+	if snap, err = snapshotRoleSizes(ctx, snap, t.sizes, in.IssueID, t.podMax); err != nil {
+		return false, err
+	}
 	_, err = t.c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
 		ID:                       "triage-" + in.IssueKey,
 		TaskQueue:                workflow.TaskQueue,

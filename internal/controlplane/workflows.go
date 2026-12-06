@@ -93,32 +93,49 @@ type roleSizes interface {
 	RoleSizesForIssue(ctx context.Context, issueID uuid.UUID) (map[string]sizing.Size, error)
 }
 
-// withRoleSizes puts the project's pod sizes per role in the run's snapshot
-// (invariant 4), each held to the cap in case it was lowered since the size was
-// saved (D276). A snapshot that failed has none to give.
+// withRoleSizes puts the project's pod sizes per role in an Interpret run's
+// snapshot (invariant 4); another workflow's input is left as it is.
 func withRoleSizes(ctx context.Context, arg any, src roleSizes, issueID string, podMax sizing.Cap) (any, error) {
 	in, ok := arg.(workflow.InterpretInput)
-	if !ok || src == nil || in.Snapshot.Error != "" {
+	if !ok {
 		return arg, nil
+	}
+	snap, err := snapshotRoleSizes(ctx, in.Snapshot, src, issueID, podMax)
+	if err != nil {
+		return nil, err
+	}
+	in.Snapshot = snap
+	return in, nil
+}
+
+// snapshotRoleSizes puts the pod sizes the issue's project sets per role in a
+// snapshot as its run starts (invariant 4), each held to the cap in case it was
+// lowered since the size was saved (D276). Every workflow whose agent steps run
+// a project's roles takes them: Interpret, Triage, Refine and Plan (M21). A
+// snapshot that failed has none to give, and neither has a starter without a
+// size source.
+func snapshotRoleSizes(ctx context.Context, snap snapshot.Snapshot, src roleSizes, issueID string, podMax sizing.Cap) (snapshot.Snapshot, error) {
+	if src == nil || snap.Error != "" {
+		return snap, nil
 	}
 	id, err := uuid.Parse(issueID)
 	if err != nil {
-		return arg, nil
+		return snap, nil
 	}
 	set, err := src.RoleSizesForIssue(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("read role sizes: %w", err)
+		return snapshot.Snapshot{}, fmt.Errorf("read role sizes: %w", err)
 	}
 	if len(set) == 0 {
-		return arg, nil
+		return snap, nil
 	}
-	in.Snapshot.RoleSizes = make(map[string]sizing.Size, len(set))
+	snap.RoleSizes = make(map[string]sizing.Size, len(set))
 	for role, size := range set {
 		if clamped, ok := size.Clamp(podMax); ok {
-			in.Snapshot.RoleSizes[role] = clamped
+			snap.RoleSizes[role] = clamped
 		}
 	}
-	return in, nil
+	return snap, nil
 }
 
 // schedulerInterval is how often the scheduler looks for issues to start.
@@ -235,6 +252,9 @@ func (t temporalStarter) StartRefinement(ctx context.Context, in activities.Issu
 		return err
 	}
 	snap, in = withEgress(snap, in, t.egressAllowed)
+	if snap, err = snapshotRoleSizes(ctx, snap, t.sizes, in.IssueID, t.podMax); err != nil {
+		return err
+	}
 	_, err = t.c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
 		ID:                       "refine-" + in.IssueKey,
 		TaskQueue:                workflow.TaskQueue,

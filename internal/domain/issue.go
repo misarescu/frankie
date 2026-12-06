@@ -13,6 +13,9 @@ type Project struct {
 	KeyPrefix string // immutable; see ValidKeyPrefix
 	// SpecApproval: issues need an approved spec unless a label says otherwise (D64).
 	SpecApproval bool
+	// AutoPlans: a planner's breakdown is written at once, with no person's
+	// approval (planApproval: auto, D273).
+	AutoPlans bool
 	// FlagsEnabled is flags.enabled of the repo's config (D159); FlagCleanupDays
 	// is how many days a flag stays at full before its cleanup issue opens (D154).
 	FlagsEnabled    bool
@@ -144,6 +147,8 @@ type Issue struct {
 	// one its text names with a `Repo: <owner/name>` line. Nil is the project's
 	// primary, or every repository of the project (D175).
 	RepositoryID *uuid.UUID
+	// Planned says a planner's breakdown or split wrote the issue (D178, D273).
+	Planned bool
 	// SpecProposal is the refiner's result waiting for approval while the issue
 	// is refining (D66); approving applies it.
 	SpecProposal *RefinedSpec

@@ -50,10 +50,13 @@ func (w *Writer) WritePlan(ctx context.Context, issues IssueReader, epic domain.
 		if _, done := byItem[it.ID]; done {
 			continue
 		}
+		// Every item is one the planner proposed, however it was approved (D273).
 		req := Request{ProjectID: epic.ProjectID, Type: it.Type, Title: it.Title, Body: itemBody(it), Parent: &epic,
+			Labels:    []string{domain.AgentProposedLabel},
 			CreatedBy: by, Plan: &store.PlanTag{EpicID: epic.ID, ItemID: it.ID}}
 		if split {
-			req.Body, req.Repository, req.Labels = splitItemBody(it, epic), strings.TrimSpace(it.Repository), splitLabels(it, epic)
+			req.Body, req.Repository = splitItemBody(it, epic), strings.TrimSpace(it.Repository)
+			req.Labels = append(req.Labels, splitLabels(it, epic)...)
 		}
 		if it.Parent != "" {
 			parent := byItem[it.Parent]

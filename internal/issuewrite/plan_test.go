@@ -3,6 +3,7 @@ package issuewrite
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,8 +93,9 @@ func TestWritePlan(t *testing.T) {
 		t.Errorf("bodies: t2 %q, t1 %q, bug %q", t2.Body, t1.Body, src.got[3].Body)
 	}
 	for _, in := range src.got {
-		if in.Type == "" || len(in.Labels) != 1 || in.Labels[0] != "factory" {
-			t.Errorf("written without its type or intake label: %+v", in)
+		// M21 (D273): every item carries agent-proposed, besides the intake label.
+		if in.Type == "" || !slices.Contains(in.Labels, "factory") || !slices.Contains(in.Labels, domain.AgentProposedLabel) {
+			t.Errorf("written without its type, intake label or agent-proposed: %+v", in)
 		}
 	}
 

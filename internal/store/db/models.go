@@ -217,6 +217,7 @@ type Issue struct {
 	StoppedAt          *time.Time
 	StoppedBy          *string
 	SourceStartedAt    *time.Time
+	Planned            bool
 }
 
 type IssueDependency struct {
@@ -316,6 +317,7 @@ type Project struct {
 	TrackerScope        string
 	TrackerFilter       string
 	TrackerStatuses     []byte
+	PlanApproval        string
 }
 
 type ProjectMember struct {

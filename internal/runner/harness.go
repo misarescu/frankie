@@ -174,5 +174,8 @@ type (
 		// happened in each, in the order of the request. Branch and CommitSHA
 		// are then the first one's, and Pushed is true when any was pushed.
 		Repos []workspace.RepoResult `json:"repos,omitempty"`
+		// Usage is what the pod used, set by the server on the way out and
+		// absent when the runner could read nothing (M21, D275).
+		Usage *Usage `json:"usage,omitempty"`
 	}
 )

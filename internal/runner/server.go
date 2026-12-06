@@ -68,6 +68,12 @@ type Server struct {
 	prepareAll     func(context.Context, []workspace.Config) (publisher, error)
 	publishTimeout time.Duration
 
+	// cgroupDir is the cgroup the session's usage is read from (M21, D275);
+	// empty means the runner's own, found in /proc/self/cgroup. sampleEvery is
+	// the interval between samples (defaultSampleEvery when zero).
+	cgroupDir   string
+	sampleEvery time.Duration
+
 	// BrowserBin is the image's frankie-browser executable (--browser-bin); a
 	// Verify session that asks for a browser fails to start without it (M20,
 	// D248).
@@ -136,6 +142,16 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 		s.mu.Unlock()
 	}()
 
+	// The pod's usage is sampled from here, so the clone counts, to the done
+	// event (M21, D275). A start that fails stops it.
+	sampler := StartSampler(cmp.Or(s.cgroupDir, CgroupDir()), s.sampleEvery)
+	sampling := true
+	defer func() {
+		if sampling {
+			sampler.Stop()
+		}
+	}()
+
 	var ws publisher
 	workdir := s.workdir
 	switch {
@@ -159,8 +175,12 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 	// they are replaced in every event (M20, D248).
 	log.Redact(verify.GetEnv())
 	emit := func(t domain.EventType, p any) {
-		if d, ok := p.(Done); ok && t == domain.EventDone && ws != nil {
-			p = s.publish(ws, log, d)
+		if d, ok := p.(Done); ok && t == domain.EventDone {
+			if ws != nil {
+				d = s.publish(ws, log, d)
+			}
+			d.Usage = sampler.Stop()
+			p = d
 		}
 		log.Append(t, p)
 	}
@@ -238,8 +258,10 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 		stopAll()
 		return nil, status.Errorf(codes.Internal, "start harness: %v", err)
 	}
+	sampling = false // done stops it, or the session's end does
 	go func() {
 		<-sess.Done()
+		sampler.Stop()
 		close(ended)
 		stopAll()
 	}()

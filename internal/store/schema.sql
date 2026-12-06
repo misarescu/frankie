@@ -1060,3 +1060,17 @@ CREATE UNIQUE INDEX previews_key_idx ON previews (key) WHERE status <> 'removed'
 CREATE UNIQUE INDEX previews_anchor_idx ON previews (project_id, anchor_repo, anchor_number) WHERE status <> 'removed';
 CREATE INDEX previews_status_idx ON previews (status);
 CREATE INDEX previews_run_id_idx ON previews (run_id) WHERE run_id IS NOT NULL;
+
+-- The pod size a project sets for a role's agent steps (M21, D276), in
+-- Kubernetes quantities: it replaces the chart's size for that role, within the
+-- platform's cap (podResources.max). A run snapshots them as it starts.
+CREATE TABLE project_role_sizes (
+  project_id  uuid        NOT NULL REFERENCES projects (id),
+  role        text        NOT NULL,
+  cpu_request text        NOT NULL,
+  cpu_limit   text        NOT NULL,
+  memory      text        NOT NULL,
+  updated_by  text        NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, role)
+);

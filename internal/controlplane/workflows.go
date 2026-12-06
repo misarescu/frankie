@@ -43,6 +43,7 @@ import (
 	"github.com/misarescu/frankie/internal/previewenv"
 	"github.com/misarescu/frankie/internal/scheduler"
 	"github.com/misarescu/frankie/internal/secrets"
+	"github.com/misarescu/frankie/internal/sizing"
 	"github.com/misarescu/frankie/internal/snapshot"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/tracker"
@@ -81,6 +82,43 @@ type temporalStarter struct {
 	// drivers are the release drivers, which tell a project's preview stage
 	// from its release stages (D126).
 	drivers config.StageDrivers
+	// sizes and podMax give a run the pod sizes its project sets per role,
+	// held to the platform's cap (M21, D276); nil sizes sets none.
+	sizes  roleSizes
+	podMax sizing.Cap
+}
+
+// roleSizes reads the pod sizes of the project an issue is in.
+type roleSizes interface {
+	RoleSizesForIssue(ctx context.Context, issueID uuid.UUID) (map[string]sizing.Size, error)
+}
+
+// withRoleSizes puts the project's pod sizes per role in the run's snapshot
+// (invariant 4), each held to the cap in case it was lowered since the size was
+// saved (D276). A snapshot that failed has none to give.
+func withRoleSizes(ctx context.Context, arg any, src roleSizes, issueID string, podMax sizing.Cap) (any, error) {
+	in, ok := arg.(workflow.InterpretInput)
+	if !ok || src == nil || in.Snapshot.Error != "" {
+		return arg, nil
+	}
+	id, err := uuid.Parse(issueID)
+	if err != nil {
+		return arg, nil
+	}
+	set, err := src.RoleSizesForIssue(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read role sizes: %w", err)
+	}
+	if len(set) == 0 {
+		return arg, nil
+	}
+	in.Snapshot.RoleSizes = make(map[string]sizing.Size, len(set))
+	for role, size := range set {
+		if clamped, ok := size.Clamp(podMax); ok {
+			in.Snapshot.RoleSizes[role] = clamped
+		}
+	}
+	return in, nil
 }
 
 // schedulerInterval is how often the scheduler looks for issues to start.
@@ -92,6 +130,9 @@ func (t temporalStarter) StartIssueRun(ctx context.Context, in activities.IssueR
 	}
 	wf, arg, err := chooseWorkflow(ctx, t.files, t.models, t.egressAllowed, t.drivers, in)
 	if err != nil {
+		return err
+	}
+	if arg, err = withRoleSizes(ctx, arg, t.sizes, in.IssueID, t.podMax); err != nil {
 		return err
 	}
 	_, err = t.c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
@@ -455,6 +496,8 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 			models:        cfg.Models,
 			egressAllowed: egressSigner != nil,
 			drivers:       acts.Drivers,
+			sizes:         st,
+			podMax:        cfg.PodMax,
 		},
 		LookupProject: func(ctx context.Context, id uuid.UUID) (scheduler.Project, bool, error) {
 			a, err := st.GetPrimaryRepoForProject(ctx, id)

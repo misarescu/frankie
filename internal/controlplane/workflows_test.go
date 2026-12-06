@@ -8,8 +8,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+	"k8s.io/apimachinery/pkg/api/resource"
+
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/sizing"
+	"github.com/misarescu/frankie/internal/snapshot"
 	"github.com/misarescu/frankie/internal/workflow"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 )
@@ -367,5 +372,51 @@ func TestClosedSourceNumber(t *testing.T) {
 		if got := closedSourceNumber(tt.in); got != tt.want {
 			t.Errorf("%s: closedSourceNumber = %d, want %d", tt.name, got, tt.want)
 		}
+	}
+}
+
+type fakeRoleSizes struct {
+	sizes map[string]sizing.Size
+	err   error
+}
+
+func (f fakeRoleSizes) RoleSizesForIssue(context.Context, uuid.UUID) (map[string]sizing.Size, error) {
+	return f.sizes, f.err
+}
+
+// M21, D276: a run's snapshot takes the project's sizes as the run starts, held
+// to the platform's cap; none, a failed snapshot and a read failure are told apart.
+func TestWithRoleSizes_M21(t *testing.T) {
+	issueID := uuid.NewString()
+	podMax := sizing.Cap{CPU: resource.MustParse("2"), Memory: resource.MustParse("3Gi")}
+	input := workflow.InterpretInput{Snapshot: snapshot.Snapshot{BaseSHA: "abc"}}
+	sized := fakeRoleSizes{sizes: map[string]sizing.Size{
+		"coder":    {CPURequest: "500m", CPULimit: "1", Memory: "2Gi"},
+		"reviewer": {CPURequest: "1", CPULimit: "4", Memory: "6Gi"}, // above a cap lowered since it was saved
+		"broken":   {CPURequest: "lots", CPULimit: "1", Memory: "1Gi"},
+	}}
+
+	got, err := withRoleSizes(t.Context(), input, sized, issueID, podMax)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sizes := got.(workflow.InterpretInput).Snapshot.RoleSizes
+	if len(sizes) != 2 || sizes["coder"] != (sizing.Size{CPURequest: "500m", CPULimit: "1", Memory: "2Gi"}) ||
+		sizes["reviewer"] != (sizing.Size{CPURequest: "1", CPULimit: "2", Memory: "3Gi"}) {
+		t.Errorf("sizes = %+v; want the coder's, the reviewer's held to the cap, and not the broken one", sizes)
+	}
+
+	if got, err := withRoleSizes(t.Context(), input, fakeRoleSizes{}, issueID, podMax); err != nil || got.(workflow.InterpretInput).Snapshot.RoleSizes != nil {
+		t.Errorf("a project with no sizes: %+v, %v", got, err)
+	}
+	failed := workflow.InterpretInput{Snapshot: snapshot.Snapshot{Error: "invalid"}}
+	if got, err := withRoleSizes(t.Context(), failed, sized, issueID, podMax); err != nil || got.(workflow.InterpretInput).Snapshot.RoleSizes != nil {
+		t.Errorf("a failed snapshot: %+v, %v", got, err)
+	}
+	if _, err := withRoleSizes(t.Context(), input, fakeRoleSizes{err: errors.New("db down")}, issueID, podMax); err == nil {
+		t.Error("a read failure was swallowed: intake must retry on its next poll")
+	}
+	if got, err := withRoleSizes(t.Context(), "not interpret input", sized, issueID, podMax); err != nil || got != "not interpret input" {
+		t.Errorf("another workflow's input: %v, %v", got, err)
 	}
 }

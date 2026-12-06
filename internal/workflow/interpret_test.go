@@ -19,6 +19,7 @@ import (
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/guard"
+	"github.com/misarescu/frankie/internal/sizing"
 	"github.com/misarescu/frankie/internal/snapshot"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 	"github.com/misarescu/frankie/roles"
@@ -776,6 +777,35 @@ func TestInterpretOffersOpenIssueToRolesThatOptIn(t *testing.T) {
 	for _, s := range off.sessions {
 		if s.Step.OpenIssue {
 			t.Errorf("step %s was offered open-issue by a role that does not opt in", s.Step.StepID)
+		}
+	}
+}
+
+// M21 (D276): a step carries the pod size its run's snapshot holds for its
+// role, and a snapshot without sizes (every run before M21) gives none, so
+// recorded histories replay with the same activity inputs.
+func TestInterpretCarriesTheRoleSizeOfTheSnapshot_M21(t *testing.T) {
+	snap := defaultBuildSnapshot(t)
+	snap.RoleSizes = map[string]sizing.Size{"coder": {CPURequest: "300m", CPULimit: "1", Memory: "1536Mi"}}
+	f := newInterpretFixture(t)
+	if out := f.run(t, snap); !out.Succeeded {
+		t.Fatalf("result = %+v", out)
+	}
+	coder, reviewer := f.sessions[0].Step, f.sessions[1].Step
+	if coder.Size == nil || *coder.Size != snap.RoleSizes["coder"] {
+		t.Errorf("coder size = %+v, want the snapshot's", coder.Size)
+	}
+	if reviewer.Size != nil {
+		t.Errorf("reviewer size = %+v, want none: the project sized only the coder", reviewer.Size)
+	}
+
+	plain := newInterpretFixture(t)
+	if out := plain.run(t, defaultBuildSnapshot(t)); !out.Succeeded {
+		t.Fatalf("result = %+v", out)
+	}
+	for _, s := range plain.sessions {
+		if s.Step.Size != nil {
+			t.Errorf("step %s has size %+v in a snapshot without sizes", s.Step.StepID, s.Step.Size)
 		}
 	}
 }

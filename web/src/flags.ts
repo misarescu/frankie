@@ -4,6 +4,7 @@
 
 import type { BadgeTone } from "@/components/ui/badge";
 import { memberChangeText } from "@/members";
+import { sizeChangeText } from "@/sizes";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -199,7 +200,7 @@ export function changeText(c: SettingChange): string {
   if (c.setting === "repository_linked") return `${c.to} linked`;
   if (c.setting === "repository_unlinked") return `${c.from} unlinked`;
   if (c.setting === "repository_order") return `Repository order changed from ${c.from} to ${c.to}`;
-  return memberChangeText(c.setting, c.from, c.to) ?? `${c.setting} changed from ${c.from} to ${c.to}`;
+  return sizeChangeText(c.setting, c.from, c.to) ?? memberChangeText(c.setting, c.from, c.to) ?? `${c.setting} changed from ${c.from} to ${c.to}`;
 }
 
 // putProjectSettings changes the cleanup days of a project (by its key prefix).

@@ -20,6 +20,7 @@ import type { ProjectTracker, TrackerConnection, TrackerKind, TrackerOAuthApp, T
 import type { DiscoverRequest, DiscoverResponse, LookupResponse, ProviderDelete, ProviderKind, ProviderRequest, ProviderWrite } from "@/providers";
 import { answer } from "@/questions";
 import { startVerifyMap, startVerifyRun } from "@/verify";
+import type { RoleSize, RoleSizes } from "@/sizes";
 import type { VerifyCredential, VerifyCredentialRequest } from "@/verify-credentials";
 import { decideSpec, type SpecDecision } from "@/specs";
 import { editSpec } from "@/spec-edit";
@@ -458,6 +459,20 @@ export function useSetFlagCleanupDays() {
   return useMutation({
     mutationFn: (v: { project: string; days: number }) => putProjectSettings(apiFetch, v.project, v.days),
     onSuccess: () => refresh(qc, staleAfter("project-settings")),
+  });
+}
+
+// useSetRoleSize sets the pod size of a role's steps in a project, which the
+// server checks against the platform's cap, or with a null size takes the role
+// back to the chart's (M21, D276); the project is its key prefix.
+export function useSetRoleSize() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { project: string; role: string; size: RoleSize | null }) => {
+      const url = `/api/projects/${encodeURIComponent(v.project)}/sizes/${encodeURIComponent(v.role)}`;
+      return v.size === null ? jsonRequest<RoleSizes>(apiFetch, url, "DELETE") : jsonRequest<RoleSizes>(apiFetch, url, "PUT", v.size);
+    },
+    onSuccess: (_s, v) => refresh(qc, [keys.roleSizes(v.project), ["project-settings"]]),
   });
 }
 

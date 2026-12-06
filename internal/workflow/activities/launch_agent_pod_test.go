@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/sizing"
 )
 
 var (
@@ -331,5 +332,51 @@ func TestStepRole_M21(t *testing.T) {
 		if got := stepRole(tt.run); got != tt.want {
 			t.Errorf("%s: role = %q, want %q", name, got, tt.want)
 		}
+	}
+}
+
+// M21 (D276): a step whose role the project sized gets that size over the chart's
+// for its pod type, a reviewer's included; a role with none keeps the pod type's.
+func TestAgentPodSpecUsesTheRoleSize_M21(t *testing.T) {
+	a := &Activities{Agent: AgentConfig{
+		Namespace: "frankie-agents", RunnerImage: "img", RuntimeClass: "kata", ServiceAccount: "frankie-agent",
+		EgressProxyURL: "http://proxy:3128", PodDeadline: time.Hour, WorkspaceSize: resource.MustParse("1Gi"),
+		Limits:     corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("3Gi")},
+		CPURequest: resource.MustParse("500m"), ReviewerCPURequest: resource.MustParse("250m"), ReviewerMemory: resource.MustParse("2Gi"),
+	}}
+	size := &sizing.Size{CPURequest: "300m", CPULimit: "1", Memory: "1536Mi"}
+	for name, tt := range map[string]struct {
+		step                         *AgentStep
+		cpuRequest, cpuLimit, memory string
+	}{
+		"sized coder":           {&AgentStep{StepID: "implement", Role: "coder", Size: size}, "300m", "1", "1536Mi"},
+		"sized reviewer":        {&AgentStep{StepID: "review", Role: "reviewer", Contract: "review-verdict", Size: size}, "300m", "1", "1536Mi"},
+		"coder without a size":  {&AgentStep{StepID: "implement", Role: "coder"}, "500m", "2", "3Gi"},
+		"reviewer without size": {&AgentStep{StepID: "review", Role: "reviewer", Contract: "review-verdict"}, "250m", "2", "2Gi"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			run := testRun
+			run.Step = tt.step
+			pod, err := a.agentPodSpec(testInput, run, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := pod.Spec.Containers[0].Resources
+			if r.Requests.Cpu().String() != tt.cpuRequest || r.Limits.Cpu().String() != tt.cpuLimit ||
+				r.Limits.Memory().String() != tt.memory || r.Requests.Memory().String() != tt.memory {
+				t.Errorf("requests %v, limits %v; want cpu %s/%s, memory %s", r.Requests, r.Limits, tt.cpuRequest, tt.cpuLimit, tt.memory)
+			}
+		})
+	}
+	// The Verify session's pod keeps its own sizes: it has no workflow step.
+	run := testRun
+	run.VerifyRunID = "v1"
+	run.Step = &AgentStep{Role: "verifier", Size: size}
+	pod, err := a.agentPodSpec(testInput, run, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pod.Spec.Containers[0].Resources.Limits.Memory().String(); got != "3Gi" {
+		t.Errorf("verify pod memory = %s, want the chart's 3Gi", got)
 	}
 }

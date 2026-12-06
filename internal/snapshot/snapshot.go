@@ -15,6 +15,7 @@ import (
 
 	"github.com/misarescu/frankie/internal/config"
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/sizing"
 	"github.com/misarescu/frankie/roles"
 	"github.com/misarescu/frankie/workflows"
 )
@@ -44,6 +45,10 @@ type Snapshot struct {
 	// EgressAllow are the hosts the project adds to the platform's egress
 	// list (D80), as the base branch declared them when the run started.
 	EgressAllow []string `json:"egressAllow,omitempty"`
+	// RoleSizes are the pod sizes the project sets per role (M21, D276), as
+	// they stood when the run started and held to the platform's cap; a role
+	// without one gets the chart's. Empty in snapshots taken before it.
+	RoleSizes map[string]sizing.Size `json:"roleSizes,omitempty"`
 	// MergeMethod is how the merge queue merges the run's change request
 	// (D88); empty in snapshots taken before it, which never enqueue.
 	MergeMethod domain.MergeMethod `json:"mergeMethod,omitempty"`

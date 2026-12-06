@@ -59,6 +59,9 @@ podResources:
   verifier:
     requests: { cpu: 500m }
     # limits: { memory: 4Gi }
+  # The most CPU and memory a project may size an agent pod to per role in its
+  # settings (M21, D276); defaults to the coder's limits.
+  # max: { cpu: "4", memory: 6Gi }
   commandGate:
     requests: { cpu: "1" }
     limits: { cpu: "2", memory: 3Gi }

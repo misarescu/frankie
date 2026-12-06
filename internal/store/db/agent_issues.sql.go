@@ -47,7 +47,7 @@ func (q *Queries) CountAgentIssues(ctx context.Context, stepRunID uuid.UUID) (in
 }
 
 const findAgentProposedByTitle = `-- name: FindAgentProposedByTitle :one
-SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at, stopped_at, stopped_by, source_started_at FROM issues
+SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at, stopped_at, stopped_by, source_started_at, planned FROM issues
 WHERE project_id = $1
   AND labels @> ARRAY['agent-proposed']::text[]
   AND status NOT IN ('canceled', 'merged', 'released')
@@ -108,6 +108,7 @@ func (q *Queries) FindAgentProposedByTitle(ctx context.Context, arg FindAgentPro
 		&i.StoppedAt,
 		&i.StoppedBy,
 		&i.SourceStartedAt,
+		&i.Planned,
 	)
 	return i, err
 }

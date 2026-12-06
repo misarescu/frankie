@@ -35,7 +35,7 @@ func runScript(t *testing.T, commands []string, runs int, metric string) (string
 		t.Fatal(err)
 	}
 	script := benchmarkScript(filepath.Join(root, "base"), filepath.Join(root, "head"), filepath.Join(root, "out"), commands, runs, metric)
-	out, err := exec.Command("sh", "-c", script).CombinedOutput()
+	out, err := exec.CommandContext(t.Context(), "sh", "-c", script).CombinedOutput()
 	return string(out), err
 }
 

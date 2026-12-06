@@ -206,15 +206,15 @@ test("M21 D269: the outline keeps selectable and description, and an edit leaves
 
 test("M21 D272: a benchmark gate says what it measures and keeps", () => {
   const o = outline("name: w\nversion: 1\nsteps:\n  - id: implement\n    agent: { role: coder }\n  - id: bench\n    gate: { type: benchmark, suite: bench, runs: 8, better: higher, minGain: 2%, metric: rps }\n  - id: plain\n    gate: { type: benchmark, suite: bench }\n");
-  expect(o.steps[1].gate?.benchmark).toBe("suite bench, rps, 8 runs on each side, keeps a change at least 2% better (higher is better) and past noise");
-  expect(o.steps[2].gate?.benchmark).toBe("suite bench, 6 runs on each side, keeps a change at least 0% better (lower is better) and past noise");
-  expect(o.steps[0].gate).toBeUndefined();
+  expect(o.steps[1]?.gate?.benchmark).toBe("suite bench, rps, 8 runs on each side, keeps a change at least 2% better (higher is better) and past noise");
+  expect(o.steps[2]?.gate?.benchmark).toBe("suite bench, 6 runs on each side, keeps a change at least 0% better (lower is better) and past noise");
+  expect(o.steps[0]?.gate).toBeUndefined();
 });
 
 test("M21 D272: the perf workflow has a benchmark gate after its checks", () => {
   const perf = builtins.find(([f]) => f === "perf.yaml")![1];
   const o = outline(perf);
   expect(o.steps.map((s) => s.id)).toEqual(["implement", "checks", "benchmark", "review", "open-change-request", "merge"]);
-  expect(o.steps[2].gate).toMatchObject({ type: "benchmark", goto: "implement", maxLoops: 2 });
+  expect(o.steps[2]?.gate).toMatchObject({ type: "benchmark", goto: "implement", maxLoops: 2 });
   expect(o.selectable).toBe(true);
 });

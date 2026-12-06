@@ -89,6 +89,7 @@ func (s IssueStatus) Valid() bool {
 // refining -> draft is a rejected or failed refinement (D66). failed -> canceled
 // is a person giving up on an issue (D70). running and awaiting_human -> ready
 // is a person stopping the run (D226): the issue waits to be started again.
+// running -> ready is also a run that delegated the issue to sub-issues (D274).
 // running -> done is a run that ended with its report on the tracker issue
 // and no change request (D271); done is terminal, like released.
 // Completing a parent (draft or ready

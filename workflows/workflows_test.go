@@ -304,21 +304,40 @@ func TestAliasesResolveToTheirWorkflow(t *testing.T) {
 	}
 }
 
-// M21 (D269, D271, D272): feature, bug-fix, refactor, investigate and perf are selectable,
-// with the description triage reads; the others are not.
+// M21 (D269, D271, D272, D274): feature, bug-fix, refactor, investigate, perf and delegate
+// are selectable, with the description triage reads; the others are not.
 func TestSelectableBuiltIns(t *testing.T) {
 	for _, name := range Names() {
 		w, err := Get(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := slices.Contains([]string{"feature", "bug-fix", "refactor", "investigate", "perf"}, name)
+		want := slices.Contains([]string{"feature", "bug-fix", "refactor", "investigate", "perf", "delegate"}, name)
 		if w.Selectable != want {
 			t.Errorf("%s selectable = %v, want %v", name, w.Selectable, want)
 		}
 		if w.Selectable && w.Description == "" {
 			t.Errorf("%s is selectable without a description", name)
 		}
+	}
+}
+
+// M21 (D274): delegate is a read-only lead step returning the breakdown, then
+// the action that proposes it; nothing opens a change request.
+func TestDelegateShape(t *testing.T) {
+	w, err := Get("delegate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Steps) != 2 || w.Steps[0].Agent == nil || w.Steps[0].Agent.RoleName() != "planner" || w.Steps[1].Action != config.ActionPlanPropose {
+		t.Fatalf("steps = %+v", w.Steps)
+	}
+	rs, err := config.ResolveRoles(w, roles.Get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rs["planner"].OutputContract != config.ContractIssueBreakdown {
+		t.Errorf("planner contract = %q", rs["planner"].OutputContract)
 	}
 }
 

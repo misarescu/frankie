@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  ancestors, canComplete, cancelIssue, findProject, keyPrefix, completeIssue, dependencyGraph, isAgentProposed, isFinished, issueActions, leafStatuses, specDecidable, progress, progressText, retryIssue, startIssues, stopIssues, canStop, subtree, tree,
+  ancestors, canComplete, cancelIssue, delegatedLabel, findProject, keyPrefix, completeIssue, dependencyGraph, isAgentProposed, isFinished, issueActions, leafStatuses, specDecidable, progress, progressText, retryIssue, startIssues, stopIssues, canStop, subtree, tree,
   type IssueDetail, type IssueRef, type IssueSummary, detailWithTotal, summaryWithTotal,
 } from "./issues";
 
@@ -252,6 +252,21 @@ test("a running leaf, or one waiting for a person, is stopped; a queued one is n
   expect(issueActions({ ...leaf, status: "running" }).stop).toBe(true);
   expect(issueActions({ ...leaf, status: "queued" }).stop).toBe(false);
   expect(issueActions({ status: "running", children: [{ key: "gc-2", type: "task", title: "t", status: "running" }], change_requests: [] }).stop).toBe(false);
+});
+
+test("delegatedLabel says what a delegate run came to (M21, D274)", () => {
+  const kid = (key: string, status = "ready"): IssueRef => ({ key, type: "task", title: key, status });
+  const run = { workflow: "delegate@1", status: "succeeded" };
+  const none = { children: [] as IssueRef[], plan: undefined };
+  // written at once: its sub-issues, not the canceled one
+  expect(delegatedLabel({ ...none, children: [kid("gc-2"), kid("gc-3", "running"), kid("gc-4", "canceled")] }, run)).toBe("delegated: 2 sub-issues");
+  expect(delegatedLabel({ ...none, children: [kid("gc-2")] }, run)).toBe("delegated: 1 sub-issue");
+  // waiting in the inbox: the plan's items
+  const plan = { kind: "breakdown", state: "proposed", items: [{}, {}, {}], edges: [], written: [] } as unknown as IssueDetail["plan"];
+  expect(delegatedLabel({ ...none, plan }, run)).toBe("delegated: 3 sub-issues, waiting for approval");
+  // another workflow's run, or one that did not succeed, delegated nothing
+  expect(delegatedLabel({ ...none, children: [kid("gc-2")] }, { workflow: "feature@5", status: "succeeded" })).toBeUndefined();
+  expect(delegatedLabel({ ...none, children: [kid("gc-2")] }, { workflow: "delegate@1", status: "failed" })).toBeUndefined();
 });
 
 test("stopIssues posts the keys to the stop endpoint", async () => {

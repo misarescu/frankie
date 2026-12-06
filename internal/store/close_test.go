@@ -485,6 +485,78 @@ func TestMergedIssueInGitHostProjectIsNotToClose(t *testing.T) {
 	}
 }
 
+// M21 (D274): an issue that ran the delegate workflow went running -> ready with
+// the sub-issues its lead wrote; it completes by itself when they merge, and not
+// while its plan is still being written.
+func TestCompleteDelegatedParent(t *testing.T) {
+	s := newTestStore(t)
+	f := newTwoRepoProject(t, s)
+	ctx := t.Context()
+	parent, err := s.CreateIssue(ctx, NewIssue{ProjectID: f.project.ID, Type: domain.IssueTask, Title: "too large", CreatedBy: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	walk(t, s, parent, domain.IssueReady, domain.IssueRunning, domain.IssueReady) // the delegating run ended
+	for range 2 {
+		kid, err := s.CreateIssue(ctx, NewIssue{ProjectID: f.project.ID, ParentID: &parent.ID, Type: domain.IssueTask, Title: "part", CreatedBy: "agent:planner"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.pool.Exec(ctx, `UPDATE issues SET planned = true WHERE id = $1`, kid.ID); err != nil {
+			t.Fatal(err)
+		}
+		walk(t, s, kid, toMerged...)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE issues SET plan_proposal = '{"state":"approving"}' WHERE id = $1`, parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.CompleteSplitStories(ctx, f.project.ID, "frankie"); err != nil || len(got) != 0 {
+		t.Fatalf("completed %v, %v while the plan is being written", got, err)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE issues SET plan_proposal = NULL WHERE id = $1`, parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.CompleteSplitStories(ctx, f.project.ID, "frankie")
+	if err != nil || len(got) != 1 || got[0].ID != parent.ID || got[0].Status != domain.IssueMerged {
+		t.Fatalf("completed = %+v, %v; want the delegated parent merged", got, err)
+	}
+}
+
+// M21 (D274): the scheduler sees a plan that waits, so the delegated issue is not
+// started again.
+func TestSchedulingStateSeesAWaitingPlan(t *testing.T) {
+	s := newTestStore(t)
+	f := newTwoRepoProject(t, s)
+	ctx := t.Context()
+	is, err := s.CreateIssue(ctx, NewIssue{ProjectID: f.project.ID, Type: domain.IssueTask, Title: "too large", CreatedBy: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := func() bool {
+		t.Helper()
+		issues, _, err := s.SchedulingState(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range issues {
+			if x.ID == is.ID {
+				return x.PlanWaiting
+			}
+		}
+		t.Fatal("issue not listed")
+		return false
+	}
+	if waiting() {
+		t.Fatal("an issue without a plan waits for one")
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE issues SET plan_proposal = '{"state":"proposed"}' WHERE id = $1`, is.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !waiting() {
+		t.Error("a plan waits and the scheduler does not see it")
+	}
+}
+
 // M21 (D273): a parent whose sub-issues a planner wrote completes by itself
 // once they are all finished, and a hierarchy built by hand stays manual.
 func TestCompletePlanWrittenParents(t *testing.T) {

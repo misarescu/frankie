@@ -374,6 +374,14 @@ func (s *stubActivities) FinishPlan(context.Context, activities.PlanOutcome) (st
 	return "", nil
 }
 
+func (s *stubActivities) CheckDelegation(context.Context, activities.IssueRunInput) (string, error) {
+	return "", nil
+}
+
+func (s *stubActivities) ProposePlan(context.Context, activities.ProposeRequest) (string, error) {
+	return "", nil
+}
+
 func (s *stubActivities) StartTriage(context.Context, activities.IssueRunInput, snapshot.Snapshot) (activities.StartRunResult, error) {
 	return activities.StartRunResult{RunID: testRun.RunID, Branch: testRun.Branch}, nil
 }
@@ -639,6 +647,9 @@ func TestRecordInterpretHistories(t *testing.T) {
 		{"interpret_benchmark_gate.json", perfSnapshot(t), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
 		{"interpret_verify_map.json", verifyMapSnapshot(t, "verify-map"), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
 		{"interpret_verify_map_loop.json", verifyMapSnapshot(t, "verify-map"), func(activities.GateRequest) bool { return false }, nil, true, true, false, false, true, false, false},
+		// plan-propose version (M21, D274): the delegate workflow's lead step returns a
+		// breakdown, plan.propose records it and the run ends with the issue delegated.
+		{"interpret_delegate.json", delegateSnapshot(t), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
 		// M21 (D271): investigate answers on the issue and ends with no change request.
 		{"interpret_investigate_report.json", builtInSnapshot(t, "investigate"), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
 		// M21 (D271): refactor's first change rewrote an existing test, the tests-unchanged

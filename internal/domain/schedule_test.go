@@ -365,6 +365,21 @@ func TestPlanScheduleLeavesAStoppedIssue(t *testing.T) {
 	}
 }
 
+// M21 (D274): an issue whose plan waits for a decision is a parent waiting for
+// its sub-issues; it is not started again, though its start request stands.
+func TestPlanScheduleLeavesAnIssueWhosePlanWaits(t *testing.T) {
+	f := newSchedFixture()
+	f.deps = nil
+	f.byKey["a"].PlanWaiting = true
+	p := f.plan(5)
+	if got := startKeys(p); got != "b,c" {
+		t.Fatalf("start = %q, want b,c", got)
+	}
+	if r := waitReason(p, "a"); !strings.Contains(r, "plan waits") {
+		t.Errorf("a waits because %q", r)
+	}
+}
+
 func triageKeys(p SchedulePlan) string {
 	var keys []string
 	for _, is := range p.Triage {

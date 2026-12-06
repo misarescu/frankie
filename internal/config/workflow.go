@@ -352,6 +352,10 @@ const (
 	// branch that holds it (M20, D251); its onFail may loop back like the
 	// queue's.
 	ActionVerifyProve = "verify.prove"
+	// ActionPlanPropose records the breakdown the lead step returned as the
+	// issue's plan, written at once or waiting in the inbox as the project's
+	// planApproval says, and ends the run (M21, D274).
+	ActionPlanPropose = "plan.propose"
 	// ActionIssueComment posts the run's report, an investigation's or an
 	// earlier step's findings, as a comment on the issue's tracker issue
 	// (M21, D271). A run that ends with it and no change request leaves the
@@ -365,6 +369,7 @@ var actions = map[string]bool{
 	"merge-queue.enqueue": true,  // M6, D88
 	"config-change.adopt": true,  // M14, D169
 	"verify.prove":        true,  // M20, D251
+	"plan.propose":        true,  // M21, D274
 	"release.create":      false, // M7
 	"issue.comment":       true,  // M21, D271
 }
@@ -497,6 +502,10 @@ func (w Workflow) Validate() error {
 		openedBefore := v.opened
 		if s.Action == ActionAdoptBranch && i != 0 {
 			v.errf(fmt.Sprintf("steps[%d].action", i), "%s must be the first step", ActionAdoptBranch)
+		}
+		if s.Action == ActionPlanPropose && i != len(w.Steps)-1 {
+			// The proposal ends the run: the issue waits for its sub-issues.
+			v.errf(fmt.Sprintf("steps[%d].action", i), "%s must be the last step", ActionPlanPropose)
 		}
 		v.step(fmt.Sprintf("steps[%d]", i), s, false)
 		if s.Action == ActionEnqueue {

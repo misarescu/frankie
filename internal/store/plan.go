@@ -66,7 +66,17 @@ func (s *Store) LinkedRepoNames(ctx context.Context, projectID uuid.UUID) ([]str
 // and the call conflicts. Repeating it for the same run is harmless, so a
 // retried Activity is safe.
 func (s *Store) RecordPlan(ctx context.Context, epicID, runID uuid.UUID, kind domain.PlanKind, b domain.IssueBreakdown) error {
-	err := s.inTx(ctx, func(q *db.Queries) error {
+	if err := s.RecordProposal(ctx, epicID, runID, kind, b); err != nil {
+		return err
+	}
+	_, err := s.TransitionRun(ctx, runID, domain.ExecRunning, domain.ExecSucceeded)
+	return err
+}
+
+// RecordProposal is RecordPlan without ending the run: the proposal of a
+// delegating run (D274) is made inside a run that goes on to end its own way.
+func (s *Store) RecordProposal(ctx context.Context, epicID, runID uuid.UUID, kind domain.PlanKind, b domain.IssueBreakdown) error {
+	return s.inTx(ctx, func(q *db.Queries) error {
 		row, cur, err := lockPlan(ctx, q, epicID)
 		if err != nil {
 			return err
@@ -80,11 +90,6 @@ func (s *Store) RecordPlan(ctx context.Context, epicID, runID uuid.UUID, kind do
 		_, err = savePlan(ctx, q, epicID, domain.PlanProposal{Kind: kind, State: domain.PlanProposed, Summary: b.Summary, Items: b.Items, Edges: b.Edges, RunID: runID.String()})
 		return err
 	})
-	if err != nil {
-		return err
-	}
-	_, err = s.TransitionRun(ctx, runID, domain.ExecRunning, domain.ExecSucceeded)
-	return err
 }
 
 // FailPlan ends a planning run that produced no usable breakdown. The epic is

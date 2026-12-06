@@ -25,11 +25,14 @@ const (
 	// (D126): the head's provider checks, the project's preview stage running
 	// it, and the stage's verification against it.
 	GatePreview GateType = "preview"
+	// GateBenchmark keeps a change only when a benchmark suite shows a gain
+	// past noise, before (base) and after (head) it (M21, D272).
+	GateBenchmark GateType = "benchmark"
 )
 
 // Valid reports whether t is a known gate type.
 func (t GateType) Valid() bool {
-	return t == GateCommand || t == GateAgentVerdict || t == GateHuman || t == GateProviderChecks || t == GatePreserve || t == GatePreview
+	return t == GateCommand || t == GateAgentVerdict || t == GateHuman || t == GateProviderChecks || t == GatePreserve || t == GatePreview || t == GateBenchmark
 }
 
 // PreserveDetails is the Details of a preserve gate result (D95): the files

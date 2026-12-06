@@ -211,7 +211,7 @@ func (a *Activities) gateInRepo(ctx context.Context, in IssueRunInput, step doma
 	image = cmp.Or(image, a.Agent.RunnerImage)
 	commands := req.Commands
 	var owners []string // the suite of each command, for a gate that runs suites
-	if len(req.Suites) > 0 {
+	if len(req.Suites) > 0 && len(req.Commands) == 0 {
 		commands, owners = suiteCommands(req.Suites)
 	}
 	if len(commands) == 0 {
@@ -255,7 +255,7 @@ func (a *Activities) gateInRepo(ctx context.Context, in IssueRunInput, step doma
 		Limits: a.Gate.Limits, CPURequest: a.Gate.CPURequest, WorkspaceSize: a.Gate.WorkspaceSize, Deadline: deadline,
 		EgressProxyURL: proxy, NoProxy: a.Agent.NoProxy, NodeSelector: a.Agent.NodeSelector, Tolerations: a.Agent.Tolerations, GuestMemoryHeadroom: a.Agent.GuestMemoryHeadroom,
 		CloneURL: strings.TrimSuffix(a.Agent.GitProxyURL, "/") + "/git/" + in.Repo + ".git", Token: token,
-		Branch: req.Branch, CommitSHA: req.CommitSHA, Commands: commands, Services: services, Env: a.Agent.Env,
+		Branch: req.Branch, CommitSHA: req.CommitSHA, BaseSHA: req.BaseSHA, Commands: commands, Services: services, Env: a.Agent.Env,
 	})
 	if err != nil {
 		return repoGate{}, temporal.NewNonRetryableApplicationError("invalid gate pod spec", "config", err)

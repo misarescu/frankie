@@ -188,6 +188,10 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 		if _, err := a.Store.AppendEvent(ctx, store.NewEvent{RunID: &runID, StepRunID: &stepID, Ts: e.GetTime().AsTime(), Type: typ, Payload: e.GetPayload()}); err != nil {
 			return SessionResult{}, err
 		}
+		if progress.LastSeq == 0 {
+			// The first event of the session, the end of the pod's startup (M21, D275).
+			a.recordFirstOutput(ctx, stepID, e.GetTime().AsTime())
+		}
 		if typ == domain.EventQuestion {
 			if err := a.openQuestion(ctx, stepID, e.GetPayload()); err != nil {
 				return SessionResult{}, err
@@ -212,6 +216,7 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 			CommitSHA                      string `json:"commit_sha"`
 			Pushed                         bool
 			Repos                          []repoOutcome
+			Usage                          *sessionUsage
 		}
 		if err := json.Unmarshal(e.GetPayload(), &done); err != nil {
 			return SessionResult{}, temporal.NewNonRetryableApplicationError("bad done payload", "runner", err)
@@ -223,6 +228,7 @@ func (a *Activities) RunAgentSession(ctx context.Context, in IssueRunInput, run 
 			p := repos[primaryRepo(in)]
 			done.Branch, done.CommitSHA, done.Pushed = p.Branch, p.CommitSHA, p.Pushed
 		}
+		a.recordResources(ctx, stepID, done.Usage)
 		// Read the key's spend before revoking it: the gateway forgets a deleted key.
 		var spend float64
 		if progress.KeyAlias != "" {
@@ -560,4 +566,37 @@ func (a *Activities) lostStartedRunner(ctx context.Context, stepID uuid.UUID, pr
 	}
 	a.Log.Warn("agent session lost its sandbox", "step_run", stepID, "reason", ended.Error())
 	return lostRunner(ended)
+}
+
+// sessionUsage is what the runner's done event says the pod used (M21, D275):
+// runner.Usage as it is on the wire. The control plane does not import the
+// runner, which is the other side of the gRPC contract.
+type sessionUsage struct {
+	PeakMemoryBytes   int64   `json:"peakMemoryBytes"`
+	CPUSeconds        float64 `json:"cpuSeconds"`
+	PeakCPUMillicores int     `json:"peakCPUMillicores"`
+}
+
+// recordFirstOutput stores the time of the session's first event as the step's
+// first output; the first one recorded stays, so a resumed session does not
+// move it. A measurement never fails the step.
+func (a *Activities) recordFirstOutput(ctx context.Context, stepID uuid.UUID, at time.Time) {
+	if _, err := a.Store.SetStepRunFirstOutput(ctx, stepID, at); err != nil {
+		a.Log.Warn("record the step's first output", "step_run", stepID, "error", err)
+	}
+}
+
+// recordResources stores what the pod used. A done event without usage (a
+// runner that could not read its cgroup, or an older one) leaves none.
+func (a *Activities) recordResources(ctx context.Context, stepID uuid.UUID, u *sessionUsage) {
+	if u == nil {
+		return
+	}
+	r := domain.StepResources{PeakMemoryBytes: u.PeakMemoryBytes, CPUSeconds: u.CPUSeconds, PeakCPUMillicores: u.PeakCPUMillicores}
+	if r.IsZero() {
+		return
+	}
+	if _, err := a.Store.SetStepRunResources(ctx, stepID, r); err != nil {
+		a.Log.Warn("record the step's resource usage", "step_run", stepID, "error", err)
+	}
 }

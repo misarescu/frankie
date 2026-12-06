@@ -210,7 +210,7 @@ function LaneCard({ issue: i, lane, selectable, whyNot, badge, selected, onSelec
           className="mt-2"
           value={merged ? 100 : act && act.total > 0 ? (100 * act.done) / act.total : 0}
           state={merged ? "done" : i.status === "awaiting_human" || i.status === "running" ? "running" : "idle"}
-          label={merged ? "Merged" : act && act.total > 0 ? `Run ${act.done} of ${act.total} steps` : "Run in progress"}
+          label={merged ? (i.status === "done" ? "Done" : "Merged") : act && act.total > 0 ? `Run ${act.done} of ${act.total} steps` : "Run in progress"}
         />
       )}
     </div>

@@ -70,6 +70,7 @@ const (
 	IssueAwaitingHuman IssueStatus = "awaiting_human"
 	IssueQueued        IssueStatus = "queued"
 	IssueMerged        IssueStatus = "merged"
+	IssueDone          IssueStatus = "done"
 	IssueReleased      IssueStatus = "released"
 	IssueFailed        IssueStatus = "failed"
 	IssueCanceled      IssueStatus = "canceled"
@@ -88,17 +89,20 @@ func (s IssueStatus) Valid() bool {
 // refining -> draft is a rejected or failed refinement (D66). failed -> canceled
 // is a person giving up on an issue (D70). running and awaiting_human -> ready
 // is a person stopping the run (D226): the issue waits to be started again.
+// running -> done is a run that ended with its report on the tracker issue
+// and no change request (D271); done is terminal, like released.
 // Completing a parent (draft or ready
 // -> merged) is not in this table: only CheckComplete allows it, for parents.
 var issueTransitions = map[IssueStatus][]IssueStatus{
 	IssueDraft:         {IssueRefining, IssueReady, IssueFailed, IssueCanceled},
 	IssueRefining:      {IssueReady, IssueDraft, IssueFailed, IssueCanceled},
 	IssueReady:         {IssueRunning, IssueFailed, IssueCanceled},
-	IssueRunning:       {IssueAwaitingHuman, IssueQueued, IssueReady, IssueFailed, IssueCanceled},
+	IssueRunning:       {IssueAwaitingHuman, IssueQueued, IssueDone, IssueReady, IssueFailed, IssueCanceled},
 	IssueAwaitingHuman: {IssueRunning, IssueMerged, IssueReady, IssueFailed, IssueCanceled},
 	IssueQueued:        {IssueRunning, IssueMerged, IssueFailed, IssueCanceled},
 	IssueMerged:        {IssueReleased},
 	IssueReleased:      {},
+	IssueDone:          {},
 	IssueFailed:        {IssueReady, IssueCanceled},
 	IssueCanceled:      {},
 }

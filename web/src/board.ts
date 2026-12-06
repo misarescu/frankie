@@ -84,7 +84,7 @@ export function boardSummary(project: Project, issues: IssueSummary[], inbox: In
   return {
     running: issues.filter((i) => i.status === "running" && !parents.has(i.key)).length,
     waiting,
-    merged: issues.filter((i) => i.status === "merged" || i.status === "released").length,
+    merged: issues.filter((i) => i.status === "merged" || i.status === "released" || i.status === "done").length,
     spent: issues.reduce((c, i) => c + i.cost_usd, 0),
   };
 }
@@ -111,7 +111,8 @@ export type LaneID = "ready" | "running" | "queue" | "merged";
 // first two, what a person does to those selected (run them, stop them).
 export type Lane = { id: LaneID; title: string; issues: IssueSummary[]; more: number; action?: "run" | "stop" };
 
-// MERGED_SHOWN is how many of the newest merged issues the Merged lane shows;
+// MERGED_SHOWN is how many of the newest finished issues (merged, released or
+// done) the Merged lane shows;
 // the list shows the rest.
 export const MERGED_SHOWN = 8;
 
@@ -128,6 +129,7 @@ const laneOf = (status: string): LaneID | undefined => {
       return "queue";
     case "merged":
     case "released":
+    case "done": // finished without a change (D271): it sits with what finished
       return "merged";
   }
   return undefined; // drafts are the backlog's; canceled issues show nowhere

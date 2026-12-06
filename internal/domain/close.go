@@ -15,9 +15,9 @@ var ErrCannotClose = errors.New("cannot close issue")
 const maxCloseReason = 2000
 
 // Finished reports whether an issue is done with: on the base branch, released,
-// or dropped.
+// done without a change (D271), or dropped.
 func (s IssueStatus) Finished() bool {
-	return s == IssueMerged || s == IssueReleased || s == IssueCanceled
+	return s == IssueMerged || s == IssueReleased || s == IssueDone || s == IssueCanceled
 }
 
 // CheckComplete says whether a person may complete a parent (D70): it is a

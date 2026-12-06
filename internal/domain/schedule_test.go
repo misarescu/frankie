@@ -294,6 +294,7 @@ func TestPlanScheduleWaitsForTheReleaseOfAReleasedDependency(t *testing.T) {
 		{"merged", IssueMerged, false, false},
 		{"merged, no release needed", IssueMerged, true, true},
 		{"released", IssueReleased, false, true},
+		{"done without a change (M21, D271)", IssueDone, false, true},
 		{"not merged, no release needed", IssueQueued, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -440,5 +441,21 @@ func TestPlanScheduleTriageWaitsForDependenciesAndHoldsASlot(t *testing.T) {
 	p = f.plan(2)
 	if got := startKeys(p); got != "b" {
 		t.Errorf("start = %q: the running triage holds one of two slots", got)
+	}
+}
+
+// M21 (D271): an issue done without a change is finished for a `blocks`
+// dependency, and a finished issue is never started again.
+func TestPlanScheduleTreatsDoneAsFinished(t *testing.T) {
+	f := newSchedFixture()
+	f.byKey["a"].Status = IssueDone
+	if got := startKeys(f.plan(2)); got != "b,c" {
+		t.Fatalf("start after a is done = %q, want b,c", got)
+	}
+	f = newSchedFixture()
+	f.byKey["e"].Requested, f.byKey["o"].Requested = false, true
+	f.byKey["o"].Status = IssueDone
+	if p := f.plan(2); startKeys(p) != "" || waitReason(p, "o") != "" {
+		t.Fatalf("a done issue was planned: %+v", p)
 	}
 }

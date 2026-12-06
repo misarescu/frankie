@@ -204,7 +204,7 @@ const countIssuesOfRepository = `-- name: CountIssuesOfRepository :one
 SELECT count(*) FROM issues
 WHERE repository_id = $1
   AND ($2::uuid IS NULL OR project_id = $2::uuid)
-  AND (NOT $3::bool OR status NOT IN ('merged', 'released', 'canceled'))
+  AND (NOT $3::bool OR status NOT IN ('merged', 'released', 'done', 'canceled'))
 `
 
 type CountIssuesOfRepositoryParams struct {
@@ -570,7 +570,7 @@ func (q *Queries) GetIssueBySourceRef(ctx context.Context, arg GetIssueBySourceR
 const hasReleasedDependentsWaiting = `-- name: HasReleasedDependentsWaiting :one
 SELECT EXISTS (
   SELECT 1 FROM issue_dependencies d JOIN issues i ON i.id = d.issue_id
-  WHERE d.depends_on_id = $1 AND d.mode = 'released' AND i.status NOT IN ('merged', 'released', 'canceled')
+  WHERE d.depends_on_id = $1 AND d.mode = 'released' AND i.status NOT IN ('merged', 'released', 'done', 'canceled')
 )::boolean AS waiting
 `
 
@@ -771,14 +771,14 @@ SELECT s.id, s.project_id, s.type, s.title, s.spec, s.acceptance_criteria, s.sta
 WHERE s.project_id = $1 AND s.status IN ('draft', 'ready')
   AND s.closed_at IS NULL AND s.plan_proposal IS NULL
   AND EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = s.id)
-  AND NOT EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = s.id AND c.status NOT IN ('merged', 'released', 'canceled'))
+  AND NOT EXISTS (SELECT 1 FROM issues c WHERE c.parent_id = s.id AND c.status NOT IN ('merged', 'released', 'done', 'canceled'))
 ORDER BY s.number
 `
 
 // The parents that may complete by themselves once their sub-issues are
 // finished (D203, D214): not closed, with no plan waiting or being written,
-// children all finished (merged, released or canceled; D273: a status that
-// counts as finished joins this list and domain.IssueStatus.Finished).
+// children all finished (merged, released, done or canceled; D273: a status
+// that counts as finished joins this list and domain.IssueStatus.Finished).
 // Whatever the parent's type.
 func (q *Queries) ListFinishedParentsWithoutPlan(ctx context.Context, projectID uuid.UUID) ([]Issue, error) {
 	rows, err := q.db.Query(ctx, listFinishedParentsWithoutPlan, projectID)
@@ -1331,7 +1331,8 @@ WHERE source_ref IS NOT NULL AND source_ref <> '' AND source_closed_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM project_repositories pr
                         WHERE pr.project_id = issues.project_id AND pr.repository_id = issues.repository_id AND pr.is_primary))
     OR (status IN ('merged', 'released')
-        AND EXISTS (SELECT 1 FROM projects p WHERE p.id = issues.project_id AND p.tracker_connection_id IS NOT NULL)))
+        AND EXISTS (SELECT 1 FROM projects p WHERE p.id = issues.project_id AND p.tracker_connection_id IS NOT NULL))
+    OR status = 'done')
 ORDER BY coalesce(closed_at, updated_at), number
 LIMIT $1
 `
@@ -1341,8 +1342,10 @@ LIMIT $1
 // repository other than the project's primary, whose change request carries no
 // "Closes #n" (D195, the number would be the primary's), and, in a project
 // that takes its issues from a tracker connection, every one that merged or was
-// released: no change request closes a Jira or Linear issue (D233). The last
-// two kinds have no closed_at, so they are ordered by when they last changed.
+// released: no change request closes a Jira or Linear issue (D233), and every
+// one that is done without a change (D271), which has no change request to
+// close it anywhere. The last two kinds have no closed_at, so they are ordered
+// by when they last changed.
 func (q *Queries) ListIssuesToCloseAtSource(ctx context.Context, maxIssues int32) ([]Issue, error) {
 	rows, err := q.db.Query(ctx, listIssuesToCloseAtSource, maxIssues)
 	if err != nil {
@@ -1478,7 +1481,7 @@ func (q *Queries) ListIssuesToStartAtSource(ctx context.Context, maxIssues int32
 
 const listPathsIssues = `-- name: ListPathsIssues :many
 SELECT id, key, project_id, status, file_hints, changed_paths FROM issues
-WHERE status NOT IN ('merged', 'released', 'canceled')
+WHERE status NOT IN ('merged', 'released', 'done', 'canceled')
 `
 
 type ListPathsIssuesRow struct {

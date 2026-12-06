@@ -31,6 +31,9 @@ const closeBatch = 20
 //     or released issue is completed, without a comment, since no change request
 //     closes a Jira or Linear issue. In the primary repository of a git host
 //     project the change request's "Closes #n" closes the issue.
+//   - an issue that is done without a change (D271) has its report on the
+//     tracker already: it is closed as completed, without another comment, in
+//     any project.
 type Closer struct {
 	Store    *store.Store
 	Trackers tracker.Resolver
@@ -118,8 +121,9 @@ func (c *Closer) close(ctx context.Context, is domain.Issue) error {
 	case err != nil:
 		return err
 	case ext.Open:
-		// A merge on a tracker connection is told by the status alone.
-		if is.ClosedAt != nil || tracker.IsGitHost(tr.Kind()) {
+		// A merge on a tracker connection is told by the status alone, and so
+		// is an issue done with its report posted (D271).
+		if is.Status != domain.IssueDone && (is.ClosedAt != nil || tracker.IsGitHost(tr.Kind())) {
 			repo := ""
 			if is.ClosedAt == nil && is.RepositoryID != nil {
 				r, err := c.Store.GetRepository(ctx, *is.RepositoryID)
@@ -132,12 +136,22 @@ func (c *Closer) close(ctx context.Context, is domain.Issue) error {
 				return err
 			}
 		}
-		if err := tr.UpdateStatus(ctx, is.SourceRef, is.Status); err != nil {
+		if err := tr.UpdateStatus(ctx, is.SourceRef, trackerStatus(is.Status)); err != nil {
 			return err
 		}
 		c.Log.Info("source issue closed", "issue", is.Key, "ref", is.SourceRef, "status", is.Status, "by", is.ClosedBy)
 	}
 	return c.Store.MarkSourceClosed(ctx, is.ID)
+}
+
+// trackerStatus is the status a tracker is told for an issue's: the trackers
+// know what merged and released mean, completed, and an issue done without a
+// change (D271) is completed the same way.
+func trackerStatus(s domain.IssueStatus) domain.IssueStatus {
+	if s == domain.IssueDone {
+		return domain.IssueMerged
+	}
+	return s
 }
 
 // CloseComment is what the provider issue says about its closing: who closed it

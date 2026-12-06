@@ -150,6 +150,12 @@ export function StepInspector({ step, parent, text, onText, roles, roleDefault, 
               <CommandsField id={`${id}-run`} run={g.run} disabled={dis} onCommit={(run) => set(["gate", "run"], run.length > 0 ? run : undefined)} />
             </Field>
           )}
+          {g.benchmark && (
+            <p className="text-[13px]">
+              <span className="text-muted-fg">Benchmark </span>{g.benchmark}
+              <span className="mt-0.5 block text-xs text-muted-fg">One pod runs the suite on the base commit and on the change, taking turns, and compares the <span className="mono">METRIC &lt;name&gt; &lt;value&gt; [unit]</span> lines it prints. The run page shows the samples.</span>
+            </p>
+          )}
           {g.step && <p className="text-[13px]"><span className="text-muted-fg">Keeps the work of </span><span className="mono">{g.step}</span></p>}
           {g.type === "human" && <p className="text-xs text-muted-fg">A person decides in the approvals inbox.</p>}
         </>

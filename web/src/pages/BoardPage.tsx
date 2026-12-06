@@ -196,7 +196,7 @@ function Board({ project }: { project: Project }) {
         <AppLink href={paths.approvals()} className="hover:bg-primary-soft">
           <Stat label="Waiting for you" value={summary.waiting ?? (counting ? <Skeleton className="mt-1 h-5 w-6" /> : "-")} sub="gates, questions, specs, plans, triage" tone={summary.waiting ? "warn" : undefined} />
         </AppLink>
-        <Stat label="Merged" value={summary.merged} sub="merged or released" />
+        <Stat label="Merged" value={summary.merged} sub="merged, released or done" />
         <Stat label="Spent" value={usd(summary.spent)} sub="all issues, rolled up" />
       </Stats>
       <Segmented
@@ -247,7 +247,7 @@ function Board({ project }: { project: Project }) {
               title="Everything here is finished"
               action={<Button variant="outline" size="sm" onClick={() => setFinished(true)}>Show finished</Button>}
             >
-              Every issue of {project.name} is merged, released or canceled.
+              Every issue of {project.name} is merged, released, done or canceled.
             </EmptyState>
           ) : (
             <BoardTree

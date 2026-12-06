@@ -15,7 +15,7 @@ UPDATE projects SET name = @name, updated_at = now() WHERE id = @id RETURNING *;
 -- name: ProjectDeleteBlockers :one
 SELECT
   (SELECT count(*) FROM issues i
-    WHERE i.project_id = @id AND i.status NOT IN ('merged', 'released', 'failed', 'canceled'))::bigint AS open_issues,
+    WHERE i.project_id = @id AND i.status NOT IN ('merged', 'released', 'done', 'failed', 'canceled'))::bigint AS open_issues,
   (SELECT count(*) FROM runs r
     WHERE r.status IN ('pending', 'running')
       AND (r.issue_id IN (SELECT pi.id FROM issues pi WHERE pi.project_id = @id)

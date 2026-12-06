@@ -82,14 +82,18 @@ func Runnable(_ SchedIssue, hasChildren bool) bool {
 	return !hasChildren
 }
 
-// mergedDone is what a `blocks` dependency waits for of a leaf (D62): merged.
-func mergedDone(is SchedIssue) bool { return is.Status == IssueMerged || is.Status == IssueReleased }
+// mergedDone is what a `blocks` dependency waits for of a leaf (D62): merged, or
+// done without a change (D271).
+func mergedDone(is SchedIssue) bool {
+	return is.Status == IssueMerged || is.Status == IssueReleased || is.Status == IssueDone
+}
 
 // releasedDone is what a `released` dependency waits for of a leaf (D191, D199):
 // a release that carried it succeeded, which moves it to released, or none will,
-// because its repository declares no stage, and it is merged.
+// because its repository declares no stage, and it is merged. An issue done
+// without a change (D271) has nothing to release.
 func releasedDone(is SchedIssue) bool {
-	return is.Status == IssueReleased || (is.Status == IssueMerged && is.ReleaseNotNeeded)
+	return is.Status == IssueReleased || is.Status == IssueDone || (is.Status == IssueMerged && is.ReleaseNotNeeded)
 }
 
 // issueDone reports whether an issue is finished for its dependents (D62): a leaf
@@ -173,7 +177,7 @@ func PlanSchedule(issues []SchedIssue, deps []Dependency, limit int) SchedulePla
 			reason = "waits for a person to confirm the workflow triage picked"
 		case is.Busy || is.Status == IssueRunning || is.Status == IssueAwaitingHuman || is.Status == IssueQueued:
 			continue // already under way
-		case is.Status == IssueMerged || is.Status == IssueReleased || is.Status == IssueCanceled:
+		case is.Status.Finished():
 			continue // finished
 		case is.Stopped:
 			reason = "stopped; start it to run again"

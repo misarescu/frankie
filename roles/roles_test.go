@@ -683,3 +683,52 @@ func TestTriagePickSchemaMatchesParser(t *testing.T) {
 		t.Error("the parser accepts a reason longer than the schema's maxLength")
 	}
 }
+
+// M21 (D271): the investigator only reads and returns an investigation report.
+func TestInvestigatorRole(t *testing.T) {
+	r, err := Get("investigator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.OutputContract != config.ContractInvestigationReport || slices.ContainsFunc(r.AllowedTools, func(t string) bool { return t == "edit" || t == "write" || t == "bash" }) {
+		t.Errorf("investigator = %+v", r)
+	}
+	schema, _ := ContractSchema(config.ContractInvestigationReport)
+	if !strings.HasSuffix(r.SystemPrompt, string(schema)) || !strings.Contains(r.SystemPrompt, "do not change code") {
+		t.Errorf("the report schema is not appended to the investigator's prompt, or the prompt allows changes:\n%s", r.SystemPrompt)
+	}
+}
+
+// The report schema shown to the investigator and the parser the run uses agree.
+func TestInvestigationReportSchemaMatchesParser(t *testing.T) {
+	raw, err := ContractSchema(config.ContractInvestigationReport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Required   []string `json:"required"`
+		Properties map[string]struct {
+			MaxLength int `json:"maxLength"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"summary", "findings", "recommendation"}; !slices.Equal(s.Required, want) {
+		t.Errorf("required = %v, want %v", s.Required, want)
+	}
+	doc := func(field string, n int) []byte {
+		m := map[string]string{"summary": "s", "findings": "f", "recommendation": "r"}
+		m[field] = strings.Repeat("a", n)
+		b, _ := json.Marshal(m)
+		return b
+	}
+	for field, p := range s.Properties {
+		if _, err := domain.ParseInvestigationReport(doc(field, p.MaxLength)); err != nil {
+			t.Errorf("%s at the schema's limit of %d: %v", field, p.MaxLength, err)
+		}
+		if _, err := domain.ParseInvestigationReport(doc(field, p.MaxLength+1)); err == nil {
+			t.Errorf("%s over the schema's limit of %d parsed", field, p.MaxLength+1)
+		}
+	}
+}

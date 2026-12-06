@@ -42,7 +42,48 @@ type stepJSON struct {
 	// gate's decision) or "answer" (an ask-human question); or the build of
 	// its image, "toolchain-image" or "dependency-image" (D93).
 	WaitsFor string `json:"waits_for,omitempty"`
+	// Resources is what an agent step's pod used and Startup how it came up
+	// (M21, D275); each is absent when nothing was recorded.
+	Resources *stepResourcesJSON `json:"resources,omitempty"`
+	Startup   *stepStartupJSON   `json:"startup,omitempty"`
 	stepDetail
+}
+
+// stepResourcesJSON is what the step's pod used, as its runner measured in the
+// pod's cgroup; a measure the runner could not read is 0.
+type stepResourcesJSON struct {
+	PeakMemoryBytes   int64   `json:"peak_memory_bytes"`
+	CPUSeconds        float64 `json:"cpu_seconds"`
+	PeakCPUMillicores int     `json:"peak_cpu_millicores"`
+}
+
+// stepStartupJSON is when the step's pod was created, scheduled and ready (the
+// Kubernetes API's times, whole seconds) and when its session first emitted.
+type stepStartupJSON struct {
+	PodCreatedAt   *time.Time `json:"pod_created_at,omitempty"`
+	PodScheduledAt *time.Time `json:"pod_scheduled_at,omitempty"`
+	PodReadyAt     *time.Time `json:"pod_ready_at,omitempty"`
+	FirstOutputAt  *time.Time `json:"first_output_at,omitempty"`
+}
+
+// stepJSONOf is the run page's view of a step execution.
+func stepJSONOf(st domain.StepRun, waits store.Waits, detail stepDetail) stepJSON {
+	out := stepJSON{ID: st.ID, StepID: st.StepID, Attempt: st.Attempt, Kind: string(st.Kind), Status: string(st.Status),
+		CommitSHA: st.CommitSHA, CostUSD: st.Usage.CostUSD, InputTokens: st.Usage.InputTokens, OutputTokens: st.Usage.OutputTokens,
+		StartedAt: st.StartedAt, FinishedAt: st.FinishedAt, WaitsFor: string(waits), stepDetail: detail}
+	// The snapshot knows a definition step's role; a Verify or release session
+	// has none there, and the step recorded its own.
+	if out.Role == "" {
+		out.Role = st.Role
+	}
+	if r := st.Resources; r != nil {
+		out.Resources = &stepResourcesJSON{PeakMemoryBytes: r.PeakMemoryBytes, CPUSeconds: r.CPUSeconds, PeakCPUMillicores: r.PeakCPUMillicores}
+	}
+	if st.Startup != (domain.StepStartup{}) {
+		out.Startup = &stepStartupJSON{PodCreatedAt: st.Startup.PodCreatedAt, PodScheduledAt: st.Startup.PodScheduledAt,
+			PodReadyAt: st.Startup.PodReadyAt, FirstOutputAt: st.Startup.FirstOutputAt}
+	}
+	return out
 }
 
 // stepDetail is what the run's snapshot says is behind a step (M5.1): an agent
@@ -158,9 +199,7 @@ func (s *Server) listSteps(w http.ResponseWriter, r *http.Request) {
 	details := stepDetails(run.WorkflowSnapshot)
 	out := make([]stepJSON, 0, len(steps))
 	for _, st := range steps {
-		out = append(out, stepJSON{ID: st.ID, StepID: st.StepID, Attempt: st.Attempt, Kind: string(st.Kind), Status: string(st.Status),
-			CommitSHA: st.CommitSHA, CostUSD: st.Usage.CostUSD, InputTokens: st.Usage.InputTokens, OutputTokens: st.Usage.OutputTokens,
-			StartedAt: st.StartedAt, FinishedAt: st.FinishedAt, WaitsFor: string(waits[st.ID]), stepDetail: details[st.StepID]})
+		out = append(out, stepJSONOf(st, waits[st.ID], details[st.StepID]))
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)

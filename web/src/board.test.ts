@@ -195,3 +195,11 @@ test("the list offers a checkbox on leaves that can be started or stopped only",
   expect(["queued", "merged", "released", "canceled", "refining"].map((s) => ok("gc-2", s))).toEqual([false, false, false, false, false]);
   expect(ok("gc-1", "ready")).toBe(false);
 });
+
+// M21 (D271): an issue done without a change finishes on the board's last lane,
+// and counts with the merged in the summary and in a parent's progress.
+test("a done issue sits in the Merged lane and counts as merged", () => {
+  const all = [issue("gc-1", { status: "merged" }), issue("gc-2", { status: "done" }), issue("gc-3", { status: "ready" })];
+  expect(laneKeys(boardLanes(all))).toEqual({ ready: ["gc-3"], running: [], queue: [], merged: ["gc-2", "gc-1"] });
+  expect(boardSummary(project, all, undefined, undefined).merged).toBe(2);
+});

@@ -220,6 +220,8 @@ spec:
         labels: {app.kubernetes.io/name: frankie-web}
       spec:
         replicas: 1
+        # The quota fits one pod of each, so no rolling update.
+        strategy: {type: Recreate}
         selector:
           matchLabels: {app.kubernetes.io/name: frankie-web}
         template:

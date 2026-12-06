@@ -420,3 +420,20 @@ func TestWithRoleSizes_M21(t *testing.T) {
 		t.Errorf("another workflow's input: %v, %v", got, err)
 	}
 }
+
+// M21 (D276): a refinement starts with the project's size for the refiner in
+// its snapshot.
+func TestStartRefinementTakesTheProjectsSizes_M21(t *testing.T) {
+	in := activities.IssueRunInput{IssueKey: "gc-9", IssueID: uuid.NewString(), Repo: "acme/app", BaseBranch: "main", Type: "story"}
+	size := sizing.Size{CPURequest: "250m", CPULimit: "1", Memory: "1Gi"}
+	c := &fakeTemporal{}
+	st := temporalStarter{c: c, files: repoFiles{files: map[string]string{}}, sizes: fakeRoleSizes{sizes: map[string]sizing.Size{"refiner": size}},
+		podMax: sizing.Cap{CPU: resource.MustParse("2"), Memory: resource.MustParse("4Gi")}}
+	if err := st.StartRefinement(t.Context(), in); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := c.arg.(workflow.RefineInput)
+	if !ok || got.Snapshot.RoleSizes["refiner"] != size {
+		t.Errorf("started %+v, want the refiner's size %+v", c.arg, size)
+	}
+}

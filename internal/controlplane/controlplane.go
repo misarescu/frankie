@@ -284,7 +284,7 @@ func Run(ctx context.Context, cfg Config, lis Listeners, log *slog.Logger) error
 		}
 		defer stop()
 		signaler, canceler, queries, rollouts = c, c, c, flagRolloutStarter{c: c}
-		planner = planStarter{c: c, files: connRouter, egressAllowed: cfg.EgressProjectAllow}
+		planner = planStarter{c: c, files: connRouter, egressAllowed: cfg.EgressProjectAllow, sizes: st, podMax: cfg.PodMax}
 		reverter = revertStarter{c: c}
 		verifier = &VerifyStarter{Store: st, Files: connRouter, Client: c}
 		// Targets with a cron schedule start their runs (D250).

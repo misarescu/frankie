@@ -7,6 +7,7 @@ import (
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/client"
 
+	"github.com/misarescu/frankie/internal/sizing"
 	"github.com/misarescu/frankie/internal/snapshot"
 	"github.com/misarescu/frankie/internal/workflow"
 	"github.com/misarescu/frankie/internal/workflow/activities"
@@ -19,6 +20,10 @@ type planStarter struct {
 	files snapshot.FileReader
 	// egressAllowed says whether projects may add egress hosts (D80).
 	egressAllowed bool
+	// sizes and podMax give the planner the pod size its project sets for
+	// it, held to the platform's cap (M21, D276); nil sizes sets none.
+	sizes  roleSizes
+	podMax sizing.Cap
 }
 
 // StartPlan starts the Plan workflow of the epic with its snapshot. An invalid
@@ -33,6 +38,9 @@ func (p planStarter) StartPlan(ctx context.Context, in activities.IssueRunInput)
 		return err
 	}
 	snap, in = withEgress(snap, in, p.egressAllowed)
+	if snap, err = snapshotRoleSizes(ctx, snap, p.sizes, in.IssueID, p.podMax); err != nil {
+		return err
+	}
 	_, err = p.c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
 		ID:                       "plan-" + in.IssueKey,
 		TaskQueue:                workflow.TaskQueue,

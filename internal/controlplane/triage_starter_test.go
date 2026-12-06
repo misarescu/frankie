@@ -5,9 +5,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"go.temporal.io/sdk/client"
+	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/misarescu/frankie/internal/config"
+	"github.com/misarescu/frankie/internal/sizing"
 	"github.com/misarescu/frankie/internal/workflow"
 	"github.com/misarescu/frankie/internal/workflow/activities"
 	"github.com/misarescu/frankie/workflows"
@@ -106,6 +109,22 @@ func TestStartTriage(t *testing.T) {
 		got := c.arg.(workflow.TriageInput)
 		if !strings.Contains(got.Snapshot.Error, "does not serve triage's model") || got.Fallback != "bug-fix" || len(got.Issue.TriageCandidates) < 2 {
 			t.Errorf("input = %+v", got)
+		}
+	})
+	t.Run("the project's size for the triage role reaches its snapshot", func(t *testing.T) {
+		// M21 (D276): a size set for triage was ignored, the pod took the
+		// chart's read-only size.
+		c := &fakeTemporal{}
+		sized := in
+		sized.IssueID = uuid.NewString()
+		size := sizing.Size{CPURequest: "200m", CPULimit: "1", Memory: "512Mi"}
+		ok, err := temporalStarter{c: c, files: listedFiles{repoFiles{files: map[string]string{}}}, models: served,
+			sizes: fakeRoleSizes{sizes: map[string]sizing.Size{"triage": size}}, podMax: sizing.Cap{CPU: resource.MustParse("2"), Memory: resource.MustParse("4Gi")}}.StartTriage(t.Context(), sized)
+		if err != nil || !ok {
+			t.Fatalf("started %v, %v", ok, err)
+		}
+		if got := c.arg.(workflow.TriageInput).Snapshot.RoleSizes["triage"]; got != size {
+			t.Errorf("triage size = %+v, want %+v", got, size)
 		}
 	})
 	t.Run("a read failure is retried by the scheduler", func(t *testing.T) {

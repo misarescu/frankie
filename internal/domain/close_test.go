@@ -113,3 +113,27 @@ func TestIsSplitShaped(t *testing.T) {
 		})
 	}
 }
+
+// M21 (D273): a parent whose live sub-issues all came from a plan completes by
+// itself; one a person added to, or whose sub-issues are all canceled, does not.
+func TestIsPlanWritten(t *testing.T) {
+	planned := Issue{Status: IssueMerged, Planned: true}
+	tests := []struct {
+		name     string
+		children []Issue
+		want     bool
+	}{
+		{"none", nil, false},
+		{"all planned", []Issue{planned, planned}, true},
+		{"a hand-written one", []Issue{planned, {Status: IssueMerged}}, false},
+		{"a hand-written one canceled", []Issue{planned, {Status: IssueCanceled}}, true},
+		{"only canceled", []Issue{{Status: IssueCanceled, Planned: true}}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := IsPlanWritten(tt.children); got != tt.want {
+				t.Errorf("IsPlanWritten = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

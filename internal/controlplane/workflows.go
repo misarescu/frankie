@@ -351,9 +351,10 @@ func startWorkflows(ctx context.Context, cfg Config, st *store.Store, signer *gi
 			return nil, nil, fmt.Errorf("controlplane: egress key: %w", err)
 		}
 	}
+	planIssueWriter := &issuewrite.Writer{Trackers: trackers, Store: st, Label: cfg.IntakeLabel}
 	acts := &activities.Activities{Store: st, Kube: cfg.Kube, Gateway: gw, Signer: signer, GitHub: prov, Trackers: trackers, Toolchain: toolchain, Agent: cfg.Agent, Gate: cfg.Gate, Services: cfg.Services, Providers: cfg.Models.Providers,
 		Egress: egressSigner, Queue: c, Rollouts: flagRolloutStarter{c: c}, TaskQueue: workflow.TaskQueue, IntakeLabel: cfg.IntakeLabel,
-		IssueWriter: &issuewrite.Writer{Trackers: trackers, Store: st, Label: cfg.IntakeLabel}, FactoryDriver: &factorydriver.Driver{Store: st}, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
+		IssueWriter: planIssueWriter, PlanWriter: planIssueWriter, FactoryDriver: &factorydriver.Driver{Store: st}, PublicURL: cfg.Auth.PublicURL, Hints: hintBus, Log: log.With("component", "activities")}
 	// Stages that verify with e2e-suite run the project's suite in a gate pod (D116).
 	acts.Verifier = activities.SuiteVerifier{A: acts}
 	// A release that passed a stage starts the Verify runs of its afterRelease

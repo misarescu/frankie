@@ -68,6 +68,10 @@ type IssueRunInput struct {
 	// Labels are the issue's labels as the run started; some override the
 	// project's settings (D92).
 	Labels []string `json:",omitempty"`
+	// Workflow is the workflow triage picked for the issue (D220, D269). It
+	// sits in the selection between the labels and the project's setting;
+	// nothing sets it before triage exists.
+	Workflow string `json:",omitempty"`
 	// Type is the issue's type (epic, story, task or bug); it picks the
 	// workflow when the project names one per type (D94).
 	Type string `json:",omitempty"`
@@ -556,6 +560,9 @@ type Activities struct {
 	// IssueWriter writes the follow-up issues agents open (D177); nil refuses
 	// them, and the agent is told so.
 	IssueWriter IssueWriter
+	// PlanWriter writes a planner's breakdown at once when the project's
+	// planApproval is auto (D273); nil leaves every plan to a person.
+	PlanWriter PlanWriter
 	// FactoryDriver answers the calls agents make to the factory-driver MCP
 	// server (M17, D211); nil refuses them, and the agent is told so.
 	FactoryDriver FactoryDriver

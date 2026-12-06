@@ -2,7 +2,9 @@
 # unless their project names another: understand the bug, show it with a
 # test, then fix it without touching that test.
 name: bug-fix
-version: 2
+version: 3
+selectable: true
+description: "Fix a defect: investigate the cause, reproduce it with a failing test, then fix it without touching that test."
 steps:
   # Reads the code and returns the root cause, evidence, how to reproduce it,
   # and whether a test can show it (bug-findings).

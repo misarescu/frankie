@@ -40,7 +40,7 @@ export type Step = {
   when?: { step: string; field: string; equals: unknown };
 };
 
-export type ParsedWorkflow = { name: string; version: number; steps: Step[] };
+export type ParsedWorkflow = { name: string; version: number; selectable?: boolean; description?: string; steps: Step[] };
 
 export type WorkflowItem = {
   name: string;

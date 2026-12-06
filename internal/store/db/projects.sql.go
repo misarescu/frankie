@@ -34,7 +34,7 @@ func (q *Queries) AllocateIssueNumber(ctx context.Context, id uuid.UUID) (Alloca
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (id, name, key_prefix)
 VALUES ($1, $2, $3)
-RETURNING id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses
+RETURNING id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses, plan_approval
 `
 
 type CreateProjectParams struct {
@@ -60,6 +60,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.TrackerScope,
 		&i.TrackerFilter,
 		&i.TrackerStatuses,
+		&i.PlanApproval,
 	)
 	return i, err
 }
@@ -102,7 +103,7 @@ func (q *Queries) CreateProjectSettingChange(ctx context.Context, arg CreateProj
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses FROM projects WHERE id = $1
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses, plan_approval FROM projects WHERE id = $1
 `
 
 func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -122,12 +123,13 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 		&i.TrackerScope,
 		&i.TrackerFilter,
 		&i.TrackerStatuses,
+		&i.PlanApproval,
 	)
 	return i, err
 }
 
 const getProjectByName = `-- name: GetProjectByName :one
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses FROM projects WHERE name = $1
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses, plan_approval FROM projects WHERE name = $1
 `
 
 func (q *Queries) GetProjectByName(ctx context.Context, name string) (Project, error) {
@@ -147,6 +149,7 @@ func (q *Queries) GetProjectByName(ctx context.Context, name string) (Project, e
 		&i.TrackerScope,
 		&i.TrackerFilter,
 		&i.TrackerStatuses,
+		&i.PlanApproval,
 	)
 	return i, err
 }
@@ -191,7 +194,7 @@ func (q *Queries) ListProjectSettingChanges(ctx context.Context, arg ListProject
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses FROM projects ORDER BY name
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses, plan_approval FROM projects ORDER BY name
 `
 
 func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
@@ -217,6 +220,7 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.TrackerScope,
 			&i.TrackerFilter,
 			&i.TrackerStatuses,
+			&i.PlanApproval,
 		); err != nil {
 			return nil, err
 		}
@@ -240,7 +244,7 @@ func (q *Queries) LockProject(ctx context.Context, id uuid.UUID) error {
 }
 
 const lockProjectRow = `-- name: LockProjectRow :one
-SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses FROM projects WHERE id = $1 FOR UPDATE
+SELECT id, name, created_at, updated_at, key_prefix, next_issue_number, spec_approval, flags_enabled, flag_cleanup_days, tracker_connection_id, tracker_scope, tracker_filter, tracker_statuses, plan_approval FROM projects WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockProjectRow(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -260,6 +264,7 @@ func (q *Queries) LockProjectRow(ctx context.Context, id uuid.UUID) (Project, er
 		&i.TrackerScope,
 		&i.TrackerFilter,
 		&i.TrackerStatuses,
+		&i.PlanApproval,
 	)
 	return i, err
 }
@@ -312,6 +317,22 @@ type SetProjectFlagsEnabledParams struct {
 // flags.enabled of the repo's config, synced by intake (D159).
 func (q *Queries) SetProjectFlagsEnabled(ctx context.Context, arg SetProjectFlagsEnabledParams) error {
 	_, err := q.db.Exec(ctx, setProjectFlagsEnabled, arg.FlagsEnabled, arg.ID)
+	return err
+}
+
+const setProjectPlanApproval = `-- name: SetProjectPlanApproval :exec
+UPDATE projects SET plan_approval = $1, updated_at = now()
+WHERE id = $2 AND plan_approval IS DISTINCT FROM $1
+`
+
+type SetProjectPlanApprovalParams struct {
+	PlanApproval string
+	ID           uuid.UUID
+}
+
+// planApproval of the repo's config, synced by intake (D273).
+func (q *Queries) SetProjectPlanApproval(ctx context.Context, arg SetProjectPlanApprovalParams) error {
+	_, err := q.db.Exec(ctx, setProjectPlanApproval, arg.PlanApproval, arg.ID)
 	return err
 }
 

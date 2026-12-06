@@ -54,7 +54,8 @@ export type StepOutline = {
   branches?: StepOutline[];
 };
 
-export type Outline = { name: string; version: number; steps: StepOutline[] };
+// M21 (D269): `selectable` lets triage pick the workflow; its `description` is what triage reads.
+export type Outline = { name: string; version: number; selectable?: boolean; description?: string; steps: StepOutline[] };
 
 export type OutlineResult = { outline: Outline; error?: undefined } | { outline?: undefined; error: string; line?: number };
 
@@ -157,7 +158,7 @@ export function outlineOf(text: string): OutlineResult {
     out.push(step);
   });
   const js = doc.toJS() as Plain;
-  return { outline: { name: str(js.name) ?? "", version: num(js.version) ?? 0, steps: out } };
+  return { outline: { name: str(js.name) ?? "", version: num(js.version) ?? 0, selectable: js.selectable === true ? true : undefined, description: str(js.description), steps: out } };
 }
 
 // findStep looks up a step or a branch by what selects it.

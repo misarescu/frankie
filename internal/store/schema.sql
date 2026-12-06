@@ -12,6 +12,9 @@ CREATE TABLE projects (
   next_issue_number integer     NOT NULL DEFAULT 1 CHECK (next_issue_number >= 1),
   -- specApproval from the repo's .factory/config.yaml, synced by intake (D64).
   spec_approval     boolean     NOT NULL DEFAULT false,
+  -- planApproval from the repo's .factory/config.yaml, synced by intake: whether
+  -- a planner's breakdown waits for a person or is written at once (D273).
+  plan_approval     text        NOT NULL DEFAULT 'required' CHECK (plan_approval IN ('required', 'auto')),
   -- flags.enabled from the repo's .factory/config.yaml, synced by intake (D159).
   flags_enabled     boolean     NOT NULL DEFAULT false,
   -- Days a flag stays at 100% before its cleanup issue opens (D154); a member
@@ -60,6 +63,9 @@ CREATE TABLE issues (
   -- The planner's breakdown of an epic (a domain.PlanProposal) while it waits
   -- for a person, is written to the git host, or was sent back (D178).
   plan_proposal       jsonb,
+  -- Written by a planner's breakdown or split (D178, D273): a parent whose
+  -- sub-issues all were completes by itself when they are finished.
+  planned             boolean     NOT NULL DEFAULT false,
   -- The feature flag the issue's change ships behind (D159): the first
   -- `Flag: <key>` line of the provider issue's text, or the refiner's flag.
   -- Empty for a bug and for an issue without one.

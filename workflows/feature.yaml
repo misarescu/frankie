@@ -1,12 +1,16 @@
-# The platform's default workflow (docs/spec/03-workflows-and-gates.md).
+# The platform's default workflow, `feature` (docs/spec/03-workflows-and-gates.md).
+# It was called default-build until version 4; the old name still resolves (D269).
 # Differences from the spec's full example until later milestones:
 # - no e2e-test-writer branch next to implement (the role arrives in M7);
 # - one reviewer, on Claude Code (opencode and pi arrive in M4);
 # - opens the change request, then the repo's merge queue merges it (M6, D88);
 # - since version 4 it has no preview gate: a change request's preview is an
 #   environment kept by the previews poller, not a step (D219, D265).
-name: default-build
-version: 4
+# - since version 5 it is renamed `feature` and selectable by triage (D220, D269).
+name: feature
+version: 5
+selectable: true
+description: "Build a change to the product: code, tests, review, merge."
 steps:
   - id: implement
     agent: { role: coder }

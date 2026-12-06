@@ -195,7 +195,7 @@ func TestView(t *testing.T) {
 		for _, w := range v.Workflows {
 			names = append(names, w.Name)
 		}
-		for _, want := range []string{"default-build", "bug-fix", "build-e2e", "flag-cleanup", "config-change", "fast"} {
+		for _, want := range []string{"feature", "bug-fix", "build-e2e", "flag-cleanup", "config-change", "fast"} {
 			if !slices.Contains(names, want) {
 				t.Errorf("workflows = %v, missing %s", names, want)
 			}
@@ -213,9 +213,9 @@ func TestView(t *testing.T) {
 		if !slices.Equal(fast.UsedFor, []string{"bug issues"}) || !slices.Equal(fast.Roles, []string{"coder"}) {
 			t.Errorf("fast used for %v, roles %v", fast.UsedFor, fast.Roles)
 		}
-		def, _ := byName(v.Workflows, "default-build")
-		if def.Source != "built-in" || !def.Builtin || !strings.Contains(def.YAML, "name: default-build") || !slices.Contains(def.UsedFor, "issues") {
-			t.Errorf("default-build = %+v", def)
+		def, _ := byName(v.Workflows, "feature")
+		if def.Source != "built-in" || !def.Builtin || !strings.Contains(def.YAML, "name: feature") || !slices.Contains(def.UsedFor, "issues") {
+			t.Errorf("feature = %+v", def)
 		}
 		cc, _ := byName(v.Workflows, "config-change")
 		if !slices.Equal(cc.UsedFor, []string{"issues labelled config-change"}) {
@@ -270,9 +270,30 @@ func TestViewWithoutAFactoryDirectory(t *testing.T) {
 			t.Errorf("%s: %s %q", w.Name, w.Source, w.Error)
 		}
 	}
-	def, _ := byName(v.Workflows, "default-build")
+	def, _ := byName(v.Workflows, "feature")
 	bug, _ := byName(v.Workflows, "bug-fix")
 	if !slices.Equal(def.UsedFor, []string{"issues"}) || !slices.Equal(bug.UsedFor, []string{"bug issues"}) {
-		t.Errorf("default-build used for %v, bug-fix %v", def.UsedFor, bug.UsedFor)
+		t.Errorf("feature used for %v, bug-fix %v", def.UsedFor, bug.UsedFor)
+	}
+}
+
+// M21 (D269): a project that names the old default-build uses feature, and a
+// repo's own default-build file is the one it runs.
+func TestUsedForKnowsTheOldDefaultName(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		project  config.Project
+		workflow string
+		want     []string
+	}{
+		{"no setting: the default", config.Project{}, "feature", []string{"issues"}},
+		{"the old name set", config.Project{Workflow: "default-build"}, "feature", []string{"issues"}},
+		{"the old name set, repo file under it", config.Project{Workflow: "default-build"}, "default-build", []string{"issues"}},
+		{"a type set to the old name", config.Project{Workflows: map[string]string{"task": "default-build"}}, "feature", []string{"issues", "task issues"}},
+		{"no setting: a repo's old file is not used", config.Project{}, "default-build", []string{}},
+	} {
+		if got := usedFor(tc.project, tc.workflow); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: usedFor = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

@@ -27,8 +27,17 @@ import (
 type Workflow struct {
 	Name    string `json:"name"`
 	Version int    `json:"version"`
-	Steps   []Step `json:"steps"`
+	// Selectable lets triage pick the workflow for an issue (D220, D269); the
+	// Description is what triage reads to choose. Both are omitted from JSON
+	// when unset so histories recorded before M21 replay.
+	Selectable  bool   `json:"selectable,omitempty"`
+	Description string `json:"description,omitempty"`
+	Steps       []Step `json:"steps"`
 }
+
+// MaxDescriptionLength bounds a selectable workflow's description: triage
+// reads every candidate's, so they stay short.
+const MaxDescriptionLength = 300
 
 // StepKind is what a step does.
 type StepKind string
@@ -411,6 +420,12 @@ func (w Workflow) Validate() error {
 	}
 	if w.Version < 1 {
 		v.errf("version", "must be at least 1")
+	}
+	switch {
+	case w.Selectable && strings.TrimSpace(w.Description) == "":
+		v.errf("description", "a selectable workflow needs a description, which triage reads to choose it")
+	case len(w.Description) > MaxDescriptionLength:
+		v.errf("description", "%d characters, at most %d", len(w.Description), MaxDescriptionLength)
 	}
 	switch {
 	case len(w.Steps) == 0:

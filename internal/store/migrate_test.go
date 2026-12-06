@@ -2,6 +2,10 @@ package store
 
 import (
 	"fmt"
+	"io/fs"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -31,6 +35,52 @@ func TestMigrateConcurrentAndRepeated(t *testing.T) {
 	if _, err := New(pool).CreateProject(t.Context(), "after-migrate", "am"); err != nil {
 		t.Fatalf("schema not usable after migrate: %v", err)
 	}
+}
+
+// D278: a migration merged after a newer one was applied, as when parallel
+// branches land in another order than their migrations were generated, still
+// runs instead of stopping the control plane at startup.
+func TestMigrateAppliesAnOlderMissingMigration_D278(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := t.Context()
+	versions := migrationVersions(t)
+	last := versions[len(versions)-1]
+	if err := migrateTo(ctx, pool, versions[len(versions)-2]); err != nil {
+		t.Fatal(err)
+	}
+	// A newer version is already applied, as a branch merged earlier left it.
+	if _, err := pool.Exec(ctx, `INSERT INTO goose_db_version (version_id, is_applied) VALUES ($1, true)`, last+1); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatalf("Migrate with an older migration missing: %v", err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM goose_db_version WHERE version_id = $1 AND is_applied`, last).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("migration %d applied %d times, want once", last, n)
+	}
+}
+
+// migrationVersions are the embedded migrations' versions, ascending.
+func migrationVersions(t *testing.T) []int64 {
+	t.Helper()
+	names, err := fs.Glob(migrationFiles, "migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vs []int64
+	for _, n := range names {
+		v, err := strconv.ParseInt(strings.SplitN(strings.TrimPrefix(n, "migrations/"), "_", 2)[0], 10, 64)
+		if err != nil {
+			t.Fatalf("migration %s: %v", n, err)
+		}
+		vs = append(vs, v)
+	}
+	slices.Sort(vs)
+	return vs
 }
 
 // M7, D111: issues merged before releases existed are released by the migration

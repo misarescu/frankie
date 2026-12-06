@@ -18,7 +18,10 @@ import (
 var migrationFiles embed.FS
 
 // Migrate applies all pending migrations, forward only, under a Postgres advisory
-// lock so concurrent control plane replicas can call it safely at startup.
+// lock so concurrent control plane replicas can call it safely at startup. A
+// pending migration older than one already applied still runs (D278): branches
+// land in another order than their migrations were generated, and every
+// migration is expand-only and stands alone.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	return migrateTo(ctx, pool, 0)
 }
@@ -37,7 +40,7 @@ func migrateTo(ctx context.Context, pool *pgxpool.Pool, version int64) error {
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	defer func() { _ = sqlDB.Close() }()
 
-	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, fsys, goose.WithSessionLocker(locker))
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, fsys, goose.WithSessionLocker(locker), goose.WithAllowOutofOrder(true))
 	if err != nil {
 		return fmt.Errorf("store: migration provider: %w", err)
 	}

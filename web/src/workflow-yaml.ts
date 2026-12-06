@@ -23,6 +23,8 @@ export type GateOutline = {
   run: string[];
   // M20 (D243): what a gate that runs the project's suites selects, in words.
   suites?: string;
+  // M21 (D272): what a benchmark gate measures and keeps, in words.
+  benchmark?: string;
   require?: string;
   step?: string;
   expect?: string;
@@ -75,6 +77,14 @@ export function suitesOf(v: unknown): string | undefined {
   return undefined;
 }
 
+// benchmarkOf says in words what a benchmark gate runs and what it keeps.
+function benchmarkOf(raw: Plain): string | undefined {
+  if (raw.type !== "benchmark") return undefined;
+  const gain = String(raw.minGain ?? 0).replace(/%$/, "");
+  const metric = str(raw.metric);
+  return `suite ${str(raw.suite) ?? "?"}${metric ? `, ${metric}` : ""}, ${num(raw.runs) ?? 6} runs on each side, keeps a change at least ${gain}% better (${str(raw.better) ?? "lower"} is better) and past noise`;
+}
+
 function gateOf(raw: Plain): GateOutline {
   const onFail = (raw.onFail ?? raw.sendBack) as Plain | undefined;
   return {
@@ -82,6 +92,7 @@ function gateOf(raw: Plain): GateOutline {
     policy: str(raw.policy),
     run: Array.isArray(raw.run) ? raw.run.map(String) : [],
     suites: suitesOf(raw.suites),
+    benchmark: benchmarkOf(raw),
     require: str(raw.require),
     step: str(raw.step),
     expect: str(raw.expect),

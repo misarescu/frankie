@@ -149,3 +149,15 @@ test("a tests-unchanged gate names the existing tests a change touched", () => {
   expect(gate("pass", [])).toBe("tests-unchanged gate passed\nno existing test file changed");
   expect(gate("fail", [{ file: "internal/search/rank_test.go", status: "modified" }])).toBe("tests-unchanged gate failed\ninternal/search/rank_test.go: modified");
 });
+
+test("M21 D272: a benchmark gate result shows both sides' samples, the medians, the gain and p", () => {
+  expect(summary(ev("gate_result", { type: "benchmark", verdict: "fail", details: {
+    suite: "bench", metric: "latency", unit: "ms", better: "lower", minGain: 5, runs: 3, base: [100, 101, 99], head: [97, 98, 96],
+    baseMedian: 100, headMedian: 97, gain: 3, p: 0.05, keep: false, reason: "gain 3.00% is below the minimum 5.00%" } })))
+    .toBe("benchmark gate failed\nbench, latency (lower is better), 3 runs on each side\nbase: median 100 ms, samples [100, 101, 99] ms\n"
+      + "change: median 97 ms, samples [97, 98, 96] ms\ngain 3.00% (at least 5% wanted), one-sided Mann-Whitney p = 0.0500\ngain 3.00% is below the minimum 5.00%");
+  // A suite that could not be compared says why and shows the end of its output.
+  expect(summary(ev("gate_result", { type: "benchmark", verdict: "fail", details: {
+    suite: "bench", better: "lower", runs: 6, error: "the suite bench exited 2 on the head, run 1", logTail: "panic: nil map" } })))
+    .toBe("benchmark gate failed\nthe suite bench exited 2 on the head, run 1\nbench (lower is better), 6 runs on each side\npanic: nil map");
+});

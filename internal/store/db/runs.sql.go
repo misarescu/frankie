@@ -19,7 +19,7 @@ SET cost_usd      = cost_usd + $1::float8,
     output_tokens = output_tokens + $3::bigint,
     updated_at    = now()
 WHERE id = $4
-RETURNING id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens
+RETURNING id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens, role, peak_memory_bytes, cpu_seconds, peak_cpu_millicores, pod_created_at, pod_scheduled_at, pod_ready_at, first_output_at
 `
 
 type AddStepRunUsageParams struct {
@@ -54,6 +54,14 @@ func (q *Queries) AddStepRunUsage(ctx context.Context, arg AddStepRunUsageParams
 		&i.CostUsd,
 		&i.InputTokens,
 		&i.OutputTokens,
+		&i.Role,
+		&i.PeakMemoryBytes,
+		&i.CpuSeconds,
+		&i.PeakCpuMillicores,
+		&i.PodCreatedAt,
+		&i.PodScheduledAt,
+		&i.PodReadyAt,
+		&i.FirstOutputAt,
 	)
 	return i, err
 }
@@ -117,7 +125,7 @@ func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (Run, erro
 const createStepRun = `-- name: CreateStepRun :one
 INSERT INTO step_runs (id, run_id, step_id, attempt, kind)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens
+RETURNING id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens, role, peak_memory_bytes, cpu_seconds, peak_cpu_millicores, pod_created_at, pod_scheduled_at, pod_ready_at, first_output_at
 `
 
 type CreateStepRunParams struct {
@@ -153,6 +161,14 @@ func (q *Queries) CreateStepRun(ctx context.Context, arg CreateStepRunParams) (S
 		&i.CostUsd,
 		&i.InputTokens,
 		&i.OutputTokens,
+		&i.Role,
+		&i.PeakMemoryBytes,
+		&i.CpuSeconds,
+		&i.PeakCpuMillicores,
+		&i.PodCreatedAt,
+		&i.PodScheduledAt,
+		&i.PodReadyAt,
+		&i.FirstOutputAt,
 	)
 	return i, err
 }
@@ -313,7 +329,7 @@ func (q *Queries) GetRunSummary(ctx context.Context, id uuid.UUID) (GetRunSummar
 }
 
 const getStepRun = `-- name: GetStepRun :one
-SELECT id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens FROM step_runs WHERE id = $1
+SELECT id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens, role, peak_memory_bytes, cpu_seconds, peak_cpu_millicores, pod_created_at, pod_scheduled_at, pod_ready_at, first_output_at FROM step_runs WHERE id = $1
 `
 
 func (q *Queries) GetStepRun(ctx context.Context, id uuid.UUID) (StepRun, error) {
@@ -335,6 +351,14 @@ func (q *Queries) GetStepRun(ctx context.Context, id uuid.UUID) (StepRun, error)
 		&i.CostUsd,
 		&i.InputTokens,
 		&i.OutputTokens,
+		&i.Role,
+		&i.PeakMemoryBytes,
+		&i.CpuSeconds,
+		&i.PeakCpuMillicores,
+		&i.PodCreatedAt,
+		&i.PodScheduledAt,
+		&i.PodReadyAt,
+		&i.FirstOutputAt,
 	)
 	return i, err
 }
@@ -643,7 +667,7 @@ func (q *Queries) ListRunWaits(ctx context.Context, runID uuid.UUID) ([]ListRunW
 }
 
 const listStepRuns = `-- name: ListStepRuns :many
-SELECT id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens FROM step_runs WHERE run_id = $1 ORDER BY created_at, id
+SELECT id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens, role, peak_memory_bytes, cpu_seconds, peak_cpu_millicores, pod_created_at, pod_scheduled_at, pod_ready_at, first_output_at FROM step_runs WHERE run_id = $1 ORDER BY created_at, id
 `
 
 func (q *Queries) ListStepRuns(ctx context.Context, runID uuid.UUID) ([]StepRun, error) {
@@ -671,6 +695,14 @@ func (q *Queries) ListStepRuns(ctx context.Context, runID uuid.UUID) ([]StepRun,
 			&i.CostUsd,
 			&i.InputTokens,
 			&i.OutputTokens,
+			&i.Role,
+			&i.PeakMemoryBytes,
+			&i.CpuSeconds,
+			&i.PeakCpuMillicores,
+			&i.PodCreatedAt,
+			&i.PodScheduledAt,
+			&i.PodReadyAt,
+			&i.FirstOutputAt,
 		); err != nil {
 			return nil, err
 		}
@@ -792,7 +824,7 @@ func (q *Queries) SetRunLoopCount(ctx context.Context, arg SetRunLoopCountParams
 }
 
 const setStepRunCommit = `-- name: SetStepRunCommit :one
-UPDATE step_runs SET commit_sha = $1, updated_at = now() WHERE id = $2 RETURNING id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens
+UPDATE step_runs SET commit_sha = $1, updated_at = now() WHERE id = $2 RETURNING id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens, role, peak_memory_bytes, cpu_seconds, peak_cpu_millicores, pod_created_at, pod_scheduled_at, pod_ready_at, first_output_at
 `
 
 type SetStepRunCommitParams struct {
@@ -819,12 +851,64 @@ func (q *Queries) SetStepRunCommit(ctx context.Context, arg SetStepRunCommitPara
 		&i.CostUsd,
 		&i.InputTokens,
 		&i.OutputTokens,
+		&i.Role,
+		&i.PeakMemoryBytes,
+		&i.CpuSeconds,
+		&i.PeakCpuMillicores,
+		&i.PodCreatedAt,
+		&i.PodScheduledAt,
+		&i.PodReadyAt,
+		&i.FirstOutputAt,
+	)
+	return i, err
+}
+
+const setStepRunFirstOutput = `-- name: SetStepRunFirstOutput :one
+UPDATE step_runs
+SET first_output_at = coalesce(first_output_at, $1::timestamptz), updated_at = now()
+WHERE id = $2
+RETURNING id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens, role, peak_memory_bytes, cpu_seconds, peak_cpu_millicores, pod_created_at, pod_scheduled_at, pod_ready_at, first_output_at
+`
+
+type SetStepRunFirstOutputParams struct {
+	FirstOutputAt time.Time
+	ID            uuid.UUID
+}
+
+// The time of the session's first event; the first one recorded stays (M21, D275).
+func (q *Queries) SetStepRunFirstOutput(ctx context.Context, arg SetStepRunFirstOutputParams) (StepRun, error) {
+	row := q.db.QueryRow(ctx, setStepRunFirstOutput, arg.FirstOutputAt, arg.ID)
+	var i StepRun
+	err := row.Scan(
+		&i.ID,
+		&i.RunID,
+		&i.StepID,
+		&i.Attempt,
+		&i.Kind,
+		&i.Status,
+		&i.PodName,
+		&i.CommitSha,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CostUsd,
+		&i.InputTokens,
+		&i.OutputTokens,
+		&i.Role,
+		&i.PeakMemoryBytes,
+		&i.CpuSeconds,
+		&i.PeakCpuMillicores,
+		&i.PodCreatedAt,
+		&i.PodScheduledAt,
+		&i.PodReadyAt,
+		&i.FirstOutputAt,
 	)
 	return i, err
 }
 
 const setStepRunPod = `-- name: SetStepRunPod :one
-UPDATE step_runs SET pod_name = $1, updated_at = now() WHERE id = $2 RETURNING id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens
+UPDATE step_runs SET pod_name = $1, updated_at = now() WHERE id = $2 RETURNING id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens, role, peak_memory_bytes, cpu_seconds, peak_cpu_millicores, pod_created_at, pod_scheduled_at, pod_ready_at, first_output_at
 `
 
 type SetStepRunPodParams struct {
@@ -851,6 +935,127 @@ func (q *Queries) SetStepRunPod(ctx context.Context, arg SetStepRunPodParams) (S
 		&i.CostUsd,
 		&i.InputTokens,
 		&i.OutputTokens,
+		&i.Role,
+		&i.PeakMemoryBytes,
+		&i.CpuSeconds,
+		&i.PeakCpuMillicores,
+		&i.PodCreatedAt,
+		&i.PodScheduledAt,
+		&i.PodReadyAt,
+		&i.FirstOutputAt,
+	)
+	return i, err
+}
+
+const setStepRunResources = `-- name: SetStepRunResources :one
+UPDATE step_runs
+SET peak_memory_bytes   = $1,
+    cpu_seconds         = $2,
+    peak_cpu_millicores = $3,
+    updated_at          = now()
+WHERE id = $4
+RETURNING id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens, role, peak_memory_bytes, cpu_seconds, peak_cpu_millicores, pod_created_at, pod_scheduled_at, pod_ready_at, first_output_at
+`
+
+type SetStepRunResourcesParams struct {
+	PeakMemoryBytes   *int64
+	CpuSeconds        *float64
+	PeakCpuMillicores *int32
+	ID                uuid.UUID
+}
+
+// What the step's pod used, as its runner measured (M21, D275). A session ends
+// once, so this replaces.
+func (q *Queries) SetStepRunResources(ctx context.Context, arg SetStepRunResourcesParams) (StepRun, error) {
+	row := q.db.QueryRow(ctx, setStepRunResources,
+		arg.PeakMemoryBytes,
+		arg.CpuSeconds,
+		arg.PeakCpuMillicores,
+		arg.ID,
+	)
+	var i StepRun
+	err := row.Scan(
+		&i.ID,
+		&i.RunID,
+		&i.StepID,
+		&i.Attempt,
+		&i.Kind,
+		&i.Status,
+		&i.PodName,
+		&i.CommitSha,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CostUsd,
+		&i.InputTokens,
+		&i.OutputTokens,
+		&i.Role,
+		&i.PeakMemoryBytes,
+		&i.CpuSeconds,
+		&i.PeakCpuMillicores,
+		&i.PodCreatedAt,
+		&i.PodScheduledAt,
+		&i.PodReadyAt,
+		&i.FirstOutputAt,
+	)
+	return i, err
+}
+
+const setStepRunStartup = `-- name: SetStepRunStartup :one
+UPDATE step_runs
+SET role             = coalesce($1, role),
+    pod_created_at   = coalesce($2, pod_created_at),
+    pod_scheduled_at = coalesce($3, pod_scheduled_at),
+    pod_ready_at     = coalesce($4, pod_ready_at),
+    updated_at       = now()
+WHERE id = $5
+RETURNING id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens, role, peak_memory_bytes, cpu_seconds, peak_cpu_millicores, pod_created_at, pod_scheduled_at, pod_ready_at, first_output_at
+`
+
+type SetStepRunStartupParams struct {
+	Role           *string
+	PodCreatedAt   *time.Time
+	PodScheduledAt *time.Time
+	PodReadyAt     *time.Time
+	ID             uuid.UUID
+}
+
+// An agent step's role and its pod's own times, as the pod was when it became
+// ready (M21, D275). A null time keeps what is there.
+func (q *Queries) SetStepRunStartup(ctx context.Context, arg SetStepRunStartupParams) (StepRun, error) {
+	row := q.db.QueryRow(ctx, setStepRunStartup,
+		arg.Role,
+		arg.PodCreatedAt,
+		arg.PodScheduledAt,
+		arg.PodReadyAt,
+		arg.ID,
+	)
+	var i StepRun
+	err := row.Scan(
+		&i.ID,
+		&i.RunID,
+		&i.StepID,
+		&i.Attempt,
+		&i.Kind,
+		&i.Status,
+		&i.PodName,
+		&i.CommitSha,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CostUsd,
+		&i.InputTokens,
+		&i.OutputTokens,
+		&i.Role,
+		&i.PeakMemoryBytes,
+		&i.CpuSeconds,
+		&i.PeakCpuMillicores,
+		&i.PodCreatedAt,
+		&i.PodScheduledAt,
+		&i.PodReadyAt,
+		&i.FirstOutputAt,
 	)
 	return i, err
 }
@@ -905,7 +1110,7 @@ SET status      = $1::text,
     finished_at = CASE WHEN $1::text IN ('succeeded', 'failed', 'canceled') THEN now() ELSE finished_at END,
     updated_at  = now()
 WHERE id = $2 AND status = $3::text
-RETURNING id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens
+RETURNING id, run_id, step_id, attempt, kind, status, pod_name, commit_sha, started_at, finished_at, created_at, updated_at, cost_usd, input_tokens, output_tokens, role, peak_memory_bytes, cpu_seconds, peak_cpu_millicores, pod_created_at, pod_scheduled_at, pod_ready_at, first_output_at
 `
 
 type TransitionStepRunParams struct {
@@ -933,6 +1138,14 @@ func (q *Queries) TransitionStepRun(ctx context.Context, arg TransitionStepRunPa
 		&i.CostUsd,
 		&i.InputTokens,
 		&i.OutputTokens,
+		&i.Role,
+		&i.PeakMemoryBytes,
+		&i.CpuSeconds,
+		&i.PeakCpuMillicores,
+		&i.PodCreatedAt,
+		&i.PodScheduledAt,
+		&i.PodReadyAt,
+		&i.FirstOutputAt,
 	)
 	return i, err
 }

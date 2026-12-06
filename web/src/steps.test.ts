@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { abort, runProgress, runningAgentStep, shownStatus, steer, stepName, timeline, totals, usd, waitNote, who, type Step } from "./steps";
+import { abort, runProgress, runningAgentStep, shownStatus, startupNote, steer, stepName, timeline, totals, usageNote, usd, waitNote, who, type Step } from "./steps";
 
 const step = (step_id: string, kind: string, status: string, cost_usd = 0, input_tokens = 0, output_tokens = 0): Step =>
   ({ id: `id-${step_id}`, step_id, attempt: 1, kind, status, cost_usd, input_tokens, output_tokens });
@@ -135,4 +135,22 @@ test("counts a run's progress in steps of its plan", () => {
   expect(runProgress(plan, ran, false)).toEqual({ done: 2, total: 4 });
   expect(runProgress(plan, ran.slice(0, 1), true)).toEqual({ done: 1, total: 4 });
   expect(runProgress([], [step("a", "agent", "succeeded")], true)).toEqual({ done: 1, total: 1 });
+});
+
+// M21 (D275): what a step's pod used and how it came up, as the run page words it.
+test("words a step's pod usage and startup", () => {
+  const agent = step("implement", "agent", "succeeded");
+  expect(usageNote(agent)).toBe("");
+  expect(startupNote(agent)).toBe("");
+  expect(usageNote({ ...agent, resources: { peak_memory_bytes: 1.5 * 1024 ** 3, cpu_seconds: 93.4, peak_cpu_millicores: 1750 } }))
+    .toBe("peak 1.5 GiB · 93 CPU s · peak 1.75 cores");
+  expect(usageNote({ ...agent, resources: { peak_memory_bytes: 640 * 1024 ** 2, cpu_seconds: 4.26, peak_cpu_millicores: 2000 } }))
+    .toBe("peak 640 MiB · 4.3 CPU s · peak 2 cores");
+  // A measure the runner could not read is left out.
+  expect(usageNote({ ...agent, resources: { peak_memory_bytes: 0, cpu_seconds: 12, peak_cpu_millicores: 0 } })).toBe("12 CPU s");
+  expect(startupNote({ ...agent, startup: { pod_created_at: "2026-12-06T10:00:00Z", pod_scheduled_at: "2026-12-06T10:00:02Z", pod_ready_at: "2026-12-06T10:00:41Z", first_output_at: "2026-12-06T10:00:52.4Z" } }))
+    .toBe("scheduled after 2s · ready after 41s · first output after 52s");
+  // A pod that is not ready yet shows what it has; no creation time shows nothing.
+  expect(startupNote({ ...agent, startup: { pod_created_at: "2026-12-06T10:00:00Z", pod_scheduled_at: "2026-12-06T10:00:02Z" } })).toBe("scheduled after 2s");
+  expect(startupNote({ ...agent, startup: { pod_ready_at: "2026-12-06T10:00:41Z" } })).toBe("");
 });

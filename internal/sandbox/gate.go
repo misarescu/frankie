@@ -40,6 +40,10 @@ func GateCommandContainer(i int) string { return fmt.Sprintf("check-%d", i) }
 // GateRepoDir is where the gate pod checks out the commit.
 const GateRepoDir = "/workspace/repo"
 
+// GateBaseDir is where a gate pod with a base commit (GatePodSpec.BaseSHA)
+// checks it out, as a worktree of the clone (M21, D272).
+const GateBaseDir = "/workspace/base"
+
 // cloneScript checks out exactly the commit under test. It is the only
 // container holding the git proxy token, and it runs only git.
 //
@@ -58,6 +62,10 @@ done
 cd ` + GateRepoDir + `
 git checkout -q --detach "$GATE_SHA"
 test "$(git rev-parse HEAD)" = "$GATE_SHA"
+if [ -n "${GATE_BASE_SHA:-}" ]; then
+  git cat-file -e "$GATE_BASE_SHA^{commit}" 2>/dev/null || git fetch -q --no-tags origin "$GATE_BASE_SHA"
+  git worktree add -q --detach ` + GateBaseDir + ` "$GATE_BASE_SHA"
+fi
 `
 
 var (
@@ -98,6 +106,9 @@ type GatePodSpec struct {
 	// change request's preview (D126, D158).
 	Verification bool
 	CommitSHA    string // the commit under test
+	// BaseSHA, when set, is also checked out, in GateBaseDir, for a gate that
+	// compares the commit under test with it (M21, D272).
+	BaseSHA      string
 	Commands     []string
 	Services     []Service           // sidecars; their limits come out of Limits
 	Env          map[string]string   // extra environment for every container, e.g. GOPROXY
@@ -129,6 +140,9 @@ func (s GatePodSpec) validate() error {
 	}
 	if !shaRE.MatchString(s.CommitSHA) {
 		errs = append(errs, fmt.Errorf("commit %q is not a full SHA", s.CommitSHA))
+	}
+	if s.BaseSHA != "" && !shaRE.MatchString(s.BaseSHA) {
+		errs = append(errs, fmt.Errorf("base commit %q is not a full SHA", s.BaseSHA))
 	}
 	if len(s.Commands) == 0 {
 		errs = append(errs, errors.New("at least one command is required"))
@@ -172,6 +186,7 @@ func GatePod(s GatePodSpec) (*corev1.Pod, error) {
 		corev1.EnvVar{Name: "GATE_URL", Value: s.CloneURL},
 		corev1.EnvVar{Name: "GATE_BRANCH", Value: s.Branch},
 		corev1.EnvVar{Name: "GATE_SHA", Value: s.CommitSHA},
+		corev1.EnvVar{Name: "GATE_BASE_SHA", Value: s.BaseSHA},
 		corev1.EnvVar{Name: "GIT_TERMINAL_PROMPT", Value: "0"},
 		corev1.EnvVar{Name: "GIT_CONFIG_NOSYSTEM", Value: "1"},
 		corev1.EnvVar{Name: "GIT_CONFIG_COUNT", Value: "1"},

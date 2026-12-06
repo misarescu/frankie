@@ -327,6 +327,10 @@ type GateRequest struct {
 	// call for marked skipped. They replace Commands: the gate runs the commands
 	// of the suites that are not skipped, each command tagged with its suite.
 	Suites []SuiteRun `json:",omitempty"`
+	// BaseSHA, for a benchmark gate (M21, D272), is the commit the pod also
+	// checks out, beside CommitSHA, to measure the base. Commands then hold the
+	// benchmark's script, and Suites only name the services it needs.
+	BaseSHA string `json:",omitempty"`
 }
 
 // GateRepo is one repository a command gate checks.

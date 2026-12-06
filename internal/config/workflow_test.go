@@ -471,3 +471,66 @@ func TestParseWorkflowInvestigateAndRefactorSteps(t *testing.T) {
 		})
 	}
 }
+
+// M21 (D272): a benchmark gate keeps a change only when a suite's metric
+// improves past noise; its fields are checked at save time.
+func TestParseWorkflowBenchmarkGateM21(t *testing.T) {
+	const head = "name: w\nversion: 1\nsteps:\n"
+	const impl = "  - id: implement\n    agent: {role: coder}\n"
+	t.Run("defaults and percent forms", func(t *testing.T) {
+		for _, minGain := range []string{"2%", "2", `"2%"`, "2.0"} {
+			w, err := ParseWorkflow([]byte(head + impl + "  - id: bench\n    gate: {type: benchmark, suite: bench, minGain: " + minGain + ", onFail: {goto: implement, maxLoops: 2}}\n"))
+			if err != nil {
+				t.Fatalf("minGain %s: %v", minGain, err)
+			}
+			g := w.Steps[1].Gate
+			if g.Runs != DefaultBenchmarkRuns || g.Better != domain.BetterLower || g.MinGain != 2 || g.Suite != "bench" || g.Policy != domain.GateBlocking {
+				t.Errorf("minGain %s: gate = %+v", minGain, g)
+			}
+			if !w.HasGate(domain.GateBenchmark) {
+				t.Error("HasGate(benchmark) is false")
+			}
+			raw, err := json.Marshal(w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var back Workflow
+			if err := json.Unmarshal(raw, &back); err != nil || !reflect.DeepEqual(w, back) {
+				t.Errorf("snapshot round trip: %v\n%+v\n%+v", err, w, back)
+			}
+		}
+	})
+	t.Run("all fields", func(t *testing.T) {
+		w, err := ParseWorkflow([]byte(head + impl + "  - id: bench\n    gate: {type: benchmark, suite: bench, runs: 10, metric: p95.latency, better: higher, minGain: 0.5%, timeout: 1h}\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := w.Steps[1].Gate
+		if g.Runs != 10 || g.Metric != "p95.latency" || g.Better != domain.BetterHigher || g.MinGain != 0.5 || time.Duration(g.Timeout) != time.Hour {
+			t.Errorf("gate = %+v", g)
+		}
+	})
+	rejects := []struct{ name, yaml, want string }{
+		{"no suite", head + impl + "  - id: b\n    gate: {type: benchmark}\n", "suite:"},
+		{"too few runs", head + impl + "  - id: b\n    gate: {type: benchmark, suite: bench, runs: 3}\n", "runs: 3 must be between 4 and 20"},
+		{"too many runs", head + impl + "  - id: b\n    gate: {type: benchmark, suite: bench, runs: 21}\n", "runs: 21 must be between 4 and 20"},
+		{"bad direction", head + impl + "  - id: b\n    gate: {type: benchmark, suite: bench, better: faster}\n", `better: "faster" must be lower or higher`},
+		{"negative gain", head + impl + "  - id: b\n    gate: {type: benchmark, suite: bench, minGain: -1}\n", "minGain:"},
+		{"gain not a number", head + impl + "  - id: b\n    gate: {type: benchmark, suite: bench, minGain: lots}\n", "percent"},
+		{"bad metric", head + impl + "  - id: b\n    gate: {type: benchmark, suite: bench, metric: two words}\n", "metric:"},
+		{"before any agent step", head + "  - id: b\n    gate: {type: benchmark, suite: bench}\n", "put it after one"},
+		{"in a parallel group", head + impl + "  - id: p\n    parallel: [{agent: {role: code-reviewer}}]\n    gate: {type: benchmark, suite: bench}\n", "step of its own"},
+		{"commands of its own", head + impl + "  - id: b\n    gate: {type: benchmark, suite: bench, run: [x]}\n", "run: applies to command gates only"},
+		{"expect", head + impl + "  - id: b\n    gate: {type: benchmark, suite: bench, expect: fail}\n", "expect: applies to command gates only"},
+		{"suite on a command gate", head + impl + "  - id: g\n    gate: {type: command, suite: bench}\n", "suite: applies to benchmark gates only"},
+		{"runs on a human gate", head + impl + "  - id: g\n    gate: {type: human, runs: 6}\n", "runs: applies to benchmark gates only"},
+	}
+	for _, tt := range rejects {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := ParseWorkflow([]byte(tt.yaml))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tt.want)
+			}
+		})
+	}
+}

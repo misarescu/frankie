@@ -1,0 +1,54 @@
+# The platform's workflow for performance work (M21, D272): a change is kept
+# only when a benchmark suite shows it is faster (or smaller, or whatever the
+# metric says is better) than the commit the run started from, by more than
+# noise. The project names the suite in `checks` in .factory/config.yaml: it
+# runs the benchmark and prints `METRIC <name> <value> [unit]` lines, and
+# declares `phases: []` so the project's ordinary checks do not run it. A
+# project that declares `checks` declares its lint and test suites too.
+#
+#   checks:
+#     lint: { run: ["mise run lint"], tags: [lint] }
+#     test: { run: ["mise run test"], tags: [test] }
+#     bench:
+#       run: ["mise run bench"]
+#       phases: []
+#       timeout: 10m
+#
+# Adjust `suite`, `runs` (a side's runs, 4 to 20), `metric`, `better` and
+# `minGain` below by copying this file to `.factory/workflows/perf.yaml`.
+name: perf
+version: 1
+selectable: true
+description: "Make something faster or smaller: measure first, change one thing, and keep the change only if a benchmark shows a gain past noise."
+steps:
+  - id: implement
+    agent: { role: perf-coder }
+  - id: checks
+    gate:
+      type: command
+      suites: { phase: run }
+      onFail: { goto: implement, maxLoops: 3 }
+  # One pod runs the suite on the base commit and on the change, taking turns,
+  # and the control plane compares the samples: the change stays only if the
+  # median gain reaches minGain and a one-sided Mann-Whitney test says it is
+  # not noise (p < 0.05). Otherwise the coder gets the numbers and tries again.
+  - id: benchmark
+    gate:
+      type: benchmark
+      suite: bench
+      runs: 6
+      better: lower
+      minGain: 2%
+      onFail: { goto: implement, maxLoops: 2 }
+  - id: review
+    parallel:
+      - agent: { role: code-reviewer }
+    gate:
+      type: agent-verdict
+      require: all
+      onFail: { goto: implement, maxLoops: 2 }
+  - id: open-change-request
+    action: change-request.open
+  - id: merge
+    action: merge-queue.enqueue
+    onFail: { goto: implement, maxLoops: 2 }

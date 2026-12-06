@@ -297,6 +297,12 @@ func SelectSuites(suites []Suite, sel SuiteSelector) (selected []Suite, missing 
 func (w Workflow) CheckSuites(suites []Suite) error {
 	var errs []error
 	check := func(id string, g *Gate) {
+		if g != nil && g.Type == domain.GateBenchmark {
+			if _, ok := SuiteByName(suites, g.Suite); !ok {
+				errs = append(errs, fmt.Errorf("workflow %s: gate %s names the suite %q, which the project does not declare", w.Name, id, g.Suite))
+			}
+			return
+		}
 		if g == nil || g.Type != domain.GateCommand || g.Suites == nil {
 			return
 		}

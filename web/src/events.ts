@@ -116,7 +116,9 @@ function gateSummary(p: Record<string, unknown>): string {
     reviews?: { role?: string; step?: string; verdict?: string; summary?: string; error?: string }[];
     checks?: { name: string; state: string; summary?: string; url?: string; log?: string }[]; state?: string;
     expect_fail?: boolean; step?: string; files?: string[]; changed?: { file: string; status: string; lines?: string[] }[];
-    changeRequest?: number; sha?: string; url?: string; summary?: string; failures?: { test: string; message?: string }[]; removeError?: string };
+    changeRequest?: number; sha?: string; url?: string; summary?: string; failures?: { test: string; message?: string }[]; removeError?: string;
+    suite?: string; metric?: string; unit?: string; better?: string; minGain?: number; runs?: number; base?: number[]; head?: number[];
+    baseMedian?: number; headMedian?: number; gain?: number; p?: number; reason?: string; logTail?: string };
   const lines: string[] = [];
   if (d.error) lines.push(d.error);
   // D95: a gate that expects its commands to fail, and one that keeps what a
@@ -133,6 +135,19 @@ function gateSummary(p: Record<string, unknown>): string {
   if (p.type === "tests-unchanged") {
     if ((d.changed ?? []).length === 0 && !d.error) lines.push("no existing test file changed");
     for (const c of d.changed ?? []) lines.push(`${c.file}: ${c.status}`);
+  }
+  // M21 (D272): a benchmark gate compares the suite's metric on the base and on the change.
+  if (p.type === "benchmark") {
+    const unit = d.unit ? ` ${d.unit}` : "";
+    const list = (xs?: number[]) => `[${(xs ?? []).join(", ")}]${unit}`;
+    lines.push(`${d.suite ?? "the suite"}${d.metric ? `, ${d.metric}` : ""} (${d.better ?? "lower"} is better), ${d.runs ?? 0} runs on each side`);
+    if (!d.error) {
+      lines.push(`base: median ${d.baseMedian ?? 0}${unit}, samples ${list(d.base)}`);
+      lines.push(`change: median ${d.headMedian ?? 0}${unit}, samples ${list(d.head)}`);
+      lines.push(`gain ${(d.gain ?? 0).toFixed(2)}% (at least ${d.minGain ?? 0}% wanted), one-sided Mann-Whitney p = ${(d.p ?? 1).toFixed(4)}`);
+      if (d.reason) lines.push(d.reason);
+    }
+    if (d.logTail) lines.push(d.logTail);
   }
   // D126: the change request's head checked in a preview of it.
   if (p.type === "preview") {

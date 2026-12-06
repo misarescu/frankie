@@ -29,11 +29,14 @@ const (
 	// the base already had (M21, D271): a refactoring keeps behavior, so its
 	// tests stay as they are. Test files it adds are fine.
 	GateTestsUnchanged GateType = "tests-unchanged"
+	// GateBenchmark keeps a change only when a benchmark suite shows a gain
+	// past noise, before (base) and after (head) it (M21, D272).
+	GateBenchmark GateType = "benchmark"
 )
 
 // Valid reports whether t is a known gate type.
 func (t GateType) Valid() bool {
-	return t == GateCommand || t == GateAgentVerdict || t == GateHuman || t == GateProviderChecks || t == GatePreserve || t == GatePreview || t == GateTestsUnchanged
+	return t == GateCommand || t == GateAgentVerdict || t == GateHuman || t == GateProviderChecks || t == GatePreserve || t == GatePreview || t == GateTestsUnchanged || t == GateBenchmark
 }
 
 // PreserveDetails is the Details of a preserve gate result (D95): the files

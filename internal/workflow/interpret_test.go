@@ -119,6 +119,9 @@ type interpretFixture struct {
 	// preserved records preserve gate requests; preserve decides them (nil passes).
 	preserved []activities.PreserveRequest
 	preserve  func(req activities.PreserveRequest) activities.GateOutcome
+	// benchmarked records benchmark gate requests (M21, D272); benchmark decides them (nil passes).
+	benchmarked []activities.BenchmarkRequest
+	benchmark   func(req activities.BenchmarkRequest) activities.GateOutcome
 	// mu guards what Activities record: a group of writers runs them at
 	// the same time (D122).
 	mu sync.Mutex
@@ -469,6 +472,13 @@ func newInterpretFixture(t *testing.T, opts ...func(*interpretFixture)) *interpr
 		}
 		return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true}, nil
 	})
+	f.env.OnActivity(a.RunBenchmarkGate, mock.Anything, in, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, req activities.BenchmarkRequest) (activities.GateOutcome, error) {
+		f.benchmarked = append(f.benchmarked, req)
+		if f.benchmark != nil {
+			return f.benchmark(req), nil
+		}
+		return activities.GateOutcome{StepRunID: req.StepRunID, Passed: true}, nil
+	})
 	f.env.OnActivity(a.CloseChangeRequest, mock.Anything, in, mock.Anything, mock.Anything).Return(func(_ context.Context, _ activities.IssueRunInput, _, comment string) error {
 		f.closedCR = append(f.closedCR, comment)
 		return nil
@@ -730,6 +740,7 @@ var interpretHistories = []struct{ file, what string }{
 	{"testdata/interpret_verify_map_loop.json", "M20: verify-prove version, the first proof finds no journey that passed, the map goes back to the mapper and the second proof passes"},
 	{"testdata/interpret_investigate_report.json", "M21: investigation-report and issue-comment versions, an investigator reports, the report is posted on the issue and the run ends with no change request"},
 	{"testdata/interpret_refactor_tests_unchanged.json", "M21: tests-unchanged version, a refactoring that rewrote an existing test goes back to the coder, then passes and merges"},
+	{"testdata/interpret_benchmark_gate.json", "M21: benchmark-gate version, the first commit shows no gain over the base and goes back to the coder, the second is kept"},
 }
 
 func TestInterpretReplaysRecordedHistories(t *testing.T) {

@@ -19,6 +19,10 @@ export type Step = {
   harness?: string;
   model?: string;
   gate?: string;
+  // What an agent step's pod used, measured in the pod, and how the pod came
+  // up (M21, D275). Absent when nothing was recorded.
+  resources?: { peak_memory_bytes: number; cpu_seconds: number; peak_cpu_millicores: number };
+  startup?: { pod_created_at?: string; pod_scheduled_at?: string; pod_ready_at?: string; first_output_at?: string };
   // What a step waits for: a person (M5.1), a human gate's decision or an
   // answer to the agent's question; or the build of its image (D93).
   waits_for?: "approval" | "answer" | "toolchain-image" | "dependency-image";
@@ -116,6 +120,36 @@ export function who(s: Step): string {
   if (s.gate) return `${s.gate} gate`;
   if (s.kind === "action") return "action";
   return "";
+}
+
+const GiB = 1024 ** 3;
+const MiB = 1024 ** 2;
+
+// memory renders a byte count: "1.4 GiB", "640 MiB".
+export const memory = (bytes: number): string => (bytes >= GiB ? `${(bytes / GiB).toFixed(1)} GiB` : `${Math.round(bytes / MiB)} MiB`);
+
+// usageNote is what the step's pod used, from its runner (M21, D275): "peak
+// 1.4 GiB · 93 CPU s · peak 1.75 cores". Empty when nothing was measured.
+export function usageNote(s: Step): string {
+  const r = s.resources;
+  if (!r) return "";
+  return [
+    r.peak_memory_bytes > 0 ? `peak ${memory(r.peak_memory_bytes)}` : "",
+    r.cpu_seconds > 0 ? `${r.cpu_seconds.toFixed(r.cpu_seconds < 10 ? 1 : 0)} CPU s` : "",
+    r.peak_cpu_millicores > 0 ? `peak ${(r.peak_cpu_millicores / 1000).toFixed(2).replace(/\.?0+$/, "")} cores` : "",
+  ].filter(Boolean).join(" · ");
+}
+
+// startupNote is how long the step's pod took to come up, each phase counted
+// from the pod's creation (M21, D275): "scheduled after 2s · ready after
+// 41s · first output after 52s". Pod times are whole seconds.
+export function startupNote(s: Step): string {
+  const t = s.startup;
+  if (!t?.pod_created_at) return "";
+  const created = new Date(t.pod_created_at).getTime();
+  const after = (label: string, at?: string) =>
+    at ? `${label} after ${Math.max(0, Math.round((new Date(at).getTime() - created) / 1000))}s` : "";
+  return [after("scheduled", t.pod_scheduled_at), after("ready", t.pod_ready_at), after("first output", t.first_output_at)].filter(Boolean).join(" · ");
 }
 
 // stepName names a step execution: its step and, after a loop, its attempt.

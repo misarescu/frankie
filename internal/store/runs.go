@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -267,6 +268,58 @@ func (s *Store) SetStepRunPod(ctx context.Context, id uuid.UUID, podName string)
 	return stepRunFromRow(row), nil
 }
 
+// StepStartupRecord is what is known of an agent step's pod once it is ready
+// (M21, D275). An empty Role or a nil time keeps what the step has.
+type StepStartupRecord struct {
+	Role                                     string
+	PodCreatedAt, PodScheduledAt, PodReadyAt *time.Time
+}
+
+// SetStepRunStartup records an agent step's role and its pod's times.
+func (s *Store) SetStepRunStartup(ctx context.Context, id uuid.UUID, in StepStartupRecord) (domain.StepRun, error) {
+	var role *string
+	if in.Role != "" {
+		role = &in.Role
+	}
+	row, err := s.q.SetStepRunStartup(ctx, db.SetStepRunStartupParams{ID: id, Role: role,
+		PodCreatedAt: in.PodCreatedAt, PodScheduledAt: in.PodScheduledAt, PodReadyAt: in.PodReadyAt})
+	if err != nil {
+		return domain.StepRun{}, mapErr("set step run startup", err)
+	}
+	return stepRunFromRow(row), nil
+}
+
+// SetStepRunFirstOutput records the time of the session's first event; the
+// first one recorded stays, so a retried session does not move it.
+func (s *Store) SetStepRunFirstOutput(ctx context.Context, id uuid.UUID, at time.Time) (domain.StepRun, error) {
+	row, err := s.q.SetStepRunFirstOutput(ctx, db.SetStepRunFirstOutputParams{ID: id, FirstOutputAt: at})
+	if err != nil {
+		return domain.StepRun{}, mapErr("set step run first output", err)
+	}
+	return stepRunFromRow(row), nil
+}
+
+// SetStepRunResources records what a step's pod used. A measure of zero is one
+// the runner could not read, and is stored as null.
+func (s *Store) SetStepRunResources(ctx context.Context, id uuid.UUID, r domain.StepResources) (domain.StepRun, error) {
+	p := db.SetStepRunResourcesParams{ID: id}
+	if r.PeakMemoryBytes > 0 {
+		p.PeakMemoryBytes = &r.PeakMemoryBytes
+	}
+	if r.CPUSeconds > 0 {
+		p.CpuSeconds = &r.CPUSeconds
+	}
+	if r.PeakCPUMillicores > 0 {
+		m := int32(min(r.PeakCPUMillicores, math.MaxInt32)) //nolint:gosec // clamped
+		p.PeakCpuMillicores = &m
+	}
+	row, err := s.q.SetStepRunResources(ctx, p)
+	if err != nil {
+		return domain.StepRun{}, mapErr("set step run resources", err)
+	}
+	return stepRunFromRow(row), nil
+}
+
 // SetStepRunCommit records the commit a StepRun pushed.
 func (s *Store) SetStepRunCommit(ctx context.Context, id uuid.UUID, sha string) (domain.StepRun, error) {
 	row, err := s.q.SetStepRunCommit(ctx, db.SetStepRunCommitParams{ID: id, CommitSha: &sha})
@@ -389,7 +442,29 @@ func stepRunFromRow(r db.StepRun) domain.StepRun {
 		FinishedAt: r.FinishedAt,
 		CreatedAt:  r.CreatedAt,
 		UpdatedAt:  r.UpdatedAt,
+		Role:       deref(r.Role),
+		Resources:  stepResourcesFromRow(r),
+		Startup: domain.StepStartup{PodCreatedAt: r.PodCreatedAt, PodScheduledAt: r.PodScheduledAt,
+			PodReadyAt: r.PodReadyAt, FirstOutputAt: r.FirstOutputAt},
 	}
+}
+
+// stepResourcesFromRow is nil when the row has no measurement.
+func stepResourcesFromRow(r db.StepRun) *domain.StepResources {
+	if r.PeakMemoryBytes == nil && r.CpuSeconds == nil && r.PeakCpuMillicores == nil {
+		return nil
+	}
+	out := &domain.StepResources{}
+	if r.PeakMemoryBytes != nil {
+		out.PeakMemoryBytes = *r.PeakMemoryBytes
+	}
+	if r.CpuSeconds != nil {
+		out.CPUSeconds = *r.CpuSeconds
+	}
+	if r.PeakCpuMillicores != nil {
+		out.PeakCPUMillicores = int(*r.PeakCpuMillicores)
+	}
+	return out
 }
 
 // RunSummary is a run with its issue, for listings.

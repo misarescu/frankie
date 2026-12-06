@@ -272,6 +272,7 @@ func (s *Store) SetStepRunPod(ctx context.Context, id uuid.UUID, podName string)
 // (M21, D275). An empty Role or a nil time keeps what the step has.
 type StepStartupRecord struct {
 	Role                                     string
+	Node                                     string
 	PodCreatedAt, PodScheduledAt, PodReadyAt *time.Time
 }
 
@@ -281,7 +282,11 @@ func (s *Store) SetStepRunStartup(ctx context.Context, id uuid.UUID, in StepStar
 	if in.Role != "" {
 		role = &in.Role
 	}
-	row, err := s.q.SetStepRunStartup(ctx, db.SetStepRunStartupParams{ID: id, Role: role,
+	var node *string
+	if in.Node != "" {
+		node = &in.Node
+	}
+	row, err := s.q.SetStepRunStartup(ctx, db.SetStepRunStartupParams{ID: id, Role: role, NodeName: node,
 		PodCreatedAt: in.PodCreatedAt, PodScheduledAt: in.PodScheduledAt, PodReadyAt: in.PodReadyAt})
 	if err != nil {
 		return domain.StepRun{}, mapErr("set step run startup", err)

@@ -1,0 +1,84 @@
+{{- if .Values.agents.prePull.enabled }}
+# Image pre-pull on the agent nodes (M21, D277). A Kata pod starts only after its
+# image is on the node; a node the autoscaler just added has none. This runc
+# DaemonSet runs on the agent pool, its init containers pull the runner image
+# (every toolchain and dependency image is the runner plus appended layers, D81,
+# so most layers are shared) and agents.prePull.images, and a pause container
+# holds the pod. The pull is the kubelet's: the pod needs no RBAC, no token and
+# no network, and requests almost nothing. An image listed here must have
+# /bin/sh. The image tags change on each deploy, which rolls the DaemonSet.
+{{- if .Values.namespaces.create }}
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{ include "frankie.fullname" . }}-prepull
+  labels:
+    {{- include "frankie.labels" . | nindent 4 }}
+value: -10
+preemptionPolicy: Never
+globalDefault: false
+description: Image pre-pull pods give way to every sandbox pod.
+---
+{{- end }}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ include "frankie.fullname" . }}-prepull
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "frankie.labels" . | nindent 4 }}
+    {{- include "frankie.componentLabels" (list . "prepull") | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "frankie.componentLabels" (list . "prepull") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "frankie.componentLabels" (list . "prepull") | nindent 8 }}
+    spec:
+      {{- if .Values.namespaces.create }}
+      priorityClassName: {{ include "frankie.fullname" . }}-prepull
+      {{- end }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 0
+      {{- with .Values.agents.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.agents.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        {{- $images := prepend .Values.agents.prePull.images (include "frankie.image" (list . "runner")) }}
+        {{- range $i, $img := $images }}
+        - name: pull-{{ $i }}
+          image: {{ $img }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
+          command: ["/bin/sh", "-c", "exit 0"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+        {{- end }}
+      containers:
+        - name: pause
+          image: {{ .Values.agents.prePull.pauseImage }}
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 50m, memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+{{- end }}

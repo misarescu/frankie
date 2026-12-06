@@ -158,7 +158,7 @@ func (a *Activities) awaitAgentPod(ctx context.Context, name, stepRunID, role st
 			// What sizes pods and what startup costs (M21, D275): the role, and the
 			// pod's own times. A measurement never fails the step.
 			created, scheduled, ready := podStartupTimes(p)
-			if _, err := a.Store.SetStepRunStartup(ctx, stepID, store.StepStartupRecord{Role: role,
+			if _, err := a.Store.SetStepRunStartup(ctx, stepID, store.StepStartupRecord{Role: role, Node: p.Spec.NodeName,
 				PodCreatedAt: created, PodScheduledAt: scheduled, PodReadyAt: ready}); err != nil {
 				a.Log.Warn("record the pod's startup", "step_run", stepRunID, "error", err)
 			}

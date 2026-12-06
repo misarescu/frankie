@@ -111,6 +111,12 @@ The chart sizes a pod by its kind: coder, reviewer, verifier (`podResources`). A
 
 The card suggests a size per role from its last 30 finished agent steps within 30 days (at least 5 with every D275 reading): memory is the p95 peak times 1.25, rounded up to 256Mi (at least 512Mi); the CPU request is the median average cores (CPU seconds over duration) rounded up to 100m; the CPU limit is the p95 peak cores rounded up to 500m. A person applies a suggestion with one click, or resets a role to the chart's size. The memory figure is the container's, so the guest headroom and Kata overhead above come on top of what a size requests. Runs take the sizes as they start; a run in flight keeps the ones it started with.
 
+## Measuring density and pre-pulling images (M21, D277)
+
+Density changes (smaller requests, more steps per node, warm nodes) are kept only when a measurement shows they beat noise. `mise run density -- measure ...` reads `GET /api/metrics/steps` for a project and a time window and prints, per phase, the median and p90 in seconds: queue (pod created - step created), schedule (scheduled - pod created, the scale-up), boot (ready - scheduled, image pull plus Kata boot), first output (first output - ready) and total. It also prints the peak number of agent steps that held one node at once, from the overlap of each step's ready-to-finished span per node. Take one measurement before a change and one after, over comparable windows, then `compare --before A.json --after B.json` applies the benchmark gate's rule to each phase: lower is better, a median gain of at least 5% and a one-sided Mann-Whitney p below 0.05 keep the change. Compare windows with a like load.
+
+`agents.prePull.enabled` adds a runc DaemonSet to the agent pool whose init containers pull the runner image and `agents.prePull.images`, so a Kata pod on a freshly scaled node finds its layers there. It carries no RBAC or token, requests 10m and 16Mi, and sits below sandboxes (PriorityClass -10, no preemption). The images pulled change with each deploy, which rolls the DaemonSet. Listed images need `/bin/sh`. Leave it off until a measurement shows the boot phase dominated by pulls.
+
 ## Previews of the factory (M7.1, D131)
 
 `values-preview.yaml` is an overlay for a preview of the factory, applied over the profile of the cluster it runs on (`values-concrete.yaml` on Kapsule). A preview is a whole factory that lives for one check:

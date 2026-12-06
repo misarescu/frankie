@@ -271,6 +271,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// Reads: a project's data needs project.view there; the lists that span
 	// projects hold the caller's projects only (D187). Selected preview-judge
 	// reads open only in PreviewMode (D146).
+	mux.HandleFunc("GET /api/metrics/steps", s.requireProject(domain.PermViewProject, locateByProjectQuery, s.getStepMetrics))
 	mux.HandleFunc("GET /api/runs", s.requireAuth(s.listRuns))
 	mux.HandleFunc("GET /api/runs/{id}", s.requireProject(domain.PermViewProject, locateByRun, s.getRun))
 	mux.HandleFunc("GET /api/runs/{id}/events", s.requireProject(domain.PermViewProject, locateByRun, s.listEvents))

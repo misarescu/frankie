@@ -140,6 +140,16 @@ agents:
   # its own limit. Set as the pod's pod-level memory (needs Kubernetes with
   # PodLevelResources); empty adds none.
   guestMemoryHeadroom: ""
+  # Image pre-pull on the agent nodes (M21, D277): a runc DaemonSet on
+  # agents.nodeSelector whose init containers pull the runner image and the
+  # listed images, so a Kata pod on a node the autoscaler just added finds its
+  # layers there. Needs no RBAC. Listed images need /bin/sh. Turn it on only
+  # when the density measurement shows image pulls dominate startup.
+  prePull:
+    enabled: false
+    # Further images to pull, e.g. a project's toolchain image by digest.
+    images: []
+    pauseImage: registry.k8s.io/pause:3.10
   runnerPort: 7070
   # Pod Security Admission level enforced on the agents namespace.
   podSecurity: restricted

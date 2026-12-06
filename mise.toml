@@ -55,6 +55,10 @@ FRANKIE_TEST_DATABASE_URL = "postgres://postgres:frankie@localhost:55432/postgre
 description = "Check required tools and external prerequisites"
 run = "scripts/doctor.sh"
 
+[tasks.density]
+description = "Measure agent startup phases and steps per node (M21, D277): density measure|compare, args after --"
+run = "go run ./scripts/density"
+
 [tasks.build]
 description = "Build all binaries into bin/"
 run = "go build -o bin/ ./cmd/..."

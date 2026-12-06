@@ -391,7 +391,10 @@ func roleNames(w config.Workflow) []string {
 // usedFor says which issues run the workflow called name in a project.
 func usedFor(p config.Project, name string) []string {
 	out := []string{}
-	if cmp.Or(p.Workflow, workflows.Default) == name {
+	// A project naming a workflow by an old name (D269) uses the one it is an
+	// alias of: both a repo's file under the old name and the built-in match.
+	is := func(n string) bool { return n == name || workflows.Canonical(n) == name }
+	if is(cmp.Or(p.Workflow, workflows.Default)) {
 		out = append(out, "issues")
 	}
 	types := make([]string, 0, len(p.Workflows))
@@ -400,11 +403,11 @@ func usedFor(p config.Project, name string) []string {
 	}
 	slices.Sort(types)
 	for _, t := range types {
-		if p.Workflows[t] == name {
+		if is(p.Workflows[t]) {
 			out = append(out, t+" issues")
 		}
 	}
-	if _, set := p.Workflows["bug"]; !set && workflows.DefaultFor("bug") == name && p.Workflow == "" {
+	if _, set := p.Workflows["bug"]; !set && is(workflows.DefaultFor("bug")) && p.Workflow == "" {
 		out = append(out, "bug issues")
 	}
 	for _, label := range []string{domain.LabelFlagCleanup, domain.LabelConfigChange, domain.LabelVerifyMap, domain.LabelVerifyMaintain} {

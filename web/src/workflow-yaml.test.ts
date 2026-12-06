@@ -8,7 +8,7 @@ import {
 // The platform's own definitions are the fixtures: they are what a person starts from.
 const dir = join(import.meta.dir, "..", "..", "workflows");
 const builtins = readdirSync(dir).filter((f) => f.endsWith(".yaml")).map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
-const defaultBuild = builtins.find(([f]) => f === "default-build.yaml")![1];
+const defaultBuild = builtins.find(([f]) => f === "feature.yaml")![1];
 const bugFix = builtins.find(([f]) => f === "bug-fix.yaml")![1];
 
 function outline(text: string) {
@@ -31,7 +31,7 @@ test("M14 D171: an edit that changes nothing leaves every built-in definition by
 
 test("M14 D171: the outline reads steps, parallel branches, gates and loops from the text", () => {
   const o = outline(defaultBuild);
-  expect(o.name).toBe("default-build");
+  expect(o.name).toBe("feature");
   expect(stepIds(o)).toEqual(["implement", "checks", "review", "code-reviewer", "open-change-request", "merge"]);
   const checks = findStep(o, "checks")!;
   expect(checks.kind).toBe("gate");
@@ -188,4 +188,18 @@ test("M20 D243: a gate that selects suites says which, and has no commands to ed
   expect(suitesOf(undefined)).toBeUndefined();
   // M20 D244: the bug-fix workflow's gate that must fail selects the suites tagged test.
   expect(outline(bugFix).steps.find((s) => s.gate?.type === "command")!.gate!.suites).toBe("tagged test");
+});
+
+test("M21 D269: the outline keeps selectable and description, and an edit leaves them as written", () => {
+  const o = outline(defaultBuild);
+  expect(o.selectable).toBe(true);
+  expect(o.description).toContain("Build a change");
+  const plain = outline("name: w\nversion: 1\nsteps:\n  - id: a\n    agent: { role: coder }\n");
+  expect(plain.selectable).toBeUndefined();
+  expect(plain.description).toBeUndefined();
+  const at = findStep(o, "implement")!.at;
+  const edited = setStepIn(defaultBuild, at, ["agent", "model"], "anthropic/claude-sonnet-5-5");
+  expect(outline(edited).selectable).toBe(true);
+  expect(outline(edited).description).toBe(o.description);
+  expect(edited).toContain('description: "Build a change to the product: code, tests, review, merge."');
 });

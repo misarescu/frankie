@@ -119,8 +119,8 @@ func ResolveFor(ctx context.Context, r FileReader, repo, baseBranch, issueType s
 }
 
 // ResolveForLabels is ResolveFor for an issue with labels: a label that
-// selects a built-in definition (workflows.ForLabels, D163) wins over what the
-// project names, since the issue is a particular kind of work.
+// names or selects a built-in definition (`workflow:<name>`, D269; workflows.ForLabels,
+// D163) wins over what the project names, since the issue is a particular kind of work.
 func ResolveForLabels(ctx context.Context, r FileReader, repo, baseBranch, issueType string, labels []string, ds config.StageDrivers) (Snapshot, error) {
 	return ResolveForRepository(ctx, r, repo, baseBranch, "", "", issueType, labels, ds)
 }
@@ -143,7 +143,7 @@ func ResolveForRepository(ctx context.Context, r FileReader, repo, baseBranch, p
 	if err != nil {
 		return Snapshot{}, err
 	}
-	project.Workflow = cmp.Or(workflows.ForLabels(labels), project.WorkflowFor(issueType), workflows.DefaultFor(issueType))
+	project.Workflow = cmp.Or(workflows.FromLabels(labels), workflows.ForLabels(labels), project.WorkflowFor(issueType), workflows.DefaultFor(issueType))
 
 	// policy is the project-level configuration: the primary's when the issue
 	// is made elsewhere.

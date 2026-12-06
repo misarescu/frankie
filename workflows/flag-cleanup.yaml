@@ -1,6 +1,6 @@
 # The platform's workflow for the issue that removes a flag (M13, D163): issues
 # labelled flag-cleanup run it instead of the project's workflow. It is
-# default-build with the flag-cleanup role as the coder. A project that wants
+# feature with the flag-cleanup role as the coder. A project that wants
 # another overrides it with `.factory/workflows/flag-cleanup.yaml`.
 name: flag-cleanup
 version: 3

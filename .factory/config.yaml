@@ -1,5 +1,5 @@
 # Frankie as a factory project (M3; docs/spec/08: self-hosting begins).
-# Issues run the platform's default workflow, default-build: implement, lint
+# Issues run the platform's default workflow, feature: implement, lint
 # and test from the pushed commit in a fresh pod, code review, change request.
 # Changes to protected paths (.factory/protected-paths.yaml and the platform
 # defaults) and removed or skipped tests wait for a human.

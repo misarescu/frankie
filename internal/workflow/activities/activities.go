@@ -68,6 +68,10 @@ type IssueRunInput struct {
 	// Labels are the issue's labels as the run started; some override the
 	// project's settings (D92).
 	Labels []string `json:",omitempty"`
+	// Workflow is the workflow triage picked for the issue (D220, D269). It
+	// sits in the selection between the labels and the project's setting;
+	// nothing sets it before triage exists.
+	Workflow string `json:",omitempty"`
 	// Type is the issue's type (epic, story, task or bug); it picks the
 	// workflow when the project names one per type (D94).
 	Type string `json:",omitempty"`

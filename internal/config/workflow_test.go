@@ -401,3 +401,44 @@ func TestParseWorkflowAdoptBranch(t *testing.T) {
 		t.Fatalf("adopt after another step: err = %v", err)
 	}
 }
+
+// M21 (D269): a selectable workflow carries the description triage reads.
+func TestWorkflowSelectable(t *testing.T) {
+	const body = "version: 1\nsteps:\n  - id: implement\n    agent: { role: coder }\n"
+	tests := []struct {
+		name, head, want string
+	}{
+		{"selectable with a description", "name: w\nselectable: true\ndescription: Does a thing.\n", ""},
+		{"a description alone", "name: w\ndescription: Does a thing.\n", ""},
+		{"neither", "name: w\n", ""},
+		{"selectable without a description", "name: w\nselectable: true\n", "needs a description"},
+		{"selectable with a blank description", "name: w\nselectable: true\ndescription: \"   \"\n", "needs a description"},
+		{"description at the limit", "name: w\nselectable: true\ndescription: " + strings.Repeat("a", MaxDescriptionLength) + "\n", ""},
+		{"description over the limit", "name: w\nselectable: true\ndescription: " + strings.Repeat("a", MaxDescriptionLength+1) + "\n", "at most 300"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, err := ParseWorkflow([]byte(tt.head + body))
+			switch {
+			case tt.want == "" && err != nil:
+				t.Fatal(err)
+			case tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)):
+				t.Fatalf("err = %v, want %q", err, tt.want)
+			case tt.want == "" && strings.Contains(tt.head, "selectable: true") && !w.Selectable:
+				t.Errorf("Selectable = false")
+			}
+		})
+	}
+}
+
+// M21 (D269): the new fields are left out of JSON when unset, so snapshots
+// recorded in workflow histories before them still match.
+func TestWorkflowJSONOmitsUnsetSelectable(t *testing.T) {
+	b, err := json.Marshal(Workflow{Name: "w", Version: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "selectable") || strings.Contains(string(b), "description") {
+		t.Errorf("json = %s", b)
+	}
+}

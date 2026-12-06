@@ -69,6 +69,31 @@ func IsSplitShaped(children []Issue) bool {
 	return true
 }
 
+// IsPlanWritten says whether an issue's sub-issues are the ones a planner's
+// breakdown wrote (D273): every sub-issue that was not canceled came from a
+// plan, and there is one. A person who added a sub-issue by hand keeps the
+// completing to themselves (D70), as for any hierarchy built by hand.
+func IsPlanWritten(children []Issue) bool {
+	live := 0
+	for _, c := range children {
+		if c.Status == IssueCanceled {
+			continue
+		}
+		if !c.Planned {
+			return false
+		}
+		live++
+	}
+	return live > 0
+}
+
+// IsDelegated says whether a parent completes by itself once its sub-issues
+// are finished (D203, D273): they are the ones Frankie wrote for a split
+// across repositories, or the ones a planner's breakdown wrote.
+func IsDelegated(children []Issue) bool {
+	return IsSplitShaped(children) || IsPlanWritten(children)
+}
+
 // CheckCancel says whether a person may cancel an issue (D70): it is not
 // finished, and a reason says why.
 func CheckCancel(is Issue, reason string) error {

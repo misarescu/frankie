@@ -36,6 +36,11 @@ SELECT * FROM projects WHERE id = @id;
 UPDATE projects SET spec_approval = @spec_approval, updated_at = now()
 WHERE id = @id AND spec_approval IS DISTINCT FROM @spec_approval;
 
+-- planApproval of the repo's config, synced by intake (D273).
+-- name: SetProjectPlanApproval :exec
+UPDATE projects SET plan_approval = @plan_approval, updated_at = now()
+WHERE id = @id AND plan_approval IS DISTINCT FROM @plan_approval;
+
 -- flags.enabled of the repo's config, synced by intake (D159).
 -- name: SetProjectFlagsEnabled :exec
 UPDATE projects SET flags_enabled = @flags_enabled, updated_at = now()

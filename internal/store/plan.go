@@ -318,6 +318,9 @@ func tagPlanItem(ctx context.Context, q *db.Queries, tag *PlanTag, is domain.Iss
 	if cur == nil || cur.State != domain.PlanApproving {
 		return fmt.Errorf("store: record %s for the plan of %s: %w: the plan is no longer being approved", is.Key, row.Key, ErrConflict)
 	}
+	if err := q.SetIssuePlanned(ctx, is.ID); err != nil {
+		return mapErr("mark issue planned", err)
+	}
 	if _, done := cur.WrittenKey(tag.ItemID); done {
 		return nil
 	}

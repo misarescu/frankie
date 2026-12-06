@@ -334,6 +334,9 @@ func TestPlanTagsWrittenIssues(t *testing.T) {
 	if err != nil || !created {
 		t.Fatalf("RecordWrittenIssue = %+v, %v, %v", is, created, err)
 	}
+	if got, _ := s.GetIssue(ctx, is.ID); !got.Planned { // M21 (D273): a parent of planned issues completes by itself
+		t.Errorf("%s was written for a plan but is not marked planned", is.Key)
+	}
 	// The same ref again (a retry, or a sync first) returns the issue and does not tag twice.
 	if again, created, err := s.RecordWrittenIssue(ctx, write("https://github.com/o/r/issues/9")); err != nil || created || again.ID != is.ID {
 		t.Fatalf("again = %+v, %v, %v", again, created, err)

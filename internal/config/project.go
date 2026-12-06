@@ -51,6 +51,10 @@ type Project struct {
 	// before it runs, or "off" (the default, also when empty) (D64). Issue labels
 	// override it per issue: LabelNeedsSpecApproval and LabelNoSpecApproval.
 	SpecApproval string `json:"specApproval,omitempty"`
+	// PlanApproval is "required" (the default) when the planner's breakdown of
+	// an issue waits for a person's approval in the inbox, or "auto" when it is
+	// written to the tracker at once (D273).
+	PlanApproval string `json:"planApproval,omitempty"`
 	// Merge says how the merge queue lands the project's change requests (D88).
 	Merge Merge `json:"merge,omitempty"`
 	// MergeApproval is "required" when a person approves each change request
@@ -278,6 +282,21 @@ const (
 	LabelNoSpecApproval    = "no-spec-approval"
 )
 
+// Plan approval settings (D273).
+const (
+	PlanApprovalRequired = "required"
+	PlanApprovalAuto     = "auto"
+)
+
+// PlanApprovalMode is the setting with its default: PlanApprovalRequired
+// unless the config says auto.
+func (p Project) PlanApprovalMode() string {
+	if p.PlanApproval == PlanApprovalAuto {
+		return PlanApprovalAuto
+	}
+	return PlanApprovalRequired
+}
+
 // WorkflowFor names the definition issues of issueType run: the project's
 // for that type, else the project's, else "" (the platform's default).
 func (p Project) WorkflowFor(issueType string) string {
@@ -447,6 +466,16 @@ func ParseProject(raw []byte, maxServices int) (Project, error) {
 	}
 	if p.SpecApproval != "" && p.SpecApproval != SpecApprovalRequired && p.SpecApproval != SpecApprovalOff {
 		errs = append(errs, fmt.Errorf("specApproval: %q must be %q or %q", p.SpecApproval, SpecApprovalRequired, SpecApprovalOff))
+	}
+	// YAML reads an unquoted off as false; a plan that needs no approval is auto.
+	switch p.PlanApproval {
+	case "true":
+		p.PlanApproval = PlanApprovalRequired
+	case "false":
+		p.PlanApproval = PlanApprovalAuto
+	}
+	if p.PlanApproval != "" && p.PlanApproval != PlanApprovalRequired && p.PlanApproval != PlanApprovalAuto {
+		errs = append(errs, fmt.Errorf("planApproval: %q must be %q or %q", p.PlanApproval, PlanApprovalRequired, PlanApprovalAuto))
 	}
 	switch p.MergeApproval {
 	case "true":

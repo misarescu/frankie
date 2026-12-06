@@ -1,12 +1,16 @@
 package activities
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/misarescu/frankie/internal/domain"
+	"github.com/misarescu/frankie/internal/issuewrite"
 	"github.com/misarescu/frankie/internal/snapshot"
 	"github.com/misarescu/frankie/internal/store"
 	"github.com/misarescu/frankie/internal/store/storetest"
@@ -233,5 +237,123 @@ func TestPlanBreakdownOfAGenericIssue(t *testing.T) {
 	is, _ := st.GetIssueByKey(t.Context(), in.IssueKey)
 	if p := is.PlanProposal; p == nil || p.Kind != domain.PlanBreakdown || p.State != domain.PlanProposed {
 		t.Fatalf("plan = %+v", p)
+	}
+}
+
+// fakePlanWriter writes each unwritten item of a plan as a draft recorded with
+// its item, as issuewrite.Writer.WritePlan does, and counts its calls.
+type fakePlanWriter struct {
+	st      *store.Store
+	calls   int
+	failOn  int // the item (1-based) the writer stops at; 0 never
+	written int
+	by      string
+}
+
+func (f *fakePlanWriter) WritePlan(ctx context.Context, _ issuewrite.IssueReader, epic domain.Issue, p domain.PlanProposal, by string) ([]string, error) {
+	f.calls++
+	f.by = by
+	order, err := domain.OrderPlanItems(p.Items)
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range order {
+		if _, done := p.WrittenKey(it.ID); done {
+			continue
+		}
+		if f.failOn > 0 && f.written+1 == f.failOn {
+			f.failOn = 0
+			return nil, errors.New("the host is down")
+		}
+		f.written++
+		if _, _, err := f.st.RecordWrittenIssue(ctx, store.WrittenIssue{NewIssue: store.NewIssue{ProjectID: epic.ProjectID, ParentID: &epic.ID, Type: it.Type, Title: it.Title,
+			SourceRef: fmt.Sprintf("https://github.com/o/r/issues/%d", 100+f.written), CreatedBy: by}, Plan: &store.PlanTag{EpicID: epic.ID, ItemID: it.ID}}); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
+}
+
+func setAutoPlans(t *testing.T, st *store.Store, in IssueRunInput) {
+	t.Helper()
+	is, err := st.GetIssueByKey(t.Context(), in.IssueKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetProjectPlanApproval(t.Context(), is.ProjectID, "auto"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// M21 (D273): with planApproval: auto the planner's breakdown is written at
+// once, as agent:planner, and nothing waits in the inbox.
+func TestPlanAutoWritesAtOnce(t *testing.T) {
+	st, in := epicToPlan(t)
+	setAutoPlans(t, st, in)
+	w := &fakePlanWriter{st: st}
+	a := &Activities{Store: st, Log: quietLog(), PlanWriter: w}
+	run := startPlan(t, a, in)
+	out := PlanOutcome{IssueID: in.IssueID, RunID: run.RunID, Succeeded: true, Result: breakdownJSON}
+	if reason := finishPlan(t, a, out); reason != "" {
+		t.Fatalf("reason = %q", reason)
+	}
+	is, _ := st.GetIssueByKey(t.Context(), in.IssueKey)
+	if is.PlanProposal != nil || w.calls != 1 || w.written != 2 || w.by != "agent:planner" {
+		t.Fatalf("plan %+v, calls %d, written %d, by %q", is.PlanProposal, w.calls, w.written, w.by)
+	}
+	kids, _ := st.ListIssueChildren(t.Context(), is.ID)
+	if len(kids) != 2 || !kids[0].Planned || kids[0].CreatedBy != "agent:planner" {
+		t.Errorf("children = %+v", kids)
+	}
+	if r, _ := st.GetRun(t.Context(), uuid.MustParse(run.RunID)); r.Status != domain.ExecSucceeded {
+		t.Errorf("run = %s, want succeeded", r.Status)
+	}
+	// A retried activity writes nothing twice.
+	if reason := finishPlan(t, a, out); reason != "" {
+		t.Fatalf("retry reason = %q", reason)
+	}
+	if kids, _ := st.ListIssueChildren(t.Context(), is.ID); len(kids) != 2 || w.written != 2 {
+		t.Errorf("after a retry: %d children, %d written", len(kids), w.written)
+	}
+}
+
+// M21 (D273): a host that stops half way leaves the plan waiting with what was
+// written, and the activity's retry continues after it.
+func TestPlanAutoContinuesAfterAStop(t *testing.T) {
+	st, in := epicToPlan(t)
+	setAutoPlans(t, st, in)
+	w := &fakePlanWriter{st: st, failOn: 2}
+	a := &Activities{Store: st, Log: quietLog(), PlanWriter: w}
+	run := startPlan(t, a, in)
+	out := PlanOutcome{IssueID: in.IssueID, RunID: run.RunID, Succeeded: true, Result: breakdownJSON}
+	if _, err := activityEnv(a).ExecuteActivity(a.FinishPlan, out); err == nil {
+		t.Fatal("a stopped write did not fail the activity")
+	}
+	is, _ := st.GetIssueByKey(t.Context(), in.IssueKey)
+	if p := is.PlanProposal; p == nil || p.State != domain.PlanProposed || len(p.Written) != 1 || p.WriteError == "" {
+		t.Fatalf("plan after the stop = %+v", p)
+	}
+	if reason := finishPlan(t, a, out); reason != "" {
+		t.Fatalf("retry reason = %q", reason)
+	}
+	is, _ = st.GetIssueByKey(t.Context(), in.IssueKey)
+	if kids, _ := st.ListIssueChildren(t.Context(), is.ID); is.PlanProposal != nil || len(kids) != 2 || w.written != 2 {
+		t.Errorf("after the retry: plan %+v, %d children, %d written", is.PlanProposal, len(kids), w.written)
+	}
+}
+
+// M21 (D273): planApproval: required (the default) still waits for a person,
+// even where a writer exists.
+func TestPlanRequiredStillWaits(t *testing.T) {
+	st, in := epicToPlan(t)
+	w := &fakePlanWriter{st: st}
+	a := &Activities{Store: st, Log: quietLog(), PlanWriter: w}
+	run := startPlan(t, a, in)
+	if reason := finishPlan(t, a, PlanOutcome{IssueID: in.IssueID, RunID: run.RunID, Succeeded: true, Result: breakdownJSON}); reason != "" {
+		t.Fatalf("reason = %q", reason)
+	}
+	is, _ := st.GetIssueByKey(t.Context(), in.IssueKey)
+	if is.PlanProposal == nil || is.PlanProposal.State != domain.PlanProposed || w.calls != 0 {
+		t.Fatalf("plan %+v, writer calls %d", is.PlanProposal, w.calls)
 	}
 }

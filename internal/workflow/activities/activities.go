@@ -556,6 +556,9 @@ type Activities struct {
 	// IssueWriter writes the follow-up issues agents open (D177); nil refuses
 	// them, and the agent is told so.
 	IssueWriter IssueWriter
+	// PlanWriter writes a planner's breakdown at once when the project's
+	// planApproval is auto (D273); nil leaves every plan to a person.
+	PlanWriter PlanWriter
 	// FactoryDriver answers the calls agents make to the factory-driver MCP
 	// server (M17, D211); nil refuses them, and the agent is told so.
 	FactoryDriver FactoryDriver

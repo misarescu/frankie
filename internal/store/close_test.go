@@ -484,3 +484,62 @@ func TestMergedIssueInGitHostProjectIsNotToClose(t *testing.T) {
 		t.Errorf("to start after merge = %v, %v; want none", got, err)
 	}
 }
+
+// M21 (D273): a parent whose sub-issues a planner wrote completes by itself
+// once they are all finished, and a hierarchy built by hand stays manual.
+func TestCompletePlanWrittenParents(t *testing.T) {
+	s := newTestStore(t)
+	f := newTwoRepoProject(t, s)
+	ctx := t.Context()
+	mk := func(parent *domain.Issue, planned bool) domain.Issue {
+		t.Helper()
+		in := NewIssue{ProjectID: f.project.ID, Type: domain.IssueTask, Title: "part", CreatedBy: "t"}
+		if parent != nil {
+			in.ParentID = &parent.ID
+		}
+		is, err := s.CreateIssue(ctx, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if planned {
+			if _, err := s.pool.Exec(ctx, `UPDATE issues SET planned = true WHERE id = $1`, is.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return is
+	}
+	complete := func() []domain.Issue {
+		t.Helper()
+		got, err := s.CompleteSplitStories(ctx, f.project.ID, "frankie")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	done := mk(nil, false)
+	walk(t, s, mk(&done, true), toMerged...)
+	walk(t, s, mk(&done, true), toMerged...)
+	running := mk(nil, false)
+	walk(t, s, mk(&running, true), toMerged...)
+	walk(t, s, mk(&running, true), toAwaiting...)
+	byHand := mk(nil, false)
+	walk(t, s, mk(&byHand, false), toMerged...)
+	walk(t, s, mk(&byHand, true), toMerged...)
+	allCanceled := mk(nil, false)
+	for range 2 {
+		kid := mk(&allCanceled, true)
+		if _, err := s.CancelIssue(ctx, kid.ID, "t", "no"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := complete()
+	if len(got) != 1 || got[0].ID != done.ID || got[0].Status != domain.IssueMerged || got[0].ClosedBy != "frankie" {
+		t.Fatalf("completed = %+v, want only %s merged by frankie (not %s with a running child, %s built by hand, %s with everything canceled)",
+			got, done.Key, running.Key, byHand.Key, allCanceled.Key)
+	}
+	if again := complete(); len(again) != 0 {
+		t.Errorf("second pass completed %v, want nothing", again)
+	}
+}

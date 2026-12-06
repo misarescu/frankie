@@ -150,6 +150,8 @@ function EventRow({ e, role }: { e: RunEvent; role?: string }) {
     case "intervention":
       return <Ev e={e} className={e.payload.action === "abort" ? "bg-bad-soft" : "bg-primary-soft"}><span className={text}>{body}</span></Ev>;
     case "findings":
+    case "report":
+    case "issue_comment":
       return <Ev e={e}><span className={text}>{body}</span></Ev>;
     case "issue_opened":
       return (

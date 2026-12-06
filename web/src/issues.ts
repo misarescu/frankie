@@ -200,12 +200,12 @@ export async function cancelIssue(fetchFn: Fetch, key: string, reason: string): 
 
 export type Progress = { merged: number; canceled: number; total: number };
 
-// progress counts a parent's sub-issues (D70): merged (or released), canceled,
+// progress counts a parent's sub-issues (D70): merged (or released or done), canceled,
 // and all. The issue page uses the direct sub-issues, which completing needs
 // finished; the issue list counts the leaves under a parent, where the work is.
 export function progress(statuses: string[]): Progress {
   return {
-    merged: statuses.filter((s) => s === "merged" || s === "released").length,
+    merged: statuses.filter((s) => s === "merged" || s === "released" || s === "done").length,
     canceled: statuses.filter((s) => s === "canceled").length,
     total: statuses.length,
   };
@@ -322,8 +322,8 @@ export function specDecidable(is: Pick<IssueDetail, "status" | "type" | "childre
   return is.status === "draft" || (is.status === "refining" && !!is.spec_proposal);
 }
 
-// Finished issues: on main, released, or dropped.
-const finished = new Set(["merged", "released", "canceled"]);
+// Finished issues: on main, released, done without a change (D271), or dropped.
+const finished = new Set(["merged", "released", "done", "canceled"]);
 export const isFinished = (status: string): boolean => finished.has(status);
 
 export type TreeRow = { issue: IssueSummary; depth: number };

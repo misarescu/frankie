@@ -386,6 +386,9 @@ type FinishInput struct {
 	// Merged means the merge queue merged the run's change request (D88): the
 	// issue becomes merged rather than waiting for a person.
 	Merged bool `json:",omitempty"`
+	// Done means the run ended with its report posted on the issue's tracker
+	// issue and no change request (M21, D271): the issue becomes done.
+	Done bool `json:",omitempty"`
 }
 
 // AgentConfig describes how agent steps run.

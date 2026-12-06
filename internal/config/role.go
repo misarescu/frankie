@@ -92,12 +92,18 @@ type outputContract struct {
 // limited to commands that do not change the workspace.
 var roleTools = []string{"read", "grep", "glob", "edit", "write", "bash", "bash:readonly", "web-fetch"}
 
-var outputContracts = []string{ContractReviewVerdict, ContractRefinedSpec, ContractBugFindings, ContractIssueBreakdown, ContractVerifyReport}
+var outputContracts = []string{ContractReviewVerdict, ContractRefinedSpec, ContractBugFindings, ContractIssueBreakdown, ContractVerifyReport, ContractInvestigationReport}
 
 // ContractBugFindings is the output contract of an investigating role: a
 // domain.BugFindings, described by roles/schemas/bug-findings.json (D94). Its
 // step reads the code without changing it, and later steps can depend on it.
 const ContractBugFindings = "bug-findings"
+
+// ContractInvestigationReport is the output contract of the `investigate`
+// playbook's role: a domain.InvestigationReport, described by
+// roles/schemas/investigation-report.json (D271). Its step reads the code
+// without changing it, and the issue.comment action posts the report.
+const ContractInvestigationReport = "investigation-report"
 
 // The release agent's output contracts (D129): a release's notes and the
 // analysis of a failed verification. Its sessions pick one per step; a role

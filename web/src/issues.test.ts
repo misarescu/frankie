@@ -263,3 +263,13 @@ test("stopIssues posts the keys to the stop endpoint", async () => {
   expect(await stopIssues(fetchFn, ["gc-1"])).toEqual({ stopped: ["gc-1"] });
   expect(seen).toEqual({ url: "/api/issues/stop", body: '{"keys":["gc-1"]}' });
 });
+
+// M21 (D271): done is finished: a parent counts it, and no action is offered on it.
+test("a done issue is finished", () => {
+  const ref = (status: string): IssueRef => ({ key: "k", type: "task", title: "t", status });
+  const leaf = { children: [] as IssueRef[], change_requests: [] as IssueDetail["change_requests"] };
+  expect(isFinished("done")).toBe(true);
+  expect(progress(["done", "merged", "running"])).toEqual({ merged: 2, canceled: 0, total: 3 });
+  expect(canComplete({ status: "draft", children: [ref("done"), ref("canceled")] })).toBe(true);
+  expect(issueActions({ ...leaf, status: "done" })).toEqual({ retry: false, stop: false, complete: false, cancel: false });
+});

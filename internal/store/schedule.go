@@ -59,7 +59,7 @@ func (s *Store) StartRequester(ctx context.Context, is domain.Issue) (by, via st
 }
 
 // RequestIssueStart asks to start each issue, and so everything under it (D62).
-// Asking again keeps the first request. A terminal issue (released or canceled)
+// Asking again keeps the first request. A terminal issue (released, done or canceled)
 // cannot be started, and neither can one that needs a flag and has none (D159) or
 // names a repository its project does not link (D189). It lifts a stop (D226)
 // on the issue and everything under it.
@@ -74,7 +74,7 @@ func (s *Store) RequestIssueStart(ctx context.Context, ids []uuid.UUID, by strin
 			if err != nil {
 				return mapErr("get issue", err)
 			}
-			if st := domain.IssueStatus(is.Status); st == domain.IssueReleased || st == domain.IssueCanceled {
+			if st := domain.IssueStatus(is.Status); st == domain.IssueReleased || st == domain.IssueDone || st == domain.IssueCanceled {
 				return fmt.Errorf("store: start %s: %w: it is %s", is.Key, ErrConflict, st)
 			}
 			if err := checkFlagsForStart(ctx, q, is); err != nil {

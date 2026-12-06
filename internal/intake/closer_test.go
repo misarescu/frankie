@@ -297,3 +297,32 @@ func TestCloserWritesBackToATracker(t *testing.T) {
 		t.Errorf("third pass = %v, %v; want nothing left", src.calls, err)
 	}
 }
+
+// M21 (D271): an issue done with its report posted is closed at the source as
+// completed, in the project's primary repository too, and with no comment of
+// its own: the report is the comment. A pass finds it once.
+func TestCloserClosesAnIssueDoneWithoutAChange(t *testing.T) {
+	s := storetest.New(t)
+	ctx := t.Context()
+	p, _ := s.CreateProject(ctx, "o/r", "or")
+	ref := "https://github.com/o/r/issues/7"
+	is, err := s.CreateIssue(ctx, store.NewIssue{ProjectID: p.ID, Type: domain.IssueTask, Title: "t", CreatedBy: "t", SourceRef: ref, Status: domain.IssueRunning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TransitionIssue(ctx, is.ID, domain.IssueRunning, domain.IssueDone); err != nil {
+		t.Fatal(err)
+	}
+	src := &fakeWriter{closed: map[string]bool{}}
+	c := &Closer{Store: s, Trackers: trackertest.Resolver{Tracker: src}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if err := c.Poll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"get " + ref, "status " + ref + " merged"}; !slices.Equal(src.calls, want) {
+		t.Errorf("calls = %v, want %v", src.calls, want)
+	}
+	src.calls = nil
+	if err := c.Poll(ctx); err != nil || len(src.calls) != 0 {
+		t.Errorf("second pass = %v, %v; want nothing left to do", src.calls, err)
+	}
+}

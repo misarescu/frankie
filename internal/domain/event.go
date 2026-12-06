@@ -46,6 +46,12 @@ const (
 	// EventFindings is what an investigating step found (D94): its
 	// BugFindings, or why its result is not valid findings.
 	EventFindings EventType = "findings"
+	// EventReport is what an investigating step reported (M21, D271): its
+	// InvestigationReport as Markdown, or why its result is not a valid one.
+	EventReport EventType = "report"
+	// EventIssueComment is the run posting a step's report on the issue's
+	// tracker issue (D271), or noting that the issue has none to post on.
+	EventIssueComment EventType = "issue_comment"
 )
 
 // Image build statuses in an EventImageBuild.

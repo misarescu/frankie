@@ -38,7 +38,7 @@ CREATE TABLE issues (
   acceptance_criteria text[]      NOT NULL DEFAULT '{}',
   status              text        NOT NULL DEFAULT 'draft' CHECK (status IN (
                         'draft', 'refining', 'ready', 'running', 'awaiting_human',
-                        'queued', 'merged', 'released', 'failed', 'canceled')),
+                        'queued', 'merged', 'released', 'done', 'failed', 'canceled')),
   priority            integer     NOT NULL DEFAULT 0,
   source_ref          text,
   labels              text[]      NOT NULL DEFAULT '{}',
@@ -286,7 +286,7 @@ CREATE TABLE change_requests (
 CREATE TABLE gate_results (
   id          uuid        PRIMARY KEY,
   step_run_id uuid        NOT NULL REFERENCES step_runs (id),
-  gate_type   text        NOT NULL CHECK (gate_type IN ('command', 'agent-verdict', 'human', 'provider-checks', 'preserve', 'preview', 'benchmark')),
+  gate_type   text        NOT NULL CHECK (gate_type IN ('command', 'agent-verdict', 'human', 'provider-checks', 'preserve', 'preview', 'tests-unchanged', 'benchmark')),
   policy      text        NOT NULL CHECK (policy IN ('blocking', 'advisory')),
   verdict     text        NOT NULL CHECK (verdict IN ('pass', 'fail', 'escalated')),
   details     jsonb       NOT NULL DEFAULT '{}',

@@ -2,6 +2,8 @@ package activities
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -42,14 +44,40 @@ func releaseBugMarker(releaseID uuid.UUID) string {
 	return "<!-- frankie-release-bug: " + releaseID.String() + " -->"
 }
 
+// releaseFailureMarker identifies how a release failed, so a later release
+// that fails the same way comments on the open issue instead of opening
+// another (D267).
+func releaseFailureMarker(req ReleaseFailureReport) string {
+	return "<!-- frankie-release-failure: " + releaseFailureFingerprint(req) + " -->"
+}
+
+// releaseFailureFingerprint is the failure's repository, stage and kind, and
+// for a failed verification its failing tests whatever their order, hashed so
+// that a test name cannot end the marker.
+func releaseFailureFingerprint(req ReleaseFailureReport) string {
+	kind, tests := "deploy", []string(nil)
+	if req.Deployment == "" {
+		kind = "verify"
+		for _, f := range req.Verification.Failures {
+			tests = append(tests, strings.TrimSpace(f.Test))
+		}
+		slices.Sort(tests)
+	}
+	parts := append([]string{req.Repo, req.Stage, kind}, slices.Compact(tests)...)
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:12])
+}
+
 // ReportReleaseFailure opens a bug issue on the repo's provider for a release
 // whose verification or deployment failed (FR-RL-2, FR-TA-3, D115). It names the release, its
 // commit, the stage and whether it was rolled back, the failing tests, and the
 // suspects: the release's issues the failing tests are tagged with, or all of
 // them when no failing test names one. It carries the intake label and `bug`,
-// so intake syncs it as a draft bug that waits for someone to start it. It
-// returns the issue's reference, recorded on the release. Idempotent: a release
-// opens one issue, found again by its marker if recording it failed.
+// so intake syncs it as a draft bug that waits for someone to start it. An open
+// bug issue an earlier release opened for the same failure (D267) gets the
+// report as a comment instead. It returns the issue's reference, recorded on
+// the release. Idempotent: a release opens one issue, found again by its marker
+// if recording it failed; a comment made and not recorded is made again.
 func (a *Activities) ReportReleaseFailure(ctx context.Context, req ReleaseFailureReport) (string, error) {
 	id, err := uuid.Parse(req.ReleaseID)
 	if err != nil {
@@ -76,6 +104,14 @@ func (a *Activities) ReportReleaseFailure(ctx context.Context, req ReleaseFailur
 			return a.recordBugIssue(ctx, rel.ID, is.Ref)
 		}
 	}
+	failure := releaseFailureMarker(req)
+	var same *domain.ExternalIssue
+	for i := range open {
+		if strings.Contains(open[i].Body, failure) {
+			same = &open[i]
+			break
+		}
+	}
 
 	issues := make([]domain.Issue, 0, len(rel.IssueIDs))
 	for _, issueID := range rel.IssueIDs {
@@ -93,8 +129,19 @@ func (a *Activities) ReportReleaseFailure(ctx context.Context, req ReleaseFailur
 	if a.GitHub != nil {
 		commitURL = a.GitHub.CommitURL(req.Repo, req.SHA)
 	}
+	report := releaseBugBody(req, rel.ID, issues, commitURL)
+	if same != nil {
+		if err := tr.Comment(ctx, same.Ref, "A later release failed the same way again.\n\n"+report); err != nil {
+			return "", fmt.Errorf("comment on the bug issue %s: %w", same.Ref, err)
+		}
+		return a.recordBugIssue(ctx, rel.ID, same.Ref)
+	}
+	opened := "\nOpened by Frankie when the release failed verification. Start it from Frankie's board to run the bug-fix workflow.\n"
+	if req.Deployment != "" {
+		opened = "\nOpened by Frankie when the release failed to deploy. Start it from Frankie's board to run the bug-fix workflow.\n"
+	}
 	created, err := tr.CreateIssue(ctx, domain.NewExternalIssue{
-		Title: releaseBugTitle(req), Body: releaseBugBody(req, rel.ID, issues, commitURL) + "\n" + marker + "\n", Labels: labels,
+		Title: releaseBugTitle(req), Body: report + opened + "\n" + marker + "\n" + failure + "\n", Labels: labels,
 	})
 	if err != nil {
 		return "", fmt.Errorf("open the bug issue: %w", err)
@@ -209,11 +256,6 @@ func releaseBugBody(req ReleaseFailureReport, releaseID uuid.UUID, issues []doma
 	fmt.Fprintf(&b, "- Frankie release: `%s`\n", releaseID)
 	if req.URL != "" {
 		fmt.Fprintf(&b, "- Stage: %s at %s\n", req.Stage, req.URL)
-	}
-	if req.Deployment != "" {
-		b.WriteString("\nOpened by Frankie when the release failed to deploy. Start it from Frankie's board to run the bug-fix workflow.\n")
-	} else {
-		b.WriteString("\nOpened by Frankie when the release failed verification. Start it from Frankie's board to run the bug-fix workflow.\n")
 	}
 	return b.String()
 }

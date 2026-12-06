@@ -16,10 +16,3 @@ spec:
     sha: 922aae1cf19f3f286b830a847cd04c41bfbff16d
     slot: "1"
     tag: sha-922aae1
-  - changeRequest: "343"
-    hosts:
-      app: frk-343.xmischu.org
-    key: frk-343
-    sha: 6ac0996204e69a4db3c881494ca267d1aaf3890a
-    slot: "0"
-    tag: sha-6ac0996

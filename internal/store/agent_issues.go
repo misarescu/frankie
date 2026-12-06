@@ -71,3 +71,15 @@ func (s *Store) GetAgentIssueOrigin(ctx context.Context, issueID uuid.UUID) (Age
 func addAgentIssue(ctx context.Context, q *db.Queries, o AgentOrigin, issueID uuid.UUID) error {
 	return mapErr("add agent issue", q.AddAgentIssue(ctx, db.AddAgentIssueParams{StepRunID: o.StepRunID, RequestID: o.RequestID, RunID: o.RunID, IssueID: issueID}))
 }
+
+// OpenAgentProposal returns an open issue of the project that an agent
+// proposed under the same title once folded (D268), when there is one.
+func (s *Store) OpenAgentProposal(ctx context.Context, projectID uuid.UUID, title string) (domain.Issue, bool, error) {
+	row, err := s.q.FindAgentProposedByTitle(ctx, db.FindAgentProposedByTitleParams{ProjectID: projectID, FoldedTitle: domain.FoldTitle(title)})
+	if err = mapErr("find agent proposal", err); errors.Is(err, ErrNotFound) {
+		return domain.Issue{}, false, nil
+	} else if err != nil {
+		return domain.Issue{}, false, err
+	}
+	return issueFromRow(row), true, nil
+}

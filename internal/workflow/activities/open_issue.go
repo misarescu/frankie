@@ -35,6 +35,10 @@ type agentIssueOutcome struct {
 	// Replay is set when an earlier handling of the same request wrote the
 	// issue: the answer is the same and nothing new happened.
 	Replay bool
+	// Duplicate is set when the project already has an open issue an agent
+	// proposed under the same title (D268): Key and URL are that issue, nothing
+	// was written, and Failure says so for the agent.
+	Duplicate bool
 }
 
 // agentIssueRequest is the payload of the runner's open_issue event.
@@ -62,7 +66,9 @@ func (a *Activities) openIssue(ctx context.Context, in IssueRunInput, run StartR
 	cancel()
 	if !out.Replay {
 		ev := map[string]any{"request_id": req.RequestID, "title": req.Title, "type": req.Type}
-		if out.Failure != "" {
+		if out.Duplicate {
+			ev["key"], ev["url"], ev["duplicate"] = out.Key, out.URL, true
+		} else if out.Failure != "" {
 			ev["error"] = out.Failure
 		} else {
 			ev["key"], ev["url"] = out.Key, out.URL
@@ -99,6 +105,21 @@ func (a *Activities) writeAgentIssue(ctx context.Context, in IssueRunInput, run 
 	if err := r.Validate(); err != nil {
 		return fail("%s", err)
 	}
+	current, err := a.Store.GetIssue(ctx, uuidOf(in.IssueID))
+	if err != nil {
+		a.Log.Warn("read issue of an open-issue request", "issue", in.IssueKey, "error", err)
+		return fail("the issue this step works on could not be read; try again")
+	}
+	// D268: the same follow-up proposed again, by this run or another, is not
+	// written twice; the agent is pointed at the issue that already holds it.
+	if dup, ok, err := a.Store.OpenAgentProposal(ctx, current.ProjectID, r.Title); err != nil {
+		a.Log.Warn("look for an earlier proposal", "step", run.StepRunID, "error", err)
+		return fail("the issue could not be checked against earlier proposals; try again")
+	} else if ok {
+		a.Log.Info("agent proposal already exists", "issue", dup.Key, "from", in.IssueKey, "step", run.StepRunID)
+		return agentIssueOutcome{Key: dup.Key, URL: dup.SourceRef, Duplicate: true,
+			Failure: fmt.Sprintf("already proposed as %s (%s) with the same title; nothing was written. Do not open it again; mention %s in your final message if it matters.", dup.Key, dup.SourceRef, dup.Key)}
+	}
 	n, err := a.Store.CountAgentIssues(ctx, stepID)
 	if err != nil {
 		a.Log.Warn("count agent issues", "step", run.StepRunID, "error", err)
@@ -106,11 +127,6 @@ func (a *Activities) writeAgentIssue(ctx context.Context, in IssueRunInput, run 
 	}
 	if n >= domain.MaxAgentIssuesPerStep {
 		return fail("this step has opened %d issues already, which is its limit; mention the rest in your final message", n)
-	}
-	current, err := a.Store.GetIssue(ctx, uuidOf(in.IssueID))
-	if err != nil {
-		a.Log.Warn("read issue of an open-issue request", "issue", in.IssueKey, "error", err)
-		return fail("the issue this step works on could not be read; try again")
 	}
 	parent, err := a.agentIssueParent(ctx, r.Type, current)
 	if err != nil {

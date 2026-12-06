@@ -46,6 +46,72 @@ func (q *Queries) CountAgentIssues(ctx context.Context, stepRunID uuid.UUID) (in
 	return count, err
 }
 
+const findAgentProposedByTitle = `-- name: FindAgentProposedByTitle :one
+SELECT id, project_id, type, title, spec, acceptance_criteria, status, priority, source_ref, labels, created_by, created_at, updated_at, number, key, parent_id, start_requested_at, start_requested_by, scheduled_at, file_hints, changed_paths, spec_approved_at, spec_approved_by, spec_rejected_at, spec_feedback, spec_proposal, closed_at, closed_by, close_reason, source_closed_at, source_updated_at, flag_name, plan_proposal, repository_id, release_not_needed_at, stopped_at, stopped_by, source_started_at FROM issues
+WHERE project_id = $1
+  AND labels @> ARRAY['agent-proposed']::text[]
+  AND status NOT IN ('canceled', 'merged', 'released')
+  AND regexp_replace(lower(regexp_replace(btrim(title), '\s+', ' ', 'g')), '[ .,;:!?''"` + "`" + `)-]+$', '') = $2::text
+ORDER BY created_at, id
+LIMIT 1
+`
+
+type FindAgentProposedByTitleParams struct {
+	ProjectID   uuid.UUID
+	FoldedTitle string
+}
+
+// An open issue of the project that an agent proposed with this folded title
+// (D268): the oldest, so the answer stays the same. The fold is
+// domain.FoldTitle: lower case, white space runs as one space, no trailing
+// spaces or punctuation. A canceled, merged or released proposal no longer
+// blocks a new one.
+func (q *Queries) FindAgentProposedByTitle(ctx context.Context, arg FindAgentProposedByTitleParams) (Issue, error) {
+	row := q.db.QueryRow(ctx, findAgentProposedByTitle, arg.ProjectID, arg.FoldedTitle)
+	var i Issue
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Type,
+		&i.Title,
+		&i.Spec,
+		&i.AcceptanceCriteria,
+		&i.Status,
+		&i.Priority,
+		&i.SourceRef,
+		&i.Labels,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Number,
+		&i.Key,
+		&i.ParentID,
+		&i.StartRequestedAt,
+		&i.StartRequestedBy,
+		&i.ScheduledAt,
+		&i.FileHints,
+		&i.ChangedPaths,
+		&i.SpecApprovedAt,
+		&i.SpecApprovedBy,
+		&i.SpecRejectedAt,
+		&i.SpecFeedback,
+		&i.SpecProposal,
+		&i.ClosedAt,
+		&i.ClosedBy,
+		&i.CloseReason,
+		&i.SourceClosedAt,
+		&i.SourceUpdatedAt,
+		&i.FlagName,
+		&i.PlanProposal,
+		&i.RepositoryID,
+		&i.ReleaseNotNeededAt,
+		&i.StoppedAt,
+		&i.StoppedBy,
+		&i.SourceStartedAt,
+	)
+	return i, err
+}
+
 const getAgentIssue = `-- name: GetAgentIssue :one
 SELECT i.id, i.project_id, i.type, i.title, i.spec, i.acceptance_criteria, i.status, i.priority, i.source_ref, i.labels, i.created_by, i.created_at, i.updated_at, i.number, i.key, i.parent_id, i.start_requested_at, i.start_requested_by, i.scheduled_at, i.file_hints, i.changed_paths, i.spec_approved_at, i.spec_approved_by, i.spec_rejected_at, i.spec_feedback, i.spec_proposal, i.closed_at, i.closed_by, i.close_reason, i.source_closed_at, i.source_updated_at, i.flag_name, i.plan_proposal, i.repository_id, i.release_not_needed_at, i.stopped_at, i.stopped_by, i.source_started_at, i.planned FROM issues i JOIN agent_issues a ON a.issue_id = i.id
 WHERE a.step_run_id = $1 AND a.request_id = $2

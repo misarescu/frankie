@@ -50,3 +50,13 @@ func (r AgentIssueRequest) Validate() error {
 	}
 	return nil
 }
+
+// titleTrailing is what a title may end with that does not make it another
+// title: spaces and ASCII punctuation. The store query folds the same set.
+const titleTrailing = " .,;:!?'\"`)-"
+
+// FoldTitle is a title as compared for a duplicate proposal (D268): lower case,
+// runs of white space as one space, no trailing punctuation.
+func FoldTitle(title string) string {
+	return strings.TrimRight(strings.ToLower(strings.Join(strings.Fields(title), " ")), titleTrailing)
+}

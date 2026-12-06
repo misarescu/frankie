@@ -43,6 +43,7 @@ Single deployable with these internal modules:
 - **drivers**: the `ReleaseDriver` implementations the release workflow's Activities call. M7's `flux` and `flux-preview` run in-process; a host that loads out-of-process plugins over the same gRPC contract (hashicorp/go-plugin) comes with the first driver built outside this repository (D109).
 - **events**: normalized event stream ingestion, persistence and fan-out.
 - **images**: toolchain image hashing/building/registry lookup.
+- **previewproxy**: the public reach of preview environments (M20.1, D263): a proxy on its own listener that serves `<key>.<domain>`, admits a signed-in person with `project.view` in the preview's project through a handshake with the API (`/api/previews/authorize`, forward-auth at `/api/previews/auth`) and reverse-proxies to the preview's upstream, never passing Frankie's session cookie or `Authorization` to it. Upstreams are limited to the administrator's `previews.upstreams` host patterns and are never dialed at a loopback, link-local, unspecified or multicast address; a request carrying the preview cookie is admitted only from the preview's own pages or as a top-level navigation; Frankie's responses forbid framing.
 - **gitproxy**: git smart-HTTP proxy for agent pods (D21). Validates the per-step token, allows reads of the bound repo and ref updates only under `refs/heads/agent/<issue-key>/`, and forwards with the `GitProvider` credential.
 
 ### Runner (Go, runs inside every agent pod)
@@ -99,7 +100,7 @@ internal/
   snapshot/         resolves a run's workflow definition and roles from the base branch (D41)
   configedit/       the workflow and role editor: effective view, validation through the snapshot, save as a change request (D169)
   mergequeue/
-  previewcheck/     polls for open change requests no run opened and starts their preview checks (D158)
+  previewenv/       keeps each change request's preview environment: creates, redeploys, queues and removes (D262)
   controlplane/     process wiring: store, git proxy, API (cmd/controlplane is just config)
   connectors/
     github/

@@ -1537,6 +1537,32 @@ func TestInterpretInvestigateFailures(t *testing.T) {
 	}
 }
 
+// frk-13: a Verify map update whose mapper finds the map current pushes
+// nothing; that is a success. The issue ends done with the mapper's answer on
+// it, with no change request, gate or merge, as an investigation does (D271).
+func TestInterpretVerifyMapAlreadyCurrentIsDone(t *testing.T) {
+	for _, name := range []string{"verify-maintain", "verify-map"} {
+		t.Run(name, func(t *testing.T) {
+			f := newInterpretFixture(t, func(f *interpretFixture) {
+				f.unchanged = func(run activities.StartRunResult) bool { return run.Step.Role == "verify-mapper" }
+			})
+			out := f.run(t, builtInSnapshot(t, name))
+			if !out.Succeeded || out.ChangeRequestURL != "" || out.Merged {
+				t.Fatalf("result = %+v, want the issue to succeed with no change request", out)
+			}
+			if f.finished == nil || !f.finished.Done || f.finished.Merged {
+				t.Errorf("FinishRun = %+v, want the issue done", f.finished)
+			}
+			if len(f.comments) != 1 || !strings.Contains(f.comments[0].Body, "Nothing to change") {
+				t.Errorf("comments = %+v, want the mapper's answer posted once", f.comments)
+			}
+			if len(f.gates)+len(f.guarded)+len(f.enqueued)+len(f.opens) != 0 {
+				t.Errorf("nothing changed: gates %d, guarded %d, enqueued %d, opened %d", len(f.gates), len(f.guarded), len(f.enqueued), len(f.opens))
+			}
+		})
+	}
+}
+
 // M21 (D271): a workflow that comments and also opens a change request ends with
 // the change request deciding the issue's status, not done.
 func TestInterpretCommentWithAChangeRequestIsNotDone(t *testing.T) {

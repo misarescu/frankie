@@ -97,7 +97,7 @@ description = "Smoke-test the verifier image's browser inside the image (Docker;
 run = "scripts/smoke-browser.sh"
 
 [tasks."test:smoke-tools"]
-description = "Check the everyday developer tools in the runner image or an image built on it (frk-18, D284; Docker): scripts/smoke-tools.sh [image], default frankie-runner:local"
+description = "Check the everyday developer tools in the runner image or an image built on it (frk-18, D285; Docker): scripts/smoke-tools.sh [image], default frankie-runner:local"
 run = "scripts/smoke-tools.sh"
 
 [tasks."e2e:factory"]

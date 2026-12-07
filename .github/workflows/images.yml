@@ -63,7 +63,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
-      # frk-18 (D284): the runner image itself has the everyday tools (cached build, loaded locally).
+      # frk-18 (D285): the runner image itself has the everyday tools (cached build, loaded locally).
       - uses: docker/build-push-action@v7
         if: matrix.image == 'runner'
         with:
@@ -126,7 +126,7 @@ jobs:
           install_args: go
           cache: true
       - run: scripts/smoke-browser.sh frankie-verifier:smoke
-      # frk-18 (D284): the runner image's everyday tools survive in the image built on it.
+      # frk-18 (D285): the runner image's everyday tools survive in the image built on it.
       - run: scripts/smoke-tools.sh frankie-verifier:smoke
       - uses: docker/build-push-action@v7
         with:

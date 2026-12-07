@@ -53,3 +53,28 @@ func TestConflictContext(t *testing.T) {
 		}
 	}
 }
+
+// frk-17: the feedback tells the coder to check only what its resolution
+// changed, in a line after the files.
+func TestConflictContextAdvice(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"files": []github.ChangedFile{}})
+	}))
+	defer srv.Close()
+	_, in := readyIssue(t)
+	a := &Activities{GitHub: github.NewClient("pat", srv.URL), Log: quietLog()}
+	v, err := activityEnv(a).ExecuteActivity(a.ConflictContext, ConflictRequest{Issue: in, HeadSHA: queuedHead, BaseSHA: queuedBase,
+		Files: []string{"docs/spec/00.md"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	_ = v.Get(&got)
+	i, j := strings.Index(got, "### docs/spec/00.md"), strings.Index(got, "check only what the resolution changed")
+	if i < 0 || j < i {
+		t.Errorf("advice missing or before the files:\n%s", got)
+	}
+	if !strings.Contains(got, "commit without running the suite") || !strings.Contains(got, "The gate runs the full suite either way.") {
+		t.Errorf("advice incomplete:\n%s", got)
+	}
+}

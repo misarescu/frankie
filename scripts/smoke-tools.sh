@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# frk-18 (D284): checks that the everyday developer tools are in the runner
+# frk-18 (D285): checks that the everyday developer tools are in the runner
 # image, or in any image built on it (toolchain, dependency, verifier), and run
 # as a pod runs them (non-root, no capabilities). Usage: scripts/smoke-tools.sh [image]
 # (default $FRANKIE_RUNNER_IMAGE or frankie-runner:local). Needs Docker.

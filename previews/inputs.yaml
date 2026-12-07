@@ -8,11 +8,4 @@ metadata:
   name: frankie-previews
   namespace: frankie-previews
 spec:
-  inputs:
-  - changeRequest: "359"
-    hosts:
-      app: frk-359.xmischu.org
-    key: frk-359
-    sha: 166619f167cdb8ce2412f772b10bced7823908dc
-    slot: "0"
-    tag: sha-166619f
+  inputs: []

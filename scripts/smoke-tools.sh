@@ -18,7 +18,7 @@ check() { # name, command...
 check ps ps --version
 check pgrep pgrep --version
 check pkill pkill --version
-check top top -v
+check top top -V
 check free free -V
 check uptime uptime -V
 check killall killall --version

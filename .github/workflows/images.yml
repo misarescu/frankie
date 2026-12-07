@@ -63,6 +63,19 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+      # frk-18 (D284): the runner image itself has the everyday tools (cached build, loaded locally).
+      - uses: docker/build-push-action@v7
+        if: matrix.image == 'runner'
+        with:
+          context: .
+          file: deploy/images/runner/Dockerfile
+          platforms: linux/amd64
+          build-args: COMMIT=${{ env.COMMIT }}
+          load: true
+          tags: frankie-runner:smoke
+          cache-from: type=gha,scope=runner
+      - if: matrix.image == 'runner'
+        run: scripts/smoke-tools.sh frankie-runner:smoke
 
   # The verifier image (M20, D248) is built on the runner image of the same
   # commit, so it waits for the matrix above and only exists where that pushed.

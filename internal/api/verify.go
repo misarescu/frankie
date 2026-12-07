@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -499,16 +500,47 @@ func (s *Server) checksOfGate(ctx context.Context, runID uuid.UUID, stage string
 	return out, nil
 }
 
-// ranOnRelease says whether a Verify run that rel did not start tested rel on
-// stage, given rel's deployments: it started after rel's deployment there succeeded and before another
-// release started deploying there (D281).
+// ranOnRelease says whether a Verify run that rel did not start tested rel's
+// build on stage: whether the commit the stage served for the repository rel
+// deploys there, when the run was created, is rel's commit of it (D281).
 func (s *Server) ranOnRelease(ctx context.Context, rel domain.Release, deps []domain.Deployment, stage string, vr store.VerifyRun) (bool, error) {
 	i := slices.IndexFunc(deps, func(d domain.Deployment) bool { return d.Stage == stage })
-	if i < 0 || deps[i].Status != domain.ReleaseSucceeded || deps[i].FinishedAt == nil || vr.CreatedAt.Before(*deps[i].FinishedAt) {
+	if i < 0 {
 		return false, nil
 	}
-	replaced, err := s.Store.OtherDeploymentStartedBetween(ctx, rel.ProjectID, deps[i], *deps[i].FinishedAt, vr.CreatedAt)
-	return !replaced, err
+	repo := cmp.Or(deps[i].Repo, rel.Repo)
+	want, ok := rel.CommitOf(repo)
+	if !ok {
+		return false, nil
+	}
+	history, err := s.Store.StageDeploymentsBefore(ctx, rel.ProjectID, stage, repo, vr.CreatedAt)
+	if err != nil {
+		return false, err
+	}
+	got, known := servedCommit(history, vr.CreatedAt)
+	return known && got == want, nil
+}
+
+// servedCommit is the commit a stage served at a time, from its deployments
+// that started before it, newest first: the newest one's, when it had
+// succeeded by then. A deployment rolled back by then left the stage on what
+// it served before, so the one before it decides. A deployment still going
+// then, or failed without a rollback, leaves it unknown (D281).
+func servedCommit(history []store.StageDeployment, at time.Time) (sha string, known bool) {
+	for _, d := range history {
+		if d.FinishedAt == nil || d.FinishedAt.After(at) {
+			return "", false
+		}
+		switch d.Status {
+		case domain.ReleaseSucceeded:
+			return d.SHA, d.SHA != ""
+		case domain.ReleaseRolledBack:
+			continue
+		default:
+			return "", false
+		}
+	}
+	return "", false
 }
 
 func ignoreNotFound(err error) error {

@@ -86,14 +86,21 @@ SELECT * FROM deployments WHERE id = @id;
 -- name: GetDeploymentByStage :one
 SELECT * FROM deployments WHERE release_id = @release_id AND stage = @stage;
 
--- Whether a release other than @release_id of the project started deploying
--- the repository to the stage between @after and @before (D281).
--- name: OtherDeploymentStartedBetween :one
-SELECT EXISTS (
-  SELECT 1 FROM deployments d JOIN releases r ON r.id = d.release_id
-  WHERE r.project_id = @project_id AND d.stage = @stage AND d.repo = @repo AND d.release_id <> @release_id
-    AND d.started_at > @after::timestamptz AND d.started_at < @before::timestamptz
-);
+-- The deployments of the project's releases of @repo to @stage that started
+-- before @before, newest first, each with the commit of @repo it deployed:
+-- release_commits, else the release's own commit when @repo is its primary
+-- (a release made before D180). A deployment recorded before D185 has an
+-- empty repo, which means its release's primary (D281).
+-- name: StageDeploymentsBefore :many
+SELECT d.release_id, d.status, d.started_at, d.finished_at,
+       coalesce(rc.sha, CASE WHEN r.repo = @repo::text THEN r.sha END, '')::text AS sha
+FROM deployments d
+JOIN releases r ON r.id = d.release_id
+LEFT JOIN release_commits rc ON rc.release_id = d.release_id AND rc.repo = @repo::text
+WHERE r.project_id = @project_id AND d.stage = @stage::text AND coalesce(nullif(d.repo, ''), r.repo) = @repo::text
+  AND d.started_at < @before::timestamptz
+ORDER BY d.started_at DESC, d.id DESC
+LIMIT 20;
 
 -- In the order they started.
 -- name: ListDeployments :many

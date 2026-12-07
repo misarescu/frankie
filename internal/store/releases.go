@@ -387,16 +387,33 @@ func (s *Store) ListDeployments(ctx context.Context, releaseID uuid.UUID) ([]dom
 	return out, nil
 }
 
-// OtherDeploymentStartedBetween says whether a release of the project other
-// than d's started deploying d's repository to d's stage after after and
-// before before: whether the stage still ran d's release in between (D281).
-func (s *Store) OtherDeploymentStartedBetween(ctx context.Context, projectID uuid.UUID, d domain.Deployment, after, before time.Time) (bool, error) {
-	found, err := s.q.OtherDeploymentStartedBetween(ctx, db.OtherDeploymentStartedBetweenParams{ProjectID: projectID, Stage: d.Stage, Repo: d.Repo,
-		ReleaseID: d.ReleaseID, After: after, Before: before})
+// StageDeployment is a deployment to a stage as the stage's history reads it:
+// which release, how it ended, when, and the commit of one repository it
+// deployed (D281).
+type StageDeployment struct {
+	ReleaseID  uuid.UUID
+	Status     domain.ReleaseStatus
+	StartedAt  time.Time
+	FinishedAt *time.Time
+	// SHA is the repository's commit, empty when the release records none.
+	SHA string
+}
+
+// StageDeploymentsBefore lists the deployments of the project's releases of
+// repo to stage that started before before, newest first, at most 20 (D281).
+func (s *Store) StageDeploymentsBefore(ctx context.Context, projectID uuid.UUID, stage, repo string, before time.Time) ([]StageDeployment, error) {
+	rows, err := s.q.StageDeploymentsBefore(ctx, db.StageDeploymentsBeforeParams{ProjectID: projectID, Stage: stage, Repo: repo, Before: before})
 	if err != nil {
-		return false, mapErr("other deployment started between", err)
+		return nil, mapErr("stage deployments before", err)
 	}
-	return found, nil
+	out := make([]StageDeployment, len(rows))
+	for i, r := range rows {
+		out[i] = StageDeployment{ReleaseID: r.ReleaseID, Status: domain.ReleaseStatus(r.Status), FinishedAt: r.FinishedAt, SHA: r.Sha}
+		if r.StartedAt != nil {
+			out[i].StartedAt = *r.StartedAt
+		}
+	}
+	return out, nil
 }
 
 // TransitionDeployment moves a deployment between statuses with the contract of

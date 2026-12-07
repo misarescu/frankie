@@ -5,7 +5,7 @@
 
 export type TriageCandidate = { name: string; description?: string };
 
-export type TriageState = "running" | "awaiting" | "picked" | "confirmed" | "overridden" | "failed";
+export type TriageState = "running" | "awaiting" | "picked" | "confirmed" | "overridden" | "failed" | "canceled";
 
 export type TriageDecision = {
   state: TriageState;
@@ -46,6 +46,7 @@ export function triageSummary(t: TriageDecision | undefined): string | undefined
     case "confirmed": return `${t.workflow}, picked by triage and confirmed by ${t.decided_by || "a person"}${t.reason ? `: ${t.reason}` : ""}`;
     case "overridden": return `${t.workflow}, chosen by ${t.decided_by || "a person"} instead of ${t.picked || "triage's pick"}${t.reason ? `; triage said: ${t.reason}` : ""}`;
     case "failed": return `${t.workflow}, the default: triage failed${t.error ? ` (${t.error})` : ""}`;
+    case "canceled": return `not decided: the issue was canceled while triage's pick${t.picked ? ` of ${t.picked}` : ""} waited for a person`;
   }
 }
 

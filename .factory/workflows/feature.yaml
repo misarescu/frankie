@@ -14,6 +14,7 @@ description: "Build a change to the product: code, tests, review, merge."
 steps:
   - id: implement
     agent: { role: coder, harness: antigravity, model: gemini/gemini-4-neon }
+    budgetUSD: 10
   - id: checks
     gate:
       type: command

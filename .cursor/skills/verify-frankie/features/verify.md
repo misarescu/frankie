@@ -6,7 +6,7 @@ A Verify run (M20, D217, D252) is an agent driving a deployed target like a user
 
 `/verify-runs/<id>`: heading `Verify run on <target>` with a status badge and crumbs back to the Verify page; the summary; `Journeys` (feature, journey, result, notes); `Findings` (severity, what Frankie did with it: `opened vfy-12` linked, or `commented on <ref>`, steps, expected, actual, and its evidence as thumbnails that open in a window); `Not covered`; `Evidence` (a gallery; a screenshot opens in a window, anything else downloads). `#evidence-<id>` scrolls to a piece of evidence. A running run refreshes itself.
 
-`/projects/<prefix>/settings` has `Verify credentials`: per target, the secrets a run's session gets as environment variables, shown only as a hint (`…9c4e`), added, rotated and deleted in windows (D247). The production gate card in `/approvals` carries `Staging Verify: <result>, <n> findings, <when>` linked to the run, or `Staging Verify: no Verify run yet`.
+`/projects/<prefix>/settings` has `Verify credentials`: per target, the secrets a run's session gets as environment variables, shown only as a hint (`…9c4e`), added, rotated and deleted in windows (D247). The production gate card in `/approvals` lists `Checks before this stage`, a badge per row: `passed` `Staging checks 12 of 12 requests passed` (the staging deployment's verification), then `failed` `Staging Verify on fedcba9: 2 findings, <when>` linked to the run the release started; a run of an earlier build shows `not run` and `Last run, <why it started>, on an earlier build: ...` muted, and no run at all `not run` `no Verify run yet` (D281).
 
 ## Sub-features
 
@@ -44,5 +44,5 @@ The evidence endpoint (`GET /api/verify/evidence/<id>`) and `POST /api/projects/
 
 - Pages: `features/m18-pages.json` has `verify`, `verify-run-failed` (with the file mocks), `-passed`, `-running`, `-inconclusive`, `-error` and `run-verify`; `walk.mjs` and `theme-check.mjs` over it cover both viewports and themes.
 - Flows (`flows/`): `verify-run.json` (the target cards, `Run now`, the run page, the lightbox, the anchor, the agent run and the way back) and `verify-credentials.json` (add with an empty form refused, rotate, delete, the secret never shown again). Both mutate nothing but the prod-smoke credential, which the second removes again.
-- Gate: `$B goto /approvals`; `$B expect --text "Staging Verify: failed, 2 findings"` (it sits on the `Deploy fedcba9 to production` gate).
+- Gate: `$B goto /approvals`; `$B expect --text "on fedcba9: 2 findings" --in-section "Deploy fedcba9 to production"` (it sits on the `Deploy fedcba9 to production` gate).
 - `frankie-verify sql "select target, status from verify_runs order by id"` shows the rows.

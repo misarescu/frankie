@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -553,6 +554,39 @@ func (q *Queries) ListReleasesForProject(ctx context.Context, arg ListReleasesFo
 		return nil, err
 	}
 	return items, nil
+}
+
+const otherDeploymentStartedBetween = `-- name: OtherDeploymentStartedBetween :one
+SELECT EXISTS (
+  SELECT 1 FROM deployments d JOIN releases r ON r.id = d.release_id
+  WHERE r.project_id = $1 AND d.stage = $2 AND d.repo = $3 AND d.release_id <> $4
+    AND d.started_at > $5::timestamptz AND d.started_at < $6::timestamptz
+)
+`
+
+type OtherDeploymentStartedBetweenParams struct {
+	ProjectID uuid.UUID
+	Stage     string
+	Repo      string
+	ReleaseID uuid.UUID
+	After     time.Time
+	Before    time.Time
+}
+
+// Whether a release other than @release_id of the project started deploying
+// the repository to the stage between @after and @before (D281).
+func (q *Queries) OtherDeploymentStartedBetween(ctx context.Context, arg OtherDeploymentStartedBetweenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, otherDeploymentStartedBetween,
+		arg.ProjectID,
+		arg.Stage,
+		arg.Repo,
+		arg.ReleaseID,
+		arg.After,
+		arg.Before,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const setDeploymentDriverState = `-- name: SetDeploymentDriverState :one

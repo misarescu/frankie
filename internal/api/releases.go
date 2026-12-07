@@ -119,6 +119,12 @@ type deploymentJSON struct {
 	FinishedAt        *time.Time            `json:"finished_at,omitempty"`
 }
 
+// deploymentView is a release's deployment as the pages show it.
+func deploymentView(rel domain.Release, d domain.Deployment) deploymentJSON {
+	return deploymentJSON{Stage: d.Stage, Driver: d.Driver, Repo: cmp.Or(d.Repo, rel.Repo), Status: string(d.Status), Reason: d.Reason,
+		NotDeployed: d.NotDeployed, Verification: d.Verification, FlagVerifications: d.FlagVerifications, StartedAt: d.StartedAt, FinishedAt: d.FinishedAt}
+}
+
 // releaseRunJSON is a run of the release agent (D129); its steps are the
 // agent's sessions, e.g. notes and analysis.
 type releaseRunJSON struct {
@@ -233,8 +239,7 @@ func (s *Server) releaseDetail(ctx context.Context, rel domain.Release) (release
 		}
 	}
 	for _, d := range deps {
-		out.Deployments = append(out.Deployments, deploymentJSON{Stage: d.Stage, Driver: d.Driver, Repo: cmp.Or(d.Repo, rel.Repo), Status: string(d.Status),
-			Reason: d.Reason, NotDeployed: d.NotDeployed, Verification: d.Verification, FlagVerifications: d.FlagVerifications, StartedAt: d.StartedAt, FinishedAt: d.FinishedAt})
+		out.Deployments = append(out.Deployments, deploymentView(rel, d))
 	}
 	runs, err := s.Store.ListReleaseRuns(ctx, rel.ID)
 	if err != nil {

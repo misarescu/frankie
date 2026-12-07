@@ -192,6 +192,17 @@ func (s *Store) ListVerifyRuns(ctx context.Context, projectID uuid.UUID, target 
 	return verifyRunsFromDB(rows), nil
 }
 
+// LatestReleaseVerifyRun returns the newest run of a project's target that a
+// release started, whatever its status (D281); ErrNotFound when the release
+// started none.
+func (s *Store) LatestReleaseVerifyRun(ctx context.Context, projectID uuid.UUID, target string, releaseID uuid.UUID) (VerifyRun, error) {
+	row, err := s.q.LatestReleaseVerifyRun(ctx, db.LatestReleaseVerifyRunParams{ProjectID: projectID, Target: target, ReleaseID: releaseID})
+	if err != nil {
+		return VerifyRun{}, mapErr("latest release verify run", err)
+	}
+	return verifyRunFromDB(row), nil
+}
+
 // LatestVerifyRuns returns the newest run of each of a project's targets,
 // ordered by target name.
 func (s *Store) LatestVerifyRuns(ctx context.Context, projectID uuid.UUID) ([]VerifyRun, error) {

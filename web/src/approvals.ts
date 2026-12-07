@@ -1,6 +1,7 @@
 // Human gate approvals as the control plane API returns them (internal/api/approvals.go).
 
-import type { VerifyRun } from "@/verify";
+import type { Deployment } from "@/releases";
+import type { VerifyRelease, VerifyRun } from "@/verify";
 
 export type Approval = {
   step_run_id: string;
@@ -21,10 +22,16 @@ export type Approval = {
   flag_project?: string;
   // What the release agent proposed for the gate (M17, D211); the person still decides.
   advice?: Advice;
-  // On a release gate: the Verify target of the stage before it, and its latest
-  // finished run (M20, D252); the run is absent while the target has not run.
+  // On a release gate (D139, D252, D281): its release, the release's
+  // deployments to the stages before it with their verifications, the Verify
+  // target of the nearest earlier stage that has one, the run the release
+  // started there or else the target's latest finished run (absent while the
+  // target has not run), and whether that run tested the release.
+  release?: VerifyRelease;
+  release_stages?: Deployment[];
   verify_target?: string;
   verify?: VerifyRun;
+  verify_on_release?: boolean;
 };
 
 // Advice is the release agent's proposal for a gate: advance (approve it) or

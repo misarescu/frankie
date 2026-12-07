@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  canRunNow, evidenceOf, fileSize, findingsWords, gateVerifyText, isImage, issueLink, journeyCounts, mapWords, plural, runVerdict, scheduleWords,
+  canRunNow, evidenceOf, fileSize, findingsWords, isImage, issueLink, journeyCounts, mapWords, plural, runVerdict, scheduleWords,
   shownFindings, startVerifyMap, startVerifyRun, startsWords, triggerWords, verifyWords, type Evidence, type FindingRow, type VerifyReport, type VerifyRun,
 } from "./verify";
 
@@ -50,16 +50,6 @@ test("M20: the feature map's state", () => {
   expect(mapWords({ present: false, features: 0 })).toBe("No feature map yet");
   expect(mapWords({ present: true, features: 1, base_sha: "0123456789abcdef" })).toBe("1 feature described at 0123456");
   expect(mapWords({ present: true, features: 12 })).toBe("12 features described");
-});
-
-// D139: the production gate says what the stage before it verified.
-test("M20: the production gate states the staging Verify result", () => {
-  const now = new Date().toISOString();
-  expect(gateVerifyText({})).toBeUndefined();
-  expect(gateVerifyText({ verify_target: "staging" })).toBe("Staging Verify: no Verify run yet");
-  expect(gateVerifyText({ verify_target: "staging", verify: run({ status: "passed", finished_at: now }) })).toBe("Staging Verify: passed, no findings, just now");
-  expect(gateVerifyText({ verify_target: "staging", verify: run({ status: "failed", findings: 3, finished_at: now }) })).toBe("Staging Verify: failed, 3 findings, just now");
-  expect(gateVerifyText({ verify_target: "staging", verify: run({ status: "inconclusive", finished_at: now }) })).toBe("Staging Verify: inconclusive, no findings, just now");
 });
 
 const shot = (id: string, over: Partial<Evidence> = {}): Evidence => ({ id, kind: "screenshot", content_type: "image/png", size_bytes: 2048, caption: "", created_at: "", url: `/api/verify/evidence/${id}`, ...over });

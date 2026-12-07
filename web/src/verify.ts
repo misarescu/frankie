@@ -9,6 +9,9 @@ type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 export type VerifyStatus = "queued" | "running" | "passed" | "failed" | "inconclusive" | "error";
 export type VerifyTrigger = "schedule" | "release" | "on-demand" | "prove";
 
+// The release a run tested or a gate is for.
+export type VerifyRelease = { id: string; version?: string; sha: string };
+
 // A Verify run as the lists show it.
 export type VerifyRun = {
   id: string;
@@ -23,7 +26,7 @@ export type VerifyRun = {
   evidence: number;
   cost_usd: number;
   budget_usd: number;
-  release?: { id: string; version?: string; sha: string };
+  release?: VerifyRelease;
   requested_by?: string;
   created_at: string;
   started_at?: string;
@@ -116,9 +119,6 @@ export type VerifyRunDetail = Omit<VerifyRun, "findings" | "evidence"> & {
   evidence: Evidence[];
 };
 
-// What a release gate carries of the stage before it (D139, D252).
-export type GateVerify = { verify_target?: string; verify?: VerifyRun };
-
 export const isActiveVerify = (s: string): boolean => s === "queued" || s === "running";
 
 // verifyWords says a status in a person's words.
@@ -194,15 +194,6 @@ export function runVerdict(r: Pick<VerifyRun, "status" | "findings" | "finished_
   if (isActiveVerify(r.status)) return r.status === "queued" ? "waiting to start" : "running";
   const when = r.finished_at ? `, ${ago(r.finished_at)}` : "";
   return `${verifyWords(r.status)}, ${findingsWords(r.findings)}${when}`;
-}
-
-// gateVerifyText is what a release gate says of the Verify run of the stage
-// before it, or undefined when that stage has no Verify target.
-export function gateVerifyText(g: GateVerify): string | undefined {
-  if (!g.verify_target) return undefined;
-  const name = g.verify_target.charAt(0).toUpperCase() + g.verify_target.slice(1);
-  if (!g.verify) return `${name} Verify: no Verify run yet`;
-  return `${name} Verify: ${verifyWords(g.verify.status)}, ${findingsWords(g.verify.findings)}, ${g.verify.finished_at ? ago(g.verify.finished_at) : ""}`.replace(/, $/, "");
 }
 
 // evidenceAnchor is the id of a piece of evidence in the page, which a URL's

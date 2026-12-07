@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -384,6 +385,18 @@ func (s *Store) ListDeployments(ctx context.Context, releaseID uuid.UUID) ([]dom
 		out = append(out, deploymentFromRow(r))
 	}
 	return out, nil
+}
+
+// OtherDeploymentStartedBetween says whether a release of the project other
+// than d's started deploying d's repository to d's stage after after and
+// before before: whether the stage still ran d's release in between (D281).
+func (s *Store) OtherDeploymentStartedBetween(ctx context.Context, projectID uuid.UUID, d domain.Deployment, after, before time.Time) (bool, error) {
+	found, err := s.q.OtherDeploymentStartedBetween(ctx, db.OtherDeploymentStartedBetweenParams{ProjectID: projectID, Stage: d.Stage, Repo: d.Repo,
+		ReleaseID: d.ReleaseID, After: after, Before: before})
+	if err != nil {
+		return false, mapErr("other deployment started between", err)
+	}
+	return found, nil
 }
 
 // TransitionDeployment moves a deployment between statuses with the contract of

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -289,6 +290,44 @@ func TestDeployments(t *testing.T) {
 
 // M7, D130: a deployment keeps how its verification ended; a later record
 // replaces it.
+// D281: a stage still runs a release until another release of the project
+// starts deploying the same repository there; another stage, repository or
+// project does not count.
+func TestOtherDeploymentStartedBetween_D281(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	p := mustProject(t, s)
+	other := mustProject(t, s)
+	deploy := func(projectID uuid.UUID, sha, stage, repo string) domain.Deployment {
+		t.Helper()
+		rel := mustRelease(t, s, projectID, sha)
+		d, err := s.CreateDeployment(ctx, NewDeployment{ReleaseID: rel.ID, Stage: stage, Driver: "flux", Repo: repo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d, err = s.TransitionDeployment(ctx, d.ID, domain.ReleasePending, domain.ReleaseInProgress, ""); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	first := deploy(p.ID, "a1", "staging", releaseRepo)
+	after := *first.StartedAt
+	deploy(p.ID, "a2", "production", releaseRepo)
+	deploy(p.ID, "a3", "staging", "acme/mobile")
+	deploy(other.ID, "a4", "staging", releaseRepo)
+	far := after.Add(time.Hour)
+	if found, err := s.OtherDeploymentStartedBetween(ctx, p.ID, first, after, far); err != nil || found {
+		t.Fatalf("with only other stages, repositories and projects = %v, %v; want false", found, err)
+	}
+	next := deploy(p.ID, "a5", "staging", releaseRepo)
+	if found, err := s.OtherDeploymentStartedBetween(ctx, p.ID, first, after, far); err != nil || !found {
+		t.Fatalf("after the next release started on staging = %v, %v; want true", found, err)
+	}
+	if found, err := s.OtherDeploymentStartedBetween(ctx, p.ID, first, after, *next.StartedAt); err != nil || found {
+		t.Fatalf("before the next release started = %v, %v; want false", found, err)
+	}
+}
+
 func TestSetDeploymentVerification(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()

@@ -334,6 +334,43 @@ func (q *Queries) GetVerifySchedule(ctx context.Context, arg GetVerifySchedulePa
 	return last_fired_at, err
 }
 
+const latestReleaseVerifyRun = `-- name: LatestReleaseVerifyRun :one
+SELECT id, project_id, target, trigger, release_id, map_sha, status, summary, report, budget_usd, temporal_workflow_id, requested_by, created_at, started_at, finished_at FROM verify_runs
+WHERE project_id = $1 AND target = $2 AND release_id = $3::uuid
+ORDER BY created_at DESC, id DESC
+LIMIT 1
+`
+
+type LatestReleaseVerifyRunParams struct {
+	ProjectID uuid.UUID
+	Target    string
+	ReleaseID uuid.UUID
+}
+
+// The newest run of a target that a release started (D281).
+func (q *Queries) LatestReleaseVerifyRun(ctx context.Context, arg LatestReleaseVerifyRunParams) (VerifyRun, error) {
+	row := q.db.QueryRow(ctx, latestReleaseVerifyRun, arg.ProjectID, arg.Target, arg.ReleaseID)
+	var i VerifyRun
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Target,
+		&i.Trigger,
+		&i.ReleaseID,
+		&i.MapSha,
+		&i.Status,
+		&i.Summary,
+		&i.Report,
+		&i.BudgetUsd,
+		&i.TemporalWorkflowID,
+		&i.RequestedBy,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
 const latestVerifyRuns = `-- name: LatestVerifyRuns :many
 SELECT DISTINCT ON (target) id, project_id, target, trigger, release_id, map_sha, status, summary, report, budget_usd, temporal_workflow_id, requested_by, created_at, started_at, finished_at FROM verify_runs
 WHERE project_id = $1

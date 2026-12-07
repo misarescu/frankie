@@ -86,6 +86,15 @@ SELECT * FROM deployments WHERE id = @id;
 -- name: GetDeploymentByStage :one
 SELECT * FROM deployments WHERE release_id = @release_id AND stage = @stage;
 
+-- Whether a release other than @release_id of the project started deploying
+-- the repository to the stage between @after and @before (D281).
+-- name: OtherDeploymentStartedBetween :one
+SELECT EXISTS (
+  SELECT 1 FROM deployments d JOIN releases r ON r.id = d.release_id
+  WHERE r.project_id = @project_id AND d.stage = @stage AND d.repo = @repo AND d.release_id <> @release_id
+    AND d.started_at > @after::timestamptz AND d.started_at < @before::timestamptz
+);
+
 -- In the order they started.
 -- name: ListDeployments :many
 SELECT * FROM deployments WHERE release_id = @release_id ORDER BY created_at, id;

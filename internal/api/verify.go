@@ -414,18 +414,27 @@ func locateByVerifyRun(s *Server, r *http.Request) (located, error) {
 	return located{all: []uuid.UUID{run.ProjectID}}, nil
 }
 
-// gateVerify is what a release gate shows of the Verify run of the stage
-// before it (D139, D252): the target of the nearest earlier stage that has
-// one, and the latest finished run of that target. Both are nil for a gate
-// whose release has no earlier stage with a Verify target.
-type gateVerify struct {
-	Target string
-	Run    *verifyRunJSON
+// gateChecks is what a release gate shows of the checks before its stage
+// (D139, D252, D281): its release, the release's deployments to the stages
+// before it with their verifications, and the Verify target of the nearest
+// earlier stage that has one, with the run the release started on that
+// target, whatever its status, or else the target's latest finished run.
+// OnRelease says whether that run tested the gate's release: it is the
+// release's own, or it started after the release was deployed to the stage
+// and before another release started deploying there. Target is empty when
+// no earlier stage has a Verify target.
+type gateChecks struct {
+	Release   *verifyReleaseJSON
+	Stages    []deploymentJSON
+	Target    string
+	Run       *verifyRunJSON
+	OnRelease bool
 }
 
-// verifyOfGate finds the Verify result for the release gate of a stage. The
-// project's config is read once per project in cache.
-func (s *Server) verifyOfGate(ctx context.Context, runID uuid.UUID, stage string, cache map[uuid.UUID]config.Project) (*gateVerify, error) {
+// checksOfGate finds the checks for the release gate of a stage, nil for a
+// gate that is not a release's. The project's config is read once per
+// project in cache.
+func (s *Server) checksOfGate(ctx context.Context, runID uuid.UUID, stage string, cache map[uuid.UUID]config.Project) (*gateChecks, error) {
 	run, err := s.Store.GetRun(ctx, runID)
 	if err != nil || run.ReleaseID == uuid.Nil {
 		return nil, ignoreNotFound(err)
@@ -433,6 +442,16 @@ func (s *Server) verifyOfGate(ctx context.Context, runID uuid.UUID, stage string
 	rel, err := s.Store.GetRelease(ctx, run.ReleaseID)
 	if err != nil {
 		return nil, ignoreNotFound(err)
+	}
+	deps, err := s.Store.ListDeployments(ctx, rel.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := &gateChecks{Release: &verifyReleaseJSON{ID: rel.ID, Version: rel.Version, SHA: rel.SHA}, Stages: []deploymentJSON{}}
+	for _, d := range deps {
+		if d.Stage != stage {
+			out.Stages = append(out.Stages, deploymentView(rel, d))
+		}
 	}
 	proj, seen := cache[rel.ProjectID]
 	if !seen {
@@ -443,31 +462,53 @@ func (s *Server) verifyOfGate(ctx context.Context, runID uuid.UUID, stage string
 		proj = src.Project
 		cache[rel.ProjectID] = proj
 	}
-	target, ok := earlierVerifyTarget(proj, stage)
+	target, verifiedStage, ok := earlierVerifyTarget(proj, stage)
 	if !ok {
-		return nil, nil
+		return out, nil
 	}
+	out.Target = target
 	p, err := s.Store.GetProject(ctx, rel.ProjectID)
 	if err != nil {
 		return nil, err
 	}
-	runs, err := s.Store.ListVerifyRuns(ctx, rel.ProjectID, target, 20)
-	if err != nil {
-		return nil, err
-	}
-	out := &gateVerify{Target: target}
-	for _, r := range runs {
-		if !r.Status.Terminal() {
-			continue
-		}
-		views, err := s.verifyRunViews(ctx, p, []store.VerifyRun{r})
+	shown, err := s.Store.LatestReleaseVerifyRun(ctx, rel.ProjectID, target, rel.ID)
+	switch {
+	case err == nil:
+		out.OnRelease = true
+	case errors.Is(err, store.ErrNotFound):
+		runs, err := s.Store.ListVerifyRuns(ctx, rel.ProjectID, target, 20)
 		if err != nil {
 			return nil, err
 		}
-		out.Run = &views[0]
-		break
+		i := slices.IndexFunc(runs, func(r store.VerifyRun) bool { return r.Status.Terminal() })
+		if i < 0 {
+			return out, nil
+		}
+		shown = runs[i]
+		if out.OnRelease, err = s.ranOnRelease(ctx, rel, deps, verifiedStage, shown); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, err
 	}
+	views, err := s.verifyRunViews(ctx, p, []store.VerifyRun{shown})
+	if err != nil {
+		return nil, err
+	}
+	out.Run = &views[0]
 	return out, nil
+}
+
+// ranOnRelease says whether a Verify run that rel did not start tested rel on
+// stage, given rel's deployments: it started after rel's deployment there succeeded and before another
+// release started deploying there (D281).
+func (s *Server) ranOnRelease(ctx context.Context, rel domain.Release, deps []domain.Deployment, stage string, vr store.VerifyRun) (bool, error) {
+	i := slices.IndexFunc(deps, func(d domain.Deployment) bool { return d.Stage == stage })
+	if i < 0 || deps[i].Status != domain.ReleaseSucceeded || deps[i].FinishedAt == nil || vr.CreatedAt.Before(*deps[i].FinishedAt) {
+		return false, nil
+	}
+	replaced, err := s.Store.OtherDeploymentStartedBetween(ctx, rel.ProjectID, deps[i], *deps[i].FinishedAt, vr.CreatedAt)
+	return !replaced, err
 }
 
 func ignoreNotFound(err error) error {
@@ -478,15 +519,15 @@ func ignoreNotFound(err error) error {
 }
 
 // earlierVerifyTarget is the target of the nearest stage before stage that
-// has one.
-func earlierVerifyTarget(p config.Project, stage string) (string, bool) {
+// has one, and that stage.
+func earlierVerifyTarget(p config.Project, stage string) (target, targetStage string, ok bool) {
 	at := slices.IndexFunc(p.Stages, func(s config.Stage) bool { return s.Name == stage })
 	for i := at - 1; i >= 0; i-- {
 		for _, t := range p.Verify.Targets {
 			if t.StageName() == p.Stages[i].Name {
-				return t.Name, true
+				return t.Name, p.Stages[i].Name, true
 			}
 		}
 	}
-	return "", false
+	return "", "", false
 }

@@ -253,6 +253,21 @@ func TestGetVerifyRun(t *testing.T) {
 	}
 }
 
+func mustDeployment(t *testing.T, st *store.Store, rel domain.Release, stage string) domain.Deployment {
+	t.Helper()
+	deps, err := st.ListDeployments(t.Context(), rel.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range deps {
+		if d.Stage == stage {
+			return d
+		}
+	}
+	t.Fatalf("release %s has no deployment to %s", rel.ID, stage)
+	return domain.Deployment{}
+}
+
 func mustAPIRelease(t *testing.T, st *store.Store, p domain.Project) domain.Release {
 	t.Helper()
 	rel, _, err := st.CreateRelease(t.Context(), store.NewRelease{ProjectID: p.ID, Repo: "acme/widgets", SHA: "0123456789abcdef0123456789abcdef01234567"})
@@ -262,8 +277,10 @@ func mustAPIRelease(t *testing.T, st *store.Store, p domain.Project) domain.Rele
 	return rel
 }
 
-// M20, D252: a release gate carries the latest finished Verify run of the
-// target of the stage before it, or its target when none finished yet.
+// M20, D252, D281: a release gate carries its release, the release's stages
+// before it with their verifications, the Verify target of the stage before
+// it and the Verify run that release started there, or else the target's
+// latest finished run, or no run when none finished yet.
 func TestApprovalsCarryTheStagingVerify(t *testing.T) {
 	st, url, p := verifyEnv(t, map[string]string{".factory/config.yaml": verifyTestConfig})
 	rel := mustAPIRelease(t, st, p)
@@ -305,6 +322,73 @@ func TestApprovalsCarryTheStagingVerify(t *testing.T) {
 	if len(list) != 1 || list[0].Verify == nil || list[0].Verify.ID != passed.ID || list[0].Verify.Status != "passed" || list[0].Verify.Project != "wdg" {
 		t.Fatalf("with a passed run and a queued one: %+v", list)
 	}
+	// D281: the gate names its own release, and a run from before its release
+	// reached staging did not test it.
+	if r := list[0].Release; r == nil || r.ID != rel.ID || r.SHA != rel.SHA || list[0].Verify.Release != nil || list[0].VerifyOnRelease || len(list[0].ReleaseStages) != 0 {
+		t.Fatalf("gate release = %+v, stages = %+v, run = %+v, on release = %v; want the gate's release, no stage yet and a run not on it",
+			r, list[0].ReleaseStages, list[0].Verify, list[0].VerifyOnRelease)
+	}
+
+	// D281: a scheduled run after the release was deployed to staging tested
+	// it, until another release starts deploying there.
+	deployStaging := func(r domain.Release, finish bool) {
+		t.Helper()
+		d, err := st.CreateDeployment(t.Context(), store.NewDeployment{ReleaseID: r.ID, Stage: "staging", Driver: "flux", Repo: r.Repo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d, err = st.TransitionDeployment(t.Context(), d.ID, domain.ReleasePending, domain.ReleaseInProgress, ""); err != nil {
+			t.Fatal(err)
+		}
+		if finish {
+			if _, err = st.TransitionDeployment(t.Context(), d.ID, domain.ReleaseInProgress, domain.ReleaseSucceeded, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	shown := func(want uuid.UUID, onRelease bool, why string) approvalJSON {
+		t.Helper()
+		list := approvals()
+		if len(list) != 1 || list[0].Verify == nil || list[0].Verify.ID != want || list[0].VerifyOnRelease != onRelease {
+			t.Fatalf("%s: %+v; want run %s, on release %v", why, list, want, onRelease)
+		}
+		return list[0]
+	}
+	deployStaging(rel, true)
+	// D281: the gate lists the release's stages before it with how their
+	// verification ended.
+	if _, err := st.SetDeploymentVerification(t.Context(), mustDeployment(t, st, rel, "staging").ID, domain.Verification{Passed: true, Summary: "12 of 12 passed"}); err != nil {
+		t.Fatal(err)
+	}
+	if a := shown(passed.ID, false, "a run from before the deployment"); len(a.ReleaseStages) != 1 || a.ReleaseStages[0].Stage != "staging" ||
+		a.ReleaseStages[0].Status != "succeeded" || a.ReleaseStages[0].Verification == nil || !a.ReleaseStages[0].Verification.Passed {
+		t.Fatalf("release stages = %+v; want staging, succeeded and passed", a.ReleaseStages)
+	}
+	after := finishedVerifyRun(t, st, p, "staging", domain.VerifyPassed, "")
+	shown(after.ID, true, "a scheduled run after the deployment")
+	next, _, err := st.CreateRelease(t.Context(), store.NewRelease{ProjectID: p.ID, Repo: "acme/widgets", SHA: "fedcba9876543210fedcba9876543210fedcba98"})
+	if err != nil || next.ID == rel.ID {
+		t.Fatalf("CreateRelease(next) = %+v, %v", next, err)
+	}
+	deployStaging(next, false)
+	later := finishedVerifyRun(t, st, p, "staging", domain.VerifyFailed, "")
+	shown(later.ID, false, "a run after the next release started on staging")
+
+	// D281: once the gate's own release started a run on the target, that run
+	// is shown while it is still going, and another release's newer run is
+	// not.
+	own, err := st.CreateVerifyRun(t.Context(), store.NewVerifyRun{ProjectID: p.ID, Target: "staging", Trigger: domain.VerifyTriggerRelease, ReleaseID: rel.ID,
+		BudgetUSD: 3, TemporalWorkflowID: "verify/own"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateVerifyRun(t.Context(), store.NewVerifyRun{ProjectID: p.ID, Target: "staging", Trigger: domain.VerifyTriggerRelease, ReleaseID: next.ID,
+		BudgetUSD: 3, TemporalWorkflowID: "verify/next"}); err != nil {
+		t.Fatal(err)
+	}
+	if a := shown(own.ID, true, "the release's own run, queued"); a.Verify.Status != "queued" || a.Verify.Release == nil || a.Verify.Release.ID != rel.ID {
+		t.Fatalf("own run = %+v", a.Verify)
+	}
 
 	// The gate of the first stage has no stage before it, and the issue's
 	// gates carry no Verify.
@@ -318,7 +402,7 @@ func TestApprovalsCarryTheStagingVerify(t *testing.T) {
 	}
 	step := pendingGate(t, st, issueRun)
 	for _, a := range approvals() {
-		if a.StepRunID == step.ID && (a.Verify != nil || a.VerifyTarget != "") {
+		if a.StepRunID == step.ID && (a.Verify != nil || a.VerifyTarget != "" || a.Release != nil || a.ReleaseStages != nil) {
 			t.Errorf("an issue's gate carries Verify: %+v", a)
 		}
 	}

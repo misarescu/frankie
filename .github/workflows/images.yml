@@ -113,6 +113,8 @@ jobs:
           install_args: go
           cache: true
       - run: scripts/smoke-browser.sh frankie-verifier:smoke
+      # frk-18 (D284): the runner image's everyday tools survive in the image built on it.
+      - run: scripts/smoke-tools.sh frankie-verifier:smoke
       - uses: docker/build-push-action@v7
         with:
           context: .

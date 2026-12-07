@@ -96,6 +96,10 @@ run = "go test -tags smoke -count=1 -v -timeout 10m -run '^TestSmokeRealModel$' 
 description = "Smoke-test the verifier image's browser inside the image (Docker; no model usage): scripts/smoke-browser.sh [image], default frankie-verifier:local"
 run = "scripts/smoke-browser.sh"
 
+[tasks."test:smoke-tools"]
+description = "Check the everyday developer tools in the runner image or an image built on it (frk-18, D285; Docker): scripts/smoke-tools.sh [image], default frankie-runner:local"
+run = "scripts/smoke-tools.sh"
+
 [tasks."e2e:factory"]
 description = "The factory's own e2e check against a preview of it (D132): wait for its issue in frankie-dummy to end; needs E2E_BASE_URL"
 run = "go run ./cmd/factory-e2e"

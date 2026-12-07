@@ -47,8 +47,15 @@ func (a *Activities) ConflictContext(ctx context.Context, req ConflictRequest) (
 		writeSide(&b, "Changed on "+req.Issue.BaseBranch+" since your branch forked", patchOf(theirs, f), completeTheirs)
 		writeSide(&b, "Changed on your branch", patchOf(ours, f), completeOurs)
 	}
+	b.WriteString(conflictCheckAdvice)
 	return b.String(), nil
 }
+
+// conflictCheckAdvice closes the feedback (frk-17): the gate that follows runs
+// the whole suite in a fresh pod, so the coder checks only what it changed.
+const conflictCheckAdvice = "After you resolve the conflict, check only what the resolution changed. " +
+	"When it changed no code (documentation, notes, the decision log), commit without running the suite; " +
+	"otherwise run the checks that cover the changed files. The gate runs the full suite either way.\n"
 
 func patchOf(files []domain.ChangedFile, path string) *domain.ChangedFile {
 	i := slices.IndexFunc(files, func(f domain.ChangedFile) bool { return f.Filename == path })

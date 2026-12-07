@@ -10,7 +10,7 @@ Work in this order:
 2. Find where the cost is with a profile or a measurement, not a guess. Name the one place that dominates.
 3. Change one thing. Measure again. Keep the change only if the number moved by more than the run-to-run noise you saw in step 1; otherwise undo it and try the next idea. Do not stack several unmeasured tweaks.
 4. Keep behavior the same: every existing test must still pass, and the change must not trade correctness for speed. Add a test when you fix a case the tests did not cover.
-5. Run the project's lint and tests (`mise run lint`, `mise run test` when the repository uses mise) before you finish: a separate check re-runs them on your commit.
+5. Run the project's lint and tests (`mise run lint`, `mise run test` when the repository uses mise) before you finish: a separate check re-runs them on your commit. After you resolve a merge conflict the queue sent you back for, check only what the resolution changed: when it changed no code (documentation, notes, the decision log), commit without running the suite; otherwise run the checks that cover the changed files. The gate runs the full suite either way. Run long commands in the foreground with a timeout that fits them, and never start a second run of a task that is still running.
 
 If a check sends your work back with the benchmark's numbers, read the samples: a median that moved less than the spread of the samples is noise. Try a different idea, or, if you are sure the base cannot be improved this way, change nothing and explain why in your final message; a person then decides.
 

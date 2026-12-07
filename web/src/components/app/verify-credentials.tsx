@@ -66,7 +66,7 @@ function CredentialRow({ project, credential: c }: { project: string; credential
   const windows = useWindows();
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-[13px]">
-      <span className="mono min-w-0 flex-1 basis-full font-medium [overflow-wrap:anywhere] sm:basis-0">{c.name}</span>
+      <span className="mono min-w-0 flex-1 basis-48 font-medium [overflow-wrap:anywhere]">{c.name}</span>
       <Badge tone="ok"><KeyRoundIcon className="size-3" /><span className="mono">{c.secret_hint}</span></Badge>
       <span className="text-xs text-muted-fg">{c.updated_by ? `changed by ${c.updated_by}, ` : "changed "}{ago(c.updated_at)}</span>
       <span className="flex items-center gap-2">

@@ -143,6 +143,10 @@ type interpreter struct {
 	// the issue.comment action posts; commented is set once it has.
 	report    string
 	commented bool
+	// answer is what a step of a role that may answer returned when it pushed
+	// nothing on its first pass; answered is set then (D283).
+	answer   string
+	answered bool
 }
 
 // execute runs the steps and returns why the run failed, or "" on success.
@@ -167,7 +171,13 @@ func (it *interpreter) execute(ctx workflow.Context) string {
 			case config.ContractInvestigationReport:
 				reason = it.investigateReport(ctx, s)
 			default:
-				if reason = it.agent(ctx, s); reason == "" && it.dispute != nil {
+				if reason = it.agent(ctx, s); reason == "" && it.answered {
+					if why := it.postAnswer(ctx, s); why != "" {
+						return fmt.Sprintf("step %s: %s", s.ID, why)
+					}
+					return ""
+				}
+				if reason == "" && it.dispute != nil {
 					next, reason = it.escalateDispute(ctx)
 				}
 			}
@@ -262,7 +272,10 @@ func (it *interpreter) agentMayBeEmpty(ctx workflow.Context, s config.Step, mayB
 	}
 	empty := false
 	if reason == "" && !pushed {
-		if mayBeEmpty {
+		if it.mayAnswer(ctx, s) {
+			it.answer, it.answered = session.Result, true
+			empty = true
+		} else if mayBeEmpty {
 			empty = true
 		} else if disputes = it.canDispute(ctx); !disputes {
 			reason = noChanges
@@ -1028,4 +1041,23 @@ func (it *interpreter) recordChecked(step string, suites []activities.SuiteRun, 
 			}
 		}
 	}
+}
+
+// mayAnswer reports whether an agent step that pushed nothing ends the run with
+// its answer instead of failing (D283): its role says it may, it is the run's
+// first pass of the step, and nothing was pushed before it.
+func (it *interpreter) mayAnswer(ctx workflow.Context, s config.Step) bool {
+	return it.in.Snapshot.Roles[s.Agent.RoleName()].MayAnswer && it.back == nil && it.attempts[s.ID] == 1 &&
+		len(it.pushed) == 0 && workflow.GetVersion(ctx, "answer-only", workflow.DefaultVersion, 1) >= 1
+}
+
+// postAnswer ends a run whose agent had nothing to change: the answer is
+// posted on the issue as the issue.comment action does, and no change request,
+// gate or merge follows, so the issue ends done (D283, D271).
+func (it *interpreter) postAnswer(ctx workflow.Context, s config.Step) string {
+	it.report = it.answer
+	if strings.TrimSpace(it.report) == "" {
+		it.report = "The agent changed nothing and gave no answer."
+	}
+	return it.comment(ctx, s)
 }

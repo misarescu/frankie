@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -1079,6 +1080,23 @@ func TestVerifySessionBrowserImagesFollowTheRequest(t *testing.T) {
 	defer v.mu.Unlock()
 	if !v.spec.Images {
 		t.Errorf("browser spec = %+v, want images", v.spec)
+	}
+}
+
+// frk-15: the browser tool types a credential by name, so the browser's start
+// must be given the session's credentials (a secrets file the server substitutes
+// from and redacts), not only the harness's environment.
+func TestVerifySessionBrowserGetsTheCredentials(t *testing.T) {
+	v := newVerifyRunner(t, true)
+	const password = "s3cr3t-form-value"
+	if _, err := v.c.Start(t.Context(), &runnerv1.StartRequest{Harness: runnerv1.Harness_HARNESS_CLAUDE_CODE,
+		Verify: &runnerv1.VerifySession{Browser: true, Env: map[string]string{"FORM_PW": password}}}); err != nil {
+		t.Fatal(err)
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if got := fmt.Sprintf("%+v", v.spec); !strings.Contains(got, "FORM_PW") || !strings.Contains(got, password) {
+		t.Error("the browser's spec carries no credential")
 	}
 }
 

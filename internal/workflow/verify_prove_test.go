@@ -202,7 +202,7 @@ func TestInterpretVerifyMapNeedsAPush_M20(t *testing.T) {
 	f := newProveFx(t)
 	f.push = func(int) bool { return false }
 	out := f.run(t, verifyMapSnapshot(t, "verify-map"))
-	// A mapper that pushed nothing ends the run with its answer (D284, frk-13).
+	// A mapper that pushed nothing ends the run with its answer (D285, frk-13).
 	if !out.Succeeded || len(f.started) != 0 {
 		t.Errorf("result = %+v, proofs %d", out, len(f.started))
 	}

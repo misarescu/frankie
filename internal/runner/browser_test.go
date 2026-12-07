@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -221,14 +222,23 @@ func TestStartBrowserSmoke(t *testing.T) {
 	if bin == "" {
 		t.Skip("FRANKIE_BROWSER_BIN not set (the verifier image has frankie-browser)")
 	}
-	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	const secretValue = "s3cr3t-value"
+	var gotMu sync.Mutex
+	var gotPW string
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/got" {
+			gotMu.Lock()
+			gotPW = r.URL.Query().Get("pw")
+			gotMu.Unlock()
+			return
+		}
 		_, _ = io.WriteString(w, `<!doctype html><title>Todo Demo</title><h1>Todo Demo</h1>
-<form id=f><label>New item <input name=item></label><button>Add</button></form><ul id=l></ul>
-<script>f.onsubmit=e=>{e.preventDefault();const li=document.createElement('li');li.textContent=f.item.value;l.append(li)}</script>`)
+<form id=f><label>New item <input name=item></label><label>Secret field <input name=pw></label><button>Add</button></form><ul id=l></ul>
+<script>f.onsubmit=e=>{e.preventDefault();const li=document.createElement('li');li.textContent=f.item.value;li.dataset.pw=f.pw.value;document.title=f.pw.value;l.append(li);fetch('/got?pw='+encodeURIComponent(f.pw.value))}</script>`)
 	}))
 	t.Cleanup(site.Close)
 	dir := t.TempDir()
-	server, stop, err := StartBrowser(BrowserSpec{Bin: bin, Dir: dir, Environ: os.Environ()})
+	server, stop, err := StartBrowser(BrowserSpec{Bin: bin, Dir: dir, Environ: os.Environ(), Secrets: map[string]string{"SECRET_PW": secretValue}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,8 +278,35 @@ func TestStartBrowserSmoke(t *testing.T) {
 	if !strings.Contains(snapshot, `heading "Todo Demo"`) || ref == nil {
 		t.Fatalf("the page is not readable as text: %s", snapshot)
 	}
+	// frk-15: a credential is typed by its name; the page gets the value and
+	// nothing the session returns, or the evidence directory, holds it.
+	var returned strings.Builder
+	returned.WriteString(snapshot)
+	pwRef := regexp.MustCompile(`textbox "Secret field" \[ref=(e\d+)\]`).FindStringSubmatch(snapshot)
+	if pwRef == nil {
+		t.Fatalf("no secret field in the snapshot: %s", snapshot)
+	}
+	typed, _ := c.tool("browser_type", map[string]any{"target": pwRef[1], "text": "SECRET_PW"})
+	returned.WriteString(typed)
 	c.tool("browser_type", map[string]any{"target": ref[1], "text": "buy milk", "submit": true})
-	if after, _ := c.tool("browser_snapshot", nil); !strings.Contains(after, "buy milk") {
+	after, _ := c.tool("browser_snapshot", nil)
+	returned.WriteString(after)
+	gotMu.Lock()
+	if gotPW != secretValue {
+		t.Errorf("the page received %q, want the credential's value", gotPW)
+	}
+	gotMu.Unlock()
+	c.tool("browser_take_screenshot", map[string]any{"filename": "secret.png"})
+	if strings.Contains(returned.String(), secretValue) {
+		t.Error("a tool response holds the credential")
+	}
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, _ error) error {
+		if b, err := os.ReadFile(p); err == nil && !d.IsDir() && bytes.Contains(b, []byte(secretValue)) && !strings.HasSuffix(p, ".png") {
+			t.Errorf("%s holds the credential", p)
+		}
+		return nil
+	})
+	if !strings.Contains(after, "buy milk") {
 		t.Errorf("the typed item is not on the page: %s", after)
 	}
 	// The screenshot is a file in the evidence directory, and the reply holds
@@ -288,5 +325,39 @@ func TestStartBrowserSmoke(t *testing.T) {
 	if resp, err := http.DefaultClient.Do(req); err == nil {
 		_ = resp.Body.Close()
 		t.Error("the browser server still answers after stop")
+	}
+}
+
+// frk-15: the session's credentials reach the browser server as a dotenv file of
+// its own, readable by the runner only and outside the evidence directory, and
+// the file goes with the server.
+func TestStartBrowserSecretsFile(t *testing.T) {
+	dir := t.TempDir()
+	rec := filepath.Join(t.TempDir(), "rec")
+	bin := fakeBrowser(t, `echo "$@" > `+rec+`
+while [ "$1" != "--secrets" ]; do shift; done
+cp "$2" `+rec+`.env; stat -c %a "$2" >> `+rec+`.env; echo "$2" >> `+rec+`.env
+echo "Listening on http://127.0.0.1:41234"
+exec sleep 600
+`)
+	_, stop, err := StartBrowser(BrowserSpec{Bin: bin, Dir: dir, Environ: os.Environ(), Secrets: map[string]string{"B_PW": "p'w", "A_USER": "alice"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(rec + ".env")
+	lines := strings.Split(strings.TrimSpace(string(got)), "\n")
+	if len(lines) != 4 || lines[0] != "A_USER='alice'" || lines[1] != `B_PW="p'w"` || lines[2] != "600" {
+		t.Fatalf("secrets file = %q", got)
+	}
+	path := lines[3]
+	if strings.HasPrefix(path, dir) {
+		t.Errorf("the secrets file %s is in the evidence directory", path)
+	}
+	stop()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("the secrets file outlives the server: %v", err)
+	}
+	if _, err := DotenvSecrets(map[string]string{"X": "a'b\"c`d"}); err == nil {
+		t.Error("a value with every quote was written")
 	}
 }

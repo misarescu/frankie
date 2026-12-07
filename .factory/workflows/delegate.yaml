@@ -1,0 +1,19 @@
+# The platform's workflow for work too large for one change request (M21,
+# D274): a lead step reads the code and splits the issue into sub-issues, which
+# run on their own, in parallel and in dependency order. The run ends when the
+# plan is recorded: with planApproval: auto the sub-issues are written at once,
+# otherwise the breakdown waits for a person in the approvals inbox. The issue
+# goes back to ready as a parent, and completes itself when its sub-issues merge.
+name: delegate
+version: 1
+selectable: true
+description: "Work too large for one change request: split it into sub-issues that run in parallel, and complete the issue when they merge."
+steps:
+  # Reads the code and returns the breakdown (issue-breakdown): stories and
+  # tasks, each with what it delivers, and what each waits for.
+  - id: lead
+    agent: { role: planner, harness: antigravity, model: gemini/gemini-4-neon }
+    budgetUSD: 20
+  # Records the breakdown as the issue's plan and ends the run.
+  - id: delegate
+    action: plan.propose

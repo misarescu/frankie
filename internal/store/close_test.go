@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/misarescu/frankie/internal/domain"
 )
@@ -613,5 +614,42 @@ func TestCompletePlanWrittenParents(t *testing.T) {
 	}
 	if again := complete(); len(again) != 0 {
 		t.Errorf("second pass completed %v, want nothing", again)
+	}
+}
+
+// D280: canceling an issue whose triage pick waits for a person ends that
+// wait. The pick leaves the inbox, keeps what triage picked and why, and can
+// no longer be confirmed. A triage that already ended is left as it was.
+func TestCancelEndsAWaitingTriage(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	is, r := triagingIssue(t, s)
+	if _, err := s.RecordTriagePick(ctx, is.ID, r.ID, domain.TriagePick{Workflow: "refactor", Reason: "restructures"}, true); err != nil {
+		t.Fatal(err)
+	}
+	decided, dr := triagingIssue(t, s)
+	if _, err := s.RecordTriagePick(ctx, decided.ID, dr.ID, domain.TriagePick{Workflow: "feature", Reason: "builds"}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, id := range []domain.Issue{is, decided} {
+		if _, err := s.CancelIssue(ctx, id.ID, "ana", "a throwaway"); err != nil {
+			t.Fatalf("CancelIssue(%s) = %v", id.Key, err)
+		}
+	}
+
+	waiting, err := s.ListAwaitingTriage(ctx)
+	if err != nil || len(waiting) != 0 {
+		t.Fatalf("awaiting after cancel = %+v, %v; want none", waiting, err)
+	}
+	got, _ := s.GetIssue(ctx, is.ID)
+	if got.Triage == nil || got.Triage.State != domain.TriageCanceled || got.Triage.Picked != "refactor" || got.Triage.Reason != "restructures" || got.Triage.Workflow != "" {
+		t.Fatalf("triage of the canceled issue = %+v", got.Triage)
+	}
+	if _, err := s.DecideTriage(ctx, is.ID, "refactor", "ana", time.Now()); !errors.Is(err, ErrTriageDecided) {
+		t.Errorf("confirming the pick of a canceled issue = %v, want ErrTriageDecided", err)
+	}
+	if got, _ := s.GetIssue(ctx, decided.ID); got.Triage == nil || got.Triage.State != domain.TriagePicked || got.Triage.Workflow != "feature" {
+		t.Errorf("an ended triage changed on cancel: %+v", got.Triage)
 	}
 }

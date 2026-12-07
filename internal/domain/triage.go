@@ -33,6 +33,7 @@ const (
 	TriageConfirmed  TriageState = "confirmed"
 	TriageOverridden TriageState = "overridden"
 	TriageFailed     TriageState = "failed"
+	TriageCanceled   TriageState = "canceled"
 )
 
 // Decided reports whether the triage has ended: the issue may run, with

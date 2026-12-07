@@ -37,7 +37,7 @@ export function BoardGraph({ issues }: { issues: IssueSummary[] }) {
   return (
     <Card className="p-2">
       <p className="px-2 pt-1 pb-2 text-[13px] text-muted-fg">An arrow points from an issue to the one that waits for it. Click an issue to open it.</p>
-      <figure aria-label="issue dependency graph" className="scroll-thin overflow-x-auto">
+      <figure aria-label="issue dependency graph" className="overflow-x-auto">
         <svg width={width} height={height} className="block">
           <defs>
             <marker id={arrow} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">

@@ -98,7 +98,7 @@ export function BoardLanes({ project, issues, releases, runnable, pending, onRun
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <div role="group" aria-label="Jump to lane" className="scroll-thin -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5 md:hidden">
+      <div role="group" aria-label="Jump to lane" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5 md:hidden">
         {lanes.map((l, n) => (
           <button
             key={l.id}
@@ -120,7 +120,7 @@ export function BoardLanes({ project, issues, releases, runnable, pending, onRun
         role="region"
         aria-label="Board lanes"
         onScroll={onScroll}
-        className="scroll-thin grid auto-cols-[86%] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain pb-1.5 max-md:snap-x max-md:snap-mandatory md:auto-cols-[minmax(240px,1fr)]"
+        className="grid auto-cols-[86%] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain pb-1.5 max-md:snap-x max-md:snap-mandatory md:auto-cols-[minmax(240px,1fr)]"
       >
         {lanes.map((lane) => {
           const selectable = runnable && lane.action ? lane.issues.filter((i) => laneSelectable(lane, i)) : [];

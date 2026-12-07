@@ -75,7 +75,7 @@ function SubIssue({ item, ctx }: { item: PlanItem; ctx: Ctx }) {
         </CollapsibleTrigger>
         <CollapsibleContent className="mt-2 space-y-3">
           {locked ? (
-            <div className="scroll-thin max-h-60 space-y-2 overflow-y-auto bg-code px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+            <div className="max-h-60 space-y-2 overflow-y-auto bg-code px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
               <p>{item.body || <span className="text-muted-fg">(no text)</span>}</p>
               {item.contract && <p><span className="text-muted-fg">Contract: </span>{item.contract}</p>}
             </div>

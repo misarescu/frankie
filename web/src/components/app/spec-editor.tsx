@@ -85,7 +85,7 @@ function SpecEditor({ issue, mode, initial, base, onDone }: { issue: IssueDetail
             <p className="font-medium">The issue changed on its source ({formatWhen(newer.updated_at)}) since you opened it.</p>
             <p className="mt-0.5 text-xs text-muted-fg">Nothing was saved. Its text now:</p>
           </div>
-          <div aria-label="Newer text" className="scroll-thin max-h-56 w-full overflow-y-auto rounded-md border border-line bg-card px-3 py-2 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">{newer.spec || "(empty)"}</div>
+          <div aria-label="Newer text" className="max-h-56 w-full overflow-y-auto rounded-md border border-line bg-card px-3 py-2 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">{newer.spec || "(empty)"}</div>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => { setText(newer.spec); setBaseAt(newer.updated_at); setNewer(null); m.reset(); }}>Use the newer text</Button>
             <Button size="sm" variant="outline" onClick={() => { setBaseAt(newer.updated_at); setNewer(null); m.reset(); }}>Keep mine, write over it</Button>

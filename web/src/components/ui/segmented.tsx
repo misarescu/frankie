@@ -21,7 +21,7 @@ export function Segmented<T extends string>({ options, value, onValueChange, cla
         value={value}
         aria-label={label}
         onValueChange={(v) => { if (v) onValueChange(v as T); }}
-        className="scroll-thin inline-flex min-w-0 overflow-x-auto"
+        className="inline-flex min-w-0 overflow-x-auto"
       >
         {options.map((o) => (
           <ToggleGroup.Item

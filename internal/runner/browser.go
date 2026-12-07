@@ -69,7 +69,7 @@ type BrowserSpec struct {
 	Images bool
 	// Environ is the runner's environment, for the egress proxy.
 	Environ []string
-	// Secrets are a Verify session's credentials by name (D283). The server
+	// Secrets are a Verify session's credentials by name (D284). The server
 	// reads them from a file StartBrowser writes: the model types a secret by
 	// its name, the server substitutes the value and redacts it in what it returns.
 	Secrets map[string]string

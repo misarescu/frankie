@@ -21,7 +21,7 @@ Before you start, read the repository's agent instructions (AGENTS.md or CLAUDE.
 
 ## Updating an existing map
 
-Read the map first, then the code changed since the map was last written (the history of `.factory/verify/` shows when). Add the features that are new, rewrite the journeys the code has changed, remove what no longer exists, and leave what is still true as it is. Change nothing else. If the map is already current, say so in your final message and change nothing.
+Read the current map first, then the whole code of the project's repositories, and compare them; do not limit yourself to recent changes, because the map can be out of step for other reasons (a flag state that changed, a credential that was added, a map that was wrong from the start). Add the features that are missing, rewrite the journeys that no longer match what a user sees, remove what no longer exists, and keep what is still true as it is. Change nothing else. If everything matches, say so in your final message and change nothing.
 
 ## When a proof run sent your work back
 

@@ -2,6 +2,7 @@ package verifymap
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -43,4 +44,35 @@ func TestMaintain_M20(t *testing.T) {
 			}
 		})
 	}
+}
+
+// frk-12: the issue of the button and the issue of the timer both ask for a
+// comparison of the map with the whole code, not for the code that changed
+// since the map was written.
+func TestMaintainIssuesAskForTheWholeCode_frk12(t *testing.T) {
+	check := func(t *testing.T, body string) {
+		t.Helper()
+		if strings.Contains(body, "changed since the map was last written") || !strings.Contains(body, "whole code") ||
+			!strings.Contains(body, "everything matches") {
+			t.Errorf("body = %s", body)
+		}
+	}
+	t.Run("button", func(t *testing.T) {
+		wr := &fakeWriter{}
+		if _, err := (&Service{Issues: &fakeIssues{}, Writer: wr}).Open(t.Context(), uuid.New(), KindMaintain, "mihai"); err != nil {
+			t.Fatal(err)
+		}
+		check(t, wr.wrote[0].Body)
+	})
+	t.Run("timer", func(t *testing.T) {
+		wr := &fakeWriter{}
+		m := &Maintainer{Files: fakeFiles{".factory/verify/README.md": "x"}, Service: &Service{Issues: &fakeIssues{}, Writer: wr}}
+		if err := m.Maintain(t.Context(), uuid.New(), "acme/web", "main"); err != nil {
+			t.Fatal(err)
+		}
+		if len(wr.wrote) != 1 {
+			t.Fatalf("wrote %d issues", len(wr.wrote))
+		}
+		check(t, wr.wrote[0].Body)
+	})
 }

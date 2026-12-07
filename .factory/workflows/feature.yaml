@@ -13,7 +13,7 @@ selectable: true
 description: "Build a change to the product: code, tests, review, merge."
 steps:
   - id: implement
-    agent: { role: coder, harness: antigravity, model: gemini/gemini-4-neon }
+    agent: { role: coder, harness: pi, model: openrouter/deepseek/deepseek-v4.1-flash }
     budgetUSD: 10
   - id: checks
     gate:

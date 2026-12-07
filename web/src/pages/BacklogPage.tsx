@@ -171,7 +171,7 @@ function Backlog({ project }: { project: Project }) {
             )}
           </div>
           <Card className="overflow-hidden">
-            <div tabIndex={0} role="region" aria-label="Drafts table" className="scroll-thin overflow-x-auto">
+            <div tabIndex={0} role="region" aria-label="Drafts table" className="overflow-x-auto">
               <table className="w-full min-w-[560px] text-[13px]">
                 <thead className="border-b border-edge text-left field-label">
                   <tr>

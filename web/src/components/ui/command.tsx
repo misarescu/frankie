@@ -58,7 +58,7 @@ export function CommandInput({ className, right, ...props }: ComponentProps<type
 }
 
 export function CommandList({ className, ...props }: ComponentProps<typeof CommandPrimitive.List>) {
-  return <CommandPrimitive.List data-slot="command-list" className={cn("scroll-thin max-h-80 overflow-y-auto p-1", className)} {...props} />;
+  return <CommandPrimitive.List data-slot="command-list" className={cn("max-h-80 overflow-y-auto p-1", className)} {...props} />;
 }
 
 export function CommandEmpty({ className, ...props }: ComponentProps<typeof CommandPrimitive.Empty>) {

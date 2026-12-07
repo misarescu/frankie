@@ -21,7 +21,7 @@ function when(e: RunEvent): { short: string; full: string } {
 // and diffs: long lines scroll sideways, long output down (the mock's .diff and .out).
 function Block({ children, className, tall = false }: { children: ReactNode; className?: string; tall?: boolean }) {
   return (
-    <pre className={cn("mono mt-1.5 overflow-auto bg-card px-2 py-1.5 text-[12.5px] leading-[1.55] font-medium whitespace-pre scroll-thin", tall ? "max-h-96" : "max-h-72", className)}>
+    <pre className={cn("mono mt-1.5 overflow-auto bg-card px-2 py-1.5 text-[12.5px] leading-[1.55] font-medium whitespace-pre", tall ? "max-h-96" : "max-h-72", className)}>
       {children}
     </pre>
   );
@@ -198,7 +198,7 @@ export function Transcript({ events, follow, empty, role }: { events: RunEvent[]
   }, [list.length]);
   if (events.length === 0) return <div className="mt-2.5 px-4 py-10 text-center text-[13px] text-muted-fg">{empty}</div>;
   return (
-    <div ref={box} role="log" aria-label="Transcript" className="mt-2.5 grid max-h-[70vh] gap-2 overflow-y-auto text-[13px] scroll-thin"
+    <div ref={box} role="log" aria-label="Transcript" className="mt-2.5 grid max-h-[70vh] gap-2 overflow-y-auto text-[13px]"
       onScroll={(ev) => {
         const el = ev.currentTarget;
         stick.current = atBottom(el.scrollTop, el.clientHeight, el.scrollHeight);

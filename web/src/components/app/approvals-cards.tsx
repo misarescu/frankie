@@ -175,7 +175,7 @@ export function SpecCard({ spec: s }: { spec: Spec }) {
       <div className="mt-3 space-y-3 text-[13px]">
         <div>
           <h4 className="field-label">Refined spec</h4>
-          <div className="scroll-thin mt-1 max-h-72 overflow-y-auto bg-code px-3 py-2 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+          <div className="mt-1 max-h-72 overflow-y-auto bg-code px-3 py-2 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
             {s.spec || <span className="text-muted-fg">(no description)</span>}
           </div>
         </div>
@@ -195,7 +195,7 @@ export function SpecCard({ spec: s }: { spec: Spec }) {
             <ChevronDownIcon className="size-3.5 transition-transform group-data-[state=closed]:-rotate-90" />
             Original text
           </CollapsibleTrigger>
-          <CollapsibleContent className="scroll-thin mt-1 max-h-72 overflow-y-auto border border-line px-3 py-2 whitespace-pre-wrap text-muted-fg [overflow-wrap:anywhere]">
+          <CollapsibleContent className="mt-1 max-h-72 overflow-y-auto border border-line px-3 py-2 whitespace-pre-wrap text-muted-fg [overflow-wrap:anywhere]">
             {s.original_spec || "(no description)"}
           </CollapsibleContent>
         </Collapsible>

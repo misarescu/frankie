@@ -66,7 +66,7 @@ function Item({ node, ctx, depth }: { node: PlanNode; ctx: Ctx; depth: number })
           </CollapsibleTrigger>
           <CollapsibleContent className="mt-2 space-y-3">
             {locked ? (
-              <div className="scroll-thin max-h-60 overflow-y-auto bg-code px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+              <div className="max-h-60 overflow-y-auto bg-code px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {item.body || <span className="text-muted-fg">(no description)</span>}
               </div>
             ) : (
@@ -87,7 +87,7 @@ function Item({ node, ctx, depth }: { node: PlanNode; ctx: Ctx; depth: number })
                   {options.length === 0 ? (
                     <p className="text-xs text-muted-fg">No other issue of the plan can block it.</p>
                   ) : (
-                    <ul className="scroll-thin max-h-40 overflow-y-auto border border-line">
+                    <ul className="max-h-40 overflow-y-auto border border-line">
                       {options.map((o) => (
                         <li key={o.id}>
                           <label className="flex cursor-pointer items-start gap-2 px-3 py-1.5 text-[13px] hover:bg-hover">

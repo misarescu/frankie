@@ -108,7 +108,7 @@ export function ProvidersPage() {
                   {p.models.length === 0 ? (
                     <p className="text-sm text-muted-fg">No models listed.</p>
                   ) : (
-                    <div tabIndex={0} role="region" aria-label={`${p.name} models`} className="scroll-thin overflow-x-auto [&_[data-slot=table-container]]:overflow-visible">
+                    <div tabIndex={0} role="region" aria-label={`${p.name} models`} className="overflow-x-auto [&_[data-slot=table-container]]:overflow-visible">
                     <Table>
                       <TableHeader>
                         <TableRow>

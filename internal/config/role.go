@@ -47,7 +47,7 @@ type Role struct {
 	OutputContract string `json:"outputContract,omitempty"`
 	// MayAnswer lets a step of the role that pushes nothing on its first pass
 	// end the run done with its final message posted on the issue, instead of
-	// failing for making no changes (D283): the Verify mapper finding the map
+	// failing for making no changes (D284): the Verify mapper finding the map
 	// current. Off by default.
 	MayAnswer bool `json:"mayAnswer,omitempty"`
 }

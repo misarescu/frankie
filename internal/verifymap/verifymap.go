@@ -125,7 +125,7 @@ func Body(kind Kind) string {
 	var b strings.Builder
 	if kind == KindMaintain {
 		fmt.Fprintf(&b, "Bring the project's Verify feature map in `%s/` up to date with its code.\n\n", config.VerifyMapDir)
-		b.WriteString("Read the map, then the code that changed since the map was last written. Add the features that are new, rewrite the journeys the code has changed, remove what no longer exists, and leave what is still true. If the map is already current, say so and change nothing.\n\n")
+		b.WriteString("Read the current map, then the whole code of the project's repositories, and compare them: do not look only at what changed recently, because the map can be out of step for other reasons (a flag state that changed, a credential that was added, a map that was wrong from the start). Add the features that are missing, rewrite the journeys that no longer match what a user sees, remove what no longer exists, and keep what is still true. If everything matches, say so and change nothing.\n\n")
 	} else {
 		fmt.Fprintf(&b, "Write the project's Verify feature map in `%s/`: a `README.md` and one file per feature under `features/`.\n\n", config.VerifyMapDir)
 		b.WriteString("A verifier agent reads the map before it uses the deployed application like a person and reports what is wrong with it, so the map says what the application is, how to reach it and sign in, which environment variables hold the credentials (never their values), which data is safe to change, and, per feature, why it matters and its journeys as numbered steps with expected results. Read the code to find the features and write what a user really sees.\n\n")

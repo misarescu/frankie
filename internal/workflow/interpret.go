@@ -144,7 +144,7 @@ type interpreter struct {
 	report    string
 	commented bool
 	// answer is what a step of a role that may answer returned when it pushed
-	// nothing on its first pass; answered is set then (D283).
+	// nothing on its first pass; answered is set then (D284).
 	answer   string
 	answered bool
 }
@@ -1044,7 +1044,7 @@ func (it *interpreter) recordChecked(step string, suites []activities.SuiteRun, 
 }
 
 // mayAnswer reports whether an agent step that pushed nothing ends the run with
-// its answer instead of failing (D283): its role says it may, it is the run's
+// its answer instead of failing (D284): its role says it may, it is the run's
 // first pass of the step, and nothing was pushed before it.
 func (it *interpreter) mayAnswer(ctx workflow.Context, s config.Step) bool {
 	return it.in.Snapshot.Roles[s.Agent.RoleName()].MayAnswer && it.back == nil && it.attempts[s.ID] == 1 &&
@@ -1053,7 +1053,7 @@ func (it *interpreter) mayAnswer(ctx workflow.Context, s config.Step) bool {
 
 // postAnswer ends a run whose agent had nothing to change: the answer is
 // posted on the issue as the issue.comment action does, and no change request,
-// gate or merge follows, so the issue ends done (D283, D271).
+// gate or merge follows, so the issue ends done (D284, D271).
 func (it *interpreter) postAnswer(ctx workflow.Context, s config.Step) string {
 	it.report = it.answer
 	if strings.TrimSpace(it.report) == "" {

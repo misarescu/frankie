@@ -652,7 +652,7 @@ func TestRecordInterpretHistories(t *testing.T) {
 		{"interpret_delegate.json", delegateSnapshot(t), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
 		// M21 (D271): investigate answers on the issue and ends with no change request.
 		{"interpret_investigate_report.json", builtInSnapshot(t, "investigate"), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
-		// answer-only version (D283): the Verify mapper finds the map current and pushes nothing, so
+		// answer-only version (D284): the Verify mapper finds the map current and pushes nothing, so
 		// its answer is posted on the issue and the run ends with no change request.
 		{"interpret_verify_map_current.json", verifyMapSnapshot(t, "verify-maintain"), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
 		// M21 (D271): refactor's first change rewrote an existing test, the tests-unchanged

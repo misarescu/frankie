@@ -45,11 +45,18 @@ type approvalJSON struct {
 	// Project is the key prefix of the project the gate belongs to (D187); of
 	// the first when a preview check's repository is linked by several.
 	Project string `json:"project"`
-	// VerifyTarget is the Verify target of the stage before a release gate's
-	// stage, and Verify the latest finished run of it; Verify is absent while
-	// the target has not run (M20, D252).
-	VerifyTarget string         `json:"verify_target,omitempty"`
-	Verify       *verifyRunJSON `json:"verify,omitempty"`
+	// On a release gate (D139, D252, D281): Release is the gate's release and
+	// ReleaseStages its deployments to the stages before the gate's, with
+	// their verifications. VerifyTarget is the Verify target of the nearest
+	// earlier stage that has one; Verify is the run the release started on it,
+	// in any status, or else the target's latest finished run, absent while
+	// the target has not run, and VerifyOnRelease says whether that run tested
+	// Release.
+	Release         *verifyReleaseJSON `json:"release,omitempty"`
+	ReleaseStages   []deploymentJSON   `json:"release_stages,omitempty"`
+	VerifyTarget    string             `json:"verify_target,omitempty"`
+	Verify          *verifyRunJSON     `json:"verify,omitempty"`
+	VerifyOnRelease bool               `json:"verify_on_release,omitempty"`
 }
 
 // adviceJSON is the release agent's proposal for a gate.
@@ -94,9 +101,9 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		if !sees(visibleAll, visible, owners[p.RunID].ids...) {
 			continue
 		}
-		var gv *gateVerify
+		var gc *gateChecks
 		if strings.HasPrefix(p.IssueKey, "release-") {
-			if gv, err = s.verifyOfGate(r.Context(), p.RunID, p.StepID, configs); err != nil {
+			if gc, err = s.checksOfGate(r.Context(), p.RunID, p.StepID, configs); err != nil {
 				http.Error(w, "store error", http.StatusInternalServerError)
 				return
 			}
@@ -104,8 +111,9 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		a := approvalJSON{Project: owners[p.RunID].prefix, StepRunID: p.StepRunID, RunID: p.RunID, Step: p.StepID, IssueKey: p.IssueKey,
 			IssueTitle: p.IssueTitle, FlagProject: p.FlagProject, Reason: p.Reason, CommitSHA: p.CommitSHA, ChangeRequestURL: p.ChangeRequestURL,
 			ExpiresAt: p.ExpiresAt, CreatedAt: p.CreatedAt, CanRequestChanges: p.CanRequestChanges, Advice: adviceOf(p.Advice)}
-		if gv != nil {
-			a.VerifyTarget, a.Verify = gv.Target, gv.Run
+		if gc != nil {
+			a.Release, a.ReleaseStages = gc.Release, gc.Stages
+			a.VerifyTarget, a.Verify, a.VerifyOnRelease = gc.Target, gc.Run, gc.OnRelease
 		}
 		out = append(out, a)
 	}

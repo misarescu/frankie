@@ -148,6 +148,42 @@ func TestVerifyRunLists(t *testing.T) {
 	}
 }
 
+// D281: a release gate shows the Verify run its own release started, newest
+// first, whatever its status; another release's or target's run is not it.
+func TestLatestReleaseVerifyRun_D281(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	p := mustProject(t, s)
+	rel := mustRelease(t, s, p.ID, "abc123")
+	older := mustRelease(t, s, p.ID, "def456")
+	start := func(target string, releaseID uuid.UUID) VerifyRun {
+		t.Helper()
+		r, err := s.CreateVerifyRun(ctx, NewVerifyRun{ProjectID: p.ID, Target: target, Trigger: domain.VerifyTriggerRelease, ReleaseID: releaseID,
+			BudgetUSD: 3, TemporalWorkflowID: "verify/" + uuid.NewString()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+
+	if _, err := s.LatestReleaseVerifyRun(ctx, p.ID, "staging", rel.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("no run yet = %v, want ErrNotFound", err)
+	}
+	first := start("staging", rel.ID)
+	if _, err := s.FinishVerifyRun(ctx, FinishVerifyRun{ID: first.ID, Status: domain.VerifyFailed, Summary: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	second := start("staging", rel.ID)
+	start("staging", older.ID)
+	start("prod-smoke", rel.ID)
+	mustVerifyRun(t, s, p.ID, "staging", domain.VerifyTriggerSchedule)
+
+	got, err := s.LatestReleaseVerifyRun(ctx, p.ID, "staging", rel.ID)
+	if err != nil || got.ID != second.ID || got.Status != domain.VerifyQueued {
+		t.Fatalf("LatestReleaseVerifyRun = %+v, %v; want the queued %s", got, err, second.ID)
+	}
+}
+
 func runIDs(rs []VerifyRun) []uuid.UUID {
 	out := make([]uuid.UUID, len(rs))
 	for i, r := range rs {

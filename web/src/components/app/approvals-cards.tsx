@@ -10,14 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { expiresIn, type Approval } from "@/approvals";
 import { ago, shortSHA } from "@/format";
+import { gateChecks } from "@/gate-checks";
 import { flagGateKey, gateTitle, isProtected, previewGateNumber, releaseGateSHA } from "@/inbox";
 import { paths } from "@/paths";
 import type { Question } from "@/questions";
 import type { Spec } from "@/specs";
 import type { TriageInbox } from "@/triage";
 import { editedNote } from "@/spec-edit";
-import { statusTone } from "@/status";
-import { gateVerifyText, verifyWords } from "@/verify";
 
 const link = "link text-[13px]";
 
@@ -97,26 +96,33 @@ export function GateCard({ approval: a, release, findingRelease = false }: {
       footer={<GateDecision approval={a} />}
     >
       <Reason>{a.reason}</Reason>
-      {sha && <VerifyNote approval={a} />}
+      {sha && <GateChecks approval={a} />}
       <AdviceNote advice={a.advice} />
     </InboxCard>
   );
 }
 
-// VerifyNote is what the stage before a release gate's Verify run found
-// (M20, D252): its latest finished result, linked, or that none has run.
-function VerifyNote({ approval: a }: { approval: Approval }) {
-  const text = gateVerifyText(a);
-  if (!text) return null;
+// GateChecks lists the checks before a release gate's stage (D139, D252,
+// D281), one row each with its status badge: each earlier stage's
+// verification and the Verify run, linked; a Verify run of an earlier build is
+// muted and its badge says the release was not verified.
+function GateChecks({ approval: a }: { approval: Approval }) {
+  const rows = gateChecks(a);
+  if (rows.length === 0) return null;
   return (
-    <p aria-label="Verify result" className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
-      {a.verify ? (
-        <>
-          <Badge tone={statusTone(a.verify.status)}>{verifyWords(a.verify.status)}</Badge>
-          <AppLink href={paths.verifyRun(a.verify.id)} className="link">{text}</AppLink>
-        </>
-      ) : <span className="text-muted-fg">{text}</span>}
-    </p>
+    <ul aria-label="Checks before this stage" className="mt-2 grid gap-1.5 text-[13px]">
+      {rows.map((r) => (
+        <li key={r.key} className="flex items-start gap-2">
+          <Badge tone={r.tone} className="w-[7.5rem] shrink-0">{r.status}</Badge>
+          <span className={r.muted ? "min-w-0 text-muted-fg" : "min-w-0"}>
+            {r.runId
+              ? <AppLink href={paths.verifyRun(r.runId)} className={r.muted ? "link text-muted-fg" : "link"}>{r.title}</AppLink>
+              : <span className="font-medium">{r.title}</span>}
+            <span className="text-muted-fg"> {r.detail}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

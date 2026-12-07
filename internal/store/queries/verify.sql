@@ -47,6 +47,13 @@ WHERE project_id = @project_id AND (@target::text = '' OR target = @target::text
 ORDER BY created_at DESC, id DESC
 LIMIT @max_runs;
 
+-- The newest run of a target that a release started (D281).
+-- name: LatestReleaseVerifyRun :one
+SELECT * FROM verify_runs
+WHERE project_id = @project_id AND target = @target AND release_id = @release_id::uuid
+ORDER BY created_at DESC, id DESC
+LIMIT 1;
+
 -- The newest run of each of a project's targets.
 -- name: LatestVerifyRuns :many
 SELECT DISTINCT ON (target) * FROM verify_runs

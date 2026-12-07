@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -289,6 +290,60 @@ func TestDeployments(t *testing.T) {
 
 // M7, D130: a deployment keeps how its verification ended; a later record
 // replaces it.
+// D281: a stage's history for one repository lists the project's deployments
+// to it that started before a time, newest first, each with that repository's
+// commit; other stages, repositories and projects are not in it, and a
+// deployment recorded without a repository is its release's primary's.
+func TestStageDeploymentsBefore_D281(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	p := mustProject(t, s)
+	other := mustProject(t, s)
+	deploy := func(rel domain.Release, stage, repo string) domain.Deployment {
+		t.Helper()
+		d, err := s.CreateDeployment(ctx, NewDeployment{ReleaseID: rel.ID, Stage: stage, Driver: "flux", Repo: repo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d, err = s.TransitionDeployment(ctx, d.ID, domain.ReleasePending, domain.ReleaseInProgress, ""); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	first := mustRelease(t, s, p.ID, "a1")
+	firstDep := deploy(first, "staging", "") // before D185: the primary's
+	if _, err := s.TransitionDeployment(ctx, firstDep.ID, domain.ReleaseInProgress, domain.ReleaseSucceeded, ""); err != nil {
+		t.Fatal(err)
+	}
+	deploy(mustRelease(t, s, p.ID, "a2"), "production", releaseRepo)
+	deploy(mustRelease(t, s, other.ID, "a3"), "staging", releaseRepo)
+	mobile, _, err := s.CreateRelease(ctx, NewRelease{ProjectID: p.ID, Repo: "acme/mobile", SHA: "m1",
+		Commits: []domain.ReleaseCommit{{Repo: "acme/mobile", SHA: "m1"}, {Repo: releaseRepo, SHA: "a4"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deploy(mobile, "staging", "acme/mobile")
+	deploy(mobile, "qa", releaseRepo) // another stage
+	viaMobile, _, err := s.CreateRelease(ctx, NewRelease{ProjectID: p.ID, Repo: "acme/mobile", SHA: "m2",
+		Commits: []domain.ReleaseCommit{{Repo: "acme/mobile", SHA: "m2"}, {Repo: releaseRepo, SHA: "a5"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := deploy(viaMobile, "staging", releaseRepo)
+
+	got, err := s.StageDeploymentsBefore(ctx, p.ID, "staging", releaseRepo, last.StartedAt.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ReleaseID != viaMobile.ID || got[0].SHA != "a5" || got[0].Status != domain.ReleaseInProgress || got[0].FinishedAt != nil ||
+		got[1].ReleaseID != first.ID || got[1].SHA != "a1" || got[1].Status != domain.ReleaseSucceeded || got[1].FinishedAt == nil {
+		t.Fatalf("StageDeploymentsBefore = %+v; want the release from acme/mobile at a5, then the first at a1", got)
+	}
+	if before, err := s.StageDeploymentsBefore(ctx, p.ID, "staging", releaseRepo, *last.StartedAt); err != nil || len(before) != 1 || before[0].ReleaseID != first.ID {
+		t.Fatalf("before the last started = %+v, %v; want the first alone", before, err)
+	}
+}
+
 func TestSetDeploymentVerification(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()

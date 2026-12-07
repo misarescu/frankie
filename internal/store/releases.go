@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -382,6 +383,35 @@ func (s *Store) ListDeployments(ctx context.Context, releaseID uuid.UUID) ([]dom
 	out := make([]domain.Deployment, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, deploymentFromRow(r))
+	}
+	return out, nil
+}
+
+// StageDeployment is a deployment to a stage as the stage's history reads it:
+// which release, how it ended, when, and the commit of one repository it
+// deployed (D281).
+type StageDeployment struct {
+	ReleaseID  uuid.UUID
+	Status     domain.ReleaseStatus
+	StartedAt  time.Time
+	FinishedAt *time.Time
+	// SHA is the repository's commit, empty when the release records none.
+	SHA string
+}
+
+// StageDeploymentsBefore lists the deployments of the project's releases of
+// repo to stage that started before before, newest first, at most 20 (D281).
+func (s *Store) StageDeploymentsBefore(ctx context.Context, projectID uuid.UUID, stage, repo string, before time.Time) ([]StageDeployment, error) {
+	rows, err := s.q.StageDeploymentsBefore(ctx, db.StageDeploymentsBeforeParams{ProjectID: projectID, Stage: stage, Repo: repo, Before: before})
+	if err != nil {
+		return nil, mapErr("stage deployments before", err)
+	}
+	out := make([]StageDeployment, len(rows))
+	for i, r := range rows {
+		out[i] = StageDeployment{ReleaseID: r.ReleaseID, Status: domain.ReleaseStatus(r.Status), FinishedAt: r.FinishedAt, SHA: r.Sha}
+		if r.StartedAt != nil {
+			out[i].StartedAt = *r.StartedAt
+		}
 	}
 	return out, nil
 }

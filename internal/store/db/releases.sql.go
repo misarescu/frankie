@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -788,6 +789,69 @@ func (q *Queries) SetReleaseVersion(ctx context.Context, arg SetReleaseVersionPa
 		&i.MemberKey,
 	)
 	return i, err
+}
+
+const stageDeploymentsBefore = `-- name: StageDeploymentsBefore :many
+SELECT d.release_id, d.status, d.started_at, d.finished_at,
+       coalesce(rc.sha, CASE WHEN r.repo = $1::text THEN r.sha END, '')::text AS sha
+FROM deployments d
+JOIN releases r ON r.id = d.release_id
+LEFT JOIN release_commits rc ON rc.release_id = d.release_id AND rc.repo = $1::text
+WHERE r.project_id = $2 AND d.stage = $3::text AND coalesce(nullif(d.repo, ''), r.repo) = $1::text
+  AND d.started_at < $4::timestamptz
+ORDER BY d.started_at DESC, d.id DESC
+LIMIT 20
+`
+
+type StageDeploymentsBeforeParams struct {
+	Repo      string
+	ProjectID uuid.UUID
+	Stage     string
+	Before    time.Time
+}
+
+type StageDeploymentsBeforeRow struct {
+	ReleaseID  uuid.UUID
+	Status     string
+	StartedAt  *time.Time
+	FinishedAt *time.Time
+	Sha        string
+}
+
+// The deployments of the project's releases of @repo to @stage that started
+// before @before, newest first, each with the commit of @repo it deployed:
+// release_commits, else the release's own commit when @repo is its primary
+// (a release made before D180). A deployment recorded before D185 has an
+// empty repo, which means its release's primary (D281).
+func (q *Queries) StageDeploymentsBefore(ctx context.Context, arg StageDeploymentsBeforeParams) ([]StageDeploymentsBeforeRow, error) {
+	rows, err := q.db.Query(ctx, stageDeploymentsBefore,
+		arg.Repo,
+		arg.ProjectID,
+		arg.Stage,
+		arg.Before,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StageDeploymentsBeforeRow
+	for rows.Next() {
+		var i StageDeploymentsBeforeRow
+		if err := rows.Scan(
+			&i.ReleaseID,
+			&i.Status,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.Sha,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const transitionDeployment = `-- name: TransitionDeployment :one

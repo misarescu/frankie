@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -253,6 +254,21 @@ func TestGetVerifyRun(t *testing.T) {
 	}
 }
 
+func mustDeployment(t *testing.T, st *store.Store, rel domain.Release, stage string) domain.Deployment {
+	t.Helper()
+	deps, err := st.ListDeployments(t.Context(), rel.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range deps {
+		if d.Stage == stage {
+			return d
+		}
+	}
+	t.Fatalf("release %s has no deployment to %s", rel.ID, stage)
+	return domain.Deployment{}
+}
+
 func mustAPIRelease(t *testing.T, st *store.Store, p domain.Project) domain.Release {
 	t.Helper()
 	rel, _, err := st.CreateRelease(t.Context(), store.NewRelease{ProjectID: p.ID, Repo: "acme/widgets", SHA: "0123456789abcdef0123456789abcdef01234567"})
@@ -262,8 +278,10 @@ func mustAPIRelease(t *testing.T, st *store.Store, p domain.Project) domain.Rele
 	return rel
 }
 
-// M20, D252: a release gate carries the latest finished Verify run of the
-// target of the stage before it, or its target when none finished yet.
+// M20, D252, D281: a release gate carries its release, the release's stages
+// before it with their verifications, the Verify target of the stage before
+// it and the Verify run that release started there, or else the target's
+// latest finished run, or no run when none finished yet.
 func TestApprovalsCarryTheStagingVerify(t *testing.T) {
 	st, url, p := verifyEnv(t, map[string]string{".factory/config.yaml": verifyTestConfig})
 	rel := mustAPIRelease(t, st, p)
@@ -305,6 +323,73 @@ func TestApprovalsCarryTheStagingVerify(t *testing.T) {
 	if len(list) != 1 || list[0].Verify == nil || list[0].Verify.ID != passed.ID || list[0].Verify.Status != "passed" || list[0].Verify.Project != "wdg" {
 		t.Fatalf("with a passed run and a queued one: %+v", list)
 	}
+	// D281: the gate names its own release, and a run from before its release
+	// reached staging did not test it.
+	if r := list[0].Release; r == nil || r.ID != rel.ID || r.SHA != rel.SHA || list[0].Verify.Release != nil || list[0].VerifyOnRelease || len(list[0].ReleaseStages) != 0 {
+		t.Fatalf("gate release = %+v, stages = %+v, run = %+v, on release = %v; want the gate's release, no stage yet and a run not on it",
+			r, list[0].ReleaseStages, list[0].Verify, list[0].VerifyOnRelease)
+	}
+
+	// D281: a scheduled run after the release was deployed to staging tested
+	// it, until another release starts deploying there.
+	deployStaging := func(r domain.Release, finish bool) {
+		t.Helper()
+		d, err := st.CreateDeployment(t.Context(), store.NewDeployment{ReleaseID: r.ID, Stage: "staging", Driver: "flux", Repo: r.Repo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d, err = st.TransitionDeployment(t.Context(), d.ID, domain.ReleasePending, domain.ReleaseInProgress, ""); err != nil {
+			t.Fatal(err)
+		}
+		if finish {
+			if _, err = st.TransitionDeployment(t.Context(), d.ID, domain.ReleaseInProgress, domain.ReleaseSucceeded, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	shown := func(want uuid.UUID, onRelease bool, why string) approvalJSON {
+		t.Helper()
+		list := approvals()
+		if len(list) != 1 || list[0].Verify == nil || list[0].Verify.ID != want || list[0].VerifyOnRelease != onRelease {
+			t.Fatalf("%s: %+v; want run %s, on release %v", why, list, want, onRelease)
+		}
+		return list[0]
+	}
+	deployStaging(rel, true)
+	// D281: the gate lists the release's stages before it with how their
+	// verification ended.
+	if _, err := st.SetDeploymentVerification(t.Context(), mustDeployment(t, st, rel, "staging").ID, domain.Verification{Passed: true, Summary: "12 of 12 passed"}); err != nil {
+		t.Fatal(err)
+	}
+	if a := shown(passed.ID, false, "a run from before the deployment"); len(a.ReleaseStages) != 1 || a.ReleaseStages[0].Stage != "staging" ||
+		a.ReleaseStages[0].Status != "succeeded" || a.ReleaseStages[0].Verification == nil || !a.ReleaseStages[0].Verification.Passed {
+		t.Fatalf("release stages = %+v; want staging, succeeded and passed", a.ReleaseStages)
+	}
+	after := finishedVerifyRun(t, st, p, "staging", domain.VerifyPassed, "")
+	shown(after.ID, true, "a scheduled run after the deployment")
+	next, _, err := st.CreateRelease(t.Context(), store.NewRelease{ProjectID: p.ID, Repo: "acme/widgets", SHA: "fedcba9876543210fedcba9876543210fedcba98"})
+	if err != nil || next.ID == rel.ID {
+		t.Fatalf("CreateRelease(next) = %+v, %v", next, err)
+	}
+	deployStaging(next, false)
+	later := finishedVerifyRun(t, st, p, "staging", domain.VerifyFailed, "")
+	shown(later.ID, false, "a run after the next release started on staging")
+
+	// D281: once the gate's own release started a run on the target, that run
+	// is shown while it is still going, and another release's newer run is
+	// not.
+	own, err := st.CreateVerifyRun(t.Context(), store.NewVerifyRun{ProjectID: p.ID, Target: "staging", Trigger: domain.VerifyTriggerRelease, ReleaseID: rel.ID,
+		BudgetUSD: 3, TemporalWorkflowID: "verify/own"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateVerifyRun(t.Context(), store.NewVerifyRun{ProjectID: p.ID, Target: "staging", Trigger: domain.VerifyTriggerRelease, ReleaseID: next.ID,
+		BudgetUSD: 3, TemporalWorkflowID: "verify/next"}); err != nil {
+		t.Fatal(err)
+	}
+	if a := shown(own.ID, true, "the release's own run, queued"); a.Verify.Status != "queued" || a.Verify.Release == nil || a.Verify.Release.ID != rel.ID {
+		t.Fatalf("own run = %+v", a.Verify)
+	}
 
 	// The gate of the first stage has no stage before it, and the issue's
 	// gates carry no Verify.
@@ -318,8 +403,157 @@ func TestApprovalsCarryTheStagingVerify(t *testing.T) {
 	}
 	step := pendingGate(t, st, issueRun)
 	for _, a := range approvals() {
-		if a.StepRunID == step.ID && (a.Verify != nil || a.VerifyTarget != "") {
+		if a.StepRunID == step.ID && (a.Verify != nil || a.VerifyTarget != "" || a.Release != nil || a.ReleaseStages != nil) {
 			t.Errorf("an issue's gate carries Verify: %+v", a)
 		}
+	}
+}
+
+// D281: a Verify run that the gate's release did not start tested it when the
+// stage served the release's commit of the repository when the run was
+// created. Found by an adversarial review of the first cut, which compared
+// release IDs and times: in a project of several repositories, one
+// repository's release deploys another's stage beside that repository's own
+// release.
+func TestGateVerifyFollowsTheServedCommit_D281(t *testing.T) {
+	const widgets, other = "acme/widgets", "acme/other"
+	newer := "2222222222222222222222222222222222222222"
+	tests := map[string]struct {
+		// act runs after rel's own staging deployment started: it ends that
+		// deployment or not, and deploys other releases to staging.
+		act  func(t *testing.T, st *store.Store, p domain.Project, rel domain.Release, mine domain.Deployment)
+		want bool
+	}{
+		"another release deploys a newer build while rel's verification runs": {
+			act: func(t *testing.T, st *store.Store, p domain.Project, rel domain.Release, mine domain.Deployment) {
+				next := releaseWith(t, st, p, other, map[string]string{widgets: newer})
+				startStaging(t, st, next, widgets)
+				endStaging(t, st, mine, domain.ReleaseSucceeded)
+			},
+			want: false,
+		},
+		"another release redeploys rel's own commit": {
+			act: func(t *testing.T, st *store.Store, p domain.Project, rel domain.Release, mine domain.Deployment) {
+				endStaging(t, st, mine, domain.ReleaseSucceeded)
+				next := releaseWith(t, st, p, other, map[string]string{widgets: rel.SHA})
+				endStaging(t, st, startStaging(t, st, next, widgets), domain.ReleaseSucceeded)
+			},
+			want: true,
+		},
+		"another release's deployment rolled back to rel's build": {
+			act: func(t *testing.T, st *store.Store, p domain.Project, rel domain.Release, mine domain.Deployment) {
+				endStaging(t, st, mine, domain.ReleaseSucceeded)
+				next := releaseWith(t, st, p, widgets, nil)
+				endStaging(t, st, startStaging(t, st, next, widgets), domain.ReleaseRolledBack)
+			},
+			want: true,
+		},
+		"another release's deployment failed without a rollback": {
+			act: func(t *testing.T, st *store.Store, p domain.Project, rel domain.Release, mine domain.Deployment) {
+				endStaging(t, st, mine, domain.ReleaseSucceeded)
+				next := releaseWith(t, st, p, widgets, nil)
+				endStaging(t, st, startStaging(t, st, next, widgets), domain.ReleaseFailed)
+			},
+			want: false,
+		},
+		"rel's own deployment is still verifying": {
+			act:  func(t *testing.T, st *store.Store, p domain.Project, rel domain.Release, mine domain.Deployment) {},
+			want: false,
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			st, url, p := verifyEnv(t, map[string]string{".factory/config.yaml": verifyTestConfig})
+			rel := mustAPIRelease(t, st, p)
+			run, err := st.CreateRun(t.Context(), store.NewRun{ReleaseID: rel.ID, WorkflowSnapshot: []byte(`{}`), WorkflowVersion: "1", TemporalWorkflowID: "release/" + rel.ID.String()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			step, err := st.CreateStepRun(t.Context(), store.NewStepRun{RunID: run.ID, StepID: "production", Attempt: 1, Kind: domain.StepGate})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.OpenApproval(t.Context(), store.NewApproval{StepRunID: step.ID, Reason: "Release before production", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+				t.Fatal(err)
+			}
+			tc.act(t, st, p, rel, startStaging(t, st, rel, widgets))
+			scheduled := finishedVerifyRun(t, st, p, "staging", domain.VerifyFailed, "")
+
+			var list []approvalJSON
+			if code := getJSON(t, url+"/api/approvals", &list); code != http.StatusOK || len(list) != 1 || list[0].Verify == nil || list[0].Verify.ID != scheduled.ID {
+				t.Fatalf("GET approvals = %d %+v; want the scheduled run", code, list)
+			}
+			if list[0].VerifyOnRelease != tc.want {
+				t.Errorf("verify_on_release = %v, want %v", list[0].VerifyOnRelease, tc.want)
+			}
+		})
+	}
+}
+
+// releaseWith creates a release of the project whose primary is repo, with a
+// fresh commit of it and the given commits of other repositories.
+func releaseWith(t *testing.T, st *store.Store, p domain.Project, repo string, others map[string]string) domain.Release {
+	t.Helper()
+	sha := strings.ReplaceAll(uuid.NewString(), "-", "")[:32] + "00000000"
+	commits := []domain.ReleaseCommit{{Repo: repo, SHA: sha}}
+	for r, s := range others {
+		commits = append(commits, domain.ReleaseCommit{Repo: r, SHA: s})
+	}
+	rel, _, err := st.CreateRelease(t.Context(), store.NewRelease{ProjectID: p.ID, Repo: repo, SHA: sha, Commits: commits})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rel
+}
+
+func startStaging(t *testing.T, st *store.Store, rel domain.Release, repo string) domain.Deployment {
+	t.Helper()
+	d, err := st.CreateDeployment(t.Context(), store.NewDeployment{ReleaseID: rel.ID, Stage: "staging", Driver: "flux", Repo: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err = st.TransitionDeployment(t.Context(), d.ID, domain.ReleasePending, domain.ReleaseInProgress, ""); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func endStaging(t *testing.T, st *store.Store, d domain.Deployment, to domain.ReleaseStatus) {
+	t.Helper()
+	if _, err := st.TransitionDeployment(t.Context(), d.ID, domain.ReleaseInProgress, to, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// D281: the commit a stage served at a time comes from its newest deployment
+// that had ended by then, skipping rollbacks; anything still going or failed
+// leaves it unknown.
+func TestServedCommit_D281(t *testing.T) {
+	at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	ended := func(d time.Duration) *time.Time { v := at.Add(-d); return &v }
+	dep := func(status domain.ReleaseStatus, finished *time.Time, sha string) store.StageDeployment {
+		return store.StageDeployment{Status: status, FinishedAt: finished, SHA: sha}
+	}
+	tests := map[string]struct {
+		history   []store.StageDeployment
+		sha       string
+		wantKnown bool
+	}{
+		"nothing deployed":           {nil, "", false},
+		"the newest succeeded":       {[]store.StageDeployment{dep(domain.ReleaseSucceeded, ended(time.Minute), "b"), dep(domain.ReleaseSucceeded, ended(time.Hour), "a")}, "b", true},
+		"a rollback leaves the last": {[]store.StageDeployment{dep(domain.ReleaseRolledBack, ended(time.Minute), "b"), dep(domain.ReleaseSucceeded, ended(time.Hour), "a")}, "a", true},
+		"still deploying":            {[]store.StageDeployment{dep(domain.ReleaseInProgress, nil, "b"), dep(domain.ReleaseSucceeded, ended(time.Hour), "a")}, "", false},
+		"ended after the time":       {[]store.StageDeployment{dep(domain.ReleaseSucceeded, ended(-time.Minute), "b")}, "", false},
+		"failed without a rollback":  {[]store.StageDeployment{dep(domain.ReleaseFailed, ended(time.Minute), "b"), dep(domain.ReleaseSucceeded, ended(time.Hour), "a")}, "", false},
+		"only rollbacks":             {[]store.StageDeployment{dep(domain.ReleaseRolledBack, ended(time.Minute), "b")}, "", false},
+		"no commit recorded":         {[]store.StageDeployment{dep(domain.ReleaseSucceeded, ended(time.Minute), "")}, "", false},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			sha, known := servedCommit(tc.history, at)
+			if sha != tc.sha || known != tc.wantKnown {
+				t.Errorf("servedCommit = %q, %v; want %q, %v", sha, known, tc.sha, tc.wantKnown)
+			}
+		})
 	}
 }

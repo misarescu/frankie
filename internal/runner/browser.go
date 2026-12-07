@@ -1,13 +1,16 @@
 package runner
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -66,6 +69,12 @@ type BrowserSpec struct {
 	Images bool
 	// Environ is the runner's environment, for the egress proxy.
 	Environ []string
+	// Secrets are a Verify session's credentials by name (D283). The server
+	// reads them from a file StartBrowser writes: the model types a secret by
+	// its name, the server substitutes the value and redacts it in what it returns.
+	Secrets map[string]string
+	// SecretsFile is that file; StartBrowser sets it.
+	SecretsFile string
 }
 
 // BrowserArgs are the arguments the runner gives frankie-browser: a loopback
@@ -76,6 +85,9 @@ func BrowserArgs(s BrowserSpec) []string {
 		"--host", "127.0.0.1", "--port", "0",
 		"--output-dir", s.Dir,
 		"--image-responses", map[bool]string{true: "allow", false: "omit"}[s.Images],
+	}
+	if s.SecretsFile != "" {
+		args = append(args, "--secrets", s.SecretsFile)
 	}
 	env := environMap(s.Environ)
 	if proxy := cmp.Or(env["HTTPS_PROXY"], env["https_proxy"], env["HTTP_PROXY"], env["http_proxy"]); proxy != "" {
@@ -153,6 +165,24 @@ func StartBrowser(s BrowserSpec) (MCPServer, func(), error) {
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return MCPServer{}, nil, fmt.Errorf("evidence directory: %w", err)
 	}
+	cleanup := func() {}
+	if len(s.Secrets) > 0 {
+		// Outside the evidence directory, readable by the runner's user only.
+		dir, err := os.MkdirTemp("", "frankie-browser-secrets-")
+		if err != nil {
+			return MCPServer{}, nil, fmt.Errorf("secrets directory: %w", err)
+		}
+		cleanup = func() { _ = os.RemoveAll(dir) }
+		body, err := DotenvSecrets(s.Secrets)
+		if err == nil {
+			s.SecretsFile = filepath.Join(dir, "secrets.env")
+			err = os.WriteFile(s.SecretsFile, body, 0o600)
+		}
+		if err != nil {
+			cleanup()
+			return MCPServer{}, nil, fmt.Errorf("secrets file: %w", err)
+		}
+	}
 	// Not tied to a context: the session outlives the RPC that started it.
 	cmd := exec.CommandContext(context.Background(), s.Bin, BrowserArgs(s)...)
 	cmd.Dir = s.Dir
@@ -161,6 +191,7 @@ func StartBrowser(s BrowserSpec) (MCPServer, func(), error) {
 	out := &listenWatcher{tail: NewTailBuffer(4 << 10), addr: make(chan string, 1)}
 	cmd.Stdout, cmd.Stderr = out, out
 	if err := cmd.Start(); err != nil {
+		cleanup()
 		return MCPServer{}, nil, fmt.Errorf("start %s: %w", s.Bin, err)
 	}
 	var once sync.Once
@@ -168,6 +199,7 @@ func StartBrowser(s BrowserSpec) (MCPServer, func(), error) {
 	go func() { _ = cmd.Wait(); close(exited) }()
 	stop := func() {
 		once.Do(func() {
+			defer cleanup()
 			TerminateGroup(cmd)
 			select {
 			case <-exited:
@@ -184,9 +216,37 @@ func StartBrowser(s BrowserSpec) (MCPServer, func(), error) {
 	case a := <-out.addr:
 		return MCPServer{Name: BrowserServerName, URL: a + browserPath, Tools: BrowserToolNames}, stop, nil
 	case <-exited:
+		cleanup()
 		return MCPServer{}, nil, fmt.Errorf("the browser server exited at start: %s", strings.TrimSpace(out.tail.String()))
 	case <-timer.C:
 		stop()
 		return MCPServer{}, nil, fmt.Errorf("the browser server did not start within %s: %s", browserStartTimeout, strings.TrimSpace(out.tail.String()))
 	}
+}
+
+// DotenvSecrets renders credentials as a dotenv file, names sorted, each value
+// in a quote its text does not contain. A value with all three quotes or a
+// newline cannot be written safely and is refused (the value is never in the error).
+func DotenvSecrets(secrets map[string]string) ([]byte, error) {
+	names := make([]string, 0, len(secrets))
+	for n := range secrets {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var b bytes.Buffer
+	for _, n := range names {
+		v := secrets[n]
+		q := ""
+		for _, c := range []string{"'", `"`, "`"} {
+			if !strings.Contains(v, c) {
+				q = c
+				break
+			}
+		}
+		if q == "" || strings.ContainsAny(v, "\r\n") {
+			return nil, fmt.Errorf("credential %s cannot be written to a secrets file", n)
+		}
+		b.WriteString(n + "=" + q + v + q + "\n")
+	}
+	return b.Bytes(), nil
 }

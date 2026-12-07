@@ -10,7 +10,9 @@ test("a decision is summarised for the issue's details", () => {
   expect(triageSummary(d({ state: "awaiting", picked: "refactor" }))).toBe("triage picked refactor; waits for a person");
   expect(triageSummary(d({ state: "overridden", workflow: "feature", picked: "refactor", decided_by: "ana" }))).toBe("feature, chosen by ana instead of refactor");
   expect(triageSummary(d({ state: "failed", workflow: "bug-fix", error: "no pick" }))).toBe("bug-fix, the default: triage failed (no pick)");
+  expect(triageSummary(d({ state: "canceled", picked: "refactor" }))).toBe("not decided: the issue was canceled while triage's pick of refactor waited for a person");
   expect(triageWaits(d({ state: "awaiting" }))).toBe(true);
+  expect(triageWaits(d({ state: "canceled" }))).toBe(false);
   expect(triageWaits(d({}))).toBe(false);
 });
 

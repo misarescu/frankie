@@ -150,7 +150,18 @@ func closeIssue(ctx context.Context, q *db.Queries, is domain.Issue, to domain.I
 	if err := appendStateChange(ctx, q, nil, nil, domain.StateChange{Entity: "issue", ID: is.ID, From: string(is.Status), To: string(to)}); err != nil {
 		return domain.Issue{}, err
 	}
-	return issueFromRow(row), nil
+	closed := issueFromRow(row)
+	// A pick waiting for a person stops waiting once the issue is canceled
+	// (D280): nobody can decide it any more.
+	if t := closed.Triage; to == domain.IssueCanceled && t != nil && t.State == domain.TriageAwaiting {
+		ended := *t
+		ended.State = domain.TriageCanceled
+		if _, err := saveTriage(ctx, q, is.ID, ended); err != nil {
+			return domain.Issue{}, err
+		}
+		closed.Triage = &ended
+	}
+	return closed, nil
 }
 
 // ListIssuesToCloseAtSource returns up to limit issues a person completed or

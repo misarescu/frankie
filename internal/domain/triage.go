@@ -22,10 +22,12 @@ const (
 // TriageState is where an issue's triage is (D270).
 type TriageState string
 
-// Triage states. running and awaiting hold the issue back; the others end the
-// triage and say how the workflow came to be: picked by triage (mode auto),
-// confirmed or overridden by a person (mode confirm), or failed, in which case
-// the issue runs the workflow it would have run without triage.
+// Triage states. running and awaiting hold the issue back; picked, confirmed,
+// overridden and failed end the triage and say how the workflow came to be:
+// picked by triage (mode auto), confirmed or overridden by a person (mode
+// confirm), or failed, in which case the issue runs the workflow it would have
+// run without triage. canceled ends an awaiting triage with no workflow: the
+// issue was canceled before a person decided (D280).
 const (
 	TriageRunning    TriageState = "running"
 	TriageAwaiting   TriageState = "awaiting"
@@ -33,6 +35,7 @@ const (
 	TriageConfirmed  TriageState = "confirmed"
 	TriageOverridden TriageState = "overridden"
 	TriageFailed     TriageState = "failed"
+	TriageCanceled   TriageState = "canceled"
 )
 
 // Decided reports whether the triage has ended: the issue may run, with

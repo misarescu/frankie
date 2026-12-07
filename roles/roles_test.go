@@ -535,6 +535,10 @@ func TestVerifierRole(t *testing.T) {
 			t.Errorf("the verifier's prompt lacks %q", want)
 		}
 	}
+	// frk-15: a credential is typed into a form by its name, never read out.
+	if !strings.Contains(r.SystemPrompt, "by its name") || !strings.Contains(r.SystemPrompt, "browser_type") {
+		t.Error("the verifier's prompt does not say how to type a credential into a form")
+	}
 	schema, _ := ContractSchema(config.ContractVerifyReport)
 	if !strings.HasSuffix(r.SystemPrompt, string(schema)) || !strings.Contains(r.SystemPrompt, "final message must be only") {
 		t.Error("the verify-report schema is not appended to the verifier's prompt")

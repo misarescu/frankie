@@ -759,6 +759,7 @@ var interpretHistories = []struct{ file, what string }{
 	{"testdata/interpret_verify_map_loop.json", "M20: verify-prove version, the first proof finds no journey that passed, the map goes back to the mapper and the second proof passes"},
 	{"testdata/interpret_delegate.json", "M21: plan-propose version, the delegate workflow's lead returns a breakdown, plan.propose records it and the run ends delegated"},
 	{"testdata/interpret_investigate_report.json", "M21: investigation-report and issue-comment versions, an investigator reports, the report is posted on the issue and the run ends with no change request"},
+	{"testdata/interpret_verify_map_current.json", "D285: answer-only version, a mapper that finds the map current pushes nothing, its answer is posted on the issue and the run ends with no change request"},
 	{"testdata/interpret_refactor_tests_unchanged.json", "M21: tests-unchanged version, a refactoring that rewrote an existing test goes back to the coder, then passes and merges"},
 	{"testdata/interpret_benchmark_gate.json", "M21: benchmark-gate version, the first commit shows no gain over the base and goes back to the coder, the second is kept"},
 }
@@ -1532,6 +1533,32 @@ func TestInterpretInvestigateFailures(t *testing.T) {
 			out := f.run(t, builtInSnapshot(t, "investigate"))
 			if out.Succeeded || !strings.Contains(out.Reason, tc.reason) || len(f.comments) != tc.comments || (f.finished != nil && f.finished.Done) {
 				t.Fatalf("result = %+v, comments %d, finished %+v", out, len(f.comments), f.finished)
+			}
+		})
+	}
+}
+
+// frk-13: a Verify map update whose mapper finds the map current pushes
+// nothing; that is a success. The issue ends done with the mapper's answer on
+// it, with no change request, gate or merge, as an investigation does (D271).
+func TestInterpretVerifyMapAlreadyCurrentIsDone(t *testing.T) {
+	for _, name := range []string{"verify-maintain", "verify-map"} {
+		t.Run(name, func(t *testing.T) {
+			f := newInterpretFixture(t, func(f *interpretFixture) {
+				f.unchanged = func(run activities.StartRunResult) bool { return run.Step.Role == "verify-mapper" }
+			})
+			out := f.run(t, builtInSnapshot(t, name))
+			if !out.Succeeded || out.ChangeRequestURL != "" || out.Merged {
+				t.Fatalf("result = %+v, want the issue to succeed with no change request", out)
+			}
+			if f.finished == nil || !f.finished.Done || f.finished.Merged {
+				t.Errorf("FinishRun = %+v, want the issue done", f.finished)
+			}
+			if len(f.comments) != 1 || !strings.Contains(f.comments[0].Body, "Nothing to change") {
+				t.Errorf("comments = %+v, want the mapper's answer posted once", f.comments)
+			}
+			if len(f.gates)+len(f.guarded)+len(f.enqueued)+len(f.opens) != 0 {
+				t.Errorf("nothing changed: gates %d, guarded %d, enqueued %d, opened %d", len(f.gates), len(f.guarded), len(f.enqueued), len(f.opens))
 			}
 		})
 	}

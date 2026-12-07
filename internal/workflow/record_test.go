@@ -652,6 +652,9 @@ func TestRecordInterpretHistories(t *testing.T) {
 		{"interpret_delegate.json", delegateSnapshot(t), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
 		// M21 (D271): investigate answers on the issue and ends with no change request.
 		{"interpret_investigate_report.json", builtInSnapshot(t, "investigate"), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
+		// answer-only version (D285): the Verify mapper finds the map current and pushes nothing, so
+		// its answer is posted on the issue and the run ends with no change request.
+		{"interpret_verify_map_current.json", verifyMapSnapshot(t, "verify-maintain"), func(activities.GateRequest) bool { return false }, nil, false, false, false, false, false, false, false},
 		// M21 (D271): refactor's first change rewrote an existing test, the tests-unchanged
 		// gate sends it back to the coder, the second passes and merges.
 		{"interpret_refactor_tests_unchanged.json", builtInSnapshot(t, "refactor"), func(activities.GateRequest) bool { return false }, nil, true, false, false, false, true, false, false},
@@ -674,6 +677,7 @@ func TestRecordInterpretHistories(t *testing.T) {
 			s.multi, s.submits, s.revertFirst = true, make(chan activities.SubmitSetRequest, 2), true
 		},
 		"interpret_joint_change_set.json":         func(s *stubActivities) { s.parts = make(chan activities.JointPartRequest, 2) },
+		"interpret_verify_map_current.json":       func(s *stubActivities) { s.unchanged = nthSession("implement", 1) },
 		"interpret_verify_map_loop.json":          func(s *stubActivities) { s.failProofs = 1 },
 		"interpret_refactor_tests_unchanged.json": func(s *stubActivities) { s.failTests = 1 },
 		"interpret_benchmark_gate.json": func(s *stubActivities) {

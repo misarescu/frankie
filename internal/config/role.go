@@ -45,6 +45,11 @@ type Role struct {
 	Verify bool `json:"verify,omitempty"`
 	// OutputContract names the structured result the role returns, if any.
 	OutputContract string `json:"outputContract,omitempty"`
+	// MayAnswer lets a step of the role that pushes nothing on its first pass
+	// end the run done with its final message posted on the issue, instead of
+	// failing for making no changes (D285): the Verify mapper finding the map
+	// current. Off by default.
+	MayAnswer bool `json:"mayAnswer,omitempty"`
 }
 
 // ContractReviewVerdict is the output contract of reviewer roles: a
@@ -88,6 +93,7 @@ type roleFile struct {
 	FactoryDriver    bool            `json:"factory_driver,omitempty"`
 	Verify           bool            `json:"verify,omitempty"`
 	OutputContract   *outputContract `json:"output_contract,omitempty"`
+	MayAnswer        bool            `json:"may_answer,omitempty"`
 }
 
 type outputContract struct {
@@ -142,7 +148,7 @@ func ParseRole(raw []byte, readFile func(name string) ([]byte, error)) (Role, er
 		return Role{}, fmt.Errorf("role: %w", err)
 	}
 	r := Role{Name: f.Name, Version: f.Version, AllowedTools: f.AllowedTools, DefaultModel: f.DefaultModel,
-		DefaultHarness: f.DefaultHarness, DefaultBudgetUSD: f.DefaultBudgetUSD, OpenIssue: f.OpenIssue, FactoryDriver: f.FactoryDriver, Verify: f.Verify}
+		DefaultHarness: f.DefaultHarness, DefaultBudgetUSD: f.DefaultBudgetUSD, OpenIssue: f.OpenIssue, FactoryDriver: f.FactoryDriver, Verify: f.Verify, MayAnswer: f.MayAnswer}
 	var errs []error
 	errf := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 

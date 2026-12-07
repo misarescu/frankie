@@ -245,7 +245,7 @@ func (s *Server) Start(ctx context.Context, req *runnerv1.StartRequest) (*runner
 		cfg.MCPServers, stops = append(cfg.MCPServers, server), append(stops, stop)
 	}
 	if verify.GetBrowser() {
-		server, stop, err := s.browser(BrowserSpec{Bin: s.BrowserBin, Dir: EvidenceDir, Images: verify.GetBrowserImages(), Environ: os.Environ()})
+		server, stop, err := s.browser(BrowserSpec{Bin: s.BrowserBin, Dir: EvidenceDir, Images: verify.GetBrowserImages(), Environ: os.Environ(), Secrets: verify.GetEnv()})
 		if err != nil {
 			stopAll()
 			return nil, status.Errorf(codes.Internal, "browser: %v", err)

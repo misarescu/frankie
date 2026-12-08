@@ -131,7 +131,7 @@ func (v *VerifyStarter) Create(ctx context.Context, in VerifyStart) (activities.
 		return activities.VerifyRunInput{}, fmt.Errorf("verify: create the run: %w", err)
 	}
 	input := activities.VerifyRunInput{VerifyRunID: id.String(), ProjectID: in.ProjectID.String(), Target: in.Target, Trigger: in.Trigger, Ref: in.Ref,
-		MaxJourneys: in.MaxJourneys, BudgetCapUSD: in.BudgetCapUSD}
+		Changes: in.Changes, MaxJourneys: in.MaxJourneys, BudgetCapUSD: in.BudgetCapUSD}
 	if in.ReleaseID != uuid.Nil {
 		input.ReleaseID = in.ReleaseID.String()
 	}

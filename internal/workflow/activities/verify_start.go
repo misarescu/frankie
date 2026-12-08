@@ -9,6 +9,23 @@ import (
 	"github.com/misarescu/frankie/internal/domain"
 )
 
+// VerifyChangeInput is one issue of a release a Verify run is given to prove (D286):
+// the issue as the store has it, for the session's "changes to prove" section.
+// A run another trigger started carries none.
+type VerifyChangeInput struct {
+	IssueID uuid.UUID
+	Key     string
+	Title   string
+	Type    domain.IssueType
+	Labels  []string
+	// Flag is the feature flag the change ships behind (D159); empty for none.
+	Flag string
+	// Spec and AcceptanceCriteria are what a person asked the change to do;
+	// either may be empty.
+	Spec               string
+	AcceptanceCriteria []string
+}
+
 // VerifyStart asks for a Verify run (M20, D249). Whoever starts one, a person
 // from the API, the schedule, a release or the map's proof run, builds it the
 // same way and hands it to a VerifyStarter.
@@ -19,6 +36,9 @@ type VerifyStart struct {
 	Trigger domain.VerifyTrigger
 	// ReleaseID is the release that triggered the run; uuid.Nil for none.
 	ReleaseID uuid.UUID
+	// Changes are the release's issues the session proves (D286), one entry per
+	// issue, in the order they merged. Empty for a trigger other than release.
+	Changes []VerifyChangeInput
 	// Ref is the branch the feature map and the workspace are read from; empty
 	// means the base branch of the project's primary repository.
 	Ref string

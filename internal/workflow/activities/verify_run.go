@@ -53,6 +53,9 @@ type VerifyRunInput struct {
 	Trigger domain.VerifyTrigger
 	// ReleaseID is the release that triggered the run, if any.
 	ReleaseID string `json:",omitempty"`
+	// Changes are the release's issues the session proves (D286), one entry per
+	// issue, in the order they merged. Empty for a run another trigger started.
+	Changes []VerifyChangeInput `json:",omitempty"`
 	// Ref is the branch the feature map and the workspace are read from; empty
 	// means the base branch of the project's primary repository. The proof run
 	// that ends verify-map reads the map from the branch that holds it (D251).
@@ -180,7 +183,7 @@ func (a *Activities) PrepareVerifySession(ctx context.Context, in VerifyRunInput
 		return VerifySession{}, err
 	}
 	task := verifyTask(verifyTaskData{RunID: runID, Target: in.Target, URL: url, Repo: repo, SHA: sha, Trigger: in.Trigger, Harness: harness,
-		BudgetUSD: budget, CredentialNames: names, MapFiles: mapFiles, BrowserImages: api == config.APIAnthropic, MaxJourneys: in.MaxJourneys})
+		BudgetUSD: budget, CredentialNames: names, MapFiles: mapFiles, BrowserImages: api == config.APIAnthropic, MaxJourneys: in.MaxJourneys, Changes: in.Changes})
 
 	if _, err := a.Store.SetVerifyRunMapSHA(ctx, runID, sha); err != nil {
 		return VerifySession{}, err
@@ -262,6 +265,9 @@ type verifyTaskData struct {
 	BrowserImages bool
 	// MaxJourneys limits a proof run to that many journeys (D251); zero none.
 	MaxJourneys int
+	// Changes are the release's issues the session proves (D286); empty for a
+	// run another trigger started.
+	Changes []VerifyChangeInput
 }
 
 // verifyTask is the task of a Verify session: the target, the map, the tools
@@ -274,6 +280,33 @@ func verifyTask(d verifyTaskData) string {
 	fmt.Fprintf(&b, "Verify the target `%s` at %s.\n\n", d.Target, d.URL)
 	fmt.Fprintf(&b, "This is Frankie verify run %s of %s (started by: %s). Your workspace is %s at commit %s, read-only: it holds the feature map and the code, which you read for context but never change.\n\n",
 		d.RunID, d.Repo, d.Trigger, d.Repo, short(d.SHA))
+
+	if len(d.Changes) > 0 {
+		b.WriteString("## Changes to prove\n\n")
+		b.WriteString("This run proves the release's changes on the target, one entry per issue below. Exercise each issue's behavior on the target, save what you see with `record_evidence`, and report one `changes` entry per issue: `verified` when it works as described, `failed` when it does not (report the same problem under `findings` too, with the same steps and evidence), `inconclusive` when you could not decide, and `not-verifiable`, with the reason in `notes`, only when the change has no user-visible behavior to exercise. A `not-verifiable` change is expected and never fails the run.\n\n")
+		b.WriteString("A feature: walk the journey the issue adds or changes, as a user would, and confirm it does what the issue says. A bug fix: follow the steps that used to fail and confirm they no longer fail. The flag state is whatever the target serves: do not switch a flag or wait for a state, and prove each change in the state the target is in.\n\n")
+		b.WriteString("These changes are in addition to the map: after proving them, walk the map's journeys as usual and report them under `journeys` as before.\n\n")
+		for _, c := range d.Changes {
+			fmt.Fprintf(&b, "### %s - %s\n\n", c.Key, c.Title)
+			fmt.Fprintf(&b, "- Type: %s\n", c.Type)
+			if len(c.Labels) > 0 {
+				fmt.Fprintf(&b, "- Labels: %s\n", strings.Join(c.Labels, ", "))
+			}
+			if c.Flag != "" {
+				fmt.Fprintf(&b, "- Feature flag: `%s`; its state is whatever the target serves\n", c.Flag)
+			}
+			if spec := strings.TrimSpace(c.Spec); spec != "" {
+				fmt.Fprintf(&b, "\nSpec:\n\n%s\n", spec)
+			}
+			if len(c.AcceptanceCriteria) > 0 {
+				b.WriteString("\nAcceptance criteria:\n\n")
+				for _, a := range c.AcceptanceCriteria {
+					fmt.Fprintf(&b, "- %s\n", a)
+				}
+			}
+			b.WriteString("\n")
+		}
+	}
 
 	b.WriteString("## The map\n\n")
 	switch readme := slices.Contains(d.MapFiles, config.VerifyMapDir+"/README.md"); {

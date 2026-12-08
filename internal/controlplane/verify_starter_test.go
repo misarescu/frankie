@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/google/uuid"
@@ -129,13 +130,15 @@ func TestVerifyStarterStarts_M20(t *testing.T) {
 		t.Errorf("options = %+v", got.opts)
 	}
 	want := activities.VerifyRunInput{VerifyRunID: id.String(), ProjectID: f.project.String(), Target: "staging", Trigger: domain.VerifyTriggerOnDemand}
-	if got.input != want {
+	if !reflect.DeepEqual(got.input, want) {
 		t.Errorf("input = %+v, want %+v", got.input, want)
 	}
 
 	// The release, the ref and the default budget of a run another trigger asks for.
 	f.files["feat/map:"+config.ProjectConfigPath] = starterConfig
-	id2, err := f.starter.Start(t.Context(), VerifyStart{ProjectID: f.project, Target: "prod", Trigger: domain.VerifyTriggerRelease, ReleaseID: rel, Ref: "feat/map", By: "release"})
+	changes := []activities.VerifyChangeInput{{Key: "gc-1", Title: "Add search", Type: domain.IssueTask, Labels: []string{"needs-spec-approval"},
+		Flag: "new-ui", Spec: "Search shows the author.", AcceptanceCriteria: []string{"The author is on the result."}}}
+	id2, err := f.starter.Start(t.Context(), VerifyStart{ProjectID: f.project, Target: "prod", Trigger: domain.VerifyTriggerRelease, ReleaseID: rel, Ref: "feat/map", By: "release", Changes: changes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +148,9 @@ func TestVerifyStarterStarts_M20(t *testing.T) {
 	}
 	if in := f.exec.started[1].input; in.ReleaseID != rel.String() || in.Ref != "feat/map" || in.Trigger != domain.VerifyTriggerRelease {
 		t.Errorf("input = %+v", in)
+	}
+	if !reflect.DeepEqual(f.exec.started[1].input.Changes, changes) {
+		t.Errorf("changes = %+v, want %+v", f.exec.started[1].input.Changes, changes)
 	}
 }
 
@@ -232,7 +238,7 @@ func TestVerifyStarterCreatesProofRun_M20(t *testing.T) {
 	id := uuid.MustParse(in.VerifyRunID)
 	want := activities.VerifyRunInput{VerifyRunID: id.String(), ProjectID: f.project.String(), Target: "staging", Trigger: domain.VerifyTriggerProve,
 		Ref: "agent/gc-1/map", MaxJourneys: 1, BudgetCapUSD: 1}
-	if in != want {
+	if !reflect.DeepEqual(in, want) {
 		t.Errorf("input = %+v, want %+v", in, want)
 	}
 	run, err := f.st.GetVerifyRun(t.Context(), id)

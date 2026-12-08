@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -58,7 +59,7 @@ func TestStartVerifyProof_M20(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := VerifyStart{ProjectID: f.projectID, Trigger: domain.VerifyTriggerProve, Ref: "agent/gc-1/map", MaxJourneys: 1, BudgetCapUSD: 1, By: "verify.prove of " + is.Key}
-	if len(c.made) != 1 || c.made[0] != want {
+	if len(c.made) != 1 || !reflect.DeepEqual(c.made[0], want) {
 		t.Errorf("asked for %+v, want %+v", c.made, want)
 	}
 	if got.VerifyRunID != c.id.String() || got.MaxJourneys != 1 {

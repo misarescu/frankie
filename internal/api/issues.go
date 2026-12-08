@@ -262,6 +262,9 @@ type issueDetailJSON struct {
 	// Triage is which workflow the issue runs and why, once triage looked at
 	// it (D220, D270); absent before, and in a project without triage.
 	Triage *domain.TriageDecision `json:"triage,omitempty"`
+	// Proof is the newest Verify proof of the issue, with the release version it
+	// was proved in (D286); null until a release's Verify run proves it.
+	Proof *proofJSON `json:"proof"`
 }
 
 // getIssue returns one issue with its relations, runs and usage: GET /api/issues/{key}.
@@ -416,6 +419,15 @@ func (s *Server) issueDetail(ctx context.Context, is domain.Issue) (issueDetailJ
 		return out, err
 	}
 	out.Previews = s.previewItems(ctx, pvs)
+	changes, err := s.Store.ListVerifyChangesForIssue(ctx, is.ID)
+	if err != nil {
+		return out, err
+	}
+	if len(changes) > 0 {
+		if out.Proof, err = s.issueProof(ctx, changes[0]); err != nil {
+			return out, err
+		}
+	}
 	return out, nil
 }
 

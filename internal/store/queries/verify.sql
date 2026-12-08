@@ -88,6 +88,10 @@ SELECT * FROM verify_evidence WHERE id = @id;
 -- name: ListVerifyEvidence :many
 SELECT * FROM verify_evidence WHERE verify_run_id = @verify_run_id ORDER BY created_at, id;
 
+-- Evidence rows by id, for the proofs that cite them (D286).
+-- name: ListVerifyEvidenceByIDs :many
+SELECT * FROM verify_evidence WHERE id = ANY(@ids::uuid[]) ORDER BY created_at, id;
+
 -- One row per run and fingerprint: filing a finding again returns the row it
 -- made the first time.
 -- name: AddVerifyFinding :one
@@ -114,6 +118,10 @@ SELECT * FROM verify_run_changes WHERE release_id = @release_id::uuid ORDER BY c
 -- An issue's proofs, newest first.
 -- name: ListVerifyChangesForIssue :many
 SELECT * FROM verify_run_changes WHERE issue_id = @issue_id ORDER BY created_at DESC, id DESC;
+
+-- A Verify run's proofs, oldest first.
+-- name: ListVerifyChangesForRun :many
+SELECT * FROM verify_run_changes WHERE verify_run_id = @verify_run_id ORDER BY created_at, id;
 
 -- The verified proofs of a project that no feature-map update has fed yet
 -- (D286).

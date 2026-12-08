@@ -347,6 +347,23 @@ func (s *Store) ListVerifyEvidence(ctx context.Context, verifyRunID uuid.UUID) (
 	return out, nil
 }
 
+// ListVerifyEvidenceByIDs loads the evidence rows a set of proofs cite, in the
+// order they were saved (D286).
+func (s *Store) ListVerifyEvidenceByIDs(ctx context.Context, ids []uuid.UUID) ([]VerifyEvidence, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.q.ListVerifyEvidenceByIDs(ctx, ids)
+	if err != nil {
+		return nil, mapErr("list verify evidence by ids", err)
+	}
+	out := make([]VerifyEvidence, len(rows))
+	for i, r := range rows {
+		out[i] = verifyEvidenceFromDB(r)
+	}
+	return out, nil
+}
+
 // VerifyFinding is what a Verify run did with one finding of its report: it
 // opened an issue or commented on the open one with the same fingerprint.
 type VerifyFinding struct {
@@ -513,6 +530,15 @@ func (s *Store) ListVerifyChangesForIssue(ctx context.Context, issueID uuid.UUID
 	rows, err := s.q.ListVerifyChangesForIssue(ctx, issueID)
 	if err != nil {
 		return nil, mapErr("list verify changes for issue", err)
+	}
+	return verifyRunChangesFromDB(rows)
+}
+
+// ListVerifyChangesForRun lists a Verify run's proofs, oldest first.
+func (s *Store) ListVerifyChangesForRun(ctx context.Context, verifyRunID uuid.UUID) ([]VerifyRunChange, error) {
+	rows, err := s.q.ListVerifyChangesForRun(ctx, verifyRunID)
+	if err != nil {
+		return nil, mapErr("list verify changes for run", err)
 	}
 	return verifyRunChangesFromDB(rows)
 }

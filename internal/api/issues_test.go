@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -312,6 +313,58 @@ func TestIssueDetailShowsWhoProposedIt(t *testing.T) {
 	got.ProposedBy = nil
 	if code := getJSON(t, srv.URL+"/api/issues/"+running.Key, &got); code != http.StatusOK || got.ProposedBy != nil {
 		t.Errorf("an issue no agent opened: %d, proposed_by %+v", code, got.ProposedBy)
+	}
+}
+
+// D286: an issue's page carries its newest proof, with the version of the
+// release it was proved in.
+func TestIssueCarriesItsLatestProof_D286(t *testing.T) {
+	st, srv, run, _ := testServer(t)
+	ctx := t.Context()
+	is, err := st.GetIssue(ctx, run.IssueID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := st.GetProject(ctx, is.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := func(version domain.Version, notes string) (store.VerifyRun, domain.Release) {
+		t.Helper()
+		rel, _, err := st.CreateRelease(ctx, store.NewRelease{ProjectID: p.ID, Repo: "misarescu/Goodreads-Clone", SHA: uuid.NewString()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range [][2]domain.ReleaseStatus{{domain.ReleasePending, domain.ReleaseInProgress}, {domain.ReleaseInProgress, domain.ReleaseSucceeded}} {
+			if _, err := st.TransitionRelease(ctx, rel.ID, step[0], step[1], ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if rel, err = st.SetReleaseVersion(ctx, rel.ID, "", version, "", ""); err != nil {
+			t.Fatal(err)
+		}
+		v, err := st.CreateVerifyRun(ctx, store.NewVerifyRun{ProjectID: p.ID, Target: "staging", Trigger: domain.VerifyTriggerRelease,
+			ReleaseID: rel.ID, BudgetUSD: 3, TemporalWorkflowID: "verify/" + uuid.NewString()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.RecordVerifyChanges(ctx, []store.NewVerifyRunChange{{VerifyRunID: v.ID, ReleaseID: rel.ID, IssueID: is.ID,
+			Status: domain.ChangeVerified, Notes: notes}}); err != nil {
+			t.Fatal(err)
+		}
+		return v, rel
+	}
+	record(domain.Version{Minor: 1}, "the first pass")
+	time.Sleep(2 * time.Millisecond) // separate the rows so the newest is unambiguous
+	newest, rel := record(domain.Version{Minor: 2}, "the second pass")
+
+	var got issueDetailJSON
+	if code := getJSON(t, srv.URL+"/api/issues/"+is.Key, &got); code != http.StatusOK {
+		t.Fatalf("GET issue = %d", code)
+	}
+	if got.Proof == nil || got.Proof.VerifyRunID != newest.ID || got.Proof.Notes != "the second pass" ||
+		got.Proof.Status != "verified" || got.Proof.ReleaseVersion != rel.Version {
+		t.Fatalf("proof = %+v; want the newest proof in %s", got.Proof, rel.Version)
 	}
 }
 

@@ -360,6 +360,13 @@ func TestVerifyEvidence(t *testing.T) {
 	if got, err := s.GetVerifyEvidence(ctx, shot.ID); err != nil || got.ObjectKey != shot.ObjectKey {
 		t.Fatalf("GetVerifyEvidence = %+v, %v", got, err)
 	}
+	// frk-27, D286: proofs cite evidence by id, so look them up by id too.
+	if got, err := s.ListVerifyEvidenceByIDs(ctx, []uuid.UUID{shot.ID, resp.ID}); err != nil || len(got) != 2 || got[0].ID != shot.ID || got[1].ID != resp.ID {
+		t.Fatalf("ListVerifyEvidenceByIDs = %+v, %v", got, err)
+	}
+	if got, err := s.ListVerifyEvidenceByIDs(ctx, nil); err != nil || len(got) != 0 {
+		t.Fatalf("ListVerifyEvidenceByIDs(nil) = %+v, %v", got, err)
+	}
 	if _, err := s.GetVerifyEvidence(ctx, uuid.New()); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown evidence = %v", err)
 	}
@@ -640,6 +647,9 @@ func TestVerifyRunChanges(t *testing.T) {
 	}
 	if rows, err := s.ListVerifyChangesForRelease(ctx, rel.ID); err != nil || len(rows) != 3 {
 		t.Fatalf("ListVerifyChangesForRelease = %d rows, %v", len(rows), err)
+	}
+	if rows, err := s.ListVerifyChangesForRun(ctx, v.ID); err != nil || len(rows) != 3 || rows[0].IssueID != i1.ID {
+		t.Fatalf("ListVerifyChangesForRun = %+v, %v", rows, err)
 	}
 	if rows, err := s.ListVerifyChangesForIssue(ctx, i1.ID); err != nil || len(rows) != 1 || rows[0].IssueID != i1.ID {
 		t.Fatalf("ListVerifyChangesForIssue = %+v, %v", rows, err)

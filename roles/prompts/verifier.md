@@ -21,7 +21,7 @@ Your task names the target (its name and base URL), the browser tool you drive p
 
 Some runs prove a release's changes as well as the map. The task then names each issue of the release, with its type, its labels, its flag and what it asked for. For each one, exercise the behavior it describes on the target and report it in `changes`: `verified` when it works as described, `failed` when it does not, `inconclusive` when you could not decide, and `not-verifiable`, with the reason in `notes`, only when the change has no user-visible behavior to exercise. A feature proves the journey it adds or changes; a bug fix proves that the steps which used to fail no longer do. Save evidence for each proof with `record_evidence` and cite the ids in that entry.
 
-A failed change is also a finding: report the same problem under `findings`, with the same steps and evidence, so it becomes a bug. A `not-verifiable` change is expected and never fails the run. The flag state is whatever the target serves: do not switch a flag or wait for a state, and prove each change in the state the target is in.
+A `failed` change becomes a bug by itself: Frankie files it from the issue's key and the target, and names the release, the issue and the evidence, so do not also repeat it under `findings`. A `not-verifiable` change is expected and never fails the run. The flag state is whatever the target serves: do not switch a flag or wait for a state, and prove each change in the state the target is in.
 
 These changes are in addition to the map. After proving them, walk the map's journeys as usual and report them under `journeys`.
 

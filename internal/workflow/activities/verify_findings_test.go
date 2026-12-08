@@ -75,6 +75,18 @@ func reportJSON(t *testing.T, fs ...domain.VerifyReportFinding) string {
 	return string(b)
 }
 
+// reportWithChanges builds a report whose changes are the given entries, and no
+// findings, for the D286 tests.
+func reportWithChanges(t *testing.T, changes ...domain.VerifyChange) string {
+	t.Helper()
+	b, err := json.Marshal(domain.VerifyReport{Journeys: []domain.VerifyJourney{}, Findings: []domain.VerifyReportFinding{}, Uncovered: []domain.VerifyUncovered{},
+		Changes: changes, Summary: "proved the changes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 // filingFx is a prepared Verify run and a tracker to file in.
 type filingFx struct {
 	*verifyFx
@@ -257,6 +269,79 @@ func TestFileVerifyFindingsRetries_M20(t *testing.T) {
 	}
 	if rec := h.recorded(t); len(rec) != 0 {
 		t.Errorf("recorded = %v; a comment that failed is not recorded", rec)
+	}
+}
+
+// frk-26, D286: a failed change files a verify-found bug through the finding
+// path. Its fingerprint comes from the issue key and the target, its body names
+// the release, the issue and the evidence, and a repeat on the same target
+// comments on the open bug instead of opening a second. A verified, an
+// inconclusive and a not-verifiable change file nothing.
+func TestFileVerifyFindingsFilesAFailedChange_FRK26(t *testing.T) {
+	f := newFilingFx(t)
+	rel := f.release(t, "deadbeefcafe")
+	i1, i2, i3 := f.issue(t, "Search shows the author"), f.issue(t, "The button does nothing"), f.issue(t, "Rewrite the schema")
+	ev, err := f.st.AddVerifyEvidence(t.Context(), store.NewVerifyEvidence{VerifyRunID: f.vr.ID, ObjectKey: "verify/x/1.png",
+		Kind: domain.EvidenceScreenshot, ContentType: "image/png", SizeBytes: 3, Caption: "the button"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := []VerifyChangeInput{
+		{IssueID: i1.ID, Key: i1.Key, Title: i1.Title, AcceptanceCriteria: []string{"The author is under the title."}},
+		{IssueID: i2.ID, Key: i2.Key, Title: i2.Title},
+		{IssueID: i3.ID, Key: i3.Key, Title: i3.Title},
+	}
+	report := reportWithChanges(t,
+		domain.VerifyChange{Issue: i1.Key, Status: domain.ChangeVerified, Steps: []string{"open the book"}, Evidence: []string{ev.ID.String()}},
+		domain.VerifyChange{Issue: i2.Key, Status: domain.ChangeFailed, Notes: "the button does nothing", Steps: []string{"click Save"},
+			Evidence: []string{ev.ID.String(), "00000000-0000-0000-0000-000000000000"}},
+		domain.VerifyChange{Issue: i3.Key, Status: domain.ChangeNotVerifiable, Notes: "no user-visible behavior"})
+	out, err := f.file(t, VerifyFilingRequest{Result: report, ReleaseID: rel.ID.String(), Changes: changes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Status != domain.VerifyFailed {
+		t.Fatalf("outcome = %+v", out)
+	}
+	if len(f.tr.created) != 1 || len(f.tr.commented) != 0 {
+		t.Fatalf("created %d, commented %d; want exactly one bug for the failed change", len(f.tr.created), len(f.tr.commented))
+	}
+	got := f.tr.created[0]
+	fp := changeFingerprint(i2.Key, "staging")
+	if got.Title != i2.Key+": The button does nothing" || !slices.Equal(got.Labels, []string{"factory", "bug", "verify-found"}) {
+		t.Errorf("issue = %q %v", got.Title, got.Labels)
+	}
+	for _, want := range []string{
+		"**Severity**: high", "**Target**: `staging`", "**Release**: release deadbee", "**Issue**: " + i2.Key,
+		"1. click Save", "### Expected", "the change works as the issue describes", "### Actual", "the button does nothing",
+		fmt.Sprintf("[the button](https://frankie.example/verify-runs/%s#evidence-%s)", f.vr.ID, ev.ID),
+		verifyMarker(fp, "staging"), verifyRunMarker(f.vr.ID),
+	} {
+		if !strings.Contains(got.Body, want) {
+			t.Errorf("body lacks %q:\n%s", want, got.Body)
+		}
+	}
+	if strings.Contains(got.Body, "00000000-0000") {
+		t.Errorf("evidence the run never made is cited:\n%s", got.Body)
+	}
+	if rec := f.recorded(t); len(rec) != 1 || rec[fp] != domain.FindingOpened {
+		t.Errorf("recorded = %v", rec)
+	}
+
+	// A second run that finds the same failure on the same target comments on
+	// the open bug instead of opening another.
+	open := domain.ExternalIssue{Ref: "https://github.com/o/r/issues/4", Number: 4, Title: got.Title, Body: got.Body}
+	g := newFilingFx(t, open)
+	gi := g.issue(t, "The button does nothing")
+	report2 := reportWithChanges(t, domain.VerifyChange{Issue: i2.Key, Status: domain.ChangeFailed, Notes: "still nothing"})
+	if _, err := g.file(t, VerifyFilingRequest{Result: report2, Changes: []VerifyChangeInput{{IssueID: gi.ID, Key: i2.Key, Title: gi.Title}}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.tr.created) != 0 || len(g.tr.commented) != 1 || g.tr.commented[0].Ref != open.Ref {
+		t.Fatalf("created %d, commented %+v; want a comment on the open bug", len(g.tr.created), g.tr.commented)
+	}
+	if rec := g.recorded(t); rec[fp] != domain.FindingCommented {
+		t.Errorf("recorded = %v", rec)
 	}
 }
 

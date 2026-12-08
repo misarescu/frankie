@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/mock"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
@@ -37,6 +38,7 @@ type verifyFixture struct {
 
 	mu       sync.Mutex
 	calls    []string
+	prepared *activities.VerifyRunInput
 	launched activities.StartRunResult
 	filing   *activities.VerifyFilingRequest
 	stepEnd  *activities.StepEnd
@@ -57,8 +59,11 @@ func newVerifyFixtureWith(t *testing.T, sessionTime time.Duration) *verifyFixtur
 	a := &activities.Activities{}
 	f.env.RegisterActivity(a)
 	note := func(name string) { f.mu.Lock(); f.calls = append(f.calls, name); f.mu.Unlock() }
-	f.env.OnActivity(a.PrepareVerifySession, mock.Anything, verifyInput).Return(func(context.Context, activities.VerifyRunInput) (activities.VerifySession, error) {
+	f.env.OnActivity(a.PrepareVerifySession, mock.Anything, mock.Anything).Return(func(_ context.Context, in activities.VerifyRunInput) (activities.VerifySession, error) {
 		note("prepare")
+		f.mu.Lock()
+		f.prepared = &in
+		f.mu.Unlock()
 		return verifySessionFixture, f.prepareErr
 	})
 	f.env.OnActivity(a.EnsureVerifierImage, mock.Anything, mock.Anything).Return(func(context.Context, activities.VerifySession) (string, error) {
@@ -172,6 +177,32 @@ func TestVerifyRunRecordsTheFilingsOutcome_M20(t *testing.T) {
 	// The session did not succeed, so its step did not either.
 	if f.stepEnd == nil || f.stepEnd.Succeeded {
 		t.Errorf("step end = %+v", f.stepEnd)
+	}
+}
+
+// frk-26, D286: a run given a release's issues passes the release and the
+// issues to the session and to both the filing and the finish activities, so a
+// failed change files a bug and every issue gets a proof.
+func TestVerifyRunPassesReleaseChanges_FRK26(t *testing.T) {
+	f := newVerifyFixture(t)
+	in := verifyInput
+	in.ReleaseID = "rel-1"
+	in.Changes = []activities.VerifyChangeInput{{IssueID: uuid.MustParse("11111111-1111-1111-1111-111111111111"), Key: "gc-1", Title: "Search"}}
+	f.env.ExecuteWorkflow(VerifyRun, in)
+	if !f.env.IsWorkflowCompleted() {
+		t.Fatal("workflow did not complete")
+	}
+	if err := f.env.GetWorkflowError(); err != nil {
+		t.Fatalf("workflow error: %v", err)
+	}
+	if f.prepared == nil || f.prepared.ReleaseID != "rel-1" || len(f.prepared.Changes) != 1 {
+		t.Errorf("prepare got %+v", f.prepared)
+	}
+	if f.filing == nil || f.filing.ReleaseID != "rel-1" || len(f.filing.Changes) != 1 || f.filing.Changes[0].Key != "gc-1" {
+		t.Errorf("filing = %+v", f.filing)
+	}
+	if f.finish == nil || f.finish.ReleaseID != "rel-1" || len(f.finish.Changes) != 1 || f.finish.Changes[0].Key != "gc-1" {
+		t.Errorf("finish = %+v", f.finish)
 	}
 }
 

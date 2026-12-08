@@ -2,7 +2,9 @@ package activities
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,6 +109,27 @@ func (f *verifyFx) newRun(t *testing.T, target string) store.VerifyRun {
 
 func (f *verifyFx) input(r store.VerifyRun) VerifyRunInput {
 	return VerifyRunInput{VerifyRunID: r.ID.String(), ProjectID: r.ProjectID.String(), Target: r.Target, Trigger: r.Trigger}
+}
+
+// issue makes a merged issue of the fixture's project, for a release's changes.
+func (f *verifyFx) issue(t *testing.T, title string) domain.Issue {
+	t.Helper()
+	is, err := f.st.CreateIssue(t.Context(), store.NewIssue{ProjectID: f.projectID, Type: domain.IssueTask, Title: title,
+		Status: domain.IssueMerged, CreatedBy: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return is
+}
+
+// release makes a release of the fixture's project.
+func (f *verifyFx) release(t *testing.T, sha string) domain.Release {
+	t.Helper()
+	rel, _, err := f.st.CreateRelease(t.Context(), store.NewRelease{ProjectID: f.projectID, Repo: "misarescu/Goodreads-Clone", SHA: sha})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rel
 }
 
 func (f *verifyFx) prepare(in VerifyRunInput, a *Activities) (VerifySession, error) {
@@ -336,6 +359,78 @@ func TestVerifyTask_M20(t *testing.T) {
 	}
 	if task := verifyTask(d); !strings.Contains(task, "... and 5 more") {
 		t.Errorf("a long map is not cut:\n%s", task)
+	}
+}
+
+// frk-26, D286: finishing a run records one proof per release issue it was
+// given: the report's status, notes, steps and the run's evidence it cites; an
+// issue the report never answered is inconclusive "not reached", which covers a
+// run that ended in error or spent its budget. A retry records each proof once.
+func TestFinishVerifyRunRecordsChanges_FRK26(t *testing.T) {
+	f := newVerifyFx(t, nil)
+	vr := f.newRun(t, "staging")
+	if _, err := f.prepare(f.input(vr), f.a); err != nil {
+		t.Fatal(err)
+	}
+	rel := f.release(t, "deadbeefcafe")
+	i1, i2, i3 := f.issue(t, "Search shows the author"), f.issue(t, "The button does nothing"), f.issue(t, "Rewrite the schema")
+	ev, err := f.st.AddVerifyEvidence(t.Context(), store.NewVerifyEvidence{VerifyRunID: vr.ID, ObjectKey: "verify/x/1.png",
+		Kind: domain.EvidenceScreenshot, ContentType: "image/png", SizeBytes: 3, Caption: "the button"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := json.Marshal(domain.VerifyReport{Journeys: []domain.VerifyJourney{}, Findings: []domain.VerifyReportFinding{}, Uncovered: []domain.VerifyUncovered{},
+		Changes: []domain.VerifyChange{
+			{Issue: i1.Key, Status: domain.ChangeVerified, Steps: []string{"open the book"}, Evidence: []string{ev.ID.String(), uuid.New().String()}},
+			{Issue: i2.Key, Status: domain.ChangeFailed, Notes: "the button does nothing", Steps: []string{"click Save"}},
+		}, Summary: "proved the changes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish := VerifyFinish{VerifyRunID: vr.ID.String(), Status: domain.VerifyFailed, Summary: "proved the changes", Report: report,
+		ReleaseID: rel.ID.String(), Changes: []VerifyChangeInput{
+			{IssueID: i1.ID, Key: i1.Key, Title: i1.Title},
+			{IssueID: i2.ID, Key: i2.Key, Title: i2.Title},
+			{IssueID: i3.ID, Key: i3.Key, Title: i3.Title},
+		}}
+	for range 2 { // idempotent
+		if _, err := activityEnv(f.a).ExecuteActivity(f.a.FinishVerifyRun, finish); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := f.st.ListVerifyChangesForRelease(t.Context(), rel.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("proofs = %+v; want one per release issue", got)
+	}
+	byIssue := map[uuid.UUID]store.VerifyRunChange{}
+	for _, c := range got {
+		byIssue[c.IssueID] = c
+	}
+	if c := byIssue[i1.ID]; c.Status != domain.ChangeVerified || !slices.Equal(c.Steps, []string{"open the book"}) ||
+		!slices.Equal(c.EvidenceIDs, []uuid.UUID{ev.ID}) || c.ReleaseID != rel.ID {
+		t.Errorf("verified proof = %+v", c)
+	}
+	if c := byIssue[i2.ID]; c.Status != domain.ChangeFailed || c.Notes != "the button does nothing" || !slices.Equal(c.Steps, []string{"click Save"}) {
+		t.Errorf("failed proof = %+v", c)
+	}
+	if c := byIssue[i3.ID]; c.Status != domain.ChangeInconclusive || c.Notes != "not reached" {
+		t.Errorf("unanswered proof = %+v", c)
+	}
+
+	// A run with no valid report records every release issue as not reached,
+	// which covers a run that ended in error or spent its budget.
+	g := newVerifyFx(t, nil)
+	gvr := g.newRun(t, "staging")
+	gi := g.issue(t, "Search shows the author")
+	if _, err := activityEnv(g.a).ExecuteActivity(g.a.FinishVerifyRun, VerifyFinish{VerifyRunID: gvr.ID.String(), Status: domain.VerifyError,
+		Summary: "boom", Changes: []VerifyChangeInput{{IssueID: gi.ID, Key: gi.Key}}}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := g.st.ListVerifyChangesForIssue(t.Context(), gi.ID); err != nil || len(rows) != 1 || rows[0].Status != domain.ChangeInconclusive || rows[0].Notes != "not reached" {
+		t.Errorf("an errored run's proofs = %+v, %v", rows, err)
 	}
 }
 

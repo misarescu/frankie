@@ -41,7 +41,7 @@ func VerifyRun(ctx workflow.Context, in VerifyRunInput) (VerifyRunResult, error)
 	}
 	var out activities.VerifyOutcome
 	req := activities.VerifyFilingRequest{VerifyRunID: in.VerifyRunID, Status: session.Status, Reason: session.Reason, Result: session.Result,
-		BudgetUsed: session.BudgetUsed, BudgetUSD: s.Run.Step.BudgetUSD}
+		BudgetUsed: session.BudgetUsed, BudgetUSD: s.Run.Step.BudgetUSD, ReleaseID: in.ReleaseID, Changes: in.Changes}
 	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, shortOptions), a.FileVerifyFindings, req).Get(ctx, &out); err != nil {
 		out = activities.VerifyOutcome{Status: domain.VerifyError, Summary: "filing the findings failed: " + err.Error()}
 	}
@@ -87,7 +87,8 @@ func finishVerifyRun(ctx workflow.Context, in VerifyRunInput, out activities.Ver
 	var a *activities.Activities
 	cleanup, _ := workflow.NewDisconnectedContext(ctx)
 	cleanup = workflow.WithActivityOptions(cleanup, shortOptions)
-	end := activities.VerifyFinish{VerifyRunID: in.VerifyRunID, Status: out.Status, Summary: out.Summary, Report: out.Report}
+	end := activities.VerifyFinish{VerifyRunID: in.VerifyRunID, Status: out.Status, Summary: out.Summary, Report: out.Report,
+		ReleaseID: in.ReleaseID, Changes: in.Changes}
 	res := VerifyRunResult{Status: out.Status, Summary: out.Summary}
 	if err := workflow.ExecuteActivity(cleanup, a.FinishVerifyRun, end).Get(cleanup, nil); err != nil {
 		return res, err

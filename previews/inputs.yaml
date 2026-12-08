@@ -16,3 +16,10 @@ spec:
     sha: b440c06c8afccdca4d650234b6befc222edc3089
     slot: "0"
     tag: sha-b440c06
+  - changeRequest: "393"
+    hosts:
+      app: frk-393.xmischu.org
+    key: frk-393
+    sha: 56310cb330bd941c12a407feb8f11431b6cf900a
+    slot: "1"
+    tag: sha-56310cb

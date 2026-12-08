@@ -329,6 +329,107 @@ type verifyEvidenceJSON struct {
 	URL         string    `json:"url"`
 }
 
+// proofEvidenceJSON is one piece of evidence a proof cites, as a release or
+// issue page shows it (D286): enough to label it and link to
+// /api/verify/evidence/{id}.
+type proofEvidenceJSON struct {
+	ID      uuid.UUID `json:"id"`
+	Caption string    `json:"caption"`
+	Kind    string    `json:"kind"`
+}
+
+// proofJSON is one release issue's proof (D286): how the issue's behavior was
+// proved on a stage, by which Verify run, with the evidence that shows it. It
+// is null when no run proved the issue.
+type proofJSON struct {
+	Status      string              `json:"status"`
+	Notes       string              `json:"notes,omitempty"`
+	VerifyRunID uuid.UUID           `json:"verify_run_id"`
+	Evidence    []proofEvidenceJSON `json:"evidence"`
+	// ReleaseVersion is the version of the release the proof was made in; only
+	// an issue page sets it (D286).
+	ReleaseVersion string `json:"release_version,omitempty"`
+}
+
+// verifyChangeJSON is one issue a Verify run proved, as the run's page shows
+// it (D286).
+type verifyChangeJSON struct {
+	Issue    string              `json:"issue"`
+	Status   string              `json:"status"`
+	Notes    string              `json:"notes,omitempty"`
+	Steps    []string            `json:"steps"`
+	Evidence []proofEvidenceJSON `json:"evidence"`
+}
+
+// evidenceIndex maps evidence rows by id for the proofs that cite them.
+func evidenceIndex(rows []store.VerifyEvidence) map[uuid.UUID]store.VerifyEvidence {
+	out := make(map[uuid.UUID]store.VerifyEvidence, len(rows))
+	for _, e := range rows {
+		out[e.ID] = e
+	}
+	return out
+}
+
+// citedEvidence shapes the evidence a proof cites, in the order it cites it,
+// skipping a row that no longer exists.
+func citedEvidence(ids []uuid.UUID, byID map[uuid.UUID]store.VerifyEvidence) []proofEvidenceJSON {
+	out := make([]proofEvidenceJSON, 0, len(ids))
+	for _, id := range ids {
+		if e, ok := byID[id]; ok {
+			out = append(out, proofEvidenceJSON{ID: e.ID, Caption: e.Caption, Kind: string(e.Kind)})
+		}
+	}
+	return out
+}
+
+// releaseProofs shapes the proofs a release's Verify runs recorded, with the
+// newest proof per issue winning (D286), and the evidence they cite.
+func (s *Server) releaseProofs(ctx context.Context, changes []store.VerifyRunChange) (map[uuid.UUID]*proofJSON, error) {
+	ids := make([]uuid.UUID, 0)
+	seen := map[uuid.UUID]bool{}
+	for _, c := range changes {
+		for _, id := range c.EvidenceIDs {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	rows, err := s.Store.ListVerifyEvidenceByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := evidenceIndex(rows)
+	// changes are oldest first, so a later proof of an issue replaces an
+	// earlier one.
+	out := make(map[uuid.UUID]*proofJSON, len(changes))
+	for _, c := range changes {
+		out[c.IssueID] = &proofJSON{Status: string(c.Status), Notes: c.Notes, VerifyRunID: c.VerifyRunID, Evidence: citedEvidence(c.EvidenceIDs, byID)}
+	}
+	return out, nil
+}
+
+// issueProof shapes an issue's newest proof, with the version of the release
+// it was proved in (D286).
+func (s *Server) issueProof(ctx context.Context, c store.VerifyRunChange) (*proofJSON, error) {
+	rows, err := s.Store.ListVerifyEvidenceByIDs(ctx, c.EvidenceIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := &proofJSON{Status: string(c.Status), Notes: c.Notes, VerifyRunID: c.VerifyRunID, Evidence: citedEvidence(c.EvidenceIDs, evidenceIndex(rows))}
+	if c.ReleaseID != uuid.Nil {
+		rel, err := s.Store.GetRelease(ctx, c.ReleaseID)
+		switch {
+		case err == nil:
+			out.ReleaseVersion = rel.Version
+		case errors.Is(err, store.ErrNotFound):
+		default:
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // verifyRunDetailJSON is one Verify run with its report, what it did with the
 // findings and its evidence.
 type verifyRunDetailJSON struct {
@@ -340,6 +441,9 @@ type verifyRunDetailJSON struct {
 	// summary: the shallower field wins when encoding.
 	Findings []verifyFindingJSON  `json:"findings"`
 	Files    []verifyEvidenceJSON `json:"evidence"`
+	// Changes are the proofs the run recorded, one per release issue it was
+	// given (D286); empty for a run that proved no issue.
+	Changes []verifyChangeJSON `json:"changes"`
 }
 
 // getVerifyRun is one Verify run: GET /api/verify-runs/{id}.
@@ -379,8 +483,13 @@ func (s *Server) getVerifyRun(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
+	changes, err := s.Store.ListVerifyChangesForRun(ctx, id)
+	if err != nil {
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
 	out := verifyRunDetailJSON{verifyRunJSON: views[0], MapSHA: run.MapSHA, Report: run.Report,
-		Findings: make([]verifyFindingJSON, len(findings)), Files: make([]verifyEvidenceJSON, len(files))}
+		Findings: make([]verifyFindingJSON, len(findings)), Files: make([]verifyEvidenceJSON, len(files)), Changes: make([]verifyChangeJSON, len(changes))}
 	if len(out.Report) == 0 {
 		out.Report = json.RawMessage("null")
 	}
@@ -395,6 +504,18 @@ func (s *Server) getVerifyRun(w http.ResponseWriter, r *http.Request) {
 	for i, e := range files {
 		out.Files[i] = verifyEvidenceJSON{ID: e.ID, Kind: string(e.Kind), ContentType: e.ContentType, SizeBytes: e.SizeBytes, Caption: e.Caption,
 			CreatedAt: e.CreatedAt, URL: verifyEvidencePath + e.ID.String()}
+	}
+	byID := evidenceIndex(files)
+	for i, c := range changes {
+		key := ""
+		if is, err := s.Store.GetIssue(ctx, c.IssueID); err == nil {
+			key = is.Key
+		} else if !errors.Is(err, store.ErrNotFound) {
+			http.Error(w, "store error", http.StatusInternalServerError)
+			return
+		}
+		out.Changes[i] = verifyChangeJSON{Issue: key, Status: string(c.Status), Notes: c.Notes, Steps: nonNilStrings(c.Steps),
+			Evidence: citedEvidence(c.EvidenceIDs, byID)}
 	}
 	writeJSON(w, out)
 }

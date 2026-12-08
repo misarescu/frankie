@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/misarescu/frankie/internal/domain"
 	"github.com/misarescu/frankie/internal/store"
 )
@@ -139,6 +141,10 @@ func TestGetRelease(t *testing.T) {
 	if len(got.IssueDetails) != 1 || got.IssueDetails[0] != (releaseIssueJSON{Key: is.Key, Type: "bug", Title: "Fix search", Status: "released"}) {
 		t.Errorf("issues = %+v", got.IssueDetails)
 	}
+	// D286: an issue no Verify run proved has a null proof.
+	if got.IssueDetails[0].Proof != nil {
+		t.Errorf("proof = %+v, want null before any run proves the issue", got.IssueDetails[0].Proof)
+	}
 	if len(got.Deployments) != 1 {
 		t.Fatalf("deployments = %+v", got.Deployments)
 	}
@@ -158,6 +164,47 @@ func TestGetRelease(t *testing.T) {
 		if code := getJSON(t, srv.URL+"/api/releases/"+id, nil); code != http.StatusNotFound {
 			t.Errorf("GET /api/releases/%s = %d, want 404", id, code)
 		}
+	}
+}
+
+// D286: a release's page carries each issue's proof: how a Verify run proved
+// it on a stage, the run that made the proof and the evidence it cites.
+func TestReleaseListsIssueProofs_D286(t *testing.T) {
+	st, srv, _, _ := testServer(t)
+	ctx := t.Context()
+	is, rel := releasedIssue(t, st)
+	p, err := st.GetProjectByName(ctx, "misarescu/Goodreads-Clone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := st.CreateVerifyRun(ctx, store.NewVerifyRun{ProjectID: p.ID, Target: "staging", Trigger: domain.VerifyTriggerRelease,
+		ReleaseID: rel.ID, BudgetUSD: 3, TemporalWorkflowID: "verify/proof"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shot, err := st.AddVerifyEvidence(ctx, store.NewVerifyEvidence{VerifyRunID: v.ID, ObjectKey: "verify/proof/1.png",
+		Kind: domain.EvidenceScreenshot, ContentType: "image/png", SizeBytes: 100, Caption: "search results"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RecordVerifyChanges(ctx, []store.NewVerifyRunChange{{VerifyRunID: v.ID, ReleaseID: rel.ID, IssueID: is.ID,
+		Status: domain.ChangeVerified, Notes: "found the book", Steps: []string{"open /", "search dune"}, EvidenceIDs: []uuid.UUID{shot.ID}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	var got releaseDetailJSON
+	if code := getJSON(t, srv.URL+"/api/releases/"+rel.ID.String(), &got); code != http.StatusOK {
+		t.Fatalf("GET /api/releases/{id} = %d", code)
+	}
+	if len(got.IssueDetails) != 1 {
+		t.Fatalf("issues = %+v", got.IssueDetails)
+	}
+	pf := got.IssueDetails[0].Proof
+	if pf == nil || pf.Status != "verified" || pf.Notes != "found the book" || pf.VerifyRunID != v.ID || pf.ReleaseVersion != "" {
+		t.Fatalf("proof = %+v", pf)
+	}
+	if want := []proofEvidenceJSON{{ID: shot.ID, Caption: "search results", Kind: "screenshot"}}; !slices.Equal(pf.Evidence, want) {
+		t.Errorf("evidence = %+v, want %+v", pf.Evidence, want)
 	}
 }
 

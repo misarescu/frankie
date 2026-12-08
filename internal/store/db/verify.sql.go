@@ -575,6 +575,42 @@ func (q *Queries) ListVerifyChangesForRelease(ctx context.Context, releaseID uui
 	return items, nil
 }
 
+const listVerifyChangesForRun = `-- name: ListVerifyChangesForRun :many
+SELECT id, verify_run_id, release_id, issue_id, status, notes, steps, evidence_ids, mapped_in_issue, created_at FROM verify_run_changes WHERE verify_run_id = $1 ORDER BY created_at, id
+`
+
+// A Verify run's proofs, oldest first.
+func (q *Queries) ListVerifyChangesForRun(ctx context.Context, verifyRunID uuid.UUID) ([]VerifyRunChange, error) {
+	rows, err := q.db.Query(ctx, listVerifyChangesForRun, verifyRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VerifyRunChange
+	for rows.Next() {
+		var i VerifyRunChange
+		if err := rows.Scan(
+			&i.ID,
+			&i.VerifyRunID,
+			&i.ReleaseID,
+			&i.IssueID,
+			&i.Status,
+			&i.Notes,
+			&i.Steps,
+			&i.EvidenceIds,
+			&i.MappedInIssue,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVerifyCredentials = `-- name: ListVerifyCredentials :many
 SELECT id, project_id, target, name, secret_sealed, secret_hint, created_by, updated_by, created_at, updated_at FROM verify_credentials
 WHERE project_id = $1 AND ($2::text = '' OR target = $2::text)
@@ -624,6 +660,40 @@ SELECT id, verify_run_id, object_key, kind, content_type, size_bytes, caption, c
 
 func (q *Queries) ListVerifyEvidence(ctx context.Context, verifyRunID uuid.UUID) ([]VerifyEvidence, error) {
 	rows, err := q.db.Query(ctx, listVerifyEvidence, verifyRunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VerifyEvidence
+	for rows.Next() {
+		var i VerifyEvidence
+		if err := rows.Scan(
+			&i.ID,
+			&i.VerifyRunID,
+			&i.ObjectKey,
+			&i.Kind,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.Caption,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVerifyEvidenceByIDs = `-- name: ListVerifyEvidenceByIDs :many
+SELECT id, verify_run_id, object_key, kind, content_type, size_bytes, caption, created_at FROM verify_evidence WHERE id = ANY($1::uuid[]) ORDER BY created_at, id
+`
+
+// Evidence rows by id, for the proofs that cite them (D286).
+func (q *Queries) ListVerifyEvidenceByIDs(ctx context.Context, ids []uuid.UUID) ([]VerifyEvidence, error) {
+	rows, err := q.db.Query(ctx, listVerifyEvidenceByIDs, ids)
 	if err != nil {
 		return nil, err
 	}

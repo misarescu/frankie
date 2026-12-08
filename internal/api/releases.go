@@ -98,6 +98,9 @@ type releaseIssueJSON struct {
 	Type   string `json:"type"`
 	Title  string `json:"title"`
 	Status string `json:"status"`
+	// Proof is how a Verify run proved this issue on a stage, null when no run
+	// did (D286).
+	Proof *proofJSON `json:"proof"`
 }
 
 type deploymentJSON struct {
@@ -225,6 +228,14 @@ func (s *Server) releaseDetail(ctx context.Context, rel domain.Release) (release
 	if err != nil {
 		return releaseDetailJSON{}, err
 	}
+	changes, err := s.Store.ListVerifyChangesForRelease(ctx, rel.ID)
+	if err != nil {
+		return releaseDetailJSON{}, err
+	}
+	proofs, err := s.releaseProofs(ctx, changes)
+	if err != nil {
+		return releaseDetailJSON{}, err
+	}
 	out := releaseDetailJSON{releaseSummaryJSON: releaseSummary(rel, deps, issues), Project: p.Name,
 		Notes: rel.Notes, NotesSource: string(rel.NotesSource), ProviderReleaseURL: rel.ProviderReleaseURL,
 		PublishError: rel.PublishError, BugIssueRef: rel.BugIssueRef,
@@ -235,7 +246,7 @@ func (s *Server) releaseDetail(ctx context.Context, rel domain.Release) (release
 	}
 	for _, id := range rel.IssueIDs {
 		if is, ok := issues[id]; ok {
-			out.IssueDetails = append(out.IssueDetails, releaseIssueJSON{Key: is.Key, Type: string(is.Type), Title: is.Title, Status: string(is.Status)})
+			out.IssueDetails = append(out.IssueDetails, releaseIssueJSON{Key: is.Key, Type: string(is.Type), Title: is.Title, Status: string(is.Status), Proof: proofs[id]})
 		}
 	}
 	for _, d := range deps {

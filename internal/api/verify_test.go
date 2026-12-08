@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -206,6 +207,10 @@ func TestGetVerifyRun(t *testing.T) {
 		Action: domain.FindingOpened, IssueID: is.ID, IssueRef: "https://github.com/acme/widgets/issues/9"}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.RecordVerifyChanges(t.Context(), []store.NewVerifyRunChange{{VerifyRunID: v.ID, ReleaseID: rel.ID, IssueID: is.ID,
+		Status: domain.ChangeFailed, Notes: "still broken", Steps: []string{"open /", "search dune"}, EvidenceIDs: []uuid.UUID{shot.ID}}}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.FinishVerifyRun(t.Context(), store.FinishVerifyRun{ID: v.ID, Status: domain.VerifyFailed, Summary: "search is broken", Report: json.RawMessage(verifyTestReport)}); err != nil {
 		t.Fatal(err)
 	}
@@ -228,6 +233,13 @@ func TestGetVerifyRun(t *testing.T) {
 	}
 	if len(got.Files) != 1 || got.Files[0].ID != shot.ID || got.Files[0].URL != "/api/verify/evidence/"+shot.ID.String() || got.Files[0].Caption != "empty results" || got.Files[0].SizeBytes != 2048 {
 		t.Errorf("evidence = %+v", got.Files)
+	}
+	// D286: the run carries each release issue it proved, with its status,
+	// notes, steps and evidence.
+	if len(got.Changes) != 1 || got.Changes[0].Issue != is.Key || got.Changes[0].Status != "failed" || got.Changes[0].Notes != "still broken" ||
+		!slices.Equal(got.Changes[0].Steps, []string{"open /", "search dune"}) ||
+		!slices.Equal(got.Changes[0].Evidence, []proofEvidenceJSON{{ID: shot.ID, Caption: "empty results", Kind: "screenshot"}}) {
+		t.Errorf("changes = %+v", got.Changes)
 	}
 	var report domain.VerifyReport
 	if err := json.Unmarshal(got.Report, &report); err != nil || len(report.Journeys) != 1 || report.Findings[0].Fingerprint != "search-empty" {

@@ -67,9 +67,11 @@ DELETE FROM runs WHERE issue_id IN (SELECT pi.id FROM issues pi WHERE pi.project
 DELETE FROM flags WHERE project_id = @id;
 
 -- A project's Verify runs go after their agent runs, with what hangs off them
--- (D247); its credentials and schedule marks go with it.
+-- (D247): its proofs, evidence, findings, credentials and schedule marks go
+-- with it.
 -- name: PurgeProjectVerify :exec
 WITH vr AS (SELECT pv.id FROM verify_runs pv WHERE pv.project_id = @id),
+vrc AS (DELETE FROM verify_run_changes WHERE verify_run_id IN (SELECT id FROM vr)),
 ve AS (DELETE FROM verify_evidence WHERE verify_run_id IN (SELECT id FROM vr)),
 vf AS (DELETE FROM verify_findings WHERE verify_run_id IN (SELECT id FROM vr)),
 vc AS (DELETE FROM verify_credentials WHERE project_id = @id),

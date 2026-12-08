@@ -408,6 +408,139 @@ func (s *Store) ListVerifyFindings(ctx context.Context, verifyRunID uuid.UUID) (
 	return out, nil
 }
 
+// VerifyRunChange is one release issue a Verify run proved (D286). ReleaseID
+// is the run's release, uuid.Nil when the run was not for one.
+type VerifyRunChange struct {
+	ID          uuid.UUID
+	VerifyRunID uuid.UUID
+	ReleaseID   uuid.UUID
+	IssueID     uuid.UUID
+	Status      domain.ChangeStatus
+	Notes       string
+	Steps       []string
+	// EvidenceIDs are the run's evidence rows this proof cites.
+	EvidenceIDs []uuid.UUID
+	// MappedInIssue names the feature-map issue that took this proof, empty
+	// until one did.
+	MappedInIssue string
+	CreatedAt     time.Time
+}
+
+// NewVerifyRunChange is the input to RecordVerifyChanges.
+type NewVerifyRunChange struct {
+	VerifyRunID uuid.UUID
+	// ReleaseID is the run's release, uuid.Nil when the run was not for one.
+	ReleaseID   uuid.UUID
+	IssueID     uuid.UUID
+	Status      domain.ChangeStatus
+	Notes       string
+	Steps       []string
+	EvidenceIDs []uuid.UUID
+}
+
+func verifyRunChangeFromDB(r db.VerifyRunChange) (VerifyRunChange, error) {
+	var steps []string
+	if len(r.Steps) > 0 {
+		if err := json.Unmarshal(r.Steps, &steps); err != nil {
+			return VerifyRunChange{}, fmt.Errorf("store: verify run change %s: steps: %w", r.ID, err)
+		}
+	}
+	return VerifyRunChange{ID: r.ID, VerifyRunID: r.VerifyRunID, ReleaseID: derefID(r.ReleaseID), IssueID: r.IssueID,
+		Status: domain.ChangeStatus(r.Status), Notes: r.Notes, Steps: steps, EvidenceIDs: nonNil(r.EvidenceIds),
+		MappedInIssue: r.MappedInIssue, CreatedAt: r.CreatedAt}, nil
+}
+
+func verifyRunChangesFromDB(rows []db.VerifyRunChange) ([]VerifyRunChange, error) {
+	out := make([]VerifyRunChange, len(rows))
+	for i, r := range rows {
+		c, err := verifyRunChangeFromDB(r)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = c
+	}
+	return out, nil
+}
+
+// stepsJSON encodes the steps a proof walked. An empty list stays a JSON array.
+func stepsJSON(steps []string) []byte {
+	if len(steps) == 0 {
+		return []byte("[]")
+	}
+	b, _ := json.Marshal(steps)
+	return b
+}
+
+// RecordVerifyChanges records a run's release proofs, one row per run and
+// issue: an issue already recorded keeps the row it made, so a retried
+// activity records each proof once (D286). The returned rows follow the input's
+// order.
+func (s *Store) RecordVerifyChanges(ctx context.Context, in []NewVerifyRunChange) ([]VerifyRunChange, error) {
+	out := make([]VerifyRunChange, 0, len(in))
+	for _, c := range in {
+		switch {
+		case c.IssueID == uuid.Nil:
+			return nil, errors.New("store: record verify change: missing issue")
+		case !c.Status.Valid():
+			return nil, fmt.Errorf("store: record verify change: unknown status %q", c.Status)
+		}
+		row, err := s.q.RecordVerifyRunChange(ctx, db.RecordVerifyRunChangeParams{ID: domain.NewID(),
+			VerifyRunID: c.VerifyRunID, ReleaseID: optionalID(c.ReleaseID), IssueID: c.IssueID, Status: string(c.Status),
+			Notes: c.Notes, Steps: stepsJSON(c.Steps), EvidenceIds: nonNil(c.EvidenceIDs)})
+		if err != nil {
+			return nil, mapErr("record verify change", err)
+		}
+		ch, err := verifyRunChangeFromDB(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ch)
+	}
+	return out, nil
+}
+
+// ListVerifyChangesForRelease lists a release's proofs, oldest first.
+func (s *Store) ListVerifyChangesForRelease(ctx context.Context, releaseID uuid.UUID) ([]VerifyRunChange, error) {
+	rows, err := s.q.ListVerifyChangesForRelease(ctx, releaseID)
+	if err != nil {
+		return nil, mapErr("list verify changes for release", err)
+	}
+	return verifyRunChangesFromDB(rows)
+}
+
+// ListVerifyChangesForIssue lists an issue's proofs, newest first.
+func (s *Store) ListVerifyChangesForIssue(ctx context.Context, issueID uuid.UUID) ([]VerifyRunChange, error) {
+	rows, err := s.q.ListVerifyChangesForIssue(ctx, issueID)
+	if err != nil {
+		return nil, mapErr("list verify changes for issue", err)
+	}
+	return verifyRunChangesFromDB(rows)
+}
+
+// ListUnmappedVerifiedChanges lists a project's verified proofs that no
+// feature-map update has taken yet (D286).
+func (s *Store) ListUnmappedVerifiedChanges(ctx context.Context, projectID uuid.UUID) ([]VerifyRunChange, error) {
+	rows, err := s.q.ListUnmappedVerifiedChanges(ctx, projectID)
+	if err != nil {
+		return nil, mapErr("list unmapped verify changes", err)
+	}
+	return verifyRunChangesFromDB(rows)
+}
+
+// MarkVerifyChangesMapped records that a feature-map issue took these proofs,
+// so the next map update does not repeat them (D286). It returns how many rows
+// changed.
+func (s *Store) MarkVerifyChangesMapped(ctx context.Context, ids []uuid.UUID, issueKey string) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	n, err := s.q.MarkVerifyChangesMapped(ctx, db.MarkVerifyChangesMappedParams{MappedInIssue: issueKey, Ids: ids})
+	if err != nil {
+		return 0, mapErr("mark verify changes mapped", err)
+	}
+	return n, nil
+}
+
 // VerifyCredential is a secret a Verify run's session gets as an environment
 // variable (D247). Its secret stays sealed here; handlers must never
 // serialize SealedSecret.

@@ -12,6 +12,12 @@ func verifyReportJSON(journey, finding, uncovered string) []byte {
 	return []byte(`{"journeys":[` + journey + `],"findings":[` + finding + `],"uncovered":[` + uncovered + `],"summary":"walked the map"}`)
 }
 
+const goodVerifyChange = `{"issue":"frk-1","status":"verified","steps":["reload the page"],"evidence":["e1"]}`
+
+func verifyReportChanges(changes string) []byte {
+	return []byte(`{"journeys":[],"findings":[],"uncovered":[],"changes":[` + changes + `],"summary":"proved the release"}`)
+}
+
 func TestParseVerifyReport(t *testing.T) { // M20, D246
 	const passed = `{"feature":"books","journey":"open a book","status":"passed"}`
 	const failed = `{"feature":"books","journey":"open a book","status":"failed","notes":"see finding"}`
@@ -92,5 +98,70 @@ func TestVerifyStatusesAndKinds(t *testing.T) { // M20, D247
 	}
 	if !ValidVerifyFingerprint("book-cover") || ValidVerifyFingerprint("Book Cover") {
 		t.Error("ValidVerifyFingerprint")
+	}
+}
+
+// frk-24, D286: a report carries one proof per release issue; a failed change
+// fails the run, an inconclusive one inconcludes it, and not-verifiable is an
+// expected result that leaves the run passing. A report without changes, like
+// every report before this decision, stays valid.
+func TestVerifyReportChanges(t *testing.T) {
+	tests := []struct {
+		name    string
+		changes string
+		want    VerifyRunStatus
+	}{
+		{"verified", `{"issue":"frk-1","status":"verified","steps":["open the release"],"evidence":["e1"]}`, VerifyPassed},
+		{"not-verifiable", `{"issue":"frk-2","status":"not-verifiable","notes":"no user-visible behavior"}`, VerifyPassed},
+		{"failed", `{"issue":"frk-3","status":"failed"}`, VerifyFailed},
+		{"inconclusive", `{"issue":"frk-4","status":"inconclusive"}`, VerifyInconclusive},
+		{"failed wins over inconclusive", `{"issue":"frk-4","status":"inconclusive"},{"issue":"frk-5","status":"failed"}`, VerifyFailed},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r, err := ParseVerifyReport(verifyReportChanges(tc.changes))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := r.Status(); got != tc.want {
+				t.Errorf("Status = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestVerifyReportWithoutChanges(t *testing.T) { // frk-24, D286
+	r, err := ParseVerifyReport(verifyReportJSON("", "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Changes != nil {
+		t.Errorf("Changes = %v, want nil", r.Changes)
+	}
+	if got := r.Status(); got != VerifyPassed {
+		t.Errorf("Status = %s, want passed", got)
+	}
+}
+
+func TestParseVerifyReportRejectsChanges(t *testing.T) { // frk-24, D286
+	tests := []struct {
+		name    string
+		changes string
+		want    string
+	}{
+		{"unknown status", `{"issue":"frk-1","status":"maybe"}`, "status"},
+		{"no issue", `{"issue":" ","status":"verified"}`, "issue"},
+		{"duplicate issue", `{"issue":"frk-1","status":"verified"},{"issue":"frk-1","status":"failed"}`, "one change per issue"},
+		{"blank step", `{"issue":"frk-1","status":"verified","steps":[" "]}`, "steps[0]"},
+		{"empty evidence id", `{"issue":"frk-1","status":"verified","evidence":[""]}`, "evidence[0]"},
+		{"too many changes", strings.TrimSuffix(strings.Repeat(goodVerifyChange+",", maxVerifyChanges+1), ","), "changes"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseVerifyReport(verifyReportChanges(tc.changes))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v, want one naming %q", err, tc.want)
+			}
+		})
 	}
 }

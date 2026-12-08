@@ -89,6 +89,28 @@ const (
 	JourneyInconclusive JourneyStatus = "inconclusive"
 )
 
+// ChangeStatus is how one release issue's proof ended (D286). It is not a run
+// status: not-verifiable is an expected answer for a change with no
+// user-visible behavior, and it neither fails nor inconcludes a run.
+type ChangeStatus string
+
+// The results of a change's proof.
+const (
+	ChangeVerified      ChangeStatus = "verified"
+	ChangeFailed        ChangeStatus = "failed"
+	ChangeInconclusive  ChangeStatus = "inconclusive"
+	ChangeNotVerifiable ChangeStatus = "not-verifiable"
+)
+
+// Valid reports whether s is a known change status.
+func (s ChangeStatus) Valid() bool {
+	switch s {
+	case ChangeVerified, ChangeFailed, ChangeInconclusive, ChangeNotVerifiable:
+		return true
+	}
+	return false
+}
+
 // FindingSeverity is how much a finding matters.
 type FindingSeverity string
 
@@ -109,6 +131,9 @@ type VerifyReport struct {
 	Findings []VerifyReportFinding `json:"findings"`
 	// Uncovered are the features or journeys the agent could not cover.
 	Uncovered []VerifyUncovered `json:"uncovered"`
+	// Changes are the release's issues the agent proved, one per issue, when
+	// the run was given any (D286).
+	Changes []VerifyChange `json:"changes,omitempty"`
 	// Summary is a short account of the run.
 	Summary string `json:"summary"`
 }
@@ -143,11 +168,22 @@ type VerifyUncovered struct {
 	Reason  string `json:"reason"`
 }
 
+// VerifyChange is one release issue a Verify run proved (D286): the issue key,
+// how the proof ended, and the steps and evidence that show it.
+type VerifyChange struct {
+	Issue    string       `json:"issue"`
+	Status   ChangeStatus `json:"status"`
+	Notes    string       `json:"notes,omitempty"`
+	Steps    []string     `json:"steps,omitempty"`
+	Evidence []string     `json:"evidence,omitempty"` // evidence ids from record_evidence
+}
+
 // Limits of a verify report.
 const (
 	maxVerifyJourneys  = 100
 	maxVerifyFindings  = 50
 	maxVerifyUncovered = 100
+	maxVerifyChanges   = 100
 	maxVerifySteps     = 50
 	maxVerifyEvidence  = 20
 	maxVerifyText      = 4000
@@ -231,6 +267,40 @@ func (r VerifyReport) Validate() error {
 		at := fmt.Sprintf("uncovered[%d]", i)
 		errs = append(errs, text(at+".feature", u.Feature, maxVerifyTitle), text(at+".reason", u.Reason, maxVerifyText))
 	}
+	if len(r.Changes) > maxVerifyChanges {
+		errs = append(errs, fmt.Errorf("changes: %d entries, at most %d", len(r.Changes), maxVerifyChanges))
+	}
+	seenIssue := map[string]bool{}
+	for i, c := range r.Changes {
+		at := fmt.Sprintf("changes[%d]", i)
+		errs = append(errs, text(at+".issue", c.Issue, maxVerifyTitle))
+		if seenIssue[c.Issue] {
+			errs = append(errs, fmt.Errorf("%s: issue %q is used by an earlier change; one change per issue", at, c.Issue))
+		}
+		seenIssue[c.Issue] = true
+		if !c.Status.Valid() {
+			errs = append(errs, fmt.Errorf("%s: status %q is not verified, failed, inconclusive or not-verifiable", at, c.Status))
+		}
+		if len(c.Notes) > maxVerifyText {
+			errs = append(errs, fmt.Errorf("%s.notes is longer than %d bytes", at, maxVerifyText))
+		}
+		if len(c.Steps) > maxVerifySteps {
+			errs = append(errs, fmt.Errorf("%s.steps: %d entries, at most %d", at, len(c.Steps), maxVerifySteps))
+		}
+		for k, s := range c.Steps {
+			if strings.TrimSpace(s) == "" || len(s) > maxVerifyText {
+				errs = append(errs, fmt.Errorf("%s.steps[%d]: must be text of at most %d bytes", at, k, maxVerifyText))
+			}
+		}
+		if len(c.Evidence) > maxVerifyEvidence {
+			errs = append(errs, fmt.Errorf("%s.evidence: %d entries, at most %d", at, len(c.Evidence), maxVerifyEvidence))
+		}
+		for k, id := range c.Evidence {
+			if strings.TrimSpace(id) == "" {
+				errs = append(errs, fmt.Errorf("%s.evidence[%d]: is empty", at, k))
+			}
+		}
+	}
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("verify report: %w", err)
 	}
@@ -238,24 +308,36 @@ func (r VerifyReport) Validate() error {
 }
 
 // Status is the status a run with this report ends in when the agent finished
-// its session: failed if any finding, inconclusive when part of the map was
-// not covered or a journey could not be decided and nothing failed, passed
-// otherwise. A run that spent its whole budget is inconclusive whatever the
+// its session: failed if any finding, failed journey or failed change,
+// inconclusive when part of the map was not covered, a journey could not be
+// decided or a change was inconclusive and nothing failed, passed otherwise. A
+// change answered not-verifiable is an expected result and does not change the
+// status. A run that spent its whole budget is inconclusive whatever the
 // report says; the workflow decides that (D249).
 func (r VerifyReport) Status() VerifyRunStatus {
-	if len(r.Findings) > 0 {
-		return VerifyFailed
-	}
-	if len(r.Uncovered) > 0 {
-		return VerifyInconclusive
-	}
+	failed := len(r.Findings) > 0
+	inconclusive := len(r.Uncovered) > 0
 	for _, j := range r.Journeys {
 		switch j.Status {
 		case JourneyFailed:
-			return VerifyFailed
+			failed = true
 		case JourneyInconclusive:
-			return VerifyInconclusive
+			inconclusive = true
 		}
+	}
+	for _, c := range r.Changes {
+		switch c.Status {
+		case ChangeFailed:
+			failed = true
+		case ChangeInconclusive:
+			inconclusive = true
+		}
+	}
+	switch {
+	case failed:
+		return VerifyFailed
+	case inconclusive:
+		return VerifyInconclusive
 	}
 	return VerifyPassed
 }

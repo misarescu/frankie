@@ -463,6 +463,118 @@ func (q *Queries) ListActiveVerifyRuns(ctx context.Context, arg ListActiveVerify
 	return items, nil
 }
 
+const listUnmappedVerifiedChanges = `-- name: ListUnmappedVerifiedChanges :many
+SELECT c.id, c.verify_run_id, c.release_id, c.issue_id, c.status, c.notes, c.steps, c.evidence_ids, c.mapped_in_issue, c.created_at FROM verify_run_changes c
+JOIN verify_runs v ON v.id = c.verify_run_id
+WHERE v.project_id = $1 AND c.status = 'verified' AND c.mapped_in_issue = ''
+ORDER BY c.created_at, c.id
+`
+
+// The verified proofs of a project that no feature-map update has fed yet
+// (D286).
+func (q *Queries) ListUnmappedVerifiedChanges(ctx context.Context, projectID uuid.UUID) ([]VerifyRunChange, error) {
+	rows, err := q.db.Query(ctx, listUnmappedVerifiedChanges, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VerifyRunChange
+	for rows.Next() {
+		var i VerifyRunChange
+		if err := rows.Scan(
+			&i.ID,
+			&i.VerifyRunID,
+			&i.ReleaseID,
+			&i.IssueID,
+			&i.Status,
+			&i.Notes,
+			&i.Steps,
+			&i.EvidenceIds,
+			&i.MappedInIssue,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVerifyChangesForIssue = `-- name: ListVerifyChangesForIssue :many
+SELECT id, verify_run_id, release_id, issue_id, status, notes, steps, evidence_ids, mapped_in_issue, created_at FROM verify_run_changes WHERE issue_id = $1 ORDER BY created_at DESC, id DESC
+`
+
+// An issue's proofs, newest first.
+func (q *Queries) ListVerifyChangesForIssue(ctx context.Context, issueID uuid.UUID) ([]VerifyRunChange, error) {
+	rows, err := q.db.Query(ctx, listVerifyChangesForIssue, issueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VerifyRunChange
+	for rows.Next() {
+		var i VerifyRunChange
+		if err := rows.Scan(
+			&i.ID,
+			&i.VerifyRunID,
+			&i.ReleaseID,
+			&i.IssueID,
+			&i.Status,
+			&i.Notes,
+			&i.Steps,
+			&i.EvidenceIds,
+			&i.MappedInIssue,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVerifyChangesForRelease = `-- name: ListVerifyChangesForRelease :many
+SELECT id, verify_run_id, release_id, issue_id, status, notes, steps, evidence_ids, mapped_in_issue, created_at FROM verify_run_changes WHERE release_id = $1::uuid ORDER BY created_at, id
+`
+
+// The proofs a release's Verify runs recorded, oldest first.
+func (q *Queries) ListVerifyChangesForRelease(ctx context.Context, releaseID uuid.UUID) ([]VerifyRunChange, error) {
+	rows, err := q.db.Query(ctx, listVerifyChangesForRelease, releaseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VerifyRunChange
+	for rows.Next() {
+		var i VerifyRunChange
+		if err := rows.Scan(
+			&i.ID,
+			&i.VerifyRunID,
+			&i.ReleaseID,
+			&i.IssueID,
+			&i.Status,
+			&i.Notes,
+			&i.Steps,
+			&i.EvidenceIds,
+			&i.MappedInIssue,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVerifyCredentials = `-- name: ListVerifyCredentials :many
 SELECT id, project_id, target, name, secret_sealed, secret_hint, created_by, updated_by, created_at, updated_at FROM verify_credentials
 WHERE project_id = $1 AND ($2::text = '' OR target = $2::text)
@@ -677,6 +789,72 @@ func (q *Queries) LockVerifyRun(ctx context.Context, id uuid.UUID) (uuid.UUID, e
 	var id_2 uuid.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const markVerifyChangesMapped = `-- name: MarkVerifyChangesMapped :execrows
+UPDATE verify_run_changes SET mapped_in_issue = $1 WHERE id = ANY($2::uuid[])
+`
+
+type MarkVerifyChangesMappedParams struct {
+	MappedInIssue string
+	Ids           []uuid.UUID
+}
+
+// Records that a feature-map issue took these proofs, so the next update does
+// not repeat them (D286). Returns how many rows changed.
+func (q *Queries) MarkVerifyChangesMapped(ctx context.Context, arg MarkVerifyChangesMappedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markVerifyChangesMapped, arg.MappedInIssue, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const recordVerifyRunChange = `-- name: RecordVerifyRunChange :one
+INSERT INTO verify_run_changes (id, verify_run_id, release_id, issue_id, status, notes, steps, evidence_ids)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid[])
+ON CONFLICT (verify_run_id, issue_id) DO UPDATE SET issue_id = verify_run_changes.issue_id
+RETURNING id, verify_run_id, release_id, issue_id, status, notes, steps, evidence_ids, mapped_in_issue, created_at
+`
+
+type RecordVerifyRunChangeParams struct {
+	ID          uuid.UUID
+	VerifyRunID uuid.UUID
+	ReleaseID   *uuid.UUID
+	IssueID     uuid.UUID
+	Status      string
+	Notes       string
+	Steps       []byte
+	EvidenceIds []uuid.UUID
+}
+
+// One row per run and issue: proving an issue again returns the row it made the
+// first time, so a retried activity records each proof once (D286).
+func (q *Queries) RecordVerifyRunChange(ctx context.Context, arg RecordVerifyRunChangeParams) (VerifyRunChange, error) {
+	row := q.db.QueryRow(ctx, recordVerifyRunChange,
+		arg.ID,
+		arg.VerifyRunID,
+		arg.ReleaseID,
+		arg.IssueID,
+		arg.Status,
+		arg.Notes,
+		arg.Steps,
+		arg.EvidenceIds,
+	)
+	var i VerifyRunChange
+	err := row.Scan(
+		&i.ID,
+		&i.VerifyRunID,
+		&i.ReleaseID,
+		&i.IssueID,
+		&i.Status,
+		&i.Notes,
+		&i.Steps,
+		&i.EvidenceIds,
+		&i.MappedInIssue,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const setVerifyRunBudget = `-- name: SetVerifyRunBudget :one

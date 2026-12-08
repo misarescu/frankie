@@ -551,6 +551,11 @@ func TestDeleteProjectPurgesVerify(t *testing.T) {
 	if _, err := s.AddVerifyFinding(ctx, NewVerifyFinding{VerifyRunID: v.ID, Fingerprint: "abc", Action: domain.FindingOpened}); err != nil {
 		t.Fatal(err)
 	}
+	change, err := s.RecordVerifyChanges(ctx, []NewVerifyRunChange{{VerifyRunID: v.ID, ReleaseID: rel.ID,
+		IssueID: mustIssue(t, s, p.ID, domain.IssueMerged).ID, Status: domain.ChangeVerified}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.CreateVerifyCredential(ctx, NewVerifyCredential{ProjectID: p.ID, Target: "staging", Name: "A", SealedSecret: []byte("s")}); err != nil {
 		t.Fatal(err)
 	}
@@ -577,15 +582,98 @@ func TestDeleteProjectPurgesVerify(t *testing.T) {
 			t.Errorf("%s still has %d rows of the project", table, n)
 		}
 	}
-	for _, table := range []string{"verify_evidence", "verify_findings"} {
+	for _, table := range []string{"verify_evidence", "verify_findings", "verify_run_changes"} {
 		if n := countWhere(t, s, "SELECT count(*) FROM "+table+" WHERE verify_run_id = $1", v.ID); n != 0 {
 			t.Errorf("%s still has %d rows of the project's run", table, n)
 		}
+	}
+	if n := countWhere(t, s, "SELECT count(*) FROM verify_run_changes WHERE id = $1", change[0].ID); n != 0 {
+		t.Errorf("a proof of the project's run stayed")
 	}
 	if n := countWhere(t, s, "SELECT count(*) FROM runs WHERE id = $1", run.ID); n != 0 {
 		t.Errorf("the Verify run's agent run stayed")
 	}
 	if _, err := s.GetVerifyRun(ctx, keep.ID); err != nil {
 		t.Errorf("another project's Verify run: %v", err)
+	}
+}
+
+// frk-24, D286: a Verify run records one proof per release issue, idempotently;
+// a release and an issue list their proofs, and a project's verified, unmapped
+// proofs are the ones a feature-map update takes.
+func TestVerifyRunChanges(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	p := mustProject(t, s)
+	other := mustProject(t, s)
+	rel := mustRelease(t, s, p.ID, "abc123")
+	v := mustVerifyRun(t, s, p.ID, "staging", domain.VerifyTriggerRelease)
+	i1 := mustIssue(t, s, p.ID, domain.IssueMerged)
+	i2 := mustIssue(t, s, p.ID, domain.IssueMerged)
+	i3 := mustIssue(t, s, p.ID, domain.IssueMerged)
+	ev := uuid.New()
+
+	got, err := s.RecordVerifyChanges(ctx, []NewVerifyRunChange{
+		{VerifyRunID: v.ID, ReleaseID: rel.ID, IssueID: i1.ID, Status: domain.ChangeVerified,
+			Steps: []string{"open the release", "reload the page"}, EvidenceIDs: []uuid.UUID{ev}},
+		{VerifyRunID: v.ID, ReleaseID: rel.ID, IssueID: i2.ID, Status: domain.ChangeFailed, Notes: "the button does nothing"},
+		{VerifyRunID: v.ID, ReleaseID: rel.ID, IssueID: i3.ID, Status: domain.ChangeNotVerifiable, Notes: "no user-visible behavior"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].Status != domain.ChangeVerified || !reflect.DeepEqual(got[0].Steps, []string{"open the release", "reload the page"}) ||
+		!reflect.DeepEqual(got[0].EvidenceIDs, []uuid.UUID{ev}) || got[0].ReleaseID != rel.ID || got[0].IssueID != i1.ID ||
+		got[0].MappedInIssue != "" || got[0].CreatedAt.IsZero() {
+		t.Fatalf("RecordVerifyChanges = %+v", got)
+	}
+
+	// Recording the same proof again returns the row the first call made.
+	again, err := s.RecordVerifyChanges(ctx, []NewVerifyRunChange{{VerifyRunID: v.ID, ReleaseID: rel.ID, IssueID: i1.ID,
+		Status: domain.ChangeInconclusive, Notes: "rewrite", Steps: []string{"other"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again[0].ID != got[0].ID || again[0].Status != domain.ChangeVerified || again[0].Notes != "" ||
+		!reflect.DeepEqual(again[0].Steps, []string{"open the release", "reload the page"}) {
+		t.Errorf("recording again changed the row: %+v", again[0])
+	}
+	if rows, err := s.ListVerifyChangesForRelease(ctx, rel.ID); err != nil || len(rows) != 3 {
+		t.Fatalf("ListVerifyChangesForRelease = %d rows, %v", len(rows), err)
+	}
+	if rows, err := s.ListVerifyChangesForIssue(ctx, i1.ID); err != nil || len(rows) != 1 || rows[0].IssueID != i1.ID {
+		t.Fatalf("ListVerifyChangesForIssue = %+v, %v", rows, err)
+	}
+
+	// Only verified, unmapped proofs are for the feature map.
+	unmapped, err := s.ListUnmappedVerifiedChanges(ctx, p.ID)
+	if err != nil || len(unmapped) != 1 || unmapped[0].IssueID != i1.ID {
+		t.Fatalf("ListUnmappedVerifiedChanges = %+v, %v", unmapped, err)
+	}
+	if rows, err := s.ListUnmappedVerifiedChanges(ctx, other.ID); err != nil || len(rows) != 0 {
+		t.Fatalf("another project's unmapped changes = %+v, %v", rows, err)
+	}
+	if n, err := s.MarkVerifyChangesMapped(ctx, []uuid.UUID{unmapped[0].ID}, "frk-900"); err != nil || n != 1 {
+		t.Fatalf("MarkVerifyChangesMapped = %d, %v", n, err)
+	}
+	if rows, err := s.ListUnmappedVerifiedChanges(ctx, p.ID); err != nil || len(rows) != 0 {
+		t.Fatalf("after mapping, unmapped = %+v, %v", rows, err)
+	}
+	if rows, err := s.ListVerifyChangesForIssue(ctx, i1.ID); err != nil || rows[0].MappedInIssue != "frk-900" {
+		t.Fatalf("mapped proof = %+v, %v", rows, err)
+	}
+}
+
+func TestRecordVerifyChangesRejects(t *testing.T) { // frk-24, D286
+	s := newTestStore(t)
+	ctx := t.Context()
+	p := mustProject(t, s)
+	i := mustIssue(t, s, p.ID, domain.IssueMerged)
+	v := mustVerifyRun(t, s, p.ID, "staging", domain.VerifyTriggerOnDemand)
+	if _, err := s.RecordVerifyChanges(ctx, []NewVerifyRunChange{{VerifyRunID: v.ID, IssueID: i.ID, Status: "maybe"}}); err == nil {
+		t.Error("unknown status was accepted")
+	}
+	if _, err := s.RecordVerifyChanges(ctx, []NewVerifyRunChange{{VerifyRunID: v.ID, Status: domain.ChangeVerified}}); err == nil {
+		t.Error("a change with no issue was accepted")
 	}
 }

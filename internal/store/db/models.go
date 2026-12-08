@@ -660,6 +660,19 @@ type VerifyRun struct {
 	FinishedAt         *time.Time
 }
 
+type VerifyRunChange struct {
+	ID            uuid.UUID
+	VerifyRunID   uuid.UUID
+	ReleaseID     *uuid.UUID
+	IssueID       uuid.UUID
+	Status        string
+	Notes         string
+	Steps         []byte
+	EvidenceIds   []uuid.UUID
+	MappedInIssue string
+	CreatedAt     time.Time
+}
+
 type VerifySchedule struct {
 	ProjectID   uuid.UUID
 	Target      string

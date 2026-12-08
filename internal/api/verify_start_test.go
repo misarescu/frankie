@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -46,7 +47,7 @@ func TestStartVerifyRun_M20(t *testing.T) {
 		t.Fatalf("start = %d %+v, want 202 with %s", code, got, v.id)
 	}
 	want := activities.VerifyStart{ProjectID: is.ProjectID, Target: "staging", Trigger: domain.VerifyTriggerOnDemand, By: testActorName}
-	if len(v.started) != 1 || v.started[0] != want {
+	if len(v.started) != 1 || !reflect.DeepEqual(v.started[0], want) {
 		t.Errorf("started %+v, want %+v", v.started, want)
 	}
 

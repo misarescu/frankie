@@ -182,6 +182,35 @@ func TestPrepareVerifySession(t *testing.T) {
 	}
 }
 
+// frk-25, D286: a run given a release's issues names each one, and how to prove
+// it, in the task's changes to prove section; a run started another way has none.
+func TestPrepareVerifySessionChanges_FRK25(t *testing.T) {
+	f := newVerifyFx(t, nil)
+	in := f.input(f.newRun(t, "staging"))
+	in.Changes = []VerifyChangeInput{{IssueID: uuid.New(), Key: "gc-42", Title: "Search shows the author", Type: domain.IssueStory,
+		Labels: []string{"needs-spec-approval"}, Flag: "new-ui", Spec: "Search results show the author.",
+		AcceptanceCriteria: []string{"The author is under the title."}}}
+	s, err := f.prepare(in, f.a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"## Changes to prove", "### gc-42 - Search shows the author", "- Type: story",
+		"- Labels: needs-spec-approval", "- Feature flag: `new-ui`", "Search results show the author.", "- The author is under the title.",
+		"walk the map's journeys as usual"} {
+		if !strings.Contains(s.Issue.Spec, want) {
+			t.Errorf("task lacks %q:\n%s", want, s.Issue.Spec)
+		}
+	}
+
+	plain, err := f.prepare(f.input(f.newRun(t, "staging")), f.a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plain.Issue.Spec, "Changes to prove") {
+		t.Errorf("a run without changes has the section:\n%s", plain.Issue.Spec)
+	}
+}
+
 // M20, D249: without a budget of the target's, the role's is the run's; a repo
 // without a map is told so; the repo's own verifier role and image choice are
 // the run's, at the commit it reads; a ref names where the map is read from.

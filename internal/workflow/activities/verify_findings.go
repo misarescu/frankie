@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -54,6 +55,11 @@ type VerifyFilingRequest struct {
 	// BudgetUsed says the session spent its whole budget.
 	BudgetUsed bool
 	BudgetUSD  float64
+	// ReleaseID and Changes are the release the run verifies and its issues
+	// (D286), which a failed change's bug names; empty for a run another trigger
+	// started.
+	ReleaseID string              `json:",omitempty"`
+	Changes   []VerifyChangeInput `json:",omitempty"`
 }
 
 // VerifyOutcome is how a Verify run ends, as FileVerifyFindings decided it.
@@ -104,7 +110,7 @@ func (a *Activities) FileVerifyFindings(ctx context.Context, req VerifyFilingReq
 	// A proof run of a draft map files nothing (D251): what it did not find
 	// in a draft is the map's flaw, not the application's.
 	if vr.Trigger != domain.VerifyTriggerProve {
-		if err := a.fileFindings(ctx, vr, report); err != nil {
+		if err := a.fileFindings(ctx, vr, report, req.ReleaseID, req.Changes); err != nil {
 			return VerifyOutcome{}, err
 		}
 	}
@@ -151,9 +157,26 @@ type filing struct {
 	labels    []string
 }
 
-// fileFindings files each finding of the report that the run has not filed yet.
-func (a *Activities) fileFindings(ctx context.Context, vr store.VerifyRun, report domain.VerifyReport) error {
-	if len(report.Findings) == 0 {
+// filedFinding is a finding to file: a finding of the agent's report, or one
+// the control plane derives from a failed change (D286), which also names the
+// release and the issue the change proves.
+type filedFinding struct {
+	finding domain.VerifyReportFinding
+	// release and issue name what a change's bug proves; empty for a finding of
+	// the report.
+	release, issue string
+}
+
+// fileFindings files each finding of the report, and a bug for each failed
+// change (D286), that the run has not filed yet. A finding is filed once per
+// run: a retried activity files only what is left.
+func (a *Activities) fileFindings(ctx context.Context, vr store.VerifyRun, report domain.VerifyReport, releaseID string, changes []VerifyChangeInput) error {
+	release := ""
+	if hasFailedChange(report) {
+		release = a.releaseName(ctx, releaseID)
+	}
+	todo := pendingFindings(report, release, changes, vr.Target)
+	if len(todo) == 0 {
 		return nil
 	}
 	done, err := a.Store.ListVerifyFindings(ctx, vr.ID)
@@ -164,12 +187,15 @@ func (a *Activities) fileFindings(ctx context.Context, vr store.VerifyRun, repor
 	for _, f := range done {
 		filed[f.Fingerprint] = true
 	}
-	var todo []domain.VerifyReportFinding
-	for _, f := range report.Findings {
-		if !filed[f.Fingerprint] {
-			todo = append(todo, f)
+	seen := map[string]bool{}
+	todo = slices.DeleteFunc(todo, func(f filedFinding) bool {
+		fp := f.finding.Fingerprint
+		if filed[fp] || seen[fp] {
+			return true
 		}
-	}
+		seen[fp] = true
+		return false
+	})
 	if len(todo) == 0 {
 		return nil
 	}
@@ -202,23 +228,145 @@ func (a *Activities) fileFindings(ctx context.Context, vr store.VerifyRun, repor
 	var errs []error
 	for _, f := range todo {
 		if err := a.fileFinding(ctx, fl, f); err != nil {
-			errs = append(errs, fmt.Errorf("finding %s: %w", f.Fingerprint, err))
+			errs = append(errs, fmt.Errorf("finding %s: %w", f.finding.Fingerprint, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
+// hasFailedChange reports whether the report failed a change, which files a bug.
+func hasFailedChange(report domain.VerifyReport) bool {
+	for _, c := range report.Changes {
+		if c.Status == domain.ChangeFailed {
+			return true
+		}
+	}
+	return false
+}
+
+// releaseName names the release a failed change's bug reports (D286): its
+// version, else its commit, else its id. Empty without a release.
+func (a *Activities) releaseName(ctx context.Context, releaseID string) string {
+	if releaseID == "" {
+		return ""
+	}
+	if id, err := uuid.Parse(releaseID); err == nil {
+		if rel, err := a.Store.GetRelease(ctx, id); err == nil {
+			switch {
+			case rel.Version != "":
+				return "release " + rel.Version
+			case rel.SHA != "":
+				return "release " + short(rel.SHA)
+			}
+		}
+	}
+	return "release " + short(releaseID)
+}
+
+// pendingFindings is what a run has to file: the report's findings, and a bug
+// for each failed change (D286). A failed change's bug names the release, the
+// issue it proves and the evidence, and its fingerprint is derived from the
+// issue key and the target, so a repeat on the same target recognizes it.
+func pendingFindings(report domain.VerifyReport, release string, changes []VerifyChangeInput, target string) []filedFinding {
+	out := make([]filedFinding, 0, len(report.Findings)+len(report.Changes))
+	for _, f := range report.Findings {
+		out = append(out, filedFinding{finding: f})
+	}
+	if len(changes) == 0 {
+		return out
+	}
+	byKey := make(map[string]VerifyChangeInput, len(changes))
+	for _, c := range changes {
+		byKey[strings.TrimSpace(c.Key)] = c
+	}
+	for _, c := range report.Changes {
+		if c.Status != domain.ChangeFailed {
+			continue
+		}
+		in, ok := byKey[strings.TrimSpace(c.Issue)]
+		if !ok {
+			continue
+		}
+		out = append(out, failedChangeFinding(c, in, release, target))
+	}
+	return out
+}
+
+// failedChangeFinding is the bug a failed change files (D286): the issue's
+// title and first acceptance criterion, the change's steps and evidence, and a
+// fingerprint derived from the issue key and the target.
+func failedChangeFinding(c domain.VerifyChange, in VerifyChangeInput, release, target string) filedFinding {
+	steps := c.Steps
+	if len(steps) == 0 {
+		steps = []string{"Prove " + in.Key + " on " + target}
+	}
+	actual := strings.TrimSpace(c.Notes)
+	if actual == "" {
+		actual = "the change did not work as the issue describes"
+	}
+	expected := "the change works as the issue describes"
+	if len(in.AcceptanceCriteria) > 0 {
+		if a := strings.TrimSpace(in.AcceptanceCriteria[0]); a != "" {
+			expected = a
+		}
+	}
+	title := in.Key
+	if t := strings.TrimSpace(in.Title); t != "" {
+		title = in.Key + ": " + t
+	}
+	return filedFinding{
+		finding: domain.VerifyReportFinding{
+			Fingerprint: changeFingerprint(in.Key, target),
+			Title:       clip(title, 200),
+			Feature:     cmp.Or(strings.TrimSpace(in.Title), in.Key),
+			Journey:     in.Key,
+			Steps:       steps,
+			Expected:    expected,
+			Actual:      actual,
+			Evidence:    c.Evidence,
+			Severity:    domain.SeverityHigh,
+		},
+		release: release,
+		issue:   in.Key,
+	}
+}
+
+// changeFingerprint is the fingerprint of a failed change's bug (D286): the
+// issue key and the target, so the same failure on the same target is one
+// problem across runs.
+func changeFingerprint(issue, target string) string {
+	fp := "change-" + fingerprintSlug(issue) + "-" + fingerprintSlug(target)
+	if len(fp) > 80 {
+		fp = fp[:80]
+	}
+	return fp
+}
+
+// fingerprintSlug is s as a fingerprint allows: lowercase letters, digits and
+// dashes, with no leading or trailing dash.
+func fingerprintSlug(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
 // fileFinding opens the finding's issue, or comments on the open issue that has
 // its fingerprint for the run's target, and records which.
-func (a *Activities) fileFinding(ctx context.Context, fl filing, f domain.VerifyReportFinding) error {
+func (a *Activities) fileFinding(ctx context.Context, fl filing, f filedFinding) error {
 	var match *domain.ExternalIssue
 	for i := range fl.open {
-		if fp, target, ok := verifyMarkerOf(fl.open[i].Body); ok && fp == f.Fingerprint && target == fl.vr.Target {
+		if fp, target, ok := verifyMarkerOf(fl.open[i].Body); ok && fp == f.finding.Fingerprint && target == fl.vr.Target {
 			match = &fl.open[i]
 			break
 		}
 	}
-	rec := store.NewVerifyFinding{VerifyRunID: fl.vr.ID, Fingerprint: f.Fingerprint, Title: f.Title}
+	rec := store.NewVerifyFinding{VerifyRunID: fl.vr.ID, Fingerprint: f.finding.Fingerprint, Title: f.finding.Title}
 	switch {
 	case match != nil && strings.Contains(match.Body, verifyRunMarker(fl.vr.ID)):
 		// This run opened it before an earlier attempt of the activity failed to
@@ -230,7 +378,7 @@ func (a *Activities) fileFinding(ctx context.Context, fl filing, f domain.Verify
 		}
 		rec.Action, rec.IssueRef = domain.FindingCommented, match.Ref
 	default:
-		created, err := fl.tr.CreateIssue(ctx, domain.NewExternalIssue{Title: neutralize(f.Title), Body: fl.issueBody(f), Labels: fl.labels})
+		created, err := fl.tr.CreateIssue(ctx, domain.NewExternalIssue{Title: neutralize(f.finding.Title), Body: fl.issueBody(f), Labels: fl.labels})
 		if err != nil {
 			return fmt.Errorf("open the issue: %w", err)
 		}
@@ -301,10 +449,17 @@ func (fl filing) runRef() string {
 
 // issueBody is the body of the issue a finding opens, ending with the markers
 // later runs find it by.
-func (fl filing) issueBody(f domain.VerifyReportFinding) string {
+func (fl filing) issueBody(file filedFinding) string {
+	f := file.finding
 	var b strings.Builder
-	fmt.Fprintf(&b, "**Severity**: %s\n**Target**: `%s`\n**Feature**: %s\n**Journey**: %s\n\n", f.Severity, fl.vr.Target, neutralize(f.Feature), neutralize(f.Journey))
-	b.WriteString("### Steps to reproduce\n\n")
+	fmt.Fprintf(&b, "**Severity**: %s\n**Target**: `%s`\n**Feature**: %s\n**Journey**: %s\n", f.Severity, fl.vr.Target, neutralize(f.Feature), neutralize(f.Journey))
+	if file.release != "" {
+		fmt.Fprintf(&b, "**Release**: %s\n", neutralize(file.release))
+	}
+	if file.issue != "" {
+		fmt.Fprintf(&b, "**Issue**: %s\n", neutralize(file.issue))
+	}
+	b.WriteString("\n### Steps to reproduce\n\n")
 	writeSteps(&b, f.Steps)
 	fmt.Fprintf(&b, "\n### Expected\n\n%s\n\n### Actual\n\n%s\n\n", neutralize(strings.TrimSpace(f.Expected)), neutralize(strings.TrimSpace(f.Actual)))
 	if lines := fl.evidenceLines(f); len(lines) > 0 {
@@ -321,7 +476,8 @@ func (fl filing) issueBody(f domain.VerifyReportFinding) string {
 }
 
 // comment is what a repeat of a finding adds to its open issue.
-func (fl filing) comment(f domain.VerifyReportFinding) string {
+func (fl filing) comment(file filedFinding) string {
+	f := file.finding
 	var b strings.Builder
 	fmt.Fprintf(&b, "Seen again by %s of the target `%s`.\n\n**Actual**: %s\n\n", fl.runRef(), fl.vr.Target, neutralize(strings.TrimSpace(f.Actual)))
 	b.WriteString("**Steps**\n\n")

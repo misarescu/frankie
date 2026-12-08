@@ -99,6 +99,35 @@ RETURNING *;
 -- name: ListVerifyFindings :many
 SELECT * FROM verify_findings WHERE verify_run_id = @verify_run_id ORDER BY created_at, id;
 
+-- One row per run and issue: proving an issue again returns the row it made the
+-- first time, so a retried activity records each proof once (D286).
+-- name: RecordVerifyRunChange :one
+INSERT INTO verify_run_changes (id, verify_run_id, release_id, issue_id, status, notes, steps, evidence_ids)
+VALUES (@id, @verify_run_id, sqlc.narg('release_id'), @issue_id, @status, @notes, @steps, @evidence_ids::uuid[])
+ON CONFLICT (verify_run_id, issue_id) DO UPDATE SET issue_id = verify_run_changes.issue_id
+RETURNING *;
+
+-- The proofs a release's Verify runs recorded, oldest first.
+-- name: ListVerifyChangesForRelease :many
+SELECT * FROM verify_run_changes WHERE release_id = @release_id::uuid ORDER BY created_at, id;
+
+-- An issue's proofs, newest first.
+-- name: ListVerifyChangesForIssue :many
+SELECT * FROM verify_run_changes WHERE issue_id = @issue_id ORDER BY created_at DESC, id DESC;
+
+-- The verified proofs of a project that no feature-map update has fed yet
+-- (D286).
+-- name: ListUnmappedVerifiedChanges :many
+SELECT c.* FROM verify_run_changes c
+JOIN verify_runs v ON v.id = c.verify_run_id
+WHERE v.project_id = @project_id AND c.status = 'verified' AND c.mapped_in_issue = ''
+ORDER BY c.created_at, c.id;
+
+-- Records that a feature-map issue took these proofs, so the next update does
+-- not repeat them (D286). Returns how many rows changed.
+-- name: MarkVerifyChangesMapped :execrows
+UPDATE verify_run_changes SET mapped_in_issue = @mapped_in_issue WHERE id = ANY(@ids::uuid[]);
+
 -- name: CreateVerifyCredential :one
 INSERT INTO verify_credentials (id, project_id, target, name, secret_sealed, secret_hint, created_by, updated_by)
 VALUES (@id, @project_id, @target, @name, @secret_sealed, @secret_hint, @by, @by)

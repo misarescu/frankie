@@ -626,6 +626,37 @@ CREATE TABLE verify_findings (
   CONSTRAINT verify_findings_run_fingerprint_key UNIQUE (verify_run_id, fingerprint)
 );
 
+-- One release issue a Verify run proved (D286): the run, the release it proves
+-- when the run was for one, the issue and how the proof ended, with the steps
+-- walked and the evidence recorded. One row per run and issue, so a retried
+-- activity proves an issue once. mapped_in_issue names the verify-map or
+-- verify-maintain issue that fed this proof into the feature map; empty until
+-- then.
+CREATE TABLE verify_run_changes (
+  id              uuid        PRIMARY KEY,
+  verify_run_id   uuid        NOT NULL REFERENCES verify_runs (id),
+  release_id      uuid        REFERENCES releases (id),
+  issue_id        uuid        NOT NULL REFERENCES issues (id),
+  status          text        NOT NULL CHECK (status IN ('verified', 'failed', 'inconclusive', 'not-verifiable')),
+  notes           text        NOT NULL DEFAULT '',
+  steps           jsonb       NOT NULL DEFAULT '[]',
+  -- The evidence ids of the run this proof cites, all rows of verify_evidence.
+  evidence_ids    uuid[]      NOT NULL DEFAULT '{}',
+  mapped_in_issue text        NOT NULL DEFAULT '',
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT verify_run_changes_run_issue_key UNIQUE (verify_run_id, issue_id)
+);
+
+CREATE INDEX verify_run_changes_run_idx ON verify_run_changes (verify_run_id, created_at);
+
+CREATE INDEX verify_run_changes_release_idx ON verify_run_changes (release_id, created_at);
+
+CREATE INDEX verify_run_changes_issue_idx ON verify_run_changes (issue_id, created_at DESC);
+
+-- The proofs a map update has not been fed yet (D286).
+CREATE INDEX verify_run_changes_unmapped_idx ON verify_run_changes (verify_run_id, created_at)
+  WHERE status = 'verified' AND mapped_in_issue = '';
+
 -- A secret a Verify run's session gets as an environment variable, per target
 -- (D247). Sealed with the credentials key (D148); never returned, only its
 -- hint. name is the variable's name, which the feature map mentions.

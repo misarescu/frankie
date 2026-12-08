@@ -73,6 +73,33 @@
         }
       }
     },
+    "changes": {
+      "type": "array",
+      "maxItems": 100,
+      "description": "The release's issues this run proved, one entry per issue, when the task named any. Leave it out for a run that proves no release issue. not-verifiable: the change has no user-visible behavior to exercise; it never fails the run. A failed change files a bug.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["issue", "status"],
+        "properties": {
+          "issue": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The issue key, exactly as the task named it." },
+          "status": { "enum": ["verified", "failed", "inconclusive", "not-verifiable"] },
+          "notes": { "type": "string", "maxLength": 4000, "description": "What you saw; for not-verifiable, why it cannot be exercised." },
+          "steps": {
+            "type": "array",
+            "maxItems": 50,
+            "description": "The journey you walked to prove it, one action per entry.",
+            "items": { "type": "string", "minLength": 1, "maxLength": 4000 }
+          },
+          "evidence": {
+            "type": "array",
+            "maxItems": 20,
+            "description": "Evidence ids that record_evidence returned for this proof.",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
     "summary": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "What you covered, what failed, and what a person should look at first." }
   }
 }

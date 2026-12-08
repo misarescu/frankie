@@ -348,6 +348,7 @@ The chart bundles every dependency and the deployments carry our own setup (tunn
 
 ## Later
 
+- **Focused tests during implementation.** Make it the built-in coder's default to run tests that exercise the change during `implement`, including a regression test when fixing a bug. Leave the full set of applicable suites to the `checks` gate, which runs them from the pushed commit in a fresh pod. On frk-24, two full-suite attempts and a rerun of two packages took 63 of the 76 minutes in `implement` before that gate even started.
 - **Job timeouts in Settings.** Let an administrator see and change the default time limit for a job in the Frankie UI. Show the units and the effective timeout when a workflow step or test suite supplies its own. New runs should pick up the saved default.
 - **Names for parallel reviewers.** In the workflow editor and run details, label the parallel group “Review” and its reviewers “Reviewer 1”, “Reviewer 2”, and so on, in workflow order. Show each reviewer's configured role and model alongside its label, and use the same label on its verdict so two reviewers with the same role are easy to tell apart.
 - **Reasoning effort in Model providers.** Make the current effort and the supported choices visible together for each model. Let an administrator change the effort or restore the provider default when editing the model, without a separate “Load models” step. Distinguish a model that has no effort control from one whose provider has not reported its capabilities.

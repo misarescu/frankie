@@ -16,3 +16,10 @@ spec:
     sha: e7519f2d3da11beb1bbc4b7f4fb30c79b5bfa0fd
     slot: "1"
     tag: sha-e7519f2
+  - changeRequest: "399"
+    hosts:
+      app: frk-399.xmischu.org
+    key: frk-399
+    sha: c12e6b89cfa75e8511c3ac8f18261288b8e27161
+    slot: "0"
+    tag: sha-c12e6b8

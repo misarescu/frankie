@@ -367,8 +367,23 @@ func TestFrankiesOwnConfigResolves(t *testing.T) {
 	if p := s.PreviewStage; p != nil {
 		t.Errorf("preview stage = %+v, want none (D204)", p)
 	}
-	if _, err := config.ParseProject([]byte(files[config.ProjectConfigPath]), 1); err != nil {
+	project, err := config.ParseProject([]byte(files[config.ProjectConfigPath]), 1)
+	if err != nil {
 		t.Fatalf("with one service per pod: %v", err)
+	}
+	// M20.2 (D286): Frankie's own releases prove each issue on its staging.
+	staging, ok := project.Verify.Target("staging")
+	if !ok {
+		t.Fatal("Frankie's config has no staging Verify target")
+	}
+	if !staging.AfterRelease {
+		t.Error("Frankie's staging Verify target does not run after a release (M20.2, D286)")
+	}
+	if !staging.OnDemandAllowed() {
+		t.Error("Frankie's staging Verify target does not allow an on-demand run")
+	}
+	if staging.BudgetUSD != 5 {
+		t.Errorf("Frankie's staging Verify budget = %v, want 5 (a release carries several issues)", staging.BudgetUSD)
 	}
 	for _, f := range []string{"deploy/helm/frankie/templates/agents.yaml", "internal/runner/server.go", "proto/frankie/runner/v1/runner.proto",
 		"roles/prompts/coder.md", "workflows/feature.yaml", "internal/config/protected.go", ".factory/protected-paths.yaml", "mise.toml"} {

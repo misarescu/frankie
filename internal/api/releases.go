@@ -41,7 +41,9 @@ type releaseSummaryJSON struct {
 	// Bump above are the primary's.
 	Versions []releaseVersionJSON `json:"versions"`
 	// Issues are the keys of the issues it contains, in the order they merged.
-	Issues     []string          `json:"issues"`
+	Issues []string `json:"issues"`
+	// Proofs is how many of its issues a Verify run proved verified (D286).
+	Proofs     *proofCountsJSON  `json:"proofs,omitempty"`
 	Stages     []stageStatusJSON `json:"stages"`
 	CreatedAt  time.Time         `json:"created_at"`
 	FinishedAt *time.Time        `json:"finished_at,omitempty"`
@@ -182,7 +184,17 @@ func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "store error", http.StatusInternalServerError)
 			return
 		}
-		out = append(out, releaseSummary(rel, deps, issues))
+		sum := releaseSummary(rel, deps, issues)
+		if len(rel.IssueIDs) > 0 {
+			changes, err := s.Store.ListVerifyChangesForRelease(ctx, rel.ID)
+			if err != nil {
+				http.Error(w, "store error", http.StatusInternalServerError)
+				return
+			}
+			counts := proofCounts(changes, rel.IssueIDs)
+			sum.Proofs = &counts
+		}
+		out = append(out, sum)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
@@ -240,6 +252,10 @@ func (s *Server) releaseDetail(ctx context.Context, rel domain.Release) (release
 		Notes: rel.Notes, NotesSource: string(rel.NotesSource), ProviderReleaseURL: rel.ProviderReleaseURL,
 		PublishError: rel.PublishError, BugIssueRef: rel.BugIssueRef,
 		IssueDetails: []releaseIssueJSON{}, Deployments: make([]deploymentJSON, 0, len(deps)), Runs: []releaseRunJSON{}}
+	if len(rel.IssueIDs) > 0 {
+		counts := proofCounts(changes, rel.IssueIDs)
+		out.Proofs = &counts
+	}
 	for i, v := range rel.Versions {
 		out.Versions[i].Notes, out.Versions[i].NotesSource = v.Notes, string(v.NotesSource)
 		out.Versions[i].ProviderReleaseURL, out.Versions[i].PublishError = v.ProviderReleaseURL, v.PublishError

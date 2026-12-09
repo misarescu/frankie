@@ -3,10 +3,15 @@
 
 import type { Approval } from "./approvals";
 import { shortSHA } from "./format";
+import type { Proof } from "./verify";
 
 // A stage belongs to the repository that declares it and deploys that
 // repository's commit (D185); empty before it, which means the primary's.
 export type StageStatus = { stage: string; status: string; repo?: string };
+
+// ProofCounts is how many of a release's issues a Verify run proved verified
+// (D286), for the releases list.
+export type ProofCounts = { verified: number; total: number };
 
 // ReleaseCommit is the commit of one repository a release records (D180).
 export type ReleaseCommit = { repo: string; sha: string; primary: boolean };
@@ -39,6 +44,8 @@ export type ReleaseSummary = {
   // The primary's version and bump above; every repository's here.
   versions?: ReleaseVersion[];
   issues: string[];
+  // Proofs is how many of its issues a Verify run proved verified (D286).
+  proofs?: ProofCounts;
   stages: StageStatus[];
   created_at: string;
   finished_at?: string;
@@ -72,7 +79,14 @@ export type Deployment = {
   finished_at?: string;
 };
 
-export type ReleaseIssue = { key: string; type: string; title: string; status: string };
+export type ReleaseIssue = {
+  key: string;
+  type: string;
+  title: string;
+  status: string;
+  // How a Verify run proved the issue on a stage (D286); null until one did.
+  proof?: Proof | null;
+};
 
 export type ReleaseRun = { id: string; status: string; steps: string[]; cost_usd: number; created_at: string };
 
@@ -170,6 +184,13 @@ export function verificationState(v: Verification): "succeeded" | "failed" | "in
   if (v.passed) return v.summary === NOT_VERIFIED ? "skipped" : "succeeded";
   return v.inconclusive ? "inconclusive" : "failed";
 }
+
+// proofsText summarizes a release row's proofs (D286): "N of M verified".
+// Empty when the release has no issues or the control plane sends no counts.
+export const proofsText = (r: Pick<ReleaseSummary, "proofs">): string => {
+  const p = r.proofs;
+  return p && p.total > 0 ? `${p.verified} of ${p.total} verified` : "";
+};
 
 // notesSourceText says who wrote a release's notes (D129).
 export function notesSourceText(source: string | undefined): string {

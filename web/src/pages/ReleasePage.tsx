@@ -12,6 +12,7 @@ import { useCurrentProject } from "@/components/app/project";
 import { Pipeline } from "@/components/app/releases-pipeline";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { StatusBadge } from "@/components/app/StatusBadge";
+import { ProofCard } from "@/components/app/verify-proof";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -28,6 +29,7 @@ import {
   flagStateText, isLive, notDeployedText, notesLines, notesSourceText, pipelineStages, releaseTitle, repoCommits, repoShortName, unchangedRepos, verificationState, verificationsOf,
   verificationText, versionText, type Deployment, type ReleaseDetail,
 } from "@/releases";
+import { proofSummary } from "@/verify";
 import { usd } from "@/steps";
 
 const route = getRouteApi("/releases/$id");
@@ -225,17 +227,21 @@ function NotesCard({ notes, source, repo, version, issues, live, showIssues }: {
       )}
       {showIssues && (
         <>
-          <div className="field-label mt-3 mb-1">Issues in this release</div>
+          <div className="field-label mt-3 mb-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+            <span>Issues in this release</span>
+            {issues.length > 0 && <span className="tnum text-muted-fg normal-case">{proofSummary(issues.map((i) => i.proof))}</span>}
+          </div>
           {issues.length === 0 && <p className="text-[13px] text-muted-fg">None merged by Frankie.</p>}
           {issues.length > 0 && (
-            <ul className="m-0 list-disc space-y-1 pl-[18px] text-[13.5px]">
+            <ul className="m-0 list-none space-y-2.5 p-0 text-[13.5px]">
               {issues.map((i) => (
-                <li key={i.key}>
+                <li key={i.key} className="space-y-1.5">
                   <span className="flex flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
                     <IssueLink issueKey={i.key} />
                     <span>{i.title}</span>
                     <StatusBadge status={i.status} className="shrink-0" />
                   </span>
+                  <ProofCard proof={i.proof} />
                 </li>
               ))}
             </ul>

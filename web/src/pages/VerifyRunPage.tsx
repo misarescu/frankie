@@ -10,6 +10,7 @@ import { RunningMark } from "@/components/app/RunningMark";
 import { EmptyState, ErrorState, LoadingState } from "@/components/app/states";
 import { StatusBadge } from "@/components/app/StatusBadge";
 import { EvidenceGallery } from "@/components/app/verify-evidence";
+import { Proofs } from "@/components/app/verify-proof";
 import { Findings, Journeys, UncoveredList } from "@/components/app/verify-report";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -104,6 +105,7 @@ function VerifyRun({ run, stale }: { run: VerifyRunDetail; stale?: string }) {
         <Alert tone="bad">Frankie could not run this one: {run.summary || "no reason was recorded"}. Nothing was verified; the agent run's transcript may say more.</Alert>
       )}
       {report && report.journeys.length > 0 && <Journeys journeys={report.journeys} />}
+      <Proofs changes={run.changes ?? []} runID={run.id} />
       {(run.findings.length > 0 || (report?.findings.length ?? 0) > 0) && <Findings report={report} rows={run.findings} evidence={run.evidence} />}
       {report && report.uncovered.length > 0 && <UncoveredList uncovered={report.uncovered} />}
       {run.evidence.length > 0 && (

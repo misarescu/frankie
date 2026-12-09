@@ -329,7 +329,7 @@ func TestIssueCarriesItsLatestProof_D286(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := func(version domain.Version, notes string) (store.VerifyRun, domain.Release) {
+	record := func(version domain.Version, notes string, steps []string) (store.VerifyRun, domain.Release) {
 		t.Helper()
 		rel, _, err := st.CreateRelease(ctx, store.NewRelease{ProjectID: p.ID, Repo: "misarescu/Goodreads-Clone", SHA: uuid.NewString()})
 		if err != nil {
@@ -349,14 +349,14 @@ func TestIssueCarriesItsLatestProof_D286(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := st.RecordVerifyChanges(ctx, []store.NewVerifyRunChange{{VerifyRunID: v.ID, ReleaseID: rel.ID, IssueID: is.ID,
-			Status: domain.ChangeVerified, Notes: notes}}); err != nil {
+			Status: domain.ChangeVerified, Notes: notes, Steps: steps}}); err != nil {
 			t.Fatal(err)
 		}
 		return v, rel
 	}
-	record(domain.Version{Minor: 1}, "the first pass")
+	record(domain.Version{Minor: 1}, "the first pass", nil)
 	time.Sleep(2 * time.Millisecond) // separate the rows so the newest is unambiguous
-	newest, rel := record(domain.Version{Minor: 2}, "the second pass")
+	newest, rel := record(domain.Version{Minor: 2}, "the second pass", []string{"open the book", "check the shelf"})
 
 	var got issueDetailJSON
 	if code := getJSON(t, srv.URL+"/api/issues/"+is.Key, &got); code != http.StatusOK {
@@ -365,6 +365,9 @@ func TestIssueCarriesItsLatestProof_D286(t *testing.T) {
 	if got.Proof == nil || got.Proof.VerifyRunID != newest.ID || got.Proof.Notes != "the second pass" ||
 		got.Proof.Status != "verified" || got.Proof.ReleaseVersion != rel.Version {
 		t.Fatalf("proof = %+v; want the newest proof in %s", got.Proof, rel.Version)
+	}
+	if want := []string{"open the book", "check the shelf"}; !slices.Equal(got.Proof.Steps, want) {
+		t.Errorf("steps = %+v, want %+v", got.Proof.Steps, want)
 	}
 }
 

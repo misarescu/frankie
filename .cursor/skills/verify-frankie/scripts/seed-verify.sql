@@ -1,13 +1,13 @@
--- Verify runs for verify-frankie (M20, D217, D252): the project `vfy` has the
--- three targets of fake-github.mjs's `.factory/config.yaml` (staging, api,
+-- Verify runs for verify-frankie (M20, D217, D252, D286): the project `vfy` has
+-- the three targets of fake-github.mjs's `.factory/config.yaml` (staging, api,
 -- prod-smoke) and its feature map. Rows: ...0aNN a Verify run, ...0bNN a piece
--- of its evidence, ...0cNN a finding it filed, ...0dNN its agent run, ...0eNN a
--- step of that run, ...0fNN a credential. Applied by `frankie-verify launch`
--- after seed.sql; the control plane runs without Temporal here, so nothing
--- advances them. The two evidence rows' bytes are the fixtures in
--- ../features/fixtures, which walks serve through a file mock until the
--- object store's endpoint (D252, PR C2) exists. Never run this against a real
--- database.
+-- of its evidence, ...0cNN a finding it filed or a proof it recorded, ...0dNN
+-- its agent run, ...0eNN a step of that run, ...0fNN a credential. Applied by
+-- `frankie-verify launch` after seed.sql; the control plane runs without
+-- Temporal here, so nothing advances them. The two evidence rows' bytes are
+-- the fixtures in ../features/fixtures, which walks serve through a file mock
+-- until the object store's endpoint (D252, PR C2) exists. Never run this
+-- against a real database.
 BEGIN;
 
 -- ...0a01: staging after release fedcba9 (the one waiting at the production
@@ -92,6 +92,20 @@ VALUES
    '00000000-0000-7000-8000-000000000112', 'vfy-12'),
   ('00000000-0000-7000-8000-000000000c02', '00000000-0000-7000-8000-000000000a01', 'shelf-cover-overlaps-title', 'A book cover overlaps its title on a shelf', 'commented',
    NULL, 'misarescu/frankie-dummy#41');
+
+-- The proofs the staging runs recorded (D286): run ...0a01, after release
+-- fedcba9, proved vfy-7 on the stage with the steps it walked and the evidence
+-- that shows it; run ...0a02, a check on staging's schedule, proved vfy-7 in
+-- the release v0.1.0. A release row reads "N of M verified" from these, and
+-- the issue's page shows its newest proof.
+INSERT INTO verify_run_changes (id, verify_run_id, release_id, issue_id, status, notes, steps, evidence_ids, created_at)
+VALUES
+  ('00000000-0000-7000-8000-000000000c10', '00000000-0000-7000-8000-000000000a01', '00000000-0000-7000-8000-000000000602',
+   '00000000-0000-7000-8000-000000000107', 'verified', 'Signed in as admin and opened the skeleton pages; the home page loaded.',
+   '["open /","sign in as admin","open /healthz"]'::jsonb, '{00000000-0000-7000-8000-000000000b01,00000000-0000-7000-8000-000000000b02}'::uuid[], now() - interval '38 minutes'),
+  ('00000000-0000-7000-8000-000000000c11', '00000000-0000-7000-8000-000000000a02', '00000000-0000-7000-8000-000000000601',
+   '00000000-0000-7000-8000-000000000107', 'verified', 'Signed in and the shelf loaded.',
+   '["open /","sign in as admin","open the shelf"]'::jsonb, '{}'::uuid[], now() - interval '21 hours 56 minutes');
 
 -- Credentials of two targets: staging has its password, prod-smoke none. The
 -- sealed bytes are a stand-in; only the hint is ever read back.

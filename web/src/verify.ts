@@ -3,6 +3,7 @@
 // and the words the Verify pages use for them.
 
 import { ago, shortSHA } from "@/format";
+import { paths } from "@/paths";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -111,12 +112,49 @@ export type Evidence = {
   url: string;
 };
 
-// One run with its report, what it did with each finding and its evidence.
+// ChangeStatus is how a Verify run judged one issue of its release (D286).
+// "not-verifiable" is an expected answer for a change with no user-visible
+// behavior, not a failure.
+export type ChangeStatus = "verified" | "failed" | "inconclusive" | "not-verifiable";
+
+// ProofStatus is how a release issue reads on a page (D286): the run's answer,
+// or "not-verified" before any run proved it.
+export type ProofStatus = ChangeStatus | "not-verified";
+
+// ProofEvidence is one piece of evidence a proof cites, as the release and
+// issue pages carry it: enough to label it and link to its bytes.
+export type ProofEvidence = { id: string; caption: string; kind: Evidence["kind"] };
+
+// Proof is one release issue's proof (D286): how its behavior was demonstrated
+// on a stage, by which Verify run, with the evidence that shows it.
+export type Proof = {
+  status: ChangeStatus;
+  notes?: string;
+  steps?: string[];
+  verify_run_id: string;
+  evidence: ProofEvidence[];
+  // The release version the proof was made in; only an issue page sets it.
+  release_version?: string;
+};
+
+// VerifyChange is one issue a Verify run proved, as the run's page shows it
+// (D286). Its steps are the ones the verifier walked for the issue.
+export type VerifyChange = {
+  issue: string;
+  status: ChangeStatus;
+  notes?: string;
+  steps: string[];
+  evidence: ProofEvidence[];
+};
+
+// One run with its report, what it did with each finding, its evidence and the
+// proofs it recorded, one per release issue it was given (D286).
 export type VerifyRunDetail = Omit<VerifyRun, "findings" | "evidence"> & {
   map_sha?: string;
   report: VerifyReport | null;
   findings: FindingRow[];
   evidence: Evidence[];
+  changes: VerifyChange[];
 };
 
 export const isActiveVerify = (s: string): boolean => s === "queued" || s === "running";
@@ -201,6 +239,50 @@ export function runVerdict(r: Pick<VerifyRun, "status" | "findings" | "finished_
 export const evidenceAnchor = (id: string): string => `evidence-${id}`;
 
 export const isImage = (e: Pick<Evidence, "content_type">): boolean => e.content_type.startsWith("image/");
+
+// proofStatus is the status a proof shows: its own, or "not-verified" when a
+// release issue has no proof yet (D286).
+export const proofStatus = (p: Proof | null | undefined): ProofStatus => p?.status ?? "not-verified";
+
+// proofWords says a proof's status in a person's words.
+export function proofWords(s: ProofStatus): string {
+  switch (s) {
+    case "not-verifiable": return "not verifiable";
+    case "not-verified": return "not verified";
+    default: return s;
+  }
+}
+
+// proofEvidenceURL is where a piece of proof evidence is served (D249).
+export const proofEvidenceURL = (id: string): string => `/api/verify/evidence/${id}`;
+
+// proofIsImage: a proof keeps the evidence kind; a screenshot is the picture.
+export const proofIsImage = (e: Pick<ProofEvidence, "kind">): boolean => e.kind === "screenshot";
+
+// proofEvidenceHref is the run-page fragment that names a piece of evidence:
+// the proof on a release or issue page opens the run there.
+export const proofEvidenceHref = (runID: string, evidenceID: string): string => paths.verifyRun(runID, evidenceAnchor(evidenceID));
+
+// ProofTally counts how a set of release issues was proven (D286).
+export type ProofTally = { verified: number; failed: number; inconclusive: number; notVerifiable: number; notVerified: number; total: number };
+
+// proofTally counts the proofs of the issues a release holds. A missing proof
+// counts as not verified.
+export function proofTally(proofs: readonly (Proof | null | undefined)[]): ProofTally {
+  const t: ProofTally = { verified: 0, failed: 0, inconclusive: 0, notVerifiable: 0, notVerified: 0, total: proofs.length };
+  for (const p of proofs) {
+    if (!p) t.notVerified++;
+    else if (p.status === "not-verifiable") t.notVerifiable++;
+    else t[p.status]++;
+  }
+  return t;
+}
+
+// proofSummary says how many of a release's issues are verified: "2 of 3 verified".
+export function proofSummary(proofs: readonly (Proof | null | undefined)[]): string {
+  const t = proofTally(proofs);
+  return `${t.verified} of ${t.total} verified`;
+}
 
 // fileSize writes a size in bytes as people read it.
 export function fileSize(n: number): string {

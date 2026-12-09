@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { flagStateText, isLive, notDeployedText, notesSourceText, otherVersions, notesLines, pipelineStages, releaseGate, releaseName, releaseTitle, repoCommits, repositoriesText, unchangedRepos, verificationState, verificationsOf, verificationText, versionText } from "./releases";
+import { flagStateText, isLive, notDeployedText, notesSourceText, otherVersions, notesLines, pipelineStages, proofsText, releaseGate, releaseName, releaseTitle, repoCommits, repositoriesText, unchangedRepos, verificationState, verificationsOf, verificationText, versionText } from "./releases";
 
 const sha = "d48a6d6c0ffee0000000000000000000000000ab";
 
@@ -119,6 +119,15 @@ test("a release waits at the inbox's release gate with its commit", () => {
   expect(releaseGate({ sha: "fedcba9" }, gates)).toEqual(gates[1]);
   expect(releaseGate({ sha: "aaa" }, gates)).toBeUndefined();
   expect(releaseGate({ sha: "zzz", commits: [{ repo: "r", sha: "fedcba9", primary: false }] }, gates)).toEqual(gates[1]);
+});
+
+// D286: a release row summarizes how many of its issues are verified.
+test("a release row summarizes its proofs", () => {
+  expect(proofsText({ proofs: { verified: 2, total: 5 } })).toBe("2 of 5 verified");
+  expect(proofsText({ proofs: { verified: 0, total: 3 } })).toBe("0 of 3 verified");
+  // A release with no issues, or a control plane that sends no counts, says nothing.
+  expect(proofsText({ proofs: { verified: 0, total: 0 } })).toBe("");
+  expect(proofsText({})).toBe("");
 });
 
 test("release notes read as bullets and paragraphs", () => {

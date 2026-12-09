@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { paths } from "@/paths";
 import { shortDay } from "@/dates";
 import { formatWhen, shortSHA } from "@/format";
-import { otherVersions, pipelineStages, releaseGate, releaseTitle, repositoriesText, type ReleaseSummary } from "@/releases";
+import { otherVersions, pipelineStages, proofsText, releaseGate, releaseTitle, repositoriesText, type ProofCounts, type ReleaseSummary } from "@/releases";
 
 // ReleasesPage lists a project's releases newest first (D130): each one's
 // version or commit, status, how far its stages got, its issues and when it
@@ -70,14 +70,17 @@ function Name({ r }: { r: ReleaseSummary }) {
   );
 }
 
-// Issues links the first few issues of a release, with how many more there are.
-function Issues({ keys }: { keys: string[] }) {
+// Issues links the first few issues of a release, with how many more there are
+// and, when a Verify run proved any, how many are verified (D286).
+function Issues({ keys, proofs }: { keys: string[]; proofs?: ProofCounts }) {
   if (keys.length === 0) return <span className="text-muted-fg">none</span>;
   const shown = keys.slice(0, 3);
+  const proofLine = proofsText({ proofs });
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
       {shown.map((k) => <IssueLink key={k} issueKey={k} />)}
       {keys.length > shown.length && <span className="text-muted-fg" title={`${keys.length} issues`}>+{keys.length - shown.length}</span>}
+      {proofLine && <span className="text-muted-fg">{proofLine}</span>}
     </span>
   );
 }
@@ -122,7 +125,7 @@ function ReleasesTable({ releases, gates }: { releases: ReleaseSummary[]; gates:
                 <TableCell><Name r={r} /></TableCell>
                 <TableCell><ReleaseStatus r={r} gated={!!gate} /></TableCell>
                 <TableCell className="whitespace-normal"><Stages r={r} gate={gate} /></TableCell>
-                <TableCell className="whitespace-nowrap"><Issues keys={r.issues} /></TableCell>
+                <TableCell className="whitespace-nowrap"><Issues keys={r.issues} proofs={r.proofs} /></TableCell>
                 <TableCell className="tnum whitespace-nowrap"><Day iso={r.created_at} /></TableCell>
                 <TableCell className="tnum whitespace-nowrap"><Day iso={r.finished_at} /></TableCell>
               </TableRow>
@@ -145,7 +148,7 @@ function ReleaseCard({ release: r, gates }: { release: ReleaseSummary; gates: Pa
       </div>
       <Stages r={r} gate={gate} />
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-        <Issues keys={r.issues} />
+        <Issues keys={r.issues} proofs={r.proofs} />
       </div>
       <p className="tnum text-xs text-muted-fg">
         created <Day iso={r.created_at} />{r.finished_at && <>, finished <Day iso={r.finished_at} /></>}

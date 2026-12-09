@@ -13,9 +13,9 @@ spec:
     hosts:
       app: frk-398.xmischu.org
     key: frk-398
-    sha: e7519f2d3da11beb1bbc4b7f4fb30c79b5bfa0fd
+    sha: face0ab7add9cee6458895cafc372ec8b92ff963
     slot: "1"
-    tag: sha-e7519f2
+    tag: sha-face0ab
   - changeRequest: "399"
     hosts:
       app: frk-399.xmischu.org

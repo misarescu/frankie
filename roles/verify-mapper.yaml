@@ -1,4 +1,4 @@
 name: verify-mapper
-version: 1
+version: 2
 system_prompt_file: prompts/verify-mapper.md
 may_answer: true

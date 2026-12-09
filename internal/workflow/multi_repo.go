@@ -358,7 +358,41 @@ func (it *interpreter) enqueueRepos(ctx workflow.Context, pc int, s config.Step)
 }
 
 // protectedReason is what a person is asked when a change needs one, with the
-// change requests it concerns.
+// change requests it concerns. A change that touches the Verify feature map
+// from an issue that is not one of the map's own issues (D283) says so
+// explicitly: the map is written only by those issues (D286).
 func (it *interpreter) protectedReason(report guard.Report) string {
-	return it.withChangeRequests(report.Reason())
+	reason := it.withChangeRequests(report.Reason())
+	if msg := it.verifyMapReason(report); msg != "" {
+		reason += "\n\n" + msg
+	}
+	return reason
+}
+
+// verifyMapReason names the map's rule when a change touches `.factory/verify/`
+// and the issue carries neither `verify-map` nor `verify-maintain` (D283,
+// D286). It is empty when the issue is one of the map's own issues, or the
+// change does not touch the map.
+func (it *interpreter) verifyMapReason(report guard.Report) string {
+	if !touchesVerifyMap(report) {
+		return ""
+	}
+	for _, l := range it.in.Issue.Labels {
+		if strings.EqualFold(l, domain.LabelVerifyMap) || strings.EqualFold(l, domain.LabelVerifyMaintain) {
+			return ""
+		}
+	}
+	return "This change touches the Verify feature map (`" + config.VerifyMapDir + "/`), which is written only by the `" + domain.LabelVerifyMap + "` and `" + domain.LabelVerifyMaintain + "` issues (D283). Approve it only if this issue may edit the map; otherwise request changes and remove it."
+}
+
+// touchesVerifyMap reports whether the change includes a file under the
+// feature map directory, in any repository of the run.
+func touchesVerifyMap(report guard.Report) bool {
+	prefix := config.VerifyMapDir + "/"
+	for _, p := range report.Protected {
+		if p.Path == config.VerifyMapDir || strings.HasPrefix(p.Path, prefix) || strings.Contains(p.Path, "/"+prefix) {
+			return true
+		}
+	}
+	return false
 }

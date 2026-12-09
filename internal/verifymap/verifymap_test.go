@@ -24,10 +24,34 @@ type fakeIssues struct {
 	readied   []uuid.UUID
 	started   []uuid.UUID
 	startedBy string
+	// proofs feeds a maintenance issue (frk-30); byKey answers GetIssue and
+	// marked records what MarkVerifyChangesMapped was given.
+	proofs   []store.VerifyRunChange
+	byKey    map[uuid.UUID]domain.Issue
+	proofErr error
+	marked   []uuid.UUID
+	markedIn string
 }
 
 func (f *fakeIssues) ListProjectIssues(context.Context, uuid.UUID) ([]store.IssueSummary, error) {
 	return f.issues, f.listErr
+}
+
+func (f *fakeIssues) GetIssue(_ context.Context, id uuid.UUID) (domain.Issue, error) {
+	if is, ok := f.byKey[id]; ok {
+		return is, nil
+	}
+	return domain.Issue{}, store.ErrNotFound
+}
+
+func (f *fakeIssues) ListUnmappedVerifiedChanges(context.Context, uuid.UUID) ([]store.VerifyRunChange, error) {
+	return f.proofs, f.proofErr
+}
+
+func (f *fakeIssues) MarkVerifyChangesMapped(_ context.Context, ids []uuid.UUID, issueKey string) (int64, error) {
+	f.marked = append(f.marked, ids...)
+	f.markedIn = issueKey
+	return int64(len(ids)), nil
 }
 
 func (f *fakeIssues) MarkDraftsReady(_ context.Context, ids []uuid.UUID, _ string) ([]domain.Issue, error) {
@@ -91,6 +115,67 @@ func TestOpenWritesAndStartsTheIssue_M20(t *testing.T) {
 				t.Errorf("readied %v, started %v by %q", is.readied, is.started, is.startedBy)
 			}
 		})
+	}
+}
+
+// frk-30, D286: a maintenance issue lists the verified changes a Verify run
+// proved, with the steps the verifier walked and a link to the evidence, and
+// marks them read with its own key so the next update does not repeat them. A
+// map issue neither lists nor marks them.
+func TestOpenMaintainFeedsProvenChanges_frk30(t *testing.T) {
+	changeID, issueID, evidence := uuid.New(), uuid.New(), uuid.New()
+	is := &fakeIssues{
+		proofs: []store.VerifyRunChange{{
+			ID: changeID, IssueID: issueID, Status: domain.ChangeVerified,
+			Steps: []string{"open the board", "move a card"}, EvidenceIDs: []uuid.UUID{evidence},
+		}},
+		byKey: map[uuid.UUID]domain.Issue{issueID: {ID: issueID, Key: "gc-7", Title: "Move a card by drag"}},
+	}
+	wr := &fakeWriter{}
+	svc := &Service{Issues: is, Writer: wr, PublicURL: "https://frankie.example.org"}
+	if _, err := svc.Open(t.Context(), uuid.New(), KindMaintain, "frankie"); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	body := wr.wrote[0].Body
+	for _, want := range []string{
+		"## Proven changes to add",
+		"### gc-7: Move a card by drag",
+		"1. open the board",
+		"2. move a card",
+		"https://frankie.example.org/api/verify/evidence/" + evidence.String(),
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("maintain body missing %q:\n%s", want, body)
+		}
+	}
+	if len(is.marked) != 1 || is.marked[0] != changeID || is.markedIn != "gc-9" {
+		t.Errorf("marked %v in %q, want [%s] in gc-9", is.marked, is.markedIn, changeID)
+	}
+
+	is = &fakeIssues{
+		proofs: []store.VerifyRunChange{{ID: changeID, IssueID: issueID, Status: domain.ChangeVerified, Steps: []string{"open the board"}}},
+		byKey:  map[uuid.UUID]domain.Issue{issueID: {ID: issueID, Key: "gc-7", Title: "Move a card"}},
+	}
+	wr = &fakeWriter{}
+	if _, err := (&Service{Issues: is, Writer: wr}).Open(t.Context(), uuid.New(), KindMap, "mihai"); err != nil {
+		t.Fatalf("Open map: %v", err)
+	}
+	if strings.Contains(wr.wrote[0].Body, "Proven changes to add") || len(is.marked) != 0 {
+		t.Errorf("a map issue carried proofs or marked them: body=%s marked=%v", wr.wrote[0].Body, is.marked)
+	}
+}
+
+// frk-30: a proof whose issue no longer exists is left out of the body but is
+// still marked read, so it does not repeat.
+func TestOpenMaintainMarksAProofWithoutAnIssue_frk30(t *testing.T) {
+	id := uuid.New()
+	is := &fakeIssues{proofs: []store.VerifyRunChange{{ID: id, IssueID: uuid.New()}}}
+	wr := &fakeWriter{}
+	if _, err := (&Service{Issues: is, Writer: wr}).Open(t.Context(), uuid.New(), KindMaintain, "frankie"); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if strings.Contains(wr.wrote[0].Body, "Proven changes") || len(is.marked) != 1 || is.marked[0] != id {
+		t.Errorf("body=%s marked=%v", wr.wrote[0].Body, is.marked)
 	}
 }
 

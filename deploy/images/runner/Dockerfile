@@ -50,7 +50,7 @@ ARG AGY_SHA256_ARM64=561694715657ff8d3e790fd723de0a5e8be624e95f8b839f171cbafdf33
 ARG MISE_VERSION=v2026.11.7
 # gcc and libc6-dev give Go a C toolchain for cgo, which `go test -race` needs
 # (D34); mise does not provide one. The second group is the everyday tools an
-# agent reaches for (D285, scripts/smoke-tools.sh checks each); fd-find installs
+# agent reaches for (D287, scripts/smoke-tools.sh checks each); fd-find installs
 # `fdfind`, linked as `fd`. No kubectl, cloud CLI, gh or ssh (invariant 1).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gcc git jq libc6-dev make ripgrep \

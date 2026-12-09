@@ -53,7 +53,7 @@ The maintained source for verifying what an operator sees in Frankie's web UI. R
   | `v0.4.1` | `…0620` | succeeded, two repositories (M15.1): `v0.4.1` of verify/demo and `v0.2.0` of verify/mobile, `staging` and `store` |
   | `mobile v0.2.1` | `…0621` | succeeded, only verify/mobile changed: `v0.2.1`, the primary not versioned |
 
-  Verify runs (`verify.md`, M20): `…0a01` to `…0a05` of project `vfy`, their agent runs `…0d01` to `…0d05`, evidence `…0b01` to `…0b04` and credentials `…0f01` to `…0f03`; `scripts/seed-verify.sql`.
+  Verify runs (`verify.md`, M20): `…0a01` to `…0a05` of project `vfy`, their agent runs `…0d01` to `…0d05`, evidence `…0b01` to `…0b04`, credentials `…0f01` to `…0f03` and the proofs `…0c10` (vfy-7 in `fedcba9`, from `…0a01`, D286) and `…0c11` (vfy-7 in `v0.1.0`, from `…0a02`); `scripts/seed-verify.sql`.
 
   The inbox (`/approvals`) lists three gates (`vfy-6`, `release-fedcba9` and `flag-new-search`), one question (vfy-12), one spec (vfy-5), two plans (vfy-27, vfy-29) and one split (vfy-30).
 
@@ -106,7 +106,7 @@ Each feature file starts with an H1 and one paragraph of user-visible behavior, 
 - [Previews](./previews.md): `/projects/<prefix>/previews`, a project's preview environments with their addresses, how long each has left (extendable), the queue with remove-oldest, and the preview link next to a change request on the issue page (M20.1, D219, D264).
 - [Workflows and roles editor](./workflows.md): `/projects/<prefix>/workflows`, a project's workflows and roles as runs resolve them, a step graph next to the YAML, a role's harness, model and budget, and saving a change as a change request (M14, D169, D171). Walked by scripted flows: `scripts/run-flows.sh --workflows`.
 - Search and windows (D229): the Search button or Cmd-K drops the search under the button without blocking the page; each open of a window is a new, numbered one that stays open with what was typed when the page changes; confirmations are windows (`alertdialog`). No feature file: `scripts/run-flows.sh flows/windows.json flows/windows-phone.json` drives it at desktop and phone width.
-- [Verify](./verify.md): `/projects/<prefix>/verify`, `/verify-runs/<id>` and `Verify credentials` on Project settings (M20, D252): a project's Verify targets, feature map and runs, one run's journeys, findings and evidence, the credentials a run's session gets, and the staging result on the production gate.
+- [Verify](./verify.md): `/projects/<prefix>/verify`, `/verify-runs/<id>` and `Verify credentials` on Project settings (M20, D252): a project's Verify targets, feature map and runs, one run's journeys, the issues it proved with their steps and evidence (D286), findings and evidence, the credentials a run's session gets, and the staging result on the production gate.
 - [Releases](./releases.md): `/projects/<prefix>/releases` and `/releases/<id>`, a project's releases, their stages, verification, notes and issues.
 
 Not mapped (needs the live factory): human gate decisions taking effect (issue gates and release-stage gates), answering and steering agents, retry, the merge queue advancing (the page is mapped, with entries read from Postgres), release deployment. The steer and abort controls on a running agent step (`/runs/<id>`) are mapped in `runs.md` only as far as they render and answer `workflows are not running`.

@@ -8,10 +8,12 @@ const tones: Record<string, Tone> = {
   in_progress: "primary", awaiting_human: "warn", merged: "ok", done: "ok", succeeded: "ok", released: "ok", failed: "bad",
   rolled_back: "bad", canceled: "neutral", pending: "outline", skipped: "outline", "not started": "outline", open: "primary",
   closed: "neutral", inconclusive: "warn", expired: "bad", aborted: "bad", passed: "ok", error: "bad",
+  verified: "ok", "not-verifiable": "neutral", "not-verified": "outline",
 };
 
 const labels: Record<string, string> = {
   awaiting_human: "waiting for you", rolled_back: "rolled back", in_progress: "in progress", building_image: "building image",
+  "not-verifiable": "not verifiable", "not-verified": "not verified",
 };
 
 export const statusTone = (s: string): Tone => tones[s] ?? "neutral";

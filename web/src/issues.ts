@@ -8,6 +8,7 @@ import type { ProjectRepo } from "./project-repos";
 import type { SpecEditLog, SpecEditState } from "./spec-edit";
 import type { Plan } from "./plan";
 import type { TriageDecision } from "./triage";
+import type { Proof } from "./verify";
 
 export type Project = {
   id: string;
@@ -141,6 +142,9 @@ export type IssueDetail = {
   file_hints: string[];
   changed_paths: string[];
   overlaps: Overlap[];
+  // The newest proof of the issue's release on its stage (D286); null until a
+  // Verify run proved it. An older control plane sends none.
+  proof?: Proof | null;
 };
 
 // A control plane older than D142 sends no total_cost_usd; the issue's own

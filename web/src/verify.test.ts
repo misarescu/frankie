@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import {
-  canRunNow, evidenceOf, fileSize, findingsWords, isImage, issueLink, journeyCounts, mapWords, plural, runVerdict, scheduleWords,
-  shownFindings, startVerifyMap, startVerifyRun, startsWords, triggerWords, verifyWords, type Evidence, type FindingRow, type VerifyReport, type VerifyRun,
+  canRunNow, evidenceOf, fileSize, findingsWords, isImage, issueLink, journeyCounts, mapWords, plural, proofEvidenceHref, proofEvidenceURL, proofIsImage, proofStatus,
+  proofSummary, proofTally, proofWords, runVerdict, scheduleWords, shownFindings, startVerifyMap, startVerifyRun, startsWords, triggerWords, verifyWords,
+  type Evidence, type FindingRow, type Proof, type VerifyReport, type VerifyRun,
 } from "./verify";
 
 const run = (over: Partial<VerifyRun> = {}): VerifyRun => ({
@@ -104,6 +105,33 @@ test("M20: a finding's issue links to Frankie's page, else the tracker's address
 test("M20: a report's journeys are counted by how they ended", () => {
   expect(journeyCounts(report)).toEqual({ passed: 2, failed: 1, inconclusive: 1 });
   expect(journeyCounts(null)).toEqual({ passed: 0, failed: 0, inconclusive: 0 });
+});
+
+const proof = (over: Partial<Proof> = {}): Proof => ({ status: "verified", notes: "", steps: [], verify_run_id: "v1", evidence: [], ...over });
+
+test("D286: a proof reads in words, and a missing one is not verified", () => {
+  expect(proofStatus(undefined)).toBe("not-verified");
+  expect(proofStatus(null)).toBe("not-verified");
+  expect(proofStatus(proof({ status: "failed" }))).toBe("failed");
+  expect(proofWords("verified")).toBe("verified");
+  expect(proofWords("inconclusive")).toBe("inconclusive");
+  expect(proofWords("not-verifiable")).toBe("not verifiable");
+  expect(proofWords("not-verified")).toBe("not verified");
+});
+
+test("D286: a proof's evidence links to its bytes and its run fragment", () => {
+  expect(proofIsImage({ kind: "screenshot" })).toBe(true);
+  expect(proofIsImage({ kind: "response" })).toBe(false);
+  expect(proofEvidenceURL("e1")).toBe("/api/verify/evidence/e1");
+  expect(proofEvidenceHref("v1", "e1")).toBe("/verify-runs/v1#evidence-e1");
+});
+
+test("D286: a release's issues are summarized as N of M verified", () => {
+  const proofs = [proof({ status: "verified" }), proof({ status: "failed" }), proof({ status: "not-verifiable" }), undefined, null];
+  expect(proofTally(proofs)).toEqual({ verified: 1, failed: 1, inconclusive: 0, notVerifiable: 1, notVerified: 2, total: 5 });
+  expect(proofSummary(proofs)).toBe("1 of 5 verified");
+  expect(proofSummary([])).toBe("0 of 0 verified");
+  expect(proofSummary([proof({ status: "verified" }), proof({ status: "verified" })])).toBe("2 of 2 verified");
 });
 
 test("M20: a target runs on demand unless one of its runs is going", () => {

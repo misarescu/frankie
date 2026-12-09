@@ -141,9 +141,13 @@ func TestGetRelease(t *testing.T) {
 	if len(got.IssueDetails) != 1 || got.IssueDetails[0] != (releaseIssueJSON{Key: is.Key, Type: "bug", Title: "Fix search", Status: "released"}) {
 		t.Errorf("issues = %+v", got.IssueDetails)
 	}
-	// D286: an issue no Verify run proved has a null proof.
+	// D286: an issue no Verify run proved has a null proof, and the release
+	// counts it as unverified.
 	if got.IssueDetails[0].Proof != nil {
 		t.Errorf("proof = %+v, want null before any run proves the issue", got.IssueDetails[0].Proof)
+	}
+	if got.Proofs == nil || got.Proofs.Verified != 0 || got.Proofs.Total != 1 {
+		t.Errorf("proofs = %+v, want 0 of 1 verified", got.Proofs)
 	}
 	if len(got.Deployments) != 1 {
 		t.Fatalf("deployments = %+v", got.Deployments)
@@ -203,8 +207,30 @@ func TestReleaseListsIssueProofs_D286(t *testing.T) {
 	if pf == nil || pf.Status != "verified" || pf.Notes != "found the book" || pf.VerifyRunID != v.ID || pf.ReleaseVersion != "" {
 		t.Fatalf("proof = %+v", pf)
 	}
+	if want := []string{"open /", "search dune"}; !slices.Equal(pf.Steps, want) {
+		t.Errorf("steps = %+v, want %+v", pf.Steps, want)
+	}
 	if want := []proofEvidenceJSON{{ID: shot.ID, Caption: "search results", Kind: "screenshot"}}; !slices.Equal(pf.Evidence, want) {
 		t.Errorf("evidence = %+v, want %+v", pf.Evidence, want)
+	}
+
+	// D286: a release row summarizes how many of its issues are verified.
+	var list []releaseSummaryJSON
+	if code := getJSON(t, srv.URL+"/api/releases?project=misarescu/Goodreads-Clone", &list); code != http.StatusOK {
+		t.Fatalf("GET /api/releases = %d", code)
+	}
+	found := false
+	for _, r := range list {
+		if r.ID != rel.ID {
+			continue
+		}
+		found = true
+		if r.Proofs == nil || r.Proofs.Verified != 1 || r.Proofs.Total != 1 {
+			t.Errorf("list proofs = %+v, want 1 of 1 verified", r.Proofs)
+		}
+	}
+	if !found {
+		t.Fatalf("release %s missing from the list", rel.ID)
 	}
 }
 

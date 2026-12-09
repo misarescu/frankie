@@ -6,6 +6,7 @@ import { LiveRunCard } from "@/components/app/issue-live-run";
 import { SpecEditable } from "@/components/app/spec-editor";
 import { IssueLink } from "@/components/app/IssueLink";
 import { StatusBadge } from "@/components/app/StatusBadge";
+import { ProofCard } from "@/components/app/verify-proof";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { issueProject } from "@/auth";
@@ -134,6 +135,11 @@ export function IssueOverview({ issue }: { issue: IssueDetail }) {
             </div>
           )}
         </Card>
+        {issue.proof && (
+          <Plate title="Proof">
+            <div className="mt-2"><ProofCard proof={issue.proof} /></div>
+          </Plate>
+        )}
         {parent && <IssueChildrenShort issue={issue} />}
         <Plate title="Relations">
           <Dl>

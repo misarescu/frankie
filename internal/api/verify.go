@@ -344,6 +344,7 @@ type proofEvidenceJSON struct {
 type proofJSON struct {
 	Status      string              `json:"status"`
 	Notes       string              `json:"notes,omitempty"`
+	Steps       []string            `json:"steps"`
 	VerifyRunID uuid.UUID           `json:"verify_run_id"`
 	Evidence    []proofEvidenceJSON `json:"evidence"`
 	// ReleaseVersion is the version of the release the proof was made in; only
@@ -359,6 +360,29 @@ type verifyChangeJSON struct {
 	Notes    string              `json:"notes,omitempty"`
 	Steps    []string            `json:"steps"`
 	Evidence []proofEvidenceJSON `json:"evidence"`
+}
+
+// proofCountsJSON is how many of a release's issues a Verify run proved
+// verified, for a release row (D286).
+type proofCountsJSON struct {
+	Verified int `json:"verified"`
+	Total    int `json:"total"`
+}
+
+// proofCounts counts, per issue, the newest proof's status (D286): a release
+// row reads "N of M verified" from it. changes are oldest first.
+func proofCounts(changes []store.VerifyRunChange, issueIDs []uuid.UUID) proofCountsJSON {
+	newest := make(map[uuid.UUID]domain.ChangeStatus, len(changes))
+	for _, c := range changes {
+		newest[c.IssueID] = c.Status
+	}
+	out := proofCountsJSON{Total: len(issueIDs)}
+	for _, id := range issueIDs {
+		if newest[id] == domain.ChangeVerified {
+			out.Verified++
+		}
+	}
+	return out
 }
 
 // evidenceIndex maps evidence rows by id for the proofs that cite them.
@@ -404,7 +428,7 @@ func (s *Server) releaseProofs(ctx context.Context, changes []store.VerifyRunCha
 	// earlier one.
 	out := make(map[uuid.UUID]*proofJSON, len(changes))
 	for _, c := range changes {
-		out[c.IssueID] = &proofJSON{Status: string(c.Status), Notes: c.Notes, VerifyRunID: c.VerifyRunID, Evidence: citedEvidence(c.EvidenceIDs, byID)}
+		out[c.IssueID] = &proofJSON{Status: string(c.Status), Notes: c.Notes, Steps: nonNilStrings(c.Steps), VerifyRunID: c.VerifyRunID, Evidence: citedEvidence(c.EvidenceIDs, byID)}
 	}
 	return out, nil
 }
@@ -416,7 +440,7 @@ func (s *Server) issueProof(ctx context.Context, c store.VerifyRunChange) (*proo
 	if err != nil {
 		return nil, err
 	}
-	out := &proofJSON{Status: string(c.Status), Notes: c.Notes, VerifyRunID: c.VerifyRunID, Evidence: citedEvidence(c.EvidenceIDs, evidenceIndex(rows))}
+	out := &proofJSON{Status: string(c.Status), Notes: c.Notes, Steps: nonNilStrings(c.Steps), VerifyRunID: c.VerifyRunID, Evidence: citedEvidence(c.EvidenceIDs, evidenceIndex(rows))}
 	if c.ReleaseID != uuid.Nil {
 		rel, err := s.Store.GetRelease(ctx, c.ReleaseID)
 		switch {

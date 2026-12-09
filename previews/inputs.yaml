@@ -9,13 +9,6 @@ metadata:
   namespace: frankie-previews
 spec:
   inputs:
-  - changeRequest: "398"
-    hosts:
-      app: frk-398.xmischu.org
-    key: frk-398
-    sha: face0ab7add9cee6458895cafc372ec8b92ff963
-    slot: "1"
-    tag: sha-face0ab
   - changeRequest: "399"
     hosts:
       app: frk-399.xmischu.org

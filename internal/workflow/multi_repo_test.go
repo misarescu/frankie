@@ -371,3 +371,24 @@ func TestSingleRepoProjectGateRunsAsAlways(t *testing.T) {
 		t.Errorf("enqueued = %+v", f.enqueued)
 	}
 }
+
+// frk-30, D286: a change that touches the feature map in a member repository
+// from an issue that is not one of the map's own issues names the map's rule,
+// even though the guard prefixes the path with the repository's directory.
+func TestMultiRepoVerifyMapChangeNamesTheRule_frk30(t *testing.T) {
+	report := func(activities.GuardRequest) guard.Report {
+		return guard.Report{Protected: []guard.ProtectedChange{{Path: "GoodreadsCloneMobile/.factory/verify/features/a.md", Pattern: ".factory/**"}}}
+	}
+	f := newMultiFixture(t, func(f *interpretFixture) { f.protect = report })
+	f.decide(t, time.Minute, 0, true, "the map edit is intended")
+	out := f.run(t, multiSnapshot(t))
+	if !out.Succeeded || len(f.opened) != 1 {
+		t.Fatalf("result = %+v, opened %+v", out, f.opened)
+	}
+	reason := f.opened[0].Reason
+	for _, want := range []string{"Verify feature map", "written only by", ".factory/verify/"} {
+		if !strings.Contains(reason, want) {
+			t.Errorf("reason = %q, want %q", reason, want)
+		}
+	}
+}

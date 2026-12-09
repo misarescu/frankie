@@ -628,7 +628,7 @@ func TestVerifyMapperRole(t *testing.T) {
 	if r.OutputContract != "" || r.Verify {
 		t.Errorf("verify-mapper writes files like the coder, with no contract and no browser: %+v", r)
 	}
-	for _, want := range []string{".factory/verify/README.md", "features/<feature>.md", "environment variables", "never write a secret", "proof run sent your work back", "do not push"} {
+	for _, want := range []string{".factory/verify/README.md", "features/<feature>.md", "environment variables", "never write a secret", "proof run sent your work back", "do not push", "proven changes", "keep only journeys"} {
 		if !strings.Contains(strings.ToLower(r.SystemPrompt), strings.ToLower(want)) {
 			t.Errorf("prompt lacks %q", want)
 		}
@@ -638,9 +638,18 @@ func TestVerifyMapperRole(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(r.SystemPrompt, ".factory/verify/") || !strings.Contains(r.SystemPrompt, "features/*.md") {
-			t.Errorf("%s prompt does not mention the feature map", name)
+		for _, want := range []string{".factory/verify/", "written only by", domain.LabelVerifyMap, domain.LabelVerifyMaintain} {
+			if !strings.Contains(r.SystemPrompt, want) {
+				t.Errorf("%s prompt lacks %q", name, want)
+			}
 		}
+	}
+	coder, err := Get("coder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(coder.SystemPrompt, "Do not edit `.factory/verify/`") {
+		t.Error("the coder prompt does not tell the agent not to edit the map")
 	}
 }
 

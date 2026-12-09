@@ -13,6 +13,6 @@ spec:
     hosts:
       app: frk-399.xmischu.org
     key: frk-399
-    sha: c12e6b89cfa75e8511c3ac8f18261288b8e27161
+    sha: d79fb0fec80ddb792819e43ae8aef42a5221a884
     slot: "0"
-    tag: sha-c12e6b8
+    tag: sha-d79fb0f

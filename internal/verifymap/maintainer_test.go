@@ -46,6 +46,28 @@ func TestMaintain_M20(t *testing.T) {
 	}
 }
 
+// frk-30, D286: the maintenance timer's issue also carries the proven changes
+// and marks them read with its own key.
+func TestMaintainFeedsProvenChanges_frk30(t *testing.T) {
+	changeID, issueID := uuid.New(), uuid.New()
+	is := &fakeIssues{
+		proofs: []store.VerifyRunChange{{ID: changeID, IssueID: issueID, Status: domain.ChangeVerified, Steps: []string{"open the board"}}},
+		byKey:  map[uuid.UUID]domain.Issue{issueID: {ID: issueID, Key: "gc-7", Title: "Move a card"}},
+	}
+	wr := &fakeWriter{}
+	m := &Maintainer{Files: fakeFiles{".factory/verify/README.md": "x"},
+		Service: &Service{Issues: is, Writer: wr, PublicURL: "https://frankie.example.org"}}
+	if err := m.Maintain(t.Context(), uuid.New(), "acme/web", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if len(wr.wrote) != 1 || !strings.Contains(wr.wrote[0].Body, "### gc-7: Move a card") {
+		t.Fatalf("wrote %+v", wr.wrote)
+	}
+	if len(is.marked) != 1 || is.marked[0] != changeID || is.markedIn != "gc-9" {
+		t.Errorf("marked %v in %q", is.marked, is.markedIn)
+	}
+}
+
 // frk-12: the issue of the button and the issue of the timer both ask for a
 // comparison of the map with the whole code, not for the code that changed
 // since the map was written.

@@ -76,7 +76,7 @@ func (s *Server) startVerifyMap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	by := actorName(r)
-	svc := &verifymap.Service{Issues: s.Store, Writer: wr}
+	svc := &verifymap.Service{Issues: s.Store, Writer: wr, PublicURL: s.Auth.PublicURL}
 	issue, err := svc.Open(ctx, p.ID, kind, by)
 	var needSplit *store.SplitNeededError
 	switch {

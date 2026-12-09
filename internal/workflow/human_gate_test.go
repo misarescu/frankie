@@ -208,6 +208,43 @@ func TestProtectedChangesForceAHumanGate(t *testing.T) {
 	})
 }
 
+// frk-30, D283/D286: a change that touches `.factory/verify/` from an issue
+// that is not one of the map's own issues is raised for a person with the
+// map's rule named; an issue labelled verify-map or verify-maintain gets the
+// generic protected reason.
+func TestVerifyMapChangeNamesTheRule_frk30(t *testing.T) {
+	report := guard.Report{Protected: []guard.ProtectedChange{{Path: ".factory/verify/features/a.md", Pattern: ".factory/**"}}}
+	t.Run("another issue", func(t *testing.T) {
+		f := newInterpretFixture(t)
+		f.protect = func(activities.GuardRequest) guard.Report { return report }
+		f.decide(t, time.Minute, 0, true, "the map edit is intended")
+		out := f.run(t, defaultBuildSnapshot(t))
+		if !out.Succeeded || len(f.opened) != 1 {
+			t.Fatalf("result = %+v, opened %+v", out, f.opened)
+		}
+		reason := f.opened[0].Reason
+		for _, want := range []string{"Verify feature map", domain.LabelVerifyMap, domain.LabelVerifyMaintain} {
+			if !strings.Contains(reason, want) {
+				t.Errorf("reason = %q, want %q", reason, want)
+			}
+		}
+	})
+	t.Run("the map's own issue", func(t *testing.T) {
+		in := testInput
+		in.Labels = []string{domain.LabelVerifyMaintain}
+		f := newInterpretFixture(t, func(f *interpretFixture) { f.input = &in })
+		f.protect = func(activities.GuardRequest) guard.Report { return report }
+		f.decide(t, time.Minute, 0, true, "the map edit is intended")
+		out := f.run(t, defaultBuildSnapshot(t))
+		if !out.Succeeded || len(f.opened) != 1 {
+			t.Fatalf("result = %+v, opened %+v", out, f.opened)
+		}
+		if strings.Contains(f.opened[0].Reason, "written only by") {
+			t.Errorf("reason = %q, want the generic protected reason", f.opened[0].Reason)
+		}
+	})
+}
+
 // M6 (D92): a project's merge approval asks a person before the merge queue;
 // approving merges, requesting changes sends the change back to the coder,
 // rejecting closes the change request.

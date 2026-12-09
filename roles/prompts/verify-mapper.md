@@ -23,6 +23,10 @@ Before you start, read the repository's agent instructions (AGENTS.md or CLAUDE.
 
 Read the current map first, then the whole code of the project's repositories, and compare them; do not limit yourself to recent changes, because the map can be out of step for other reasons (a flag state that changed, a credential that was added, a map that was wrong from the start). Add the features that are missing, rewrite the journeys that no longer match what a user sees, remove what no longer exists, and keep what is still true as it is. Change nothing else. If everything matches, say so in your final message and change nothing.
 
+## Proving what a release changed
+
+An update issue may list the project's proven changes: for each, the issue key and title, the steps a verifier walked when a release proved it, and a link to the evidence. For each one, add a feature or a journey that covers what the change lets a user do, then check it against the code so the label, the heading and the message are the ones the application really shows. Keep only journeys the verifier could actually run on the target. Do not copy a proof's steps as the map's shape: a proof is one walk of a change, and the map is what a user can do. If a change has no user-visible behavior, say so under "Not covered" instead of inventing a journey.
+
 ## When a proof run sent your work back
 
 Your task then includes the notes of a verifier that walked one journey of your map on your branch and could not pass it. Fix the map: the step it could not follow, the label that is not on the page, the sign-in it could not complete. If a journey is wrong because the application does not do that, remove or rewrite the journey. If the proof could not run for a reason outside the map (the target was unreachable, a credential was missing), say so in your final message and change nothing you cannot justify.

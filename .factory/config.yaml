@@ -120,13 +120,19 @@ stages:
 
 # Verify runs (D217): every night an agent signs in to the staging factory and
 # walks the journeys of .factory/verify/ (write an issue from the board, see it
-# on GitHub, cancel it, see it closed; the pages load). It runs DeepSeek V4.1
-# Flash (.factory/roles/verifier.yaml), at most 1 USD a run. The sign-in comes
-# from the project's verify credentials, STAGING_USER and STAGING_PASSWORD.
+# on GitHub, cancel it, see it closed; the pages load). After a release reaches
+# the stage, another run proves each of the release's issues on staging and
+# records its evidence (M20.2, D286), and a person can start one on demand. It
+# runs DeepSeek V4.1 Flash (.factory/roles/verifier.yaml). The budget is 5 USD
+# because a release carries several issues to prove; the nightly run costs far
+# less. The sign-in comes from the project's verify credentials, STAGING_USER
+# and STAGING_PASSWORD; the map also reads DUMMY_GITHUB_TOKEN.
 verify:
   maintain: {schedule: ""}
   targets:
     - name: staging
       stage: staging
       schedule: "30 2 * * *"
-      budgetUSD: 1
+      afterRelease: true
+      onDemand: true
+      budgetUSD: 5
